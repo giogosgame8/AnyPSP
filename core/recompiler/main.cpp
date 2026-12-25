@@ -57,6 +57,9 @@ int main(int argc, char** argv) {
                 for (auto& exp : elf.exports) {
                     if (exp.target_addr != 0) exp.target_addr += reloc_base;
                 }
+                for (auto& rel : elf.relocations) {
+                    rel.offset += reloc_base;
+                }
             }
             std::cout << "Applied " << applied << " relocations with base 0x"
                       << std::hex << reloc_base << std::dec << "\n";

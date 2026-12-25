@@ -465,6 +465,8 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::VfpuScl:
     case mips::Op::VfpuMmov:
     case mips::Op::VfpuMidt:
+    case mips::Op::VfpuMzero:
+    case mips::Op::VfpuMone:
     case mips::Op::VfpuMmul:
     case mips::Op::VfpuMfv:
     case mips::Op::VfpuMtv:
@@ -533,13 +535,18 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
                     ctx->vf[dm + c * 4u + r] = tmp[c * 4u + r];
                 }
             }
-        } else if (d.op == mips::Op::VfpuMidt || d.op == mips::Op::VfpuMmov) {
+        } else if (d.op == mips::Op::VfpuMidt || d.op == mips::Op::VfpuMmov ||
+                   d.op == mips::Op::VfpuMzero || d.op == mips::Op::VfpuMone) {
             const size_t dm = ((d.vfpu_vd >> 2) & 0x7u) * 16u;
             const size_t sm = ((d.vfpu_vs >> 2) & 0x7u) * 16u;
             for (uint8_t r = 0; r < n; ++r) {
                 for (uint8_t c = 0; c < n; ++c) {
                     if (d.op == mips::Op::VfpuMidt) {
                         ctx->vf[dm + c * 4u + r] = (r == c) ? 1.0f : 0.0f;
+                    } else if (d.op == mips::Op::VfpuMzero) {
+                        ctx->vf[dm + c * 4u + r] = 0.0f;
+                    } else if (d.op == mips::Op::VfpuMone) {
+                        ctx->vf[dm + c * 4u + r] = 1.0f;
                     } else {
                         ctx->vf[dm + c * 4u + r] = ctx->vf[sm + c * 4u + r];
                     }

@@ -1,5 +1,6 @@
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/scheduler.hpp"
 
@@ -39,7 +40,35 @@ void sceKernelCreateThread(CpuContext* ctx) {
         g_scheduler.create_thread("guest_thread", ctx->r[5], static_cast<int32_t>(ctx->r[6]), ctx->r[7]));
 }
 
-void sceKernelStartThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelStartThread(CpuContext* ctx) {
+    static int g_thread_depth = 0;
+    const int32_t thid = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t arglen = ctx->r[5];
+    const uint32_t argp = ctx->r[6];
+    const auto* ti = g_scheduler.find_thread(thid);
+    if (ti && ti->entry_addr != 0 && ctx->dispatch_table && g_thread_depth == 0) {
+        ++g_thread_depth;
+        const auto saved_r = ctx->r;
+        const uint32_t saved_pc = ctx->pc;
+        ctx->r[4] = arglen;
+        ctx->r[5] = argp;
+        ctx->r[29] = 0x09F7FFC0u; // dedicated main thread stack
+        ctx->r[31] = 0u;
+        ctx->pc = ti->entry_addr;
+        try {
+            anypsp::dispatch(ctx, ti->entry_addr);
+        } catch (const std::exception&) {
+            ctx->r = saved_r;
+            ctx->pc = saved_pc;
+            --g_thread_depth;
+            throw;
+        }
+        ctx->r = saved_r;
+        ctx->pc = saved_pc;
+        --g_thread_depth;
+    }
+    ctx->r[2] = 0;
+}
 
 void sceKernelDelayThread(CpuContext* ctx) {
     const uint32_t usec = ctx->r[4];
