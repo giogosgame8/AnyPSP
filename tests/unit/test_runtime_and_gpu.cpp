@@ -1838,6 +1838,69 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(mem.read_u32(0x04000000u + (4u * 512u + 4u) * 4u), 0xFF445566u);
     }
 
+    // Deepened stateful sceMp3 handle/buffer/decode-counter lifecycle
+    {
+        auto* mp3_init_res = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3InitResource"));
+        auto* mp3_res_st = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3ReserveMp3Handle"));
+        auto* mp3_init = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3Init"));
+        auto* mp3_info = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3GetInfoToAddStreamData"));
+        auto* mp3_notify = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3NotifyAddStreamData"));
+        auto* mp3_dec = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3Decode"));
+        auto* mp3_frames = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3GetFrameNum"));
+        auto* mp3_samples = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3GetSumDecodedSample"));
+        auto* mp3_loop_set = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3SetLoopNum"));
+        auto* mp3_loop_get = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3GetLoopNum"));
+        auto* mp3_rel = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3ReleaseMp3Handle"));
+        EXPECT_TRUE(mp3_init_res && mp3_res_st && mp3_init && mp3_info && mp3_notify && mp3_dec && mp3_frames && mp3_samples && mp3_loop_set && mp3_loop_get && mp3_rel);
+
+        mp3_init_res->handler(&ctx);
+        // SceMp3InitArg: +16 mp3Buf, +20 mp3BufSize, +24 pcmBuf, +28 pcmBufSize
+        mem.write_u32(0x0890F900u + 16u, 0x08910000u);
+        mem.write_u32(0x0890F900u + 20u, 8192u);
+        mem.write_u32(0x0890F900u + 24u, 0x08912000u);
+        mem.write_u32(0x0890F900u + 28u, 16384u);
+        ctx.r[4] = 0x0890F900u;
+        mp3_res_st->handler(&ctx);
+        const uint32_t mh = ctx.r[2];
+        EXPECT_TRUE(mh >= 1u);
+
+        ctx.r[4] = mh;
+        mp3_init->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+
+        ctx.r[4] = mh; ctx.r[5] = 0x0890F940u; ctx.r[6] = 0x0890F944u; ctx.r[7] = 0x0890F948u;
+        mp3_info->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0890F940u), 0x08910000u);
+        EXPECT_EQ(mem.read_u32(0x0890F944u), 8192u);
+
+        ctx.r[4] = mh; ctx.r[5] = 2048u;
+        mp3_notify->handler(&ctx);
+        mem.write_u32(0x0890F950u, 0u);
+        ctx.r[4] = mh; ctx.r[5] = 0x0890F950u;
+        mp3_dec->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1152u * 4u);
+        EXPECT_EQ(mem.read_u32(0x0890F950u), 0x08912000u);
+
+        ctx.r[4] = mh;
+        mp3_frames->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1u);
+        mp3_samples->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1152u);
+
+        ctx.r[4] = mh; ctx.r[5] = 3u;
+        mp3_loop_set->handler(&ctx);
+        mp3_loop_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 3u);
+
+        ctx.r[4] = mh;
+        mp3_rel->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        // Released handle must return invalid-handle error
+        ctx.r[4] = mh;
+        mp3_frames->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80671001u);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

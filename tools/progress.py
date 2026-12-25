@@ -36,6 +36,8 @@ OFFLINE_STUB_FILES = {
     "sce_wave_g.cpp",
     "sce_wave_h.cpp",
     "sce_paf_wave_i.cpp",
+    "sce_pspsdk_extended.cpp",
+    "sce_psplibdoc.cpp",
 }
 
 
@@ -54,14 +56,14 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
         for lib, name, impl_flag in REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text):
             m = modules[lib]
             m["total"] += 1
-            if impl_flag == "false":
-                m["stubbed"] += 1
-                total_stub += 1
-                status = "pending"
-            elif is_offline_file:
+            if is_offline_file:
                 m["offline"] += 1
                 total_offline += 1
                 status = "offline"
+            elif impl_flag == "false":
+                m["stubbed"] += 1
+                total_stub += 1
+                status = "pending"
             else:
                 m["implemented"] += 1
                 total_impl += 1
