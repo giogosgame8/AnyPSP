@@ -202,6 +202,19 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->mem->write_u32(addr & ~3u, (mem_word & ~mask) | (ctx->r[d.rt] << shift));
         break;
     }
+    case mips::Op::Ll:
+        ctx->ll_bit = true;
+        ctx->r[d.rt] = ctx->mem->read_u32(ctx->r[d.rs] + d.simm);
+        break;
+    case mips::Op::Sc:
+        if (ctx->ll_bit) {
+            ctx->mem->write_u32(ctx->r[d.rs] + d.simm, ctx->r[d.rt]);
+            ctx->r[d.rt] = 1u;
+        } else {
+            ctx->r[d.rt] = 0u;
+        }
+        ctx->ll_bit = false;
+        break;
     case mips::Op::Clz:
         ctx->r[d.rd] = static_cast<uint32_t>(std::countl_zero(ctx->r[d.rs]));
         break;

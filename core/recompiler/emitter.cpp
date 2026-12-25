@@ -232,6 +232,17 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
     case mips::Op::Sw:
         o << "ctx->mem->write_u32(ctx->r[" << rs << "] + " << d.simm << ", ctx->r[" << rt << "]);";
         break;
+    case mips::Op::Ll:
+        o << "ctx->ll_bit = true;";
+        if (rt != 0) o << " ctx->r[" << rt << "] = ctx->mem->read_u32(ctx->r[" << rs << "] + " << d.simm << ");";
+        break;
+    case mips::Op::Sc:
+        o << "if (ctx->ll_bit) { ctx->mem->write_u32(ctx->r[" << rs << "] + " << d.simm << ", ctx->r[" << rt << "]);";
+        if (rt != 0) o << " ctx->r[" << rt << "] = 1u;";
+        o << " } else {";
+        if (rt != 0) o << " ctx->r[" << rt << "] = 0u;";
+        o << " } ctx->ll_bit = false;";
+        break;
     case mips::Op::Min:
         if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(std::min(static_cast<int32_t>(ctx->r[" << rs << "]), static_cast<int32_t>(ctx->r[" << rt << "])));";
         break;

@@ -29,6 +29,7 @@ struct CpuContext {
     uint32_t hi = 0;
     uint32_t lo = 0;
     uint32_t pc = 0;
+    bool ll_bit = false;
 
     std::array<float, 32> f{};    // Single-precision FPU (COP1)
     uint32_t fcr31 = 0;

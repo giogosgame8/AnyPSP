@@ -68,6 +68,8 @@ const char* op_name(Op op) {
     case Op::Sw: return "sw";
     case Op::Swl: return "swl";
     case Op::Swr: return "swr";
+    case Op::Ll: return "ll";
+    case Op::Sc: return "sc";
     case Op::Beq: return "beq";
     case Op::Bne: return "bne";
     case Op::Blez: return "blez";
@@ -429,7 +431,9 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     case 0x2B: d.op = Op::Sw; break;
     case 0x2E: d.op = Op::Swr; break;
     case 0x2F: d.op = Op::Cache; break;
+    case 0x30: d.op = Op::Ll; break;
     case 0x31: d.op = Op::FpuLwc1; d.is_fpu = true; break;
+    case 0x38: d.op = Op::Sc; break;
     case 0x39: d.op = Op::FpuSwc1; d.is_fpu = true; break;
     case 0x3E: // VFPU sv.q
         d.is_vfpu = true;

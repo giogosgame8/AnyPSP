@@ -62,6 +62,8 @@ enum class Op : uint16_t {
     Sw,
     Swl,
     Swr,
+    Ll,
+    Sc,
     // Branches
     Beq,
     Bne,
