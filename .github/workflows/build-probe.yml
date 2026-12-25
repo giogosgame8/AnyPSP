@@ -1,0 +1,29 @@
+name: Build PSP Probe Plugin
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'tools/psp-probe/**'
+      - '.github/workflows/build-probe.yml'
+  workflow_dispatch:
+
+jobs:
+  build-prx:
+    name: Build anypsp_probe.prx (pspdev)
+    runs-on: ubuntu-latest
+    container: pspdev/pspdev:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build PRX plugin
+        working-directory: tools/psp-probe
+        run: make
+
+      - name: Upload anypsp_probe.prx artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: anypsp-probe-prx
+          path: tools/psp-probe/anypsp_probe.prx
