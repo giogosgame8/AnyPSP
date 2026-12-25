@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26406 | 2041 | 24365 | **7.73%** |
+| **PRX NIDs** | 26406 | 2082 | 24324 | **7.88%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -34,11 +34,11 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `ModuleMgrForKernel` | 97 | 9 | 88 | 9.3% |
 | `ModuleMgrForUser` | 21 | 21 | 0 | 100.0% |
 | `RebootForKernel` | 1 | 0 | 1 | 0.0% |
-| `StdioForKernel` | 19 | 8 | 11 | 42.1% |
+| `StdioForKernel` | 19 | 19 | 0 | 100.0% |
 | `StdioForUser` | 11 | 11 | 0 | 100.0% |
 | `SysMemForKernel` | 158 | 12 | 146 | 7.6% |
 | `SysMemUserForUser` | 31 | 31 | 0 | 100.0% |
-| `SysTimerForKernel` | 9 | 0 | 9 | 0.0% |
+| `SysTimerForKernel` | 9 | 9 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 44 | 0 | 100.0% |
 | `SysclibForUser` | 6 | 6 | 0 | 100.0% |
 | `SystemCtrlForKernel` | 34 | 34 | 0 | 100.0% |
@@ -84,7 +84,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAtrac3plus` | 40 | 40 | 0 | 100.0% |
 | `sceAudio` | 38 | 38 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 100.0% |
-| `sceAudioRouting_driver` | 4 | 0 | 4 | 0.0% |
+| `sceAudioRouting_driver` | 4 | 4 | 0 | 100.0% |
 | `sceAudio_driver` | 51 | 0 | 51 | 0.0% |
 | `sceAudioc` | 8 | 0 | 8 | 0.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0.0% |
@@ -132,7 +132,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceG729` | 12 | 12 | 0 | 100.0% |
 | `sceG729_driver` | 12 | 0 | 12 | 0.0% |
 | `sceGameUpdate` | 7 | 4 | 3 | 57.1% |
-| `sceGe_driver` | 37 | 18 | 19 | 48.6% |
+| `sceGe_driver` | 37 | 35 | 2 | 94.6% |
 | `sceGe_lazy` | 1 | 0 | 1 | 0.0% |
 | `sceGe_user` | 19 | 19 | 0 | 100.0% |
 | `sceGpio_driver` | 20 | 0 | 20 | 0.0% |

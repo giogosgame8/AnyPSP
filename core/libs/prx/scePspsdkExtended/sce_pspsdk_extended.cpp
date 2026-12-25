@@ -161,13 +161,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0xF0CAC59Eu, "sceKernelLoadModuleBufferVSH", &pspsdk_pending_stub, false);
     reg.register_handler("ModuleMgrForKernel", 0xF9275D98u, "sceKernelLoadModuleBufferUsbWlan", &pspsdk_pending_stub, false);
     // StdioForKernel (7 pending APIs)
-    reg.register_handler("StdioForKernel", 0x11A5127Au, "fdgets", &pspsdk_pending_stub, false);
-    reg.register_handler("StdioForKernel", 0x36B23B8Bu, "fdputs", &pspsdk_pending_stub, false);
-    reg.register_handler("StdioForKernel", 0x4F78930Au, "fdputc", &pspsdk_pending_stub, false);
-    reg.register_handler("StdioForKernel", 0x7E338487u, "getchar", &pspsdk_pending_stub, false);
-    reg.register_handler("StdioForKernel", 0xBFF7E760u, "gets", &pspsdk_pending_stub, false);
-    reg.register_handler("StdioForKernel", 0xD2B2A2A7u, "fdgetc", &pspsdk_pending_stub, false);
-    reg.register_handler("StdioForKernel", 0xD768752Au, "putchar", &pspsdk_pending_stub, false);
     // SysMemForKernel (66 pending APIs)
     reg.register_handler("SysMemForKernel", 0x03072750u, "sceKernelSysMemMaxFreeMemSize", &pspsdk_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x1890BE9Cu, "sceKernelSysMemMemSize", &pspsdk_pending_stub, false);
@@ -236,15 +229,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xFE8DEBE0u, "sceKernelReleaseUID", &pspsdk_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xFEFC8666u, "sceKernelCreateUIDtype", &pspsdk_pending_stub, false);
     // SysTimerForKernel (9 pending APIs)
-    reg.register_handler("SysTimerForKernel", 0x228EDAE4u, "sceSTimerGetCount", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0x4A01F9D3u, "sceSTimerStopCount", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0x53231A15u, "sceSTimerSetTMCY", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0x54BB5DB4u, "sceSTimerResetCount", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0x975D8E84u, "sceSTimerSetHandler", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0xA95143E2u, "sceSTimerStartCount", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0xB53534B4u, "sceSTimerSetPrscl", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0xC105CF38u, "sceSTimerFree", &pspsdk_pending_stub, false);
-    reg.register_handler("SysTimerForKernel", 0xC99073E3u, "sceSTimerAlloc", &pspsdk_pending_stub, false);
     // SysclibForKernel (24 pending APIs)
     // ThreadManForKernel (67 pending APIs)
     reg.register_handler("ThreadManForKernel", 0x034A921Fu, "sceKernelGetVTimerTime", &pspsdk_pending_stub, false);
@@ -342,10 +326,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceAmctrl_driver", 0xE04ADD4Cu, "sceAmctrl_driver_E04ADD4C", &pspsdk_pending_stub, false);
     // sceAtrac3plus (1 pending APIs)
     // sceAudioRouting_driver (4 pending APIs)
-    reg.register_handler("sceAudioRouting_driver", 0x28235C56u, "sceAudioRoutingGetVolumeMode", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudioRouting_driver", 0x36FD8AA9u, "sceAudioRoutingSetMode", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudioRouting_driver", 0x39240E7Du, "sceAudioRoutingGetMode", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudioRouting_driver", 0xBB548475u, "sceAudioRoutingSetVolumeMode", &pspsdk_pending_stub, false);
     // sceAudio_driver (27 pending APIs)
     reg.register_handler("sceAudio_driver", 0x086E5895u, "sceAudioInputBlocking", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudio_driver", 0x136CAF51u, "sceAudioOutputBlocking", &pspsdk_pending_stub, false);
@@ -396,12 +376,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay_driver", 0x7A10289Du, "sceDisplayEnd", &pspsdk_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xAC14F1FFu, "sceDisplayGetForegroundLevel", &pspsdk_pending_stub, false);
     // sceGe_driver (6 pending APIs)
-    reg.register_handler("sceGe_driver", 0x114E1745u, "sceGeEdramSetRefreshParam", &pspsdk_pending_stub, false);
-    reg.register_handler("sceGe_driver", 0x71FCD1D6u, "sceGeInit", &pspsdk_pending_stub, false);
-    reg.register_handler("sceGe_driver", 0x8F185DF7u, "sceGeEdramInit", &pspsdk_pending_stub, false);
-    reg.register_handler("sceGe_driver", 0x9DA4A75Fu, "sceGeSetGeometryClock", &pspsdk_pending_stub, false);
-    reg.register_handler("sceGe_driver", 0x9F2C2948u, "sceGeEnd", &pspsdk_pending_stub, false);
-    reg.register_handler("sceGe_driver", 0xB415364Du, "sceGeGetReg", &pspsdk_pending_stub, false);
     // sceGe_user (1 pending APIs)
     // sceHprm (1 pending APIs)
     reg.register_handler("sceHprm", 0x444ED0B7u, "sceHprmUnregisterCallback", &pspsdk_pending_stub, false);

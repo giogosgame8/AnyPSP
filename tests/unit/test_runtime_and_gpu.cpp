@@ -1428,6 +1428,52 @@ void run_runtime_and_gpu_tests() {
         reset_audio_output();
     }
 
+    // SysTimerForKernel, sceAudioRouting_driver, sceGe_driver
+    {
+        auto* st_alloc = nids.lookup("SysTimerForKernel", 0xC99073E3u);
+        auto* st_start = nids.lookup("SysTimerForKernel", 0xA95143E2u);
+        auto* st_get = nids.lookup("SysTimerForKernel", 0x228EDAE4u);
+        auto* st_reset = nids.lookup("SysTimerForKernel", 0x54BB5DB4u);
+        auto* st_stop = nids.lookup("SysTimerForKernel", 0x4A01F9D3u);
+        auto* st_free = nids.lookup("SysTimerForKernel", 0xC105CF38u);
+        EXPECT_TRUE(st_alloc && st_start && st_get && st_reset && st_stop && st_free);
+        st_alloc->handler(&ctx);
+        const uint32_t tid = ctx.r[2];
+        EXPECT_TRUE(tid >= 1u);
+        ctx.r[4] = tid;
+        st_start->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = tid; ctx.r[5] = 0x0890C000u;
+        st_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(0x0890C000u), 1u);
+        ctx.r[4] = tid;
+        st_reset->handler(&ctx);
+        st_stop->handler(&ctx);
+        st_free->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+
+        auto* ar_set = nids.lookup("sceAudioRouting_driver", 0x36FD8AA9u);
+        auto* ar_get = nids.lookup("sceAudioRouting_driver", 0x39240E7Du);
+        EXPECT_TRUE(ar_set && ar_get);
+        ctx.r[4] = 2u;
+        ar_set->handler(&ctx);
+        ar_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 2u);
+
+        auto* ge_edram = nids.lookup("sceGe_driver", 0xC576E897u);
+        auto* ge_setreg = nids.lookup("sceGe_driver", 0x51C8BB60u);
+        auto* ge_getreg = nids.lookup("sceGe_driver", 0xB415364Du);
+        EXPECT_TRUE(ge_edram && ge_setreg && ge_getreg);
+        ge_edram->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x00200000u);
+        ctx.r[4] = 5u; ctx.r[5] = 0x12345678u;
+        ge_setreg->handler(&ctx);
+        ctx.r[4] = 5u;
+        ge_getreg->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x12345678u);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }
