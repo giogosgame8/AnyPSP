@@ -26,6 +26,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_extra(reg);
     register_sce_extended(reg);
     register_sce_media(reg);
+    register_sce_catalog(reg);
 }
 
 } // namespace anypsp::prx
