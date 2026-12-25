@@ -17390,7 +17390,6 @@ void reg_libdoc_chunk_34(nid::NidRegistry& reg) {
     reg.register_handler("scePopsMan_driver", 0x92E9E38Du, "scePopsManSetId", &libdoc_pending_stub, false);
     reg.register_handler("scePopsMan_driver", 0xF03F1227u, "scePopsManInit", &libdoc_pending_stub, false);
     reg.register_handler("scePopsMan_driver", 0xF74199F8u, "scePopsManResume", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x003B1E03u, "scePowerGetBatteryFullCapacity", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x00B50FFAu, "scePower_driver_00B50FFA", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x018AB235u, "scePowerSetDdrVoltage", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x02AFC1BDu, "scePower_driver_02AFC1BD", &libdoc_pending_stub, false);
@@ -17420,7 +17419,6 @@ void reg_libdoc_chunk_34(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x14F25B1Du, "scePower_driver_14F25B1D", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x15063904u, "scePower_driver_15063904", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x16F965C9u, "scePowerGetDdrStrength", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x17EEA285u, "scePowerGetCallbackMode", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x189269CEu, "scePower_driver_189269CE", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x1A41E0EDu, "scePower_driver_1A41E0ED", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x1E3B1FAEu, "scePower_driver_1E3B1FAE", &libdoc_pending_stub, false);
@@ -17433,7 +17431,6 @@ void reg_libdoc_chunk_34(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x23BDDD8Bu, "scePower_driver_23BDDD8B", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x247BE275u, "scePower_driver_247BE275", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x24D85686u, "scePower_driver_24D85686", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x2509FF3Bu, "scePowerGetBacklightMaximum", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x25C15BDDu, "scePower_driver_25C15BDD", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x261DFCB3u, "scePower_driver_261DFCB3", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x2638EF48u, "scePower_driver_2638EF48", &libdoc_pending_stub, false);
@@ -17446,7 +17443,6 @@ void reg_libdoc_chunk_34(nid::NidRegistry& reg) {
 }
 
 void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
-    reg.register_handler("scePower_driver", 0x29E23416u, "scePowerSetCallbackMode", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x2A5B9374u, "scePower_driver_2A5B9374", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x2BA322B5u, "scePower_driver_2BA322B5", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x2C6EBF4Bu, "scePower_driver_2C6EBF4B", &libdoc_pending_stub, false);
@@ -17455,7 +17451,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x2F67557Du, "scePower_driver_2F67557D", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x315B8CB6u, "scePower_driver_315B8CB6", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x31AEA94Cu, "scePower_driver_31AEA94C", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x3300D85Au, "scePowerWaitRequestCompletion", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x330AC84Fu, "scePower_driver_330AC84F", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x334539BAu, "scePower_driver_334539BA", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x34C67E02u, "scePower_driver_34C67E02", &libdoc_pending_stub, false);
@@ -17519,7 +17514,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x670C0E0Au, "scePower_driver_670C0E0A", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x67492C52u, "scePower_driver_67492C52", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x6751719Cu, "scePower_driver_6751719C", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x67BD889Bu, "scePowerGetPllClockFrequencyInt", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x680860E3u, "scePowerGetUsbChargingCapable", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x693F6CF0u, "scePowerCheckWlanCoexistenceClock", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x69513373u, "scePower_driver_69513373", &libdoc_pending_stub, false);
@@ -17536,7 +17530,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x720D62F0u, "scePower_driver_720D62F0", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x72D1B53Au, "scePowerBatteryEnableUsbCharging", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x735DFD94u, "scePower_driver_735DFD94", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x73785D34u, "scePowerSetPowerSwMode", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x74035D33u, "scePower_driver_74035D33", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x753F1F67u, "scePower_driver_753F1F67", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x756261FCu, "scePower_driver_756261FC", &libdoc_pending_stub, false);
@@ -17559,11 +17552,9 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x81DCA5A5u, "scePower_driver_81DCA5A5", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x82B25808u, "scePower_driver_82B25808", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x835ADE3Fu, "scePower_driver_835ADE3F", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x8432901Eu, "scePowerGetBatteryChargeCycle", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x86A42EB0u, "scePower_driver_86A42EB0", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x86B475A4u, "scePower_driver_86B475A4", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x872F4ECEu, "scePower_driver_872F4ECE", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x88C79735u, "scePowerIsSuspendRequired", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x88D4244Du, "scePower_driver_88D4244D", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x89435864u, "scePower_driver_89435864", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x89CE8C73u, "scePower_driver_89CE8C73", &libdoc_pending_stub, false);
@@ -17596,7 +17587,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x9CDB22B5u, "scePower_driver_9CDB22B5", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x9D3E1FCFu, "scePower_driver_9D3E1FCF", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x9D6E86BCu, "scePower_driver_9D6E86BC", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x9DAF25A0u, "scePowerRequestColdReset", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x9E08030Bu, "scePower_driver_9E08030B", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x9E09D19Bu, "scePower_driver_9E09D19B", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x9E1FB9FEu, "scePower_driver_9E1FB9FE", &libdoc_pending_stub, false);
@@ -17612,7 +17602,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xA30B558Au, "scePower_driver_A30B558A", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xA4ABE2C5u, "scePower_driver_A4ABE2C5", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xA4E93389u, "scePowerSetClockFrequency280", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xA641CF3Fu, "scePowerGetForceSuspendCapacity", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xA7308D7Au, "scePower_driver_A7308D7A", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xA73D777Du, "scePower_driver_A73D777D", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xA882AEB7u, "scePower_driver_A882AEB7", &libdoc_pending_stub, false);
@@ -17637,7 +17626,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xB962501Eu, "scePower_driver_B962501E", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xB98B36B6u, "scePower_driver_B98B36B6", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xBA566CD0u, "scePower_driver_BA566CD0", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xBA8CBCBFu, "scePowerGetPllClockFrequencyFloat", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xBA93F79Bu, "scePower_driver_BA93F79B", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xBADA8332u, "scePowerGetTachyonVoltage", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xBAE3FAFEu, "scePower_driver_BAE3FAFE", &libdoc_pending_stub, false);
@@ -17655,7 +17643,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xC520F5DCu, "scePower_driver_C520F5DC", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xC5371DADu, "scePower_driver_C5371DAD", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xC6508E38u, "scePower_driver_C6508E38", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xC730F432u, "scePowerGetInnerTemp", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xC79F9157u, "scePower_driver_C79F9157", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xC8324682u, "scePower_driver_C8324682", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xC8749D1Au, "scePower_driver_C8749D1A", &libdoc_pending_stub, false);
@@ -17688,7 +17675,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xDF467F01u, "scePower_driver_DF467F01", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xDF904CDEu, "scePower_driver_DF904CDE", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xE11A1999u, "scePower_driver_E11A1999", &libdoc_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xE11CDFFAu, "scePowerGetPowerSwMode", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xE1E33BE9u, "scePower_driver_E1E33BE9", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xE252DAD5u, "scePower_driver_E252DAD5", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xE30BE64Fu, "scePower_driver_E30BE64F", &libdoc_pending_stub, false);

@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26406 | 2193 | 24213 | **8.30%** |
+| **PRX NIDs** | 26406 | 2290 | 24116 | **8.67%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -271,7 +271,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePopsMan` | 19 | 0 | 19 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 100.0% |
-| `scePower_driver` | 398 | 0 | 398 | 0.0% |
+| `scePower_driver` | 398 | 53 | 345 | 13.3% |
 | `scePsheet` | 7 | 0 | 7 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 100.0% |
@@ -286,7 +286,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceResmgr` | 2 | 0 | 2 | 0.0% |
 | `sceResmgr_driver` | 2 | 0 | 2 | 0.0% |
 | `sceRtc` | 51 | 46 | 5 | 90.2% |
-| `sceRtc_driver` | 99 | 1 | 98 | 1.0% |
+| `sceRtc_driver` | 99 | 45 | 54 | 45.5% |
 | `sceSamantha_driver` | 238 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 32 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0.0% |

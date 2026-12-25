@@ -510,6 +510,51 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc", "sceRtcTickAddWeeks", &sceRtcTickAddWeeks, true);
     reg.register_by_name("sceRtc", "sceRtcTickAddYears", &sceRtcTickAddYears, true);
     reg.register_by_name("sceRtc", "sceRtcUnregisterCallback", &sceRtcUnregisterCallback, true);
+    // sceRtc_driver (44 exact matches wired to real sceRtc implementation)
+    reg.register_by_name("sceRtc_driver", "sceRtcGetAccumulativeTime", &sceRtcGetAccumulativeTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetAccumlativeTime", &sceRtcGetAccumulativeTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcFormatRFC3339", &sceRtcFormatRFC3339, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetDaysInMonth", &sceRtcGetDaysInMonth, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcSetTime64_t", &sceRtcSetTime64_t, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetLastReincarnatedTime", &sceRtcGetLastReincarnatedTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddMicroseconds", &sceRtcTickAddMicroseconds, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddHours", &sceRtcTickAddHours, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetTime_t", &sceRtcGetTime_t, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcFormatRFC3339LocalTime", &sceRtcFormatRFC3339LocalTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcParseRFC3339", &sceRtcParseRFC3339, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcConvertUtcToLocalTime", &sceRtcConvertUtcToLocalTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetDosTime", &sceRtcGetDosTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcSetTime_t", &sceRtcSetTime_t, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetCurrentTick", &sceRtcGetCurrentTick, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcIsLeapYear", &sceRtcIsLeapYear, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddYears", &sceRtcTickAddYears, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddTicks", &sceRtcTickAddTicks, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcCheckValid", &sceRtcCheckValid, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetCurrentClock", &sceRtcGetCurrentClock, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetDayOfWeek", &sceRtcGetDayOfWeek, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetLastAdjustedTime", &sceRtcGetLastAdjustedTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcUnregisterCallback", &sceRtcUnregisterCallback, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetTick", &sceRtcGetTick, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcConvertLocalTimeToUTC", &sceRtcConvertLocalTimeToUTC, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcSetWin32FileTime", &sceRtcSetWin32FileTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcFormatRFC2822LocalTime", &sceRtcFormatRFC2822LocalTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcIsAlarmed", &sceRtcIsAlarmed, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcCompareTick", &sceRtcCompareTick, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetAlarmTick", &sceRtcGetAlarmTick, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetTickResolution", &sceRtcGetTickResolution, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcFormatRFC2822", &sceRtcFormatRFC2822, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddWeeks", &sceRtcTickAddWeeks, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetWin32FileTime", &sceRtcGetWin32FileTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddMonths", &sceRtcTickAddMonths, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcParseDateTime", &sceRtcParseDateTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetTime64_t", &sceRtcGetTime64_t, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddDays", &sceRtcTickAddDays, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddMinutes", &sceRtcTickAddMinutes, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcGetCurrentClockLocalTime", &sceRtcGetCurrentClockLocalTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcSetDosTime", &sceRtcSetDosTime, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcTickAddSeconds", &sceRtcTickAddSeconds, true);
+    reg.register_by_name("sceRtc_driver", "sceRtcRegisterCallback", &sceRtcRegisterCallback, true);
 }
 
 } // namespace anypsp::prx
