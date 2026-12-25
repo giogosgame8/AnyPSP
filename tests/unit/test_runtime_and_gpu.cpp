@@ -4,6 +4,7 @@
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
+#include "loader/elf_loader.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
@@ -210,6 +211,88 @@ void run_runtime_and_gpu_tests() {
     // Regression: unswizzle_16x8 rejects nullptr / unaligned row_bytes
     EXPECT_TRUE(anypsp::gpu::unswizzle_16x8(nullptr, 16, 8).empty());
     EXPECT_TRUE(anypsp::gpu::unswizzle_16x8(swz.data(), 10, 8).empty());
+
+    // Real GE vertex decoding & triangle rasterization from GuestMemory
+    // Vertex format: GU_COLOR_8888 (7<<2) | GU_VERTEX_32BITF (3<<7) = 0x19C
+    struct TestVert {
+        uint32_t color;
+        float x, y, z;
+    };
+    const TestVert tri[3] = {
+        {0xFF0000FFu, 10.0f, 10.0f, 0.0f},
+        {0xFF0000FFu, 30.0f, 10.0f, 0.0f},
+        {0xFF0000FFu, 10.0f, 30.0f, 0.0f},
+    };
+    mem.write_block(0x08905000u, tri, sizeof(tri));
+    const std::vector<uint32_t> tri_dl = {
+        0x1200019Cu, // VTYPE = GU_COLOR_8888 | GU_VERTEX_32BITF
+        0x01905000u, // VADDR = 0x08905000 (with base 0x08000000)
+        0x10080000u, // BASE  = 0x08000000
+        0x0C000000u, // END (placeholder, replaced below)
+    };
+    const std::vector<uint32_t> tri_dl_ordered = {
+        0x10080000u, // BASE  = 0x08000000
+        0x1200019Cu, // VTYPE = GU_COLOR_8888 | GU_VERTEX_32BITF
+        0x01905000u, // VADDR = 0x08905000
+        0x04030003u, // PRIM  GU_TRIANGLES, count=3
+        0x0F000000u, // FINISH
+        0x0C000000u, // END
+    };
+    (void)tri_dl;
+    mem.write_block(0x08905100u, tri_dl_ordered.data(), tri_dl_ordered.size() * sizeof(uint32_t));
+    anypsp::gpu::SoftwareGeBackend rast(64, 64);
+    rast.clear(0x00000000u);
+    rast.set_memory_reader([&](uint32_t addr) { return mem.read_u32(addr); });
+    anypsp::gpu::parse_ge_display_list(
+        0x08905100u, 0, [&](uint32_t addr) { return mem.read_u32(addr); }, rast);
+    EXPECT_EQ(rast.prims_received(), 1u);
+    EXPECT_EQ(rast.get_pixel(14, 14), 0xFF0000FFu); // inside triangle
+    EXPECT_EQ(rast.get_pixel(40, 40), 0x00000000u); // outside triangle
+    EXPECT_TRUE(rast.pixels_written() > 100u);
+    const fs::path ppm_path = tmp_vfs / "frame.ppm";
+    fs::create_directories(tmp_vfs);
+    EXPECT_TRUE(rast.save_ppm(ppm_path.string()));
+    EXPECT_TRUE(fs::exists(ppm_path));
+
+    // Real PRX relocation application test (R_MIPS_32, R_MIPS_26, R_MIPS_HI16/LO16)
+    anypsp::loader::LoadedElf rel_elf;
+    anypsp::loader::Segment seg;
+    seg.vaddr = 0x00000000u;
+    seg.memsz = 0x20u;
+    seg.data.assign(0x20u, 0);
+    rel_elf.segments.push_back(seg);
+    rel_elf.write_u32(0x00u, 0x00000010u); // R_MIPS_32
+    rel_elf.write_u32(0x04u, 0x0C000004u); // jal 0x10 (R_MIPS_26)
+    rel_elf.write_u32(0x08u, 0x3C040000u); // lui $a0, 0 (R_MIPS_HI16)
+    rel_elf.write_u32(0x0Cu, 0x24840020u); // addiu $a0, $a0, 0x20 (R_MIPS_LO16)
+    rel_elf.relocations.push_back({0x00u, anypsp::loader::R_MIPS_32, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x04u, anypsp::loader::R_MIPS_26, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x08u, anypsp::loader::R_MIPS_HI16, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x0Cu, anypsp::loader::R_MIPS_LO16, 0, ".rel.text"});
+    EXPECT_EQ(rel_elf.apply_relocations(0x08900000u), static_cast<size_t>(4));
+    uint32_t v = 0;
+    EXPECT_TRUE(rel_elf.read_u32(0x00u, v));
+    EXPECT_EQ(v, 0x08900010u);
+    EXPECT_TRUE(rel_elf.read_u32(0x04u, v));
+    EXPECT_EQ(v, 0x0E240004u);
+    EXPECT_TRUE(rel_elf.read_u32(0x08u, v));
+    EXPECT_EQ(v, 0x3C040890u);
+    EXPECT_TRUE(rel_elf.read_u32(0x0Cu, v));
+    EXPECT_EQ(v, 0x24840020u);
+
+    // New PRX modules: scePower, sceGe Edram, sceKernel mutex
+    const auto* pwr_cpu = nids.lookup("scePower", anypsp::nid::compute_nid("scePowerGetCpuClockFrequency"));
+    EXPECT_TRUE(pwr_cpu != nullptr);
+    pwr_cpu->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 333u);
+
+    const auto* edram_addr = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeEdramGetAddr"));
+    const auto* edram_size = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeEdramGetSize"));
+    EXPECT_TRUE(edram_addr != nullptr && edram_size != nullptr);
+    edram_addr->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], anypsp::VRAM_BASE);
+    edram_size->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], anypsp::VRAM_SIZE);
 
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);

@@ -138,10 +138,51 @@ void sceKernelLibcGettimeofday(CpuContext* ctx) {
 }
 
 int32_t g_next_module_id = 1;
+int32_t g_next_mutex_id = 1;
+std::unordered_map<int32_t, int32_t> g_mutex_locks;
 
 void sceKernelLoadModule(CpuContext* ctx) {
-    // Clean-room HLE handle allocation for loaded PRX modules
     ctx->r[2] = static_cast<uint32_t>(g_next_module_id++);
+}
+
+void sceKernelCreateMutex(CpuContext* ctx) {
+    const int32_t id = g_next_mutex_id++;
+    g_mutex_locks[id] = static_cast<int32_t>(ctx->r[6]);
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+
+void sceKernelLockMutex(CpuContext* ctx) {
+    g_mutex_locks[static_cast<int32_t>(ctx->r[4])] += static_cast<int32_t>(ctx->r[5]);
+    ctx->r[2] = 0;
+}
+
+void sceKernelUnlockMutex(CpuContext* ctx) {
+    auto it = g_mutex_locks.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_mutex_locks.end()) {
+        it->second -= static_cast<int32_t>(ctx->r[5]);
+        if (it->second < 0) it->second = 0;
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelDeleteMutex(CpuContext* ctx) {
+    g_mutex_locks.erase(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = 0;
+}
+
+void sceKernelGetSystemTimeLow(CpuContext* ctx) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    const auto us = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+    ctx->r[2] = static_cast<uint32_t>(us & 0xFFFFFFFFu);
+}
+
+void sceKernelGetSystemTimeWide(CpuContext* ctx) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    const auto us = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+    ctx->r[2] = static_cast<uint32_t>(us & 0xFFFFFFFFu);
+    ctx->r[3] = static_cast<uint32_t>((us >> 32) & 0xFFFFFFFFu);
 }
 
 } // namespace
@@ -159,6 +200,12 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelCreateEventFlag", &sceKernelCreateEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelSetEventFlag", &sceKernelSetEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelWaitEventFlag", &sceKernelWaitEventFlag, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateMutex", &sceKernelCreateMutex, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelLockMutex", &sceKernelLockMutex, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelUnlockMutex", &sceKernelUnlockMutex, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteMutex", &sceKernelDeleteMutex, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeLow", &sceKernelGetSystemTimeLow, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeWide", &sceKernelGetSystemTimeWide, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);

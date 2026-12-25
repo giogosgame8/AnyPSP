@@ -10,6 +10,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_ctrl(reg);
     register_sce_audio(reg);
     register_sce_rtc(reg);
+    register_sce_power(reg);
     register_sce_media(reg);
 }
 

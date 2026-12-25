@@ -98,8 +98,13 @@ struct LoadedElf {
     std::vector<ImportEntry> imports;
 
     bool read_u32(uint32_t vaddr, uint32_t& out) const;
+    bool write_u32(uint32_t vaddr, uint32_t value);
     bool read_cstr(uint32_t vaddr, std::string& out, size_t max_len = 128) const;
     const Segment* find_segment(uint32_t vaddr) const;
+    Segment* find_segment_mut(uint32_t vaddr);
+    /// Applies MIPS/PSP relocations (R_MIPS_32, R_MIPS_26, R_MIPS_HI16, R_MIPS_LO16)
+    /// relative to `reloc_base`. Returns number of relocations applied.
+    size_t apply_relocations(uint32_t reloc_base);
     std::string format_inspect_summary() const;
 };
 

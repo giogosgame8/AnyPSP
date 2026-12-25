@@ -3,6 +3,8 @@
 #include "gpu/ge_backend.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <string>
 #include <vector>
 
 namespace anypsp::gpu {
@@ -18,10 +20,20 @@ std::vector<uint32_t> decode_clut_t4(const uint8_t* indices, uint32_t width, uin
 std::vector<uint32_t> decode_clut_t8(const uint8_t* indices, uint32_t width, uint32_t height,
                                      const uint32_t* clut256);
 
+struct GeVertex {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    uint32_t color = 0xFFFFFFFFu;
+};
+
 /// Headless software rasterizer backend (default PSP resolution: 480x272 RGBA8888).
 class SoftwareGeBackend final : public GeBackend {
 public:
     explicit SoftwareGeBackend(uint32_t width = 480, uint32_t height = 272);
+
+    /// Supplies a guest-memory word reader so on_prim() can decode real vertex buffers.
+    void set_memory_reader(std::function<uint32_t(uint32_t)> read_u32);
 
     void on_command(const GeCommand& cmd) override;
     void on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
@@ -32,19 +44,26 @@ public:
     void set_pixel(int32_t x, int32_t y, uint32_t rgba);
     uint32_t get_pixel(int32_t x, int32_t y) const;
     void fill_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
+    void draw_triangle(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2);
+    bool save_ppm(const std::string& path) const;
 
     uint32_t width() const { return width_; }
     uint32_t height() const { return height_; }
     uint32_t prims_received() const { return prims_received_; }
     uint32_t frames_finished() const { return frames_finished_; }
+    uint32_t pixels_written() const { return pixels_written_; }
     const std::vector<uint32_t>& framebuffer() const { return fb_; }
 
 private:
+    bool read_vertex(uint32_t addr, GeVertex& out, uint32_t& stride_bytes) const;
+
     uint32_t width_ = 480;
     uint32_t height_ = 272;
     uint32_t prims_received_ = 0;
     uint32_t frames_finished_ = 0;
+    uint32_t pixels_written_ = 0;
     uint32_t vertex_type_ = 0;
+    std::function<uint32_t(uint32_t)> read_u32_;
     std::vector<uint32_t> fb_;
 };
 

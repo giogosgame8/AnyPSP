@@ -22,9 +22,10 @@ void sceCtrlReadBufferPositive(CpuContext* ctx) {
 } // namespace
 
 void register_sce_ctrl(nid::NidRegistry& reg) {
-    reg.register_by_name("sceCtrl", "sceCtrlSetSamplingCycle", &sceCtrlSetSamplingCycle);
-    reg.register_by_name("sceCtrl", "sceCtrlSetSamplingMode", &sceCtrlSetSamplingMode);
-    reg.register_by_name("sceCtrl", "sceCtrlReadBufferPositive", &sceCtrlReadBufferPositive);
+    reg.register_by_name("sceCtrl", "sceCtrlSetSamplingCycle", &sceCtrlSetSamplingCycle, true);
+    reg.register_by_name("sceCtrl", "sceCtrlSetSamplingMode", &sceCtrlSetSamplingMode, true);
+    reg.register_by_name("sceCtrl", "sceCtrlReadBufferPositive", &sceCtrlReadBufferPositive, true);
+    reg.register_by_name("sceCtrl", "sceCtrlPeekBufferPositive", &sceCtrlReadBufferPositive, true);
 }
 
 } // namespace anypsp::prx

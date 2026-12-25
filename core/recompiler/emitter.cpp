@@ -114,6 +114,70 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
     case mips::Op::Srav:
         if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rt << "]) >> (ctx->r[" << rs << "] & 31u));";
         break;
+    case mips::Op::Rotr:
+        if (rd != 0) o << "ctx->r[" << rd << "] = std::rotr(ctx->r[" << rt << "], " << static_cast<int>(d.sa) << ");";
+        break;
+    case mips::Op::Rotrv:
+        if (rd != 0) o << "ctx->r[" << rd << "] = std::rotr(ctx->r[" << rt << "], static_cast<int>(ctx->r[" << rs << "] & 31u));";
+        break;
+    case mips::Op::Clz:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(std::countl_zero(ctx->r[" << rs << "]));";
+        break;
+    case mips::Op::Clo:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(std::countl_one(ctx->r[" << rs << "]));";
+        break;
+    case mips::Op::Ext:
+        if (rt != 0) {
+            const uint32_t size = static_cast<uint32_t>(d.rd) + 1u;
+            const uint32_t mask = (size >= 32u) ? 0xFFFFFFFFu : ((1u << size) - 1u);
+            o << "ctx->r[" << rt << "] = (ctx->r[" << rs << "] >> " << static_cast<int>(d.sa) << "u) & " << hex32(mask) << ";";
+        }
+        break;
+    case mips::Op::Ins:
+        if (rt != 0) {
+            const uint32_t lsb = d.sa;
+            const uint32_t msb = d.rd;
+            const uint32_t size = (msb >= lsb) ? (msb - lsb + 1u) : 1u;
+            const uint32_t mask = ((size >= 32u) ? 0xFFFFFFFFu : ((1u << size) - 1u)) << lsb;
+            o << "ctx->r[" << rt << "] = (ctx->r[" << rt << "] & " << hex32(~mask) << ") | ((ctx->r[" << rs << "] << " << lsb << "u) & " << hex32(mask) << ");";
+        }
+        break;
+    case mips::Op::Madd:
+        o << "{ int64_t a = (static_cast<int64_t>(ctx->hi) << 32) | ctx->lo; a += static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rs << "])) * static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rt << "])); ctx->lo = static_cast<uint32_t>(a); ctx->hi = static_cast<uint32_t>(a >> 32); }";
+        break;
+    case mips::Op::Maddu:
+        o << "{ uint64_t a = (static_cast<uint64_t>(ctx->hi) << 32) | ctx->lo; a += static_cast<uint64_t>(ctx->r[" << rs << "]) * static_cast<uint64_t>(ctx->r[" << rt << "]); ctx->lo = static_cast<uint32_t>(a); ctx->hi = static_cast<uint32_t>(a >> 32); }";
+        break;
+    case mips::Op::Msub:
+        o << "{ int64_t a = (static_cast<int64_t>(ctx->hi) << 32) | ctx->lo; a -= static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rs << "])) * static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rt << "])); ctx->lo = static_cast<uint32_t>(a); ctx->hi = static_cast<uint32_t>(a >> 32); }";
+        break;
+    case mips::Op::Msubu:
+        o << "{ uint64_t a = (static_cast<uint64_t>(ctx->hi) << 32) | ctx->lo; a -= static_cast<uint64_t>(ctx->r[" << rs << "]) * static_cast<uint64_t>(ctx->r[" << rt << "]); ctx->lo = static_cast<uint32_t>(a); ctx->hi = static_cast<uint32_t>(a >> 32); }";
+        break;
+    case mips::Op::FpuAddS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] + ctx->f[" << rt << "];";
+        break;
+    case mips::Op::FpuSubS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] - ctx->f[" << rt << "];";
+        break;
+    case mips::Op::FpuMulS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] * ctx->f[" << rt << "];";
+        break;
+    case mips::Op::FpuDivS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] / ctx->f[" << rt << "];";
+        break;
+    case mips::Op::FpuSqrtS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = std::sqrt(ctx->f[" << rd << "]);";
+        break;
+    case mips::Op::FpuAbsS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = std::fabs(ctx->f[" << rd << "]);";
+        break;
+    case mips::Op::FpuMovS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "];";
+        break;
+    case mips::Op::FpuNegS:
+        o << "ctx->f[" << static_cast<int>(d.sa) << "] = -ctx->f[" << rd << "];";
+        break;
     case mips::Op::Mult:
         o << "{ int64_t p = static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rs << "])) * static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rt << "])); ctx->lo = static_cast<uint32_t>(p); ctx->hi = static_cast<uint32_t>(p >> 32); }";
         break;
@@ -121,7 +185,7 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
         o << "{ uint64_t p = static_cast<uint64_t>(ctx->r[" << rs << "]) * static_cast<uint64_t>(ctx->r[" << rt << "]); ctx->lo = static_cast<uint32_t>(p); ctx->hi = static_cast<uint32_t>(p >> 32); }";
         break;
     case mips::Op::Div:
-        o << "if (ctx->r[" << rt << "] != 0) { ctx->lo = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rs << "]) / static_cast<int32_t>(ctx->r[" << rt << "])); ctx->hi = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rs << "]) % static_cast<int32_t>(ctx->r[" << rt << "])); }";
+        o << "if (ctx->r[" << rt << "] != 0) { const int32_t _n = static_cast<int32_t>(ctx->r[" << rs << "]); const int32_t _d = static_cast<int32_t>(ctx->r[" << rt << "]); if (_n == INT32_MIN && _d == -1) { ctx->lo = static_cast<uint32_t>(INT32_MIN); ctx->hi = 0u; } else { ctx->lo = static_cast<uint32_t>(_n / _d); ctx->hi = static_cast<uint32_t>(_n % _d); } }";
         break;
     case mips::Op::Divu:
         o << "if (ctx->r[" << rt << "] != 0) { ctx->lo = ctx->r[" << rs << "] / ctx->r[" << rt << "]; ctx->hi = ctx->r[" << rs << "] % ctx->r[" << rt << "]; }";
@@ -251,7 +315,10 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         << "#include \"runtime/guest_memory.hpp\"\n"
         << "#include \"runtime/interpreter.hpp\"\n"
         << "#include \"libs/nid/nid_registry.hpp\"\n\n"
-        << "#include <algorithm>\n\n";
+        << "#include <algorithm>\n"
+        << "#include <bit>\n"
+        << "#include <climits>\n"
+        << "#include <cmath>\n\n";
 
     cpp << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table) {\n";
     for (const auto& [addr, fn] : cfg.functions) {

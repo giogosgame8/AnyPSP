@@ -161,6 +161,15 @@ const Segment* LoadedElf::find_segment(uint32_t vaddr) const {
     return nullptr;
 }
 
+Segment* LoadedElf::find_segment_mut(uint32_t vaddr) {
+    for (auto& seg : segments) {
+        if (vaddr >= seg.vaddr && vaddr < seg.vaddr + seg.memsz) {
+            return &seg;
+        }
+    }
+    return nullptr;
+}
+
 bool LoadedElf::read_u32(uint32_t vaddr, uint32_t& out) const {
     uint8_t b[4]{};
     if (!read_bytes_from_segments(*this, vaddr, b, 4)) {
@@ -168,6 +177,70 @@ bool LoadedElf::read_u32(uint32_t vaddr, uint32_t& out) const {
     }
     out = read_le32(b);
     return true;
+}
+
+bool LoadedElf::write_u32(uint32_t vaddr, uint32_t value) {
+    Segment* seg = find_segment_mut(vaddr);
+    if (!seg) {
+        return false;
+    }
+    const uint32_t rel = vaddr - seg->vaddr;
+    if (rel + 4 > seg->data.size()) {
+        return false;
+    }
+    seg->data[rel + 0] = static_cast<uint8_t>(value & 0xFFu);
+    seg->data[rel + 1] = static_cast<uint8_t>((value >> 8) & 0xFFu);
+    seg->data[rel + 2] = static_cast<uint8_t>((value >> 16) & 0xFFu);
+    seg->data[rel + 3] = static_cast<uint8_t>((value >> 24) & 0xFFu);
+    return true;
+}
+
+size_t LoadedElf::apply_relocations(uint32_t reloc_base) {
+    size_t applied = 0;
+    std::vector<uint32_t> pending_hi16;
+
+    for (const auto& rel : relocations) {
+        uint32_t word = 0;
+        if (!read_u32(rel.offset, word)) {
+            continue;
+        }
+        switch (rel.type) {
+        case R_MIPS_NONE:
+            break;
+        case R_MIPS_32:
+            if (write_u32(rel.offset, word + reloc_base)) ++applied;
+            break;
+        case R_MIPS_26: {
+            const uint32_t target = (word & 0x03FFFFFFu) + (reloc_base >> 2);
+            const uint32_t patched = (word & 0xFC000000u) | (target & 0x03FFFFFFu);
+            if (write_u32(rel.offset, patched)) ++applied;
+            break;
+        }
+        case R_MIPS_HI16:
+            pending_hi16.push_back(rel.offset);
+            break;
+        case R_MIPS_LO16: {
+            const int32_t lo_s = static_cast<int16_t>(word & 0xFFFFu);
+            for (const uint32_t hi_off : pending_hi16) {
+                uint32_t hi_word = 0;
+                if (read_u32(hi_off, hi_word)) {
+                    const uint32_t full = ((hi_word & 0xFFFFu) << 16) + static_cast<uint32_t>(lo_s) + reloc_base;
+                    const uint32_t new_hi = (full + 0x8000u) >> 16;
+                    if (write_u32(hi_off, (hi_word & 0xFFFF0000u) | (new_hi & 0xFFFFu))) {
+                        ++applied;
+                    }
+                }
+            }
+            pending_hi16.clear();
+            const uint32_t new_lo = (word & 0xFFFFu) + reloc_base;
+            if (write_u32(rel.offset, (word & 0xFFFF0000u) | (new_lo & 0xFFFFu))) ++applied;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    return applied;
 }
 
 bool LoadedElf::read_cstr(uint32_t vaddr, std::string& out, size_t max_len) const {
