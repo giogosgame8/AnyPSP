@@ -1144,18 +1144,36 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.vf[17], 0.0f);
 
     // sceFont & sceMp3
+    const auto* f_new_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontNewLib"));
+    const auto* f_open_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontOpen"));
     const auto* f_info = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetFontInfo"));
     const auto* f_glyph = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetGlyphImage"));
-    EXPECT_TRUE(f_info != nullptr && f_glyph != nullptr);
+    const auto* f_close_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontClose"));
+    const auto* f_done_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontDoneLib"));
+    EXPECT_TRUE(f_new_leg && f_open_leg && f_info && f_glyph && f_close_leg && f_done_leg);
+    ctx.r[4] = 0u;
+    ctx.r[5] = 0u;
+    f_new_leg->handler(&ctx);
+    const uint32_t leg_flib = ctx.r[2];
+    ctx.r[4] = leg_flib;
+    ctx.r[7] = 0u;
+    f_open_leg->handler(&ctx);
+    const uint32_t leg_fhand = ctx.r[2];
+    ctx.r[4] = leg_fhand;
     ctx.r[5] = 0x08907700u;
     f_info->handler(&ctx);
     EXPECT_EQ(mem.read_u32(0x08907700u), 8u);
     EXPECT_EQ(mem.read_u32(0x08907704u), 8u);
     mem.write_u32(0x08907720u + 16u, 0x08907800u);
+    ctx.r[4] = leg_fhand;
     ctx.r[5] = static_cast<uint32_t>('A');
     ctx.r[6] = 0x08907720u;
     f_glyph->handler(&ctx);
     EXPECT_EQ(mem.read_u8(0x08907800u), 0xFFu);
+    ctx.r[4] = leg_fhand;
+    f_close_leg->handler(&ctx);
+    ctx.r[4] = leg_flib;
+    f_done_leg->handler(&ctx);
 
     // VFPU vmmul.q (M200 = M000 * M100, identity * M100 == M100)
     ctx.vf.fill(0.0f);
@@ -1899,6 +1917,117 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = mh;
         mp3_frames->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0x80671001u);
+    }
+
+    // Stateful sceFont library/handle lifecycle & per-lib resolution
+    {
+        auto* f_new = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontNewLib"));
+        auto* f_open = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontOpen"));
+        auto* f_res = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontSetResolution"));
+        auto* f_pt2px = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontPointToPixelH"));
+        auto* f_info_st = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetFontInfo"));
+        auto* f_close = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontClose"));
+        auto* f_done = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontDoneLib"));
+        EXPECT_TRUE(f_new && f_open && f_res && f_pt2px && f_info_st && f_close && f_done);
+
+        ctx.r[4] = 0; ctx.r[5] = 0;
+        f_new->handler(&ctx);
+        const uint32_t flib = ctx.r[2];
+        EXPECT_TRUE(flib >= 1u);
+
+        ctx.r[4] = flib; ctx.r[7] = 0;
+        f_open->handler(&ctx);
+        const uint32_t fhand = ctx.r[2];
+        EXPECT_TRUE(fhand >= 1u);
+
+        ctx.r[4] = flib; ctx.f[12] = 144.0f; ctx.f[13] = 144.0f;
+        f_res->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = flib; ctx.f[12] = 10.0f;
+        f_pt2px->handler(&ctx);
+        EXPECT_EQ(ctx.f[0], 20.0f); // 10 * 144 / 72
+
+        ctx.r[4] = fhand; ctx.r[5] = 0x0890FA00u;
+        f_info_st->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(0x0890FA00u), 8u);
+
+        ctx.r[4] = fhand;
+        f_close->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        // Closed handle must return invalid-handle error
+        f_info_st->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80460005u);
+
+        ctx.r[4] = flib;
+        f_done->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+    }
+
+    // Stateful sceAtrac3plus handle lifecycle, streaming buffer, loop, and bounds checks
+    {
+        auto* a_set = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracSetDataAndGetID"));
+        auto* a_dec = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracDecodeData"));
+        auto* a_rem = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracGetRemainFrame"));
+        auto* a_pos = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracGetNextDecodePosition"));
+        auto* a_rst = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracResetPlayPosition"));
+        auto* a_loop = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracSetLoopNum"));
+        auto* a_info = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracGetStreamDataInfo"));
+        auto* a_add = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracAddStreamData"));
+        auto* a_rel = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracReleaseAtracID"));
+        EXPECT_TRUE(a_set && a_dec && a_rem && a_pos && a_rst && a_loop && a_info && a_add && a_rel);
+
+        // 768 bytes -> 2 frames (2048 samples)
+        ctx.r[4] = 0x08910000u;
+        ctx.r[5] = 768u;
+        a_set->handler(&ctx);
+        const uint32_t aid = ctx.r[2];
+
+        ctx.r[4] = aid; ctx.r[5] = 0x08912000u;
+        a_rem->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(0x08912000u), 2u);
+
+        // Decode first 1024 samples
+        ctx.r[4] = aid; ctx.r[5] = 0x08912100u; ctx.r[6] = 0x08912004u; ctx.r[7] = 0x08912008u;
+        a_dec->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(0x08912004u), 1024u);
+        EXPECT_EQ(mem.read_u32(0x08912008u), 0u); // not end yet
+
+        ctx.r[4] = aid; ctx.r[5] = 0x0891200Cu;
+        a_pos->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0891200Cu), 1024u);
+
+        // Set loop=1, decode to end -> wraps on next decode
+        ctx.r[4] = aid; ctx.r[5] = 1u;
+        a_loop->handler(&ctx);
+        ctx.r[4] = aid; ctx.r[5] = 0x08912100u; ctx.r[6] = 0x08912004u; ctx.r[7] = 0x08912008u;
+        a_dec->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(0x08912008u), 0u); // loop remaining
+
+        // Reset play position back to 0
+        ctx.r[4] = aid; ctx.r[5] = 0u;
+        a_rst->handler(&ctx);
+        ctx.r[4] = aid; ctx.r[5] = 0x0891200Cu;
+        a_pos->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0891200Cu), 0u);
+
+        // Stream data tracking
+        ctx.r[4] = aid; ctx.r[5] = 256u;
+        a_add->handler(&ctx);
+        ctx.r[4] = aid; ctx.r[5] = 0x08912010u; ctx.r[6] = 0x08912014u; ctx.r[7] = 0x08912018u;
+        a_info->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x08912018u), 1024u);
+
+        // Release & verify bad-id error
+        ctx.r[4] = aid;
+        a_rel->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = aid; ctx.r[5] = 0x08912000u;
+        a_rem->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80630005u);
     }
 
     anypsp::prx::reset_vfs_handles();

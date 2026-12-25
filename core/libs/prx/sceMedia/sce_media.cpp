@@ -2,6 +2,8 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
+#include <unordered_map>
 #include <vector>
 
 namespace anypsp::prx {
@@ -9,6 +11,39 @@ namespace {
 
 bool g_mpeg_initialized = false;
 int32_t g_next_atrac_id = 0;
+
+struct AtracHandle {
+    bool active = false;
+    uint32_t buf_addr = 0;
+    uint32_t buf_size = 0;
+    uint32_t read_size = 0;
+    uint32_t channels = 2;
+    uint32_t sample_rate = 44100;
+    uint32_t bitrate = 128;
+    uint32_t max_sample = 2048;
+    uint32_t total_samples = 2048;
+    uint32_t current_sample = 0;
+    int32_t loop_num = 0;
+    uint32_t second_buf_addr = 0;
+    uint32_t second_buf_size = 0;
+};
+
+std::unordered_map<int32_t, AtracHandle> g_atrac_handles;
+constexpr uint32_t kAtracErrBadId = 0x80630005u;
+constexpr uint32_t kAtracErrAllDataDecoded = 0x80630024u;
+
+inline bool is_valid_guest_ptr(uint32_t addr, uint32_t size = 4u) {
+    return addr >= USER_RAM_BASE && size <= USER_RAM_SIZE &&
+           (addr - USER_RAM_BASE) <= (USER_RAM_SIZE - size);
+}
+
+AtracHandle* get_atrac_handle(int32_t id) {
+    auto it = g_atrac_handles.find(id);
+    if (it == g_atrac_handles.end() || !it->second.active) {
+        return nullptr;
+    }
+    return &it->second;
+}
 
 void sceMpegInit(CpuContext* ctx) { g_mpeg_initialized = true; ctx->r[2] = 0; }
 void sceMpegFinish(CpuContext* ctx) { g_mpeg_initialized = false; ctx->r[2] = 0; }
@@ -57,63 +92,219 @@ void sceMpegBasePESpacketCopy(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegBaseYCrCbCopy(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegBaseYCrCbCopyVme(CpuContext* ctx) { ctx->r[2] = 0; }
 
-void sceAtracSetDataAndGetID(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_atrac_id++); }
-void sceAtracReleaseAtracID(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracSetDataAndGetID(CpuContext* ctx) {
+    const int32_t id = g_next_atrac_id++;
+    AtracHandle h{};
+    h.active = true;
+    h.buf_addr = ctx->r[4];
+    h.buf_size = ctx->r[5];
+    h.read_size = ctx->r[5];
+    h.total_samples = (h.buf_size > 0u) ? std::max<uint32_t>(1024u, (h.buf_size / 384u) * 1024u) : 1024u;
+    g_atrac_handles[id] = h;
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+void sceAtracReleaseAtracID(CpuContext* ctx) {
+    const int32_t id = static_cast<int32_t>(ctx->r[4]);
+    AtracHandle* h = get_atrac_handle(id);
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    h->active = false;
+    g_atrac_handles.erase(id);
+    ctx->r[2] = 0;
+}
 void sceAtracDecodeData(CpuContext* ctx) {
-    // Write 1024 stereo int16 silence samples if output buffer provided
-    constexpr uint32_t kSamples = 1024u;
-    if (ctx->mem && ctx->r[5] != 0) {
+    const int32_t id = static_cast<int32_t>(ctx->r[4]);
+    AtracHandle* h = get_atrac_handle(id);
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (h->current_sample >= h->total_samples) {
+        if (h->loop_num > 0 || h->loop_num == -1) {
+            if (h->loop_num > 0) --h->loop_num;
+            h->current_sample = 0;
+        } else {
+            if (ctx->mem && is_valid_guest_ptr(ctx->r[6])) ctx->mem->write_u32(ctx->r[6], 0u);
+            if (ctx->mem && is_valid_guest_ptr(ctx->r[7])) ctx->mem->write_u32(ctx->r[7], 1u);
+            ctx->r[2] = kAtracErrAllDataDecoded;
+            return;
+        }
+    }
+    const uint32_t rem = h->total_samples - h->current_sample;
+    const uint32_t kSamples = std::min<uint32_t>(1024u, rem);
+    h->current_sample += kSamples;
+    const bool at_end = (h->current_sample >= h->total_samples) && (h->loop_num == 0);
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5], kSamples * 4u)) {
         std::vector<uint8_t> silence(kSamples * 4u, 0);
         ctx->mem->write_block(ctx->r[5], silence.data(), silence.size());
     }
-    if (ctx->mem && ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], kSamples);
-    if (ctx->mem && ctx->r[7] != 0) ctx->mem->write_u32(ctx->r[7], 1u); // end flag
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[6])) ctx->mem->write_u32(ctx->r[6], kSamples);
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[7])) ctx->mem->write_u32(ctx->r[7], at_end ? 1u : 0u);
     ctx->r[2] = 0;
 }
 void sceAtracGetSoundInfo(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 2u); // stereo
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->channels);
     ctx->r[2] = 0;
 }
-void sceAtracSetHalfwayBufferAndGetID(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_atrac_id++); }
+void sceAtracSetHalfwayBufferAndGetID(CpuContext* ctx) {
+    const int32_t id = g_next_atrac_id++;
+    AtracHandle h{};
+    h.active = true;
+    h.buf_addr = ctx->r[4];
+    h.read_size = ctx->r[5];
+    h.buf_size = ctx->r[6];
+    h.total_samples = (h.buf_size > 0u) ? std::max<uint32_t>(1024u, (h.buf_size / 384u) * 1024u) : 1024u;
+    g_atrac_handles[id] = h;
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
 void sceAtracGetMaxSample(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 2048u);
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->max_sample);
     ctx->r[2] = 0;
 }
 void sceAtracGetStreamDataInfo(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    const uint32_t writable = (h->buf_size > h->read_size) ? (h->buf_size - h->read_size) : 0u;
     if (ctx->mem) {
-        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], 0);
-        if (ctx->r[6]) ctx->mem->write_u32(ctx->r[6], 0);
-        if (ctx->r[7]) ctx->mem->write_u32(ctx->r[7], 0);
+        if (is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->buf_addr + h->read_size);
+        if (is_valid_guest_ptr(ctx->r[6])) ctx->mem->write_u32(ctx->r[6], writable);
+        if (is_valid_guest_ptr(ctx->r[7])) ctx->mem->write_u32(ctx->r[7], h->read_size);
     }
     ctx->r[2] = 0;
 }
-void sceAtracAddStreamData(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAtracResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAtracGetBufferInfoForReseting(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracAddStreamData(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    h->read_size += ctx->r[5];
+    if (h->read_size > h->buf_size) h->buf_size = h->read_size;
+    ctx->r[2] = 0;
+}
+void sceAtracResetPlayPosition(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    h->current_sample = std::min<uint32_t>(ctx->r[5], h->total_samples);
+    ctx->r[2] = 0;
+}
+void sceAtracGetBufferInfoForReseting(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    ctx->r[2] = 0;
+}
 void sceAtracGetRemainFrame(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    const uint32_t rem_samples = (h->total_samples > h->current_sample) ? (h->total_samples - h->current_sample) : 0u;
+    const int32_t rem_frames = (rem_samples == 0u) ? 0 : static_cast<int32_t>((rem_samples + 1023u) / 1024u);
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(rem_frames));
     ctx->r[2] = 0;
 }
 void sceAtracGetNextDecodePosition(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->current_sample);
     ctx->r[2] = 0;
 }
 void sceAtracGetChannel(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 2u);
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->channels);
     ctx->r[2] = 0;
 }
 void sceAtracGetSamplingRate(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 44100u);
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->sample_rate);
     ctx->r[2] = 0;
 }
 void sceAtracGetBitrate(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 128u);
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->bitrate);
     ctx->r[2] = 0;
 }
-void sceAtracSetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAtracSetSecondBuffer(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAtracGetSecondBufferInfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAtracGetSoundSample(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracSetLoopNum(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    h->loop_num = static_cast<int32_t>(ctx->r[5]);
+    ctx->r[2] = 0;
+}
+void sceAtracSetSecondBuffer(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    h->second_buf_addr = ctx->r[5];
+    h->second_buf_size = ctx->r[6];
+    ctx->r[2] = 0;
+}
+void sceAtracGetSecondBufferInfo(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem) {
+        if (is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->second_buf_addr);
+        if (is_valid_guest_ptr(ctx->r[6])) ctx->mem->write_u32(ctx->r[6], h->second_buf_size);
+    }
+    ctx->r[2] = 0;
+}
+void sceAtracGetSoundSample(CpuContext* ctx) {
+    AtracHandle* h = get_atrac_handle(static_cast<int32_t>(ctx->r[4]));
+    if (!h) {
+        ctx->r[2] = kAtracErrBadId;
+        return;
+    }
+    if (ctx->mem) {
+        if (is_valid_guest_ptr(ctx->r[5])) ctx->mem->write_u32(ctx->r[5], h->total_samples);
+        if (is_valid_guest_ptr(ctx->r[6])) ctx->mem->write_u32(ctx->r[6], 0u);
+        if (is_valid_guest_ptr(ctx->r[7])) ctx->mem->write_u32(ctx->r[7], 0u);
+    }
+    ctx->r[2] = 0;
+}
 void sceKernelVolatileMemTryLock(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelVolatileMemLock(CpuContext* ctx) {
     if (ctx->mem) {

@@ -4,14 +4,33 @@
 
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 
 namespace anypsp::prx {
 namespace {
 
+constexpr uint32_t kErrFontInvalidLib = 0x80460003u;
+constexpr uint32_t kErrFontInvalidHandle = 0x80460005u;
+
+struct FontLibState {
+    float h_res = 128.0f;
+    float v_res = 128.0f;
+};
+
+struct FontHandleState {
+    uint32_t lib_handle = 0;
+    uint32_t glyph_w = 8;
+    uint32_t glyph_h = 8;
+};
+
 uint32_t g_next_font_lib = 1;
 uint32_t g_next_font_handle = 1;
-float g_h_res = 128.0f;
-float g_v_res = 128.0f;
+std::unordered_map<uint32_t, FontLibState> g_font_libs;
+std::unordered_map<uint32_t, FontHandleState> g_font_handles;
+
+bool is_valid_guest_ptr(uint32_t addr, uint32_t size) {
+    return addr >= USER_RAM_BASE && static_cast<uint64_t>(addr) + size <= static_cast<uint64_t>(USER_RAM_BASE) + USER_RAM_SIZE;
+}
 
 float read_f32_arg(CpuContext* ctx, size_t idx) {
     float f = 0.0f;
@@ -27,74 +46,142 @@ void return_f32(CpuContext* ctx, float v) {
     ctx->r[2] = bits;
 }
 
-void sceFontNewLib(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
-    ctx->r[2] = g_next_font_lib++;
+void write_err(CpuContext* ctx, size_t reg_idx, uint32_t err) {
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[reg_idx], 4u)) {
+        ctx->mem->write_u32(ctx->r[reg_idx], err);
+    }
 }
 
-void sceFontDoneLib(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceFontFlush(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceFontClose(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceFontNewLib(CpuContext* ctx) {
+    const uint32_t id = g_next_font_lib++;
+    g_font_libs[id] = FontLibState{};
+    write_err(ctx, 5, 0u);
+    ctx->r[2] = id;
+}
+
+void sceFontDoneLib(CpuContext* ctx) {
+    const uint32_t lib = ctx->r[4];
+    if (g_font_libs.erase(lib) == 0) {
+        ctx->r[2] = kErrFontInvalidLib;
+        return;
+    }
+    for (auto it = g_font_handles.begin(); it != g_font_handles.end();) {
+        if (it->second.lib_handle == lib) it = g_font_handles.erase(it);
+        else ++it;
+    }
+    ctx->r[2] = 0;
+}
+
+void sceFontFlush(CpuContext* ctx) {
+    ctx->r[2] = g_font_handles.count(ctx->r[4]) ? 0u : kErrFontInvalidHandle;
+}
+
+void sceFontClose(CpuContext* ctx) {
+    ctx->r[2] = (g_font_handles.erase(ctx->r[4]) > 0) ? 0u : kErrFontInvalidHandle;
+}
 
 void sceFontOpen(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[7] != 0) ctx->mem->write_u32(ctx->r[7], 0);
-    ctx->r[2] = g_next_font_handle++;
+    const uint32_t lib = ctx->r[4];
+    if (g_font_libs.count(lib) == 0) {
+        write_err(ctx, 7, kErrFontInvalidLib);
+        ctx->r[2] = 0;
+        return;
+    }
+    const uint32_t id = g_next_font_handle++;
+    g_font_handles[id] = FontHandleState{lib, 8u, 8u};
+    write_err(ctx, 7, 0u);
+    ctx->r[2] = id;
 }
 
 void sceFontOpenUserFile(CpuContext* ctx) { sceFontOpen(ctx); }
 void sceFontOpenUserMemory(CpuContext* ctx) { sceFontOpen(ctx); }
+
 void sceFontGetNumFontList(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    if (g_font_libs.count(ctx->r[4]) == 0) {
+        write_err(ctx, 5, kErrFontInvalidLib);
+        ctx->r[2] = 0;
+        return;
+    }
+    write_err(ctx, 5, 0u);
     ctx->r[2] = 1u;
 }
-void sceFontGetFontList(CpuContext* ctx) { ctx->r[2] = 0; }
+
+void sceFontGetFontList(CpuContext* ctx) {
+    ctx->r[2] = g_font_libs.count(ctx->r[4]) ? 0u : kErrFontInvalidLib;
+}
+
 void sceFontFindOptimumFont(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0);
+    if (g_font_libs.count(ctx->r[4]) == 0) {
+        write_err(ctx, 6, kErrFontInvalidLib);
+        ctx->r[2] = 0;
+        return;
+    }
+    write_err(ctx, 6, 0u);
     ctx->r[2] = 0;
 }
 void sceFontFindFont(CpuContext* ctx) { sceFontFindOptimumFont(ctx); }
 
 void sceFontGetFontInfo(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) {
+    auto it = g_font_handles.find(ctx->r[4]);
+    if (it == g_font_handles.end()) {
+        ctx->r[2] = kErrFontInvalidHandle;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[5], 16u)) {
         const uint32_t p = ctx->r[5];
-        ctx->mem->write_u32(p + 0, 8u);   // maxGlyphWidthI
-        ctx->mem->write_u32(p + 4, 8u);   // maxGlyphHeightI
-        ctx->mem->write_u32(p + 8, 7u);   // maxGlyphAscenderI
-        ctx->mem->write_u32(p + 12, 1u);  // maxGlyphDescenderI
+        ctx->mem->write_u32(p + 0, it->second.glyph_w);  // maxGlyphWidthI
+        ctx->mem->write_u32(p + 4, it->second.glyph_h);  // maxGlyphHeightI
+        ctx->mem->write_u32(p + 8, it->second.glyph_h - 1u); // maxGlyphAscenderI
+        ctx->mem->write_u32(p + 12, 1u);                 // maxGlyphDescenderI
     }
     ctx->r[2] = 0;
 }
 
 void sceFontGetCharInfo(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[6] != 0) {
+    auto it = g_font_handles.find(ctx->r[4]);
+    if (it == g_font_handles.end()) {
+        ctx->r[2] = kErrFontInvalidHandle;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[6], 16u)) {
         const uint32_t p = ctx->r[6];
-        ctx->mem->write_u32(p + 0, 8u); // bitmapWidth
-        ctx->mem->write_u32(p + 4, 8u); // bitmapHeight
-        ctx->mem->write_u32(p + 8, 0u); // bitmapLeft
-        ctx->mem->write_u32(p + 12, 7u); // bitmapTop
+        ctx->mem->write_u32(p + 0, it->second.glyph_w);
+        ctx->mem->write_u32(p + 4, it->second.glyph_h);
+        ctx->mem->write_u32(p + 8, 0u);
+        ctx->mem->write_u32(p + 12, it->second.glyph_h - 1u);
     }
     ctx->r[2] = 0;
 }
 
 void sceFontGetCharImageRect(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[6] != 0) {
+    auto it = g_font_handles.find(ctx->r[4]);
+    if (it == g_font_handles.end()) {
+        ctx->r[2] = kErrFontInvalidHandle;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[6], 4u)) {
         const uint32_t p = ctx->r[6];
-        ctx->mem->write_u16(p + 0, 8u); // width
-        ctx->mem->write_u16(p + 2, 8u); // height
+        ctx->mem->write_u16(p + 0, static_cast<uint16_t>(it->second.glyph_w));
+        ctx->mem->write_u16(p + 2, static_cast<uint16_t>(it->second.glyph_h));
     }
     ctx->r[2] = 0;
 }
 
-void sceFontGetShadowInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceFontGetShadowInfo(CpuContext* ctx) {
+    ctx->r[2] = g_font_handles.count(ctx->r[4]) ? 0u : kErrFontInvalidHandle;
+}
 
 void sceFontGetGlyphImage(CpuContext* ctx) {
-    // r4=fontHandle, r5=charCode, r6=glyphImagePtr (buf ptr at +16)
-    // Writes a clean-room 8x8 fallback glyph box/bitmap so text renders visibly.
-    if (ctx->mem && ctx->r[6] != 0) {
+    auto it = g_font_handles.find(ctx->r[4]);
+    if (it == g_font_handles.end()) {
+        ctx->r[2] = kErrFontInvalidHandle;
+        return;
+    }
+    if (ctx->mem && is_valid_guest_ptr(ctx->r[6], 20u)) {
         const uint32_t img_desc = ctx->r[6];
         const uint32_t buf_addr = ctx->mem->read_u32(img_desc + 16);
         const uint32_t code = ctx->r[5] & 0x7Fu;
-        if (buf_addr != 0 && code > ' ') {
+        if (is_valid_guest_ptr(buf_addr, 64u) && code > ' ') {
             for (uint32_t y = 0; y < 8; ++y) {
                 for (uint32_t x = 0; x < 8; ++x) {
                     const bool border = (x == 0 || x == 7 || y == 0 || y == 7);
@@ -110,29 +197,44 @@ void sceFontGetGlyphImage(CpuContext* ctx) {
 void sceFontGetCharGlyphImage(CpuContext* ctx) { sceFontGetGlyphImage(ctx); }
 void sceFontGetCharGlyphImage_Clip(CpuContext* ctx) { sceFontGetGlyphImage(ctx); }
 
+FontLibState* get_lib(uint32_t lib) {
+    auto it = g_font_libs.find(lib);
+    return (it != g_font_libs.end()) ? &it->second : nullptr;
+}
+
 void sceFontSetResolution(CpuContext* ctx) {
+    auto* lib = get_lib(ctx->r[4]);
+    if (!lib) { ctx->r[2] = kErrFontInvalidLib; return; }
     const float h = ctx->f[12] > 0.0f ? ctx->f[12] : read_f32_arg(ctx, 5);
     const float v = ctx->f[13] > 0.0f ? ctx->f[13] : read_f32_arg(ctx, 6);
-    if (h > 0.0f) g_h_res = h;
-    if (v > 0.0f) g_v_res = v;
+    if (h > 0.0f) lib->h_res = h;
+    if (v > 0.0f) lib->v_res = v;
     ctx->r[2] = 0;
 }
 
 void sceFontPixelToPointH(CpuContext* ctx) {
+    auto* lib = get_lib(ctx->r[4]);
+    const float res = (lib && lib->h_res > 0.0f) ? lib->h_res : 128.0f;
     const float px = ctx->f[12] != 0.0f ? ctx->f[12] : read_f32_arg(ctx, 5);
-    return_f32(ctx, px * 72.0f / (g_h_res > 0.0f ? g_h_res : 128.0f));
+    return_f32(ctx, px * 72.0f / res);
 }
 void sceFontPixelToPointV(CpuContext* ctx) {
+    auto* lib = get_lib(ctx->r[4]);
+    const float res = (lib && lib->v_res > 0.0f) ? lib->v_res : 128.0f;
     const float px = ctx->f[12] != 0.0f ? ctx->f[12] : read_f32_arg(ctx, 5);
-    return_f32(ctx, px * 72.0f / (g_v_res > 0.0f ? g_v_res : 128.0f));
+    return_f32(ctx, px * 72.0f / res);
 }
 void sceFontPointToPixelH(CpuContext* ctx) {
+    auto* lib = get_lib(ctx->r[4]);
+    const float res = lib ? lib->h_res : 128.0f;
     const float pt = ctx->f[12] != 0.0f ? ctx->f[12] : read_f32_arg(ctx, 5);
-    return_f32(ctx, pt * g_h_res / 72.0f);
+    return_f32(ctx, pt * res / 72.0f);
 }
 void sceFontPointToPixelV(CpuContext* ctx) {
+    auto* lib = get_lib(ctx->r[4]);
+    const float res = lib ? lib->v_res : 128.0f;
     const float pt = ctx->f[12] != 0.0f ? ctx->f[12] : read_f32_arg(ctx, 5);
-    return_f32(ctx, pt * g_v_res / 72.0f);
+    return_f32(ctx, pt * res / 72.0f);
 }
 
 } // namespace
