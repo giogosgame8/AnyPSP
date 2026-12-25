@@ -121,7 +121,9 @@ std::vector<uint32_t> decode_clut_t8(const uint8_t* indices, uint32_t width, uin
 SoftwareGeBackend::SoftwareGeBackend(uint32_t width, uint32_t height)
     : width_(width), height_(height),
       fb_(static_cast<size_t>(width) * height, 0),
-      z_buf_(static_cast<size_t>(width) * height, 1.0f) {}
+      z_buf_(static_cast<size_t>(width) * height, 1.0f),
+      scissor_x1_(width > 0 ? static_cast<int32_t>(width - 1) : 0),
+      scissor_y1_(height > 0 ? static_cast<int32_t>(height - 1) : 0) {}
 
 void SoftwareGeBackend::set_memory_reader(std::function<uint32_t(uint32_t)> read_u32) {
     read_u32_ = std::move(read_u32);
@@ -200,6 +202,14 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
         break;
     case GeCmd::TexMapMode:
         texmapmode_ = cmd.data;
+        break;
+    case GeCmd::Scissor1:
+        scissor_x0_ = static_cast<int32_t>(cmd.data & 0x3FFu);
+        scissor_y0_ = static_cast<int32_t>((cmd.data >> 10) & 0x3FFu);
+        break;
+    case GeCmd::Scissor2:
+        scissor_x1_ = static_cast<int32_t>(cmd.data & 0x3FFu);
+        scissor_y1_ = static_cast<int32_t>((cmd.data >> 10) & 0x3FFu);
         break;
     default:
         break;
@@ -528,6 +538,9 @@ void SoftwareGeBackend::set_pixel(int32_t x, int32_t y, uint32_t rgba) {
         static_cast<uint32_t>(y) >= height_) {
         return;
     }
+    if (x < scissor_x0_ || x > scissor_x1_ || y < scissor_y0_ || y > scissor_y1_) {
+        return;
+    }
     const size_t idx = static_cast<size_t>(y) * width_ + static_cast<size_t>(x);
     if (blend_enabled_) {
         const uint32_t src_a = (rgba >> 24) & 0xFFu;
@@ -547,6 +560,9 @@ void SoftwareGeBackend::set_pixel(int32_t x, int32_t y, uint32_t rgba) {
 void SoftwareGeBackend::set_pixel_depth(int32_t x, int32_t y, float z, uint32_t rgba) {
     if (x < 0 || y < 0 || static_cast<uint32_t>(x) >= width_ ||
         static_cast<uint32_t>(y) >= height_) {
+        return;
+    }
+    if (x < scissor_x0_ || x > scissor_x1_ || y < scissor_y0_ || y > scissor_y1_) {
         return;
     }
     const size_t idx = static_cast<size_t>(y) * width_ + static_cast<size_t>(x);

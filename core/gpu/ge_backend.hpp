@@ -40,6 +40,8 @@ enum class GeCmd : uint8_t {
     TexFilter = 0xC6,
     TexWrap = 0xC7,
     ClearMode = 0xD3,
+    Scissor1 = 0xD4,
+    Scissor2 = 0xD5,
     DepthFunc = 0xDE,
     BlendMode = 0xDF,
 };

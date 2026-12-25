@@ -370,6 +370,18 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE((blended & 0xFFu) > 100u && (blended & 0xFFu) < 150u); // R blended
     EXPECT_TRUE(((blended >> 8) & 0xFFu) > 100u && ((blended >> 8) & 0xFFu) < 150u); // G blended
 
+    // GE Scissor clipping test (SCISSOR1=0xD4, SCISSOR2=0xD5)
+    anypsp::gpu::SoftwareGeBackend sc(16, 16);
+    sc.clear(0x00000000u);
+    sc.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::Scissor1), (2u << 10) | 2u, 0});
+    sc.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::Scissor2), (5u << 10) | 5u, 0});
+    sc.set_pixel(1, 1, 0xFFFFFFFFu); // outside scissor
+    sc.set_pixel(6, 6, 0xFFFFFFFFu); // outside scissor
+    sc.set_pixel(3, 3, 0xFF00FF00u); // inside scissor
+    EXPECT_EQ(sc.get_pixel(1, 1), 0x00000000u);
+    EXPECT_EQ(sc.get_pixel(6, 6), 0x00000000u);
+    EXPECT_EQ(sc.get_pixel(3, 3), 0xFF00FF00u);
+
     // GE texture mapping + UV sampling tests
     {
         // 2x2 RGBA8888 texture: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=white

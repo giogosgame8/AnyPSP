@@ -61,6 +61,9 @@ public:
     void set_pixel_depth(int32_t x, int32_t y, float z, uint32_t rgba);
     void set_blend_enabled(bool enabled) { blend_enabled_ = enabled; }
     void set_z_test_enabled(bool enabled) { z_test_enabled_ = enabled; }
+    void set_scissor(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+        scissor_x0_ = x0; scissor_y0_ = y0; scissor_x1_ = x1; scissor_y1_ = y1;
+    }
     bool blend_enabled() const { return blend_enabled_; }
     bool z_test_enabled() const { return z_test_enabled_; }
     bool texture_enabled() const { return texture_enabled_; }
@@ -111,6 +114,10 @@ private:
     std::vector<float> z_buf_;
     bool blend_enabled_ = false;
     bool z_test_enabled_ = false;
+    int32_t scissor_x0_ = 0;
+    int32_t scissor_y0_ = 0;
+    int32_t scissor_x1_ = 479;
+    int32_t scissor_y1_ = 271;
 
     // GE texture state (mip level 0).
     bool texture_enabled_ = false;
