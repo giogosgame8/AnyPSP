@@ -1597,6 +1597,39 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[2], 0u);
     }
 
+    // Wave B: InitForKernel, ThreadManForKernel KTLS, sceSysreg_driver
+    {
+        auto* init_api = nids.lookup("InitForKernel", 0x7A2333ADu);
+        EXPECT_TRUE(init_api != nullptr);
+        init_api->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x141u);
+
+        auto* ktls_alloc = nids.lookup("ThreadManForKernel", 0x04E72261u);
+        auto* ktls_get = nids.lookup("ThreadManForKernel", 0xA249EAAEu);
+        auto* ktls_free = nids.lookup("ThreadManForKernel", 0xD198B811u);
+        EXPECT_TRUE(ktls_alloc && ktls_get && ktls_free);
+        ktls_alloc->handler(&ctx);
+        const uint32_t kid = ctx.r[2];
+        EXPECT_TRUE(kid >= 1u);
+        ctx.r[4] = kid;
+        ktls_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ktls_free->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+
+        auto* cpu_freq = nids.lookup("sceSysreg_driver", 0x0EA487FAu);
+        auto* set_bus = nids.lookup("sceSysreg_driver", 0x136E8F5Au);
+        auto* pll_base = nids.lookup("sceSysreg_driver", 0x53A6838Bu);
+        EXPECT_TRUE(cpu_freq && set_bus && pll_base);
+        cpu_freq->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 222u);
+        ctx.r[4] = 166u;
+        set_bus->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        pll_base->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 333u);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

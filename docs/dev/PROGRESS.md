@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26403 | 2674 | 23729 | **10.13%** |
+| **PRX NIDs** | 26403 | 2871 | 23532 | **10.87%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -18,8 +18,8 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 |---------|----------|-------------|---------|----------|
 | `ArkCtrl` | 4 | 4 | 0 | 100.0% |
 | `DmacManForKernel` | 22 | 22 | 0 | 100.0% |
-| `ExceptionManagerForKernel` | 21 | 1 | 20 | 4.8% |
-| `InitForKernel` | 44 | 3 | 41 | 6.8% |
+| `ExceptionManagerForKernel` | 21 | 8 | 13 | 38.1% |
+| `InitForKernel` | 44 | 15 | 29 | 34.1% |
 | `InterruptManager` | 9 | 9 | 0 | 100.0% |
 | `InterruptManagerForKernel` | 112 | 31 | 81 | 27.7% |
 | `IoFileMgrForKernel` | 57 | 57 | 0 | 100.0% |
@@ -43,7 +43,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `SysclibForUser` | 6 | 6 | 0 | 100.0% |
 | `SystemCtrlForKernel` | 34 | 34 | 0 | 100.0% |
 | `SystemCtrlForUser` | 18 | 18 | 0 | 100.0% |
-| `ThreadManForKernel` | 150 | 136 | 14 | 90.7% |
+| `ThreadManForKernel` | 150 | 149 | 1 | 99.3% |
 | `ThreadManForUser` | 154 | 154 | 0 | 100.0% |
 | `Uart4ForKernel` | 10 | 10 | 0 | 100.0% |
 | `UtilsForKernel` | 76 | 68 | 8 | 89.5% |
@@ -302,7 +302,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSuspendForUser` | 6 | 6 | 0 | 100.0% |
 | `sceSysEventForKernel` | 6 | 2 | 4 | 33.3% |
 | `sceSyscon_driver` | 190 | 0 | 190 | 0.0% |
-| `sceSysreg_driver` | 278 | 8 | 270 | 2.9% |
+| `sceSysreg_driver` | 278 | 173 | 105 | 62.2% |
 | `sceTmdlcd_driver` | 72 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 14 | 0.0% |
 | `sceUmd` | 67 | 0 | 67 | 0.0% |
