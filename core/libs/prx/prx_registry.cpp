@@ -29,6 +29,8 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_catalog(reg);
     register_sce_crypto(reg);
     register_sce_parse(reg);
+    register_sce_user_extended(reg);
+    register_sce_kernel_drivers(reg);
 }
 
 } // namespace anypsp::prx
