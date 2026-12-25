@@ -535,7 +535,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
              << "    anypsp_register_recompiled_functions(dispatch);\n\n";
 
-    main_cpp << "    try {\n";
+    main_cpp << "    anypsp::CpuContext ctx;\n"
+             << "    try {\n";
 
     // Embed PT_LOAD segments as static byte arrays using a fast hex lookup table.
     static constexpr char kHex[] = "0123456789ABCDEF";
@@ -560,16 +561,31 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         }
     }
 
-    main_cpp << "        anypsp::CpuContext ctx;\n"
+    main_cpp << "        static const char kDefaultArgPath[] = \"ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP\";\n"
+             << "        constexpr uint32_t kDefaultArgAddr = 0x09FFFF40u;\n"
+             << "        mem.write_block(kDefaultArgAddr, kDefaultArgPath, sizeof(kDefaultArgPath));\n"
              << "        ctx.mem = &mem;\n"
              << "        ctx.nids = &nids;\n"
              << "        ctx.dispatch_table = &dispatch;\n"
-             << "        ctx.r[29] = 0x09FFFFC0u; // SP\n"
+             << "        ctx.r[4] = static_cast<uint32_t>(sizeof(kDefaultArgPath)); // args\n"
+             << "        ctx.r[5] = kDefaultArgAddr; // argp (EBOOT path)\n"
+             << "        ctx.r[29] = 0x09FFFF00u; // SP\n"
              << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
              << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
              << "        anypsp::dispatch(&ctx, " << hex32(elf.entry_point) << ");\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
+             << "        std::cerr << std::hex << \"  pc=0x\" << ctx.pc << \" ra=0x\" << ctx.r[31]"
+             << " << \" sp=0x\" << ctx.r[29] << \" gp=0x\" << ctx.r[28] << \"\\n\";\n"
+             << "        std::cerr << std::hex << \"  a0=0x\" << ctx.r[4] << \" a1=0x\" << ctx.r[5]"
+             << " << \" a2=0x\" << ctx.r[6] << \" a3=0x\" << ctx.r[7] << \"\\n\";\n"
+             << "        if (!ctx.call_stack.empty()) {\n"
+             << "            std::cerr << \"  call_stack:\";\n"
+             << "            for (auto it = ctx.call_stack.rbegin(); it != ctx.call_stack.rend(); ++it) {\n"
+             << "                std::cerr << \" 0x\" << std::hex << *it;\n"
+             << "            }\n"
+             << "            std::cerr << \"\\n\";\n"
+             << "        }\n"
              << "        return 1;\n"
              << "    }\n"
              << "    return 0;\n"
