@@ -495,6 +495,7 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::VfpuMidt:
     case mips::Op::VfpuMzero:
     case mips::Op::VfpuMone:
+    case mips::Op::VfpuVrot:
     case mips::Op::VfpuMmul:
     case mips::Op::VfpuMfv:
     case mips::Op::VfpuMtv:
@@ -561,6 +562,22 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
             for (uint8_t r = 0; r < n; ++r) {
                 for (uint8_t c = 0; c < n; ++c) {
                     ctx->vf[dm + c * 4u + r] = tmp[c * 4u + r];
+                }
+            }
+        } else if (d.op == mips::Op::VfpuVrot) {
+            constexpr float kHalfPi = 1.57079632679f;
+            const uint32_t imm5 = (raw >> 16) & 0x1Fu;
+            const uint32_t sin_pos = (imm5 >> 2) & 0x3u;
+            const uint32_t cos_pos = imm5 & 0x3u;
+            const bool neg_sin = (imm5 & 0x10u) != 0;
+            const float angle = ctx->vf[vf_idx(d.vfpu_vs, 0)] * kHalfPi;
+            const float c = std::cos(angle);
+            const float s = neg_sin ? -std::sin(angle) : std::sin(angle);
+            for (uint8_t i = 0; i < n; ++i) {
+                if (sin_pos == cos_pos) {
+                    ctx->vf[vf_idx(d.vfpu_vd, i)] = (i == cos_pos) ? c : s;
+                } else {
+                    ctx->vf[vf_idx(d.vfpu_vd, i)] = (i == cos_pos) ? c : (i == sin_pos ? s : 0.0f);
                 }
             }
         } else if (d.op == mips::Op::VfpuMidt || d.op == mips::Op::VfpuMmov ||
