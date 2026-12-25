@@ -9,25 +9,25 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 586 | 586 | 0 | **100.00%** |
+| **PRX NIDs** | 601 | 601 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 126 | 126 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
 
 | Library | Declared | Implemented | Stubbed | Coverage |
 |---------|----------|-------------|---------|----------|
-| `InterruptManager` | 2 | 2 | 0 | 100.0% |
+| `InterruptManager` | 4 | 4 | 0 | 100.0% |
 | `IoFileMgrForUser` | 27 | 27 | 0 | 100.0% |
-| `KUBridge` | 1 | 1 | 0 | 100.0% |
-| `Kernel_Library` | 4 | 4 | 0 | 100.0% |
-| `LoadExecForUser` | 2 | 2 | 0 | 100.0% |
+| `KUBridge` | 2 | 2 | 0 | 100.0% |
+| `Kernel_Library` | 5 | 5 | 0 | 100.0% |
+| `LoadExecForUser` | 3 | 3 | 0 | 100.0% |
 | `ModuleMgrForUser` | 5 | 5 | 0 | 100.0% |
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
 | `SysMemUserForUser` | 6 | 6 | 0 | 100.0% |
-| `ThreadManForUser` | 73 | 73 | 0 | 100.0% |
-| `UtilsForUser` | 9 | 9 | 0 | 100.0% |
+| `ThreadManForUser` | 75 | 75 | 0 | 100.0% |
+| `UtilsForUser` | 11 | 11 | 0 | 100.0% |
 | `sceAac` | 13 | 13 | 0 | 100.0% |
-| `sceAtrac3plus` | 16 | 16 | 0 | 100.0% |
+| `sceAtrac3plus` | 19 | 19 | 0 | 100.0% |
 | `sceAudio` | 19 | 19 | 0 | 100.0% |
 | `sceAudiocodec` | 5 | 5 | 0 | 100.0% |
 | `sceCcc` | 11 | 11 | 0 | 100.0% |
@@ -51,7 +51,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNetAdhoc` | 16 | 16 | 0 | 100.0% |
 | `sceNetAdhocMatching` | 10 | 10 | 0 | 100.0% |
 | `sceNetAdhocctl` | 13 | 13 | 0 | 100.0% |
-| `sceNetApctl` | 5 | 5 | 0 | 100.0% |
+| `sceNetApctl` | 6 | 6 | 0 | 100.0% |
 | `sceNetInet` | 24 | 24 | 0 | 100.0% |
 | `sceNetResolver` | 7 | 7 | 0 | 100.0% |
 | `sceOpenPSID` | 1 | 1 | 0 | 100.0% |
@@ -59,10 +59,10 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePower` | 24 | 24 | 0 | 100.0% |
 | `scePsmf` | 5 | 5 | 0 | 100.0% |
 | `sceReg` | 11 | 11 | 0 | 100.0% |
-| `sceRtc` | 17 | 17 | 0 | 100.0% |
+| `sceRtc` | 18 | 18 | 0 | 100.0% |
 | `sceSasCore` | 3 | 3 | 0 | 100.0% |
 | `sceSsl` | 2 | 2 | 0 | 100.0% |
-| `sceSuspendForUser` | 3 | 3 | 0 | 100.0% |
+| `sceSuspendForUser` | 4 | 4 | 0 | 100.0% |
 | `sceUmdUser` | 8 | 8 | 0 | 100.0% |
 | `sceUsb` | 5 | 5 | 0 | 100.0% |
 | `sceUsbCam` | 20 | 20 | 0 | 100.0% |

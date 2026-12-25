@@ -274,6 +274,16 @@ void sceRtcFormatRFC3339(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+void sceRtcGetTime_t(CpuContext* ctx) {
+    const RtcDateTime dt = read_dt(ctx->mem, ctx->r[4]);
+    const int64_t days = ymd_to_days(dt.year, dt.month, dt.day) - kUnixEpochDays;
+    const int64_t secs = days * 86400LL + dt.hour * 3600LL + dt.minute * 60LL + dt.second;
+    if (ctx->mem && ctx->r[5] != 0) {
+        ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(secs & 0xFFFFFFFFLL));
+    }
+    ctx->r[2] = 0;
+}
+
 } // namespace
 
 void register_sce_rtc(nid::NidRegistry& reg) {
@@ -294,6 +304,7 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc", "sceRtcCheckValid", &sceRtcCheckValid, true);
     reg.register_by_name("sceRtc", "sceRtcFormatRFC2822", &sceRtcFormatRFC2822, true);
     reg.register_by_name("sceRtc", "sceRtcFormatRFC3339", &sceRtcFormatRFC3339, true);
+    reg.register_by_name("sceRtc", "sceRtcGetTime_t", &sceRtcGetTime_t, true);
 }
 
 } // namespace anypsp::prx

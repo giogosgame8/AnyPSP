@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <random>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -404,12 +405,25 @@ void sceKernelReleaseWaitThread(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelChangeCurrentThreadAttr(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelReferThreadRunStatus(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelLibcClock(CpuContext* ctx) { sceKernelGetSystemTimeLow(ctx); }
+void sceKernelLoadExec(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
+void sceKernelGetThreadStackFreeSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
+void sceKernelWaitSemaCB(CpuContext* ctx) { sceKernelWaitSema(ctx); }
+
+std::mt19937 g_mt19937;
+void sceKernelUtilsMt19937Init(CpuContext* ctx) {
+    g_mt19937.seed(ctx->r[5]);
+    ctx->r[2] = 0;
+}
+void sceKernelUtilsMt19937UInt(CpuContext* ctx) {
+    ctx->r[2] = static_cast<uint32_t>(g_mt19937());
+}
 
 } // namespace
 
 void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("LoadExecForUser", "sceKernelExitGame", &sceKernelExitGame, true);
     reg.register_by_name("LoadExecForUser", "sceKernelRegisterExitCallback", &sceKernelRegisterExitCallback, true);
+    reg.register_by_name("LoadExecForUser", "sceKernelLoadExec", &sceKernelLoadExec, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateThread", &sceKernelCreateThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelStartThread", &sceKernelStartThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelWaitThreadEnd", &sceKernelWaitThreadEnd, true);
@@ -483,6 +497,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelReleaseWaitThread", &sceKernelReleaseWaitThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelChangeCurrentThreadAttr", &sceKernelChangeCurrentThreadAttr, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferThreadRunStatus", &sceKernelReferThreadRunStatus, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetThreadStackFreeSize", &sceKernelGetThreadStackFreeSize, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelWaitSemaCB", &sceKernelWaitSemaCB, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
@@ -492,6 +508,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcTime", &sceKernelLibcTime, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcClock", &sceKernelLibcClock, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937Init", &sceKernelUtilsMt19937Init, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937UInt", &sceKernelUtilsMt19937UInt, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackAll", &sceKernelDcacheWritebackAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackInvalidateAll", &sceKernelDcacheWritebackInvalidateAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);

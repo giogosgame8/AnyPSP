@@ -102,6 +102,10 @@ void sceAtracGetBitrate(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceAtracSetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracSetSecondBuffer(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracGetSecondBufferInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracGetSoundSample(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelVolatileMemTryLock(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceAudiocodecInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecDecode(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -194,6 +198,9 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceAtrac3plus", "sceAtracGetSamplingRate", &sceAtracGetSamplingRate, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracGetBitrate", &sceAtracGetBitrate, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracSetLoopNum", &sceAtracSetLoopNum, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracSetSecondBuffer", &sceAtracSetSecondBuffer, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetSecondBufferInfo", &sceAtracGetSecondBufferInfo, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetSoundSample", &sceAtracGetSoundSample, true);
 
     // Audio codecs
     reg.register_by_name("sceAudiocodec", "sceAudiocodecInit", &sceAudiocodecInit, true);
@@ -210,6 +217,7 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerLock", &sceSuspendPowerLock, true);
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerUnlock", &sceSuspendPowerUnlock, true);
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerTick", &sceSuspendPowerTick, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemTryLock", &sceKernelVolatileMemTryLock, true);
     reg.register_by_name("sceImpose", "sceImposeGetHomePopup", &sceImposeGetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeSetHomePopup", &sceImposeSetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeGetLanguageMode", &sceImposeGetLanguageMode, true);

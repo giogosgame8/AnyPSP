@@ -45,6 +45,7 @@ void sceNetResolverStop(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlDisconnect(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetApctlConnect(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; } // offline
 void sceNetApctlGetState(CpuContext* ctx) { ctx->r[2] = 0; } // Disconnected
 void sceNetApctlGetInfo(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; } // not connected
 
@@ -105,6 +106,7 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetApctl", "sceNetApctlInit", &sceNetApctlInit, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlTerm", &sceNetApctlTerm, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlDisconnect", &sceNetApctlDisconnect, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlConnect", &sceNetApctlConnect, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlGetState", &sceNetApctlGetState, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlGetInfo", &sceNetApctlGetInfo, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpCreate", &sceNetAdhocPdpCreate, true);
