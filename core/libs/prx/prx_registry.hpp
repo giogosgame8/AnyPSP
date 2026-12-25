@@ -24,6 +24,7 @@ void register_stdio_for_user(nid::NidRegistry& reg);
 void register_kernel_library(nid::NidRegistry& reg);
 void register_sce_peripheral(nid::NidRegistry& reg);
 void register_sce_http(nid::NidRegistry& reg);
+void register_sce_extra(nid::NidRegistry& reg);
 void register_sce_media(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.

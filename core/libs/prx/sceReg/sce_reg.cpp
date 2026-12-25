@@ -48,6 +48,16 @@ void sceRegGetKeyValue(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+void sceRegFlushCategory(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegCreateKey(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegSetKeyValue(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegGetKeyInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegGetKeysNum(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    ctx->r[2] = 0;
+}
+void sceRegGetKeys(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_reg(nid::NidRegistry& reg) {
@@ -55,6 +65,12 @@ void register_sce_reg(nid::NidRegistry& reg) {
     reg.register_by_name("sceReg", "sceRegCloseRegistry", &sceRegCloseRegistry, true);
     reg.register_by_name("sceReg", "sceRegOpenCategory", &sceRegOpenCategory, true);
     reg.register_by_name("sceReg", "sceRegCloseCategory", &sceRegCloseCategory, true);
+    reg.register_by_name("sceReg", "sceRegFlushCategory", &sceRegFlushCategory, true);
+    reg.register_by_name("sceReg", "sceRegCreateKey", &sceRegCreateKey, true);
+    reg.register_by_name("sceReg", "sceRegSetKeyValue", &sceRegSetKeyValue, true);
+    reg.register_by_name("sceReg", "sceRegGetKeyInfo", &sceRegGetKeyInfo, true);
+    reg.register_by_name("sceReg", "sceRegGetKeysNum", &sceRegGetKeysNum, true);
+    reg.register_by_name("sceReg", "sceRegGetKeys", &sceRegGetKeys, true);
     reg.register_by_name("sceReg", "sceRegGetKeyValue", &sceRegGetKeyValue, true);
 }
 
