@@ -120,6 +120,98 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.vf[0], 1.0f);
     EXPECT_EQ(ctx.vf[16], 2.0f);
 
+    // MIPS atomic ll (0x30) / sc (0x38) interpreter semantics
+    {
+        ctx.ll_bit = false;
+        ctx.r[9] = 0x08904000u; // $t1 base
+        mem.write_u32(0x08904010u, 0x12345678u);
+        ctx.r[8] = 0xFFFFFFFFu; // $t0
+        anypsp::interpret_one(&ctx, 0xC1280010u, 0x08903100u); // ll $t0, 16($t1)
+        EXPECT_EQ(ctx.r[8], 0x12345678u);
+        EXPECT_TRUE(ctx.ll_bit);
+
+        // sc after ll succeeds: stores rt, sets rt = 1, clears the link bit
+        ctx.r[8] = 0xAABBCCDDu;
+        anypsp::interpret_one(&ctx, 0xE1280010u, 0x08903104u); // sc $t0, 16($t1)
+        EXPECT_EQ(ctx.r[8], 1u);
+        EXPECT_EQ(mem.read_u32(0x08904010u), 0xAABBCCDDu);
+        EXPECT_TRUE(!ctx.ll_bit);
+
+        // sc without a preceding ll fails: rt = 0, memory untouched
+        ctx.r[8] = 0x55AA55AAu;
+        anypsp::interpret_one(&ctx, 0xE1280010u, 0x08903108u); // sc $t0, 16($t1)
+        EXPECT_EQ(ctx.r[8], 0u);
+        EXPECT_EQ(mem.read_u32(0x08904010u), 0xAABBCCDDu);
+        EXPECT_TRUE(!ctx.ll_bit);
+
+        // Negative offset: $t1 = 0x08904014, ll/sc $t0, -4($t1) target 0x08904010
+        ctx.r[9] = 0x08904014u;
+        mem.write_u32(0x08904010u, 0x0BADF00Du);
+        anypsp::interpret_one(&ctx, 0xC128FFFCu, 0x0890310Cu); // ll $t0, -4($t1)
+        EXPECT_EQ(ctx.r[8], 0x0BADF00Du);
+        EXPECT_TRUE(ctx.ll_bit);
+        ctx.r[8] = 0x01020304u;
+        anypsp::interpret_one(&ctx, 0xE128FFFCu, 0x08903110u); // sc $t0, -4($t1)
+        EXPECT_EQ(ctx.r[8], 1u);
+        EXPECT_EQ(mem.read_u32(0x08904010u), 0x01020304u);
+        EXPECT_TRUE(!ctx.ll_bit);
+    }
+
+    // VFPU lv.s (0x32) and svl.q / svr.q (0x3D) interpreter semantics
+    {
+        ctx.r[9] = 0x08904100u; // $t1 base
+        ctx.vf.fill(0.0f);
+        mem.write_u32(0x08904110u, 0x40600000u); // 3.5f
+        // lv.s S411 (vt=0x25), 16($t1): mtx=1, col=1, row=1 -> vf[1*16 + 1*4 + 1] = vf[21]
+        anypsp::interpret_one(&ctx, 0xC9250011u, 0x08903120u);
+        EXPECT_EQ(ctx.vf[21], 3.5f);
+        EXPECT_EQ(ctx.vf[20], 0.0f);
+        EXPECT_EQ(ctx.vf[0], 0.0f);
+
+        // lv.s S000, -8($t1): vt=0 -> vf[0]
+        mem.write_u32(0x089040F8u, 0xC0200000u); // -2.5f
+        anypsp::interpret_one(&ctx, 0xC920FFF8u, 0x08903124u);
+        EXPECT_EQ(ctx.vf[0], -2.5f);
+        EXPECT_EQ(ctx.vf[21], 3.5f);
+
+        // svr.q at unaligned word offset 1 inside the 16-byte quad.
+        // vt=0x40 -> lanes vf[8], vf[12], vf[0], vf[4]; raw bit 1 set selects svr.q.
+        // $t1 = 0x08904200, offset 4 -> address 0x08904204; writes words 1..3 only.
+        ctx.vf.fill(0.0f);
+        ctx.vf[8] = 1.0f;  // lane 0
+        ctx.vf[12] = 2.0f; // lane 1
+        ctx.vf[0] = 3.0f;  // lane 2
+        ctx.vf[4] = 4.0f;  // lane 3
+        mem.write_u32(0x08904200u, 0xDEADBEEFu);
+        mem.write_u32(0x08904204u, 0xDEADBEEFu);
+        mem.write_u32(0x08904208u, 0xDEADBEEFu);
+        mem.write_u32(0x0890420Cu, 0xDEADBEEFu);
+        ctx.r[9] = 0x08904200u;
+        anypsp::interpret_one(&ctx, 0xF5200006u, 0x08903130u); // svr.q S420, 4($t1)
+        EXPECT_EQ(mem.read_u32(0x08904200u), 0xDEADBEEFu);     // word 0 untouched
+        EXPECT_EQ(mem.read_u32(0x08904204u), 0x3F800000u);     // lane 0 = 1.0f
+        EXPECT_EQ(mem.read_u32(0x08904208u), 0x40000000u);     // lane 1 = 2.0f
+        EXPECT_EQ(mem.read_u32(0x0890420Cu), 0x40400000u);     // lane 2 = 3.0f
+
+        // svl.q at word offset 1: vt=0 -> lanes vf[0], vf[4], vf[8], vf[12];
+        // raw bit 1 clear selects svl.q and writes words 0..1 only.
+        ctx.vf.fill(0.0f);
+        ctx.vf[0] = 10.0f;  // lane 0
+        ctx.vf[4] = 20.0f;  // lane 1
+        ctx.vf[8] = 30.0f;  // lane 2
+        ctx.vf[12] = 40.0f; // lane 3
+        mem.write_u32(0x08904300u, 0xDEADBEEFu);
+        mem.write_u32(0x08904304u, 0xDEADBEEFu);
+        mem.write_u32(0x08904308u, 0xDEADBEEFu);
+        mem.write_u32(0x0890430Cu, 0xDEADBEEFu);
+        ctx.r[9] = 0x08904300u;
+        anypsp::interpret_one(&ctx, 0xF5200004u, 0x08903134u); // svl.q S000, 4($t1)
+        EXPECT_EQ(mem.read_u32(0x08904300u), 0x41F00000u);     // lane 2 = 30.0f
+        EXPECT_EQ(mem.read_u32(0x08904304u), 0x42200000u);     // lane 3 = 40.0f
+        EXPECT_EQ(mem.read_u32(0x08904308u), 0xDEADBEEFu);     // word 2 untouched
+        EXPECT_EQ(mem.read_u32(0x0890430Cu), 0xDEADBEEFu);     // word 3 untouched
+    }
+
     // PRX registry + sceRtc + sceKernel + sandboxed sceIo VFS
     anypsp::nid::NidRegistry nids;
     anypsp::prx::register_all_prx_modules(nids);
@@ -370,6 +462,123 @@ void run_runtime_and_gpu_tests() {
     const uint64_t got_ticks = static_cast<uint64_t>(mem.read_u32(0x08906520u)) |
                                (static_cast<uint64_t>(mem.read_u32(0x08906524u)) << 32);
     EXPECT_EQ(got_ticks, expected_ticks);
+
+    // sceRtc DOS time / Win32 FILETIME / TickAddMonths roundtrips
+    {
+        const auto* rtc_get_dos = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcGetDosTime"));
+        const auto* rtc_set_dos = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcSetDosTime"));
+        const auto* rtc_get_ft = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcGetWin32FileTime"));
+        const auto* rtc_set_ft = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcSetWin32FileTime"));
+        const auto* rtc_add_months = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcTickAddMonths"));
+        EXPECT_TRUE(rtc_get_dos && rtc_set_dos && rtc_get_ft && rtc_set_ft && rtc_add_months);
+
+        auto write_datetime = [&](uint32_t addr, uint16_t year, uint16_t month, uint16_t day,
+                                  uint16_t hour, uint16_t minute, uint16_t second,
+                                  uint32_t microsecond) {
+            mem.write_u16(addr + 0u, year);
+            mem.write_u16(addr + 2u, month);
+            mem.write_u16(addr + 4u, day);
+            mem.write_u16(addr + 6u, hour);
+            mem.write_u16(addr + 8u, minute);
+            mem.write_u16(addr + 10u, second);
+            mem.write_u32(addr + 12u, microsecond);
+        };
+        auto write_u64_mem = [&](uint32_t addr, uint64_t v) {
+            mem.write_u32(addr, static_cast<uint32_t>(v & 0xFFFFFFFFu));
+            mem.write_u32(addr + 4u, static_cast<uint32_t>(v >> 32));
+        };
+        auto read_u64_mem = [&](uint32_t addr) -> uint64_t {
+            return static_cast<uint64_t>(mem.read_u32(addr)) |
+                   (static_cast<uint64_t>(mem.read_u32(addr + 4u)) << 32);
+        };
+
+        // DOS time: 2024-03-15 14:37:24 -> packed date 0x586F, packed time 0x74AC -> 0x74AC586F
+        write_datetime(0x08906600u, 2024, 3, 15, 14, 37, 24, 0);
+        ctx.r[4] = 0x08906600u;
+        ctx.r[5] = 0x08906610u;
+        rtc_get_dos->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(0x08906610u), 0x74AC586Fu);
+
+        // Inverse: SetDosTime restores the original date/time fields
+        ctx.r[4] = 0x08906620u;
+        ctx.r[5] = 0x74AC586Fu;
+        rtc_set_dos->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u16(0x08906620u + 0u), static_cast<uint16_t>(2024));
+        EXPECT_EQ(mem.read_u16(0x08906620u + 2u), static_cast<uint16_t>(3));
+        EXPECT_EQ(mem.read_u16(0x08906620u + 4u), static_cast<uint16_t>(15));
+        EXPECT_EQ(mem.read_u16(0x08906620u + 6u), static_cast<uint16_t>(14));
+        EXPECT_EQ(mem.read_u16(0x08906620u + 8u), static_cast<uint16_t>(37));
+        EXPECT_EQ(mem.read_u16(0x08906620u + 10u), static_cast<uint16_t>(24));
+        EXPECT_EQ(mem.read_u32(0x08906620u + 12u), 0u);
+
+        // DOS time has 2-second resolution: :25 truncates to :24
+        write_datetime(0x08906630u, 2024, 3, 15, 14, 37, 25, 0);
+        ctx.r[4] = 0x08906630u;
+        ctx.r[5] = 0x08906640u;
+        rtc_get_dos->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x08906640u), 0x74AC586Fu);
+
+        // Win32 FILETIME: 2024-03-15 14:37:24.500000 UTC -> 133549870445000000
+        // (100 ns ticks since 1601-01-01)
+        const uint64_t expected_filetime = 133549870445000000ULL;
+        write_datetime(0x08906650u, 2024, 3, 15, 14, 37, 24, 500000u);
+        ctx.r[4] = 0x08906650u;
+        ctx.r[5] = 0x08906660u;
+        rtc_get_ft->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(read_u64_mem(0x08906660u), expected_filetime);
+
+        // Inverse: SetWin32FileTime restores the original date/time including microseconds
+        write_u64_mem(0x08906670u, expected_filetime);
+        ctx.r[4] = 0x08906680u;
+        ctx.r[5] = 0x08906670u;
+        rtc_set_ft->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u16(0x08906680u + 0u), static_cast<uint16_t>(2024));
+        EXPECT_EQ(mem.read_u16(0x08906680u + 2u), static_cast<uint16_t>(3));
+        EXPECT_EQ(mem.read_u16(0x08906680u + 4u), static_cast<uint16_t>(15));
+        EXPECT_EQ(mem.read_u16(0x08906680u + 6u), static_cast<uint16_t>(14));
+        EXPECT_EQ(mem.read_u16(0x08906680u + 8u), static_cast<uint16_t>(37));
+        EXPECT_EQ(mem.read_u16(0x08906680u + 10u), static_cast<uint16_t>(24));
+        EXPECT_EQ(mem.read_u32(0x08906680u + 12u), 500000u);
+
+        // Roundtrip back through GetWin32FileTime reproduces the exact 100 ns tick
+        ctx.r[4] = 0x08906680u;
+        ctx.r[5] = 0x08906690u;
+        rtc_get_ft->handler(&ctx);
+        EXPECT_EQ(read_u64_mem(0x08906690u), expected_filetime);
+
+        // TickAddMonths: 2024-05-15 08:30:00 +3 months = 2024-08-15 08:30:00, then -3 restores source
+        const uint64_t may15_2024 = 63851328030600000ULL;
+        const uint64_t aug15_2024 = 63859276830600000ULL;
+        write_u64_mem(0x089066A0u, may15_2024);
+        ctx.r[4] = 0x089066B0u;
+        ctx.r[5] = 0x089066A0u;
+        ctx.r[6] = 3u;
+        rtc_add_months->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(read_u64_mem(0x089066B0u), aug15_2024);
+
+        ctx.r[4] = 0x089066C0u;
+        ctx.r[5] = 0x089066B0u;
+        ctx.r[6] = static_cast<uint32_t>(-3);
+        rtc_add_months->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(read_u64_mem(0x089066C0u), may15_2024);
+
+        // Month-end clamping: 2024-01-31 00:00:00 +1 month clamps to 2024-02-29 (leap year)
+        const uint64_t jan31_2024 = 63842256000000000ULL;
+        const uint64_t feb29_2024 = 63844761600000000ULL;
+        write_u64_mem(0x089066D0u, jan31_2024);
+        ctx.r[4] = 0x089066E0u;
+        ctx.r[5] = 0x089066D0u;
+        ctx.r[6] = 1u;
+        rtc_add_months->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(read_u64_mem(0x089066E0u), feb29_2024);
+    }
 
     // Real PRX relocation application test (R_MIPS_32, R_MIPS_26, R_MIPS_HI16/LO16)
     anypsp::loader::LoadedElf rel_elf;
