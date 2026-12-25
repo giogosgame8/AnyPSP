@@ -1534,6 +1534,69 @@ void run_runtime_and_gpu_tests() {
         for (size_t i = 0; i < 20; ++i) EXPECT_EQ(got_sha[i], expected_sha[i]);
     }
 
+    // Wave A: sceGpio_driver, sceIdStorage_driver, KDebugForKernel, LoadCoreForKernel
+    {
+        auto* gpio_set = nids.lookup("sceGpio_driver", 0x310F0CCFu);
+        auto* gpio_read = nids.lookup("sceGpio_driver", 0x4250D44Au);
+        auto* gpio_clr = nids.lookup("sceGpio_driver", 0x103C3EB2u);
+        EXPECT_TRUE(gpio_set && gpio_read && gpio_clr);
+        ctx.r[4] = 0x55u;
+        gpio_set->handler(&ctx);
+        gpio_read->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x55u);
+        ctx.r[4] = 0x0Fu;
+        gpio_clr->handler(&ctx);
+        gpio_read->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x50u);
+
+        auto* ids_leaf_sz = nids.lookup("sceIdStorage_driver", 0xEB830733u);
+        auto* ids_create = nids.lookup("sceIdStorage_driver", 0x08A471A6u);
+        auto* ids_write = nids.lookup("sceIdStorage_driver", 0x1FA4D135u);
+        auto* ids_read = nids.lookup("sceIdStorage_driver", 0xEB00C509u);
+        auto* ids_del = nids.lookup("sceIdStorage_driver", 0x2C97AB36u);
+        EXPECT_TRUE(ids_leaf_sz && ids_create && ids_write && ids_read && ids_del);
+        ids_leaf_sz->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 512u);
+        ctx.r[4] = 0x0041u;
+        ids_create->handler(&ctx);
+        std::vector<uint8_t> leaf(512, 0x3Cu);
+        mem.write_block(0x0890E000u, leaf.data(), 512);
+        ctx.r[4] = 0x0041u; ctx.r[5] = 0x0890E000u;
+        ids_write->handler(&ctx);
+        ctx.r[4] = 0x0041u; ctx.r[5] = 0x0890E400u;
+        ids_read->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u8(0x0890E400u), 0x3Cu);
+        ctx.r[4] = 0x0041u;
+        ids_del->handler(&ctx);
+
+        auto* dip_set = nids.lookup("KDebugForKernel", 0x5282DD5Eu);
+        auto* dip_get = nids.lookup("KDebugForKernel", 0x24C32559u);
+        auto* dip_clr = nids.lookup("KDebugForKernel", 0xEE75658Du);
+        EXPECT_TRUE(dip_set && dip_get && dip_clr);
+        ctx.r[4] = 7u;
+        dip_set->handler(&ctx);
+        dip_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1u);
+        dip_clr->handler(&ctx);
+        dip_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+
+        auto* lc_alloc = nids.lookup("LoadCoreForKernel", 0x44B292ABu);
+        auto* lc_cnt = nids.lookup("LoadCoreForKernel", 0x82CE54EDu);
+        auto* lc_free = nids.lookup("LoadCoreForKernel", 0xBD61D4D5u);
+        EXPECT_TRUE(lc_alloc && lc_cnt && lc_free);
+        lc_alloc->handler(&ctx);
+        const uint32_t muid = ctx.r[2];
+        EXPECT_TRUE(muid >= 1u);
+        lc_cnt->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1u);
+        ctx.r[4] = muid;
+        lc_free->handler(&ctx);
+        lc_cnt->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

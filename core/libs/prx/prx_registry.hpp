@@ -40,6 +40,7 @@ void register_sce_sysclib(nid::NidRegistry& reg);
 void register_sce_kernel_core_drivers(nid::NidRegistry& reg);
 void register_sce_dmac_man(nid::NidRegistry& reg);
 void register_sce_kernel_aliases(nid::NidRegistry& reg);
+void register_sce_kernel_hw_drivers(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.
 void register_all_prx_modules(nid::NidRegistry& reg);

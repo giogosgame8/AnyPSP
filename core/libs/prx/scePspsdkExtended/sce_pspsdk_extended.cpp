@@ -60,60 +60,9 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0xF4D443F3u, "sceKernelRegisterSystemCallTable", &pspsdk_pending_stub, false);
     // IoFileMgrForKernel (11 pending APIs)
     // KDebugForKernel (20 pending APIs)
-    reg.register_handler("KDebugForKernel", 0x24C32559u, "sceKernelDipsw", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x2FF4E9F9u, "sceKernelAssert", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x333DCEC7u, "sceKernelSm1RegisterOperations", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x5282DD5Eu, "sceKernelDipswSet", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x5CE9838Bu, "sceKernelDebugWrite", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x66253C4Eu, "sceKernelRegisterDebugWrite", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x7CEB2C09u, "sceKernelRegisterKprintfHandler", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x7D1C74F0u, "sceKernelDebugEchoSet", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x84F370BCu, "Kprintf", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x9B868276u, "sceKernelGetDebugPutchar", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0x9F8703E4u, "sceKernelDipswCpTime", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xA126F497u, "sceKernelDeci2pRegisterOperations", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xB7251823u, "KDebugForKernel_B7251823", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xB9C643C9u, "sceKernelDebugEcho", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xD636B827u, "sceKernelRemoveByDebugSection", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xDBB5597Fu, "sceKernelDebugRead", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xE146606Du, "sceKernelRegisterDebugPutchar", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xE6554FDAu, "sceKernelRegisterDebugRead", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xE7A3874Du, "sceKernelRegisterAssertHandler", &pspsdk_pending_stub, false);
-    reg.register_handler("KDebugForKernel", 0xE892D9A1u, "sceKernelSm1ReferOperations", &pspsdk_pending_stub, false);
     // LflashFatfmt (1 pending APIs)
     reg.register_handler("LflashFatfmt", 0xB7A424A4u, "sceLflashFatfmtStartFatfmt", &pspsdk_pending_stub, false);
     // LoadCoreForKernel (31 pending APIs)
-    reg.register_handler("LoadCoreForKernel", 0x05D915DBu, "sceKernelGetModuleIdListForKernel", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x0B464512u, "sceKernelReleaseLibrary", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x0DE1F600u, "sceKernelLinkLibraryEntriesForUser", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x0E760DBAu, "sceKernelLinkLibraryEntries", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x2952F5ACu, "sceKernelDcacheWBinvAll", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x44B292ABu, "sceKernelAllocModule", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x54AB2675u, "sceKernelApplyPspRelSection", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x5873A31Fu, "sceKernelRegisterLibraryForUser", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x616FCCCDu, "sceKernelSetBootCallbackLevel", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x6B2371C2u, "sceKernelDeleteModule", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x7068E6BAu, "sceKernelLoadExecutableObject", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x7320D964u, "sceKernelModuleAssign", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x74CF001Au, "sceKernelReleaseModule", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x7BE1421Cu, "sceKernelCheckExecFile", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x82CE54EDu, "sceKernelModuleCount", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x99A695F0u, "sceKernelRegisterLibrary", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x9BAF90F6u, "sceKernelCanReleaseLibrary", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xACE23476u, "sceKernelCheckPspConfig", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xAE7C6E76u, "sceKernelRegisterModule", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xB4D6FECCu, "sceKernelApplyElfRelSection", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xBD61D4D5u, "sceKernelFreeModule", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xBF983EF2u, "sceKernelProbeExecutableObject", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xC0584F0Cu, "sceKernelGetModuleList", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xC99DD47Au, "sceKernelQueryLoadCoreCB", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xCCE4A157u, "sceKernelFindModuleByUID", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xCD0F3BACu, "sceKernelCreateModule", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xCF8A41B1u, "sceKernelFindModuleByName", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xD8779AC6u, "sceKernelIcacheClearAll", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xDA1B09AAu, "sceKernelUnLinkLibraryEntries", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xF32A2940u, "sceKernelModuleFromUID", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0xFB8AE27Du, "sceKernelFindModuleByAddress", &pspsdk_pending_stub, false);
     // LoadExecForKernel (21 pending APIs)
     reg.register_handler("LoadExecForKernel", 0x015DA036u, "sceKernelLoadExecBufferVSHUsbWlan", &pspsdk_pending_stub, false);
     reg.register_handler("LoadExecForKernel", 0x061D9514u, "sceKernelLoadExecVSHMs4", &pspsdk_pending_stub, false);
@@ -304,25 +253,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceHttp", 0xD80BE761u, "sceHttp_D80BE761", &pspsdk_pending_stub, false);
     reg.register_handler("sceHttp", 0xDD6E7857u, "sceHttpSaveAuthList", &pspsdk_pending_stub, false);
     // sceIdStorage_driver (19 pending APIs)
-    reg.register_handler("sceIdStorage_driver", 0x08A471A6u, "sceIdStorageCreateLeaf", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x1FA4D135u, "sceIdStorageWriteLeaf", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x2C97AB36u, "sceIdStorageDeleteLeaf", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x2CE0BE69u, "sceIdStorageEnd", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x2D633688u, "sceIdStorageIsReadOnly", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x31E08AFBu, "sceIdStorageEnumId", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x37833CB8u, "sceIdStorageGetFreeLeaves", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x3AD32523u, "sceIdStorageFlush", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x683AAC10u, "sceIdStorageUpdate", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x958089DBu, "sceIdStorageFormat", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0x99ACCB71u, "sceIdStorageCreateAtomicLeaves", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xAB129D20u, "sceIdStorageInit", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xB9069BADu, "sceIdStorageIsDirty", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xEB00C509u, "sceIdStorageReadLeaf", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xEB830733u, "sceIdStorageGetLeafSize", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xF4BCB3EEu, "sceIdStorageUnformat", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xF77565B6u, "sceIdStorageSuspend", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xFE51173Du, "sceIdStorageResume", &pspsdk_pending_stub, false);
-    reg.register_handler("sceIdStorage_driver", 0xFEFA40C2u, "sceIdStorageIsFormatted", &pspsdk_pending_stub, false);
     // sceImpose (6 pending APIs)
     reg.register_handler("sceImpose", 0x8C943191u, "sceImposeBatteryIconStatus", &pspsdk_pending_stub, false);
     reg.register_handler("sceImpose", 0x9BA61B49u, "sceImpose_9BA61B49", &pspsdk_pending_stub, false);

@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26405 | 2537 | 23868 | **9.61%** |
+| **PRX NIDs** | 26403 | 2674 | 23729 | **10.13%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -24,11 +24,11 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `InterruptManagerForKernel` | 112 | 31 | 81 | 27.7% |
 | `IoFileMgrForKernel` | 57 | 57 | 0 | 100.0% |
 | `IoFileMgrForUser` | 37 | 37 | 0 | 100.0% |
-| `KDebugForKernel` | 33 | 0 | 33 | 0.0% |
+| `KDebugForKernel` | 31 | 30 | 1 | 96.8% |
 | `KUBridge` | 2 | 2 | 0 | 100.0% |
 | `Kernel_Library` | 19 | 19 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0.0% |
-| `LoadCoreForKernel` | 46 | 0 | 46 | 0.0% |
+| `LoadCoreForKernel` | 46 | 46 | 0 | 100.0% |
 | `LoadExecForKernel` | 219 | 7 | 212 | 3.2% |
 | `LoadExecForUser` | 6 | 6 | 0 | 100.0% |
 | `ModuleMgrForKernel` | 97 | 15 | 82 | 15.5% |
@@ -45,7 +45,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `SystemCtrlForUser` | 18 | 18 | 0 | 100.0% |
 | `ThreadManForKernel` | 150 | 136 | 14 | 90.7% |
 | `ThreadManForUser` | 154 | 154 | 0 | 100.0% |
-| `Uart4ForKernel` | 10 | 0 | 10 | 0.0% |
+| `Uart4ForKernel` | 10 | 10 | 0 | 100.0% |
 | `UtilsForKernel` | 76 | 68 | 8 | 89.5% |
 | `UtilsForUser` | 48 | 48 | 0 | 100.0% |
 | `content_browser` | 2509 | 0 | 2509 | 0.0% |
@@ -104,7 +104,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceChkreg_driver` | 5 | 4 | 1 | 80.0% |
 | `sceChnnlsv` | 6 | 6 | 0 | 100.0% |
 | `sceChnnlsv_driver` | 6 | 6 | 0 | 100.0% |
-| `sceClockgen_driver` | 12 | 0 | 12 | 0.0% |
+| `sceClockgen_driver` | 12 | 12 | 0 | 100.0% |
 | `sceCodec_driver` | 62 | 0 | 62 | 0.0% |
 | `sceCodepage_driver` | 76 | 0 | 76 | 0.0% |
 | `sceCtrl` | 22 | 22 | 0 | 100.0% |
@@ -135,7 +135,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceGe_driver` | 37 | 35 | 2 | 94.6% |
 | `sceGe_lazy` | 1 | 0 | 1 | 0.0% |
 | `sceGe_user` | 19 | 19 | 0 | 100.0% |
-| `sceGpio_driver` | 20 | 0 | 20 | 0.0% |
+| `sceGpio_driver` | 20 | 20 | 0 | 100.0% |
 | `sceHIDSvc_driver` | 12 | 0 | 12 | 0.0% |
 | `sceHVAuth` | 3 | 0 | 3 | 0.0% |
 | `sceHVFlash_Module` | 1 | 0 | 1 | 0.0% |
@@ -154,7 +154,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceHttpStorage_driver` | 7 | 0 | 7 | 0.0% |
 | `sceI2c_driver` | 11 | 0 | 11 | 0.0% |
 | `sceIdMgr_driver` | 2 | 0 | 2 | 0.0% |
-| `sceIdStorage_driver` | 20 | 1 | 19 | 5.0% |
+| `sceIdStorage_driver` | 20 | 20 | 0 | 100.0% |
 | `sceImpose` | 23 | 12 | 11 | 52.2% |
 | `sceImpose_driver` | 154 | 13 | 141 | 8.4% |
 | `sceInput_driver` | 31 | 0 | 31 | 0.0% |
