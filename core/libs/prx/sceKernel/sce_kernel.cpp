@@ -58,8 +58,6 @@ void sceKernelStartThread(CpuContext* ctx) {
         try {
             anypsp::dispatch(ctx, ti->entry_addr);
         } catch (const std::exception&) {
-            ctx->r = saved_r;
-            ctx->pc = saved_pc;
             --g_thread_depth;
             throw;
         }
