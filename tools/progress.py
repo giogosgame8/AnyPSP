@@ -169,9 +169,9 @@ def render_svg(data: dict[str, Any]) -> str:
     mods = list(nids["modules"].items())
     # Split into Large / Medium / Small like AnyPS5's status map
     mods_sorted = sorted(mods, key=lambda kv: (-kv[1]["total"], kv[0]))
-    large = [m for m in mods_sorted if m[1]["total"] >= 7]
-    medium = [m for m in mods_sorted if 3 <= m[1]["total"] < 7]
-    small = [m for m in mods_sorted if m[1]["total"] < 3]
+    large = [m for m in mods_sorted if m[1]["total"] >= 20]
+    medium = [m for m in mods_sorted if 5 <= m[1]["total"] < 20]
+    small = [m for m in mods_sorted if m[1]["total"] < 5]
 
     W = 980
     parts: list[str] = []
@@ -188,7 +188,7 @@ def render_svg(data: dict[str, Any]) -> str:
     parts.append(
         f'<text x="20" y="96" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">'
         f'System libraries*: {nids["percent_implemented"]:.2f}% '
-        f'({nids["total_implemented"]}/{nids["total_declared"]})</text>'
+        f'({nids["total_implemented"]}/{nids["total_declared"]}) across {len(mods)} libraries</text>'
     )
 
     def section_stats(items: list[tuple[str, dict[str, Any]]]) -> tuple[int, int, float]:
@@ -196,54 +196,30 @@ def render_svg(data: dict[str, Any]) -> str:
         tot = sum(x[1]["total"] for x in items)
         return imp, tot, (imp / tot * 100.0 if tot else 0.0)
 
-    # Top row: Large (left) and Medium (right)
-    li, lt, lp = section_stats(large)
-    mi, mt, mp = section_stats(medium)
-    parts.append(
-        f'<text x="20" y="122" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
-        f'font-size="12.5" font-weight="600">Large system libraries: {lp:.2f}% ({li}/{lt})</text>'
-    )
-    parts.append(
-        f'<text x="500" y="122" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
-        f'font-size="12.5" font-weight="600">Medium system libraries: {mp:.2f}% ({mi}/{mt})</text>'
-    )
+    def draw_section(title: str, items: list[tuple[str, dict[str, Any]]],
+                     y: float, cols: int, row_h: float) -> float:
+        si, st, sp = section_stats(items)
+        parts.append(
+            f'<text x="20" y="{y:.0f}" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
+            f'font-size="12.5" font-weight="600">{html.escape(title)}: {sp:.2f}% ({si}/{st})</text>'
+        )
+        rows = max(1, math.ceil(len(items) / cols))
+        tw = 940.0 / cols
+        for i, (name, info) in enumerate(items):
+            c, r = i % cols, i // cols
+            _draw_tile(parts, 20.0 + c * tw, y + 10 + r * row_h, tw, row_h,
+                       name, info["implemented"], info["total"])
+        return y + 10 + rows * row_h + 24
 
-    top_h = 200.0
-    # Large tiles laid out inside [20..480] x [130..330]
-    lx, ly, lw_total = 20.0, 130.0, 460.0
-    l_cols = max(1, min(2, len(large)))
-    l_rows = max(1, math.ceil(len(large) / l_cols))
-    for i, (name, info) in enumerate(large):
-        c, r = i % l_cols, i // l_cols
-        tw, th = lw_total / l_cols, top_h / l_rows
-        _draw_tile(parts, lx + c * tw, ly + r * th, tw, th, name, info["implemented"], info["total"])
+    cur_y = 122.0
+    if large:
+        cur_y = draw_section("Large system libraries (20+ NIDs)", large, cur_y, 3, 68.0)
+    if medium:
+        cur_y = draw_section("Medium system libraries (5–19 NIDs)", medium, cur_y, 4, 52.0)
+    if small:
+        cur_y = draw_section("Small system libraries (1–4 NIDs)", small, cur_y, 4, 46.0)
 
-    # Medium tiles laid out inside [500..960] x [130..330]
-    mx, my, mw_total = 500.0, 130.0, 460.0
-    m_cols = max(1, min(3, len(medium)))
-    m_rows = max(1, math.ceil(len(medium) / m_cols))
-    for i, (name, info) in enumerate(medium):
-        c, r = i % m_cols, i // m_cols
-        tw, th = mw_total / m_cols, top_h / m_rows
-        _draw_tile(parts, mx + c * tw, my + r * th, tw, th, name, info["implemented"], info["total"])
-
-    # Bottom row: Small system libraries
-    si, st, sp = section_stats(small)
-    sy = 356.0
-    parts.append(
-        f'<text x="20" y="{sy:.0f}" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
-        f'font-size="12.5" font-weight="600">Small system libraries: {sp:.2f}% ({si}/{st})</text>'
-    )
-    s_cols = 4
-    s_rows = max(1, math.ceil(len(small) / s_cols))
-    s_th = 58.0
-    s_tw = 940.0 / s_cols
-    for i, (name, info) in enumerate(small):
-        c, r = i % s_cols, i // s_cols
-        _draw_tile(parts, 20.0 + c * s_tw, sy + 10 + r * s_th, s_tw, s_th,
-                   name, info["implemented"], info["total"])
-
-    H = int(sy + 26 + s_rows * s_th)
+    H = int(cur_y + 8)
     header = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'
         f'<rect width="{W}" height="{H}" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1"/>'
