@@ -16,6 +16,8 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_net(reg);
     register_sce_reg(reg);
     register_sce_sas(reg);
+    register_sce_font(reg);
+    register_sce_mp3(reg);
     register_sce_media(reg);
 }
 

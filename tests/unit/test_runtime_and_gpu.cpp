@@ -425,6 +425,30 @@ void run_runtime_and_gpu_tests() {
     sas_core->handler(&ctx);
     EXPECT_EQ(mem.read_u32(0x08907600u), 0u);
 
+    // VFPU vmidt.q / vmmov.q / vscl.p
+    ctx.vf.fill(9.0f);
+    anypsp::interpret_one(&ctx, 0xF3838080u, 0x08903028u); // vmidt.q M000
+    EXPECT_EQ(ctx.vf[0], 1.0f);
+    EXPECT_EQ(ctx.vf[1], 0.0f);
+    EXPECT_EQ(ctx.vf[5], 1.0f);
+    EXPECT_EQ(ctx.vf[15], 1.0f);
+    anypsp::interpret_one(&ctx, 0xF3808084u, 0x0890302Cu); // vmmov.q M100, M000
+    EXPECT_EQ(ctx.vf[16], 1.0f);
+    EXPECT_EQ(ctx.vf[17], 0.0f);
+
+    // sceFont & sceMp3
+    const auto* f_info = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetFontInfo"));
+    EXPECT_TRUE(f_info != nullptr);
+    ctx.r[5] = 0x08907700u;
+    f_info->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08907700u), 12u);
+    EXPECT_EQ(mem.read_u32(0x08907704u), 16u);
+
+    const auto* mp3_res = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3ReserveMp3Handle"));
+    EXPECT_TRUE(mp3_res != nullptr);
+    mp3_res->handler(&ctx);
+    EXPECT_TRUE(ctx.r[2] >= 1u);
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

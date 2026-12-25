@@ -17,6 +17,8 @@ void register_sce_utility(nid::NidRegistry& reg);
 void register_sce_net(nid::NidRegistry& reg);
 void register_sce_reg(nid::NidRegistry& reg);
 void register_sce_sas(nid::NidRegistry& reg);
+void register_sce_font(nid::NidRegistry& reg);
+void register_sce_mp3(nid::NidRegistry& reg);
 void register_sce_media(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.

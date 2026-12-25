@@ -300,7 +300,10 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::VfpuRsq:
     case mips::Op::VfpuSin:
     case mips::Op::VfpuCos:
-    case mips::Op::VfpuSqrt: {
+    case mips::Op::VfpuSqrt:
+    case mips::Op::VfpuScl:
+    case mips::Op::VfpuMmov:
+    case mips::Op::VfpuMidt: {
         // PSP VFPU register layout: 8 matrices x 4 cols x 4 rows (128 floats)
         auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
             const size_t mtx = (reg >> 2) & 0x7u;
@@ -310,7 +313,24 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         };
         constexpr float kHalfPi = 1.5707963267948966f;
         const uint8_t n = d.vfpu_size ? d.vfpu_size : 1;
-        if (d.op == mips::Op::VfpuDot) {
+        if (d.op == mips::Op::VfpuMidt || d.op == mips::Op::VfpuMmov) {
+            const size_t dm = ((d.vfpu_vd >> 2) & 0x7u) * 16u;
+            const size_t sm = ((d.vfpu_vs >> 2) & 0x7u) * 16u;
+            for (uint8_t r = 0; r < n; ++r) {
+                for (uint8_t c = 0; c < n; ++c) {
+                    if (d.op == mips::Op::VfpuMidt) {
+                        ctx->vf[dm + c * 4u + r] = (r == c) ? 1.0f : 0.0f;
+                    } else {
+                        ctx->vf[dm + c * 4u + r] = ctx->vf[sm + c * 4u + r];
+                    }
+                }
+            }
+        } else if (d.op == mips::Op::VfpuScl) {
+            const float scalar = ctx->vf[vf_idx(d.vfpu_vt, 0)];
+            for (uint8_t i = 0; i < n; ++i) {
+                ctx->vf[vf_idx(d.vfpu_vd, i)] = ctx->vf[vf_idx(d.vfpu_vs, i)] * scalar;
+            }
+        } else if (d.op == mips::Op::VfpuDot) {
             float acc = 0.0f;
             for (uint8_t i = 0; i < n; ++i) {
                 acc += ctx->vf[vf_idx(d.vfpu_vs, i)] * ctx->vf[vf_idx(d.vfpu_vt, i)];
