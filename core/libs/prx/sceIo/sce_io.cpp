@@ -340,6 +340,24 @@ void sceIoChdir(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoAssign(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoUnassign(CpuContext* ctx) { ctx->r[2] = 0; }
 
+void sceIoLseek32(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    const int32_t offset = static_cast<int32_t>(ctx->r[5]);
+    const int32_t whence = static_cast<int32_t>(ctx->r[6]);
+    auto it = g_files.find(fd);
+    if (it == g_files.end()) {
+        ctx->r[2] = SCE_ERRNO_EBADF;
+        return;
+    }
+    std::ios::seekdir dir = std::ios::beg;
+    if (whence == PSP_SEEK_CUR) dir = std::ios::cur;
+    else if (whence == PSP_SEEK_END) dir = std::ios::end;
+    it->second->stream.clear();
+    it->second->stream.seekg(offset, dir);
+    it->second->stream.seekp(offset, dir);
+    ctx->r[2] = static_cast<uint32_t>(static_cast<int32_t>(it->second->stream.tellg()));
+}
+
 } // namespace
 
 void set_vfs_root(const std::string& host_dir) { g_vfs_root = host_dir; }
@@ -352,6 +370,7 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoRead", &sceIoRead, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoWrite", &sceIoWrite, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoLseek", &sceIoLseek, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoLseek32", &sceIoLseek32, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoGetstat", &sceIoGetstat, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoRemove", &sceIoRemove, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoMkdir", &sceIoMkdir, true);

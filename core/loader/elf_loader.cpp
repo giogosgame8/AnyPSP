@@ -98,6 +98,8 @@ void parse_exports(LoadedElf& elf) {
     }
 }
 
+constexpr uint32_t SHT_PRXRELOC = 0x700000A0u;
+
 void parse_imports(LoadedElf& elf) {
     if (!elf.module_info.valid || elf.module_info.stub_end <= elf.module_info.stub_top) {
         return;
@@ -125,10 +127,21 @@ void parse_imports(LoadedElf& elf) {
             if (!elf.read_u32(nid_table + i * 4, nid)) {
                 break;
             }
+            const uint32_t stub_addr = stub_table + i * 8;
+            bool dup = false;
+            for (const auto& existing : elf.imports) {
+                if (!existing.is_variable && existing.stub_addr == stub_addr) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                continue;
+            }
             elf.imports.push_back(ImportEntry{
                 lib_name,
                 nid,
-                stub_table + i * 8, // Each MIPS import stub is 2 instructions (8 bytes)
+                stub_addr, // Each MIPS import stub is 2 instructions (8 bytes)
                 false,
             });
         }
@@ -408,7 +421,7 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
                 static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
                 parse_module_info_from_bytes(elf, bytes.data() + s.offset, s.size);
             }
-            if (s.type == SHT_REL && s.entsize >= 8 &&
+            if ((s.type == SHT_REL || s.type == SHT_PRXRELOC) && s.entsize >= 8 &&
                 static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
                 for (uint32_t pos = 0; pos + 8 <= s.size; pos += s.entsize) {
                     const uint32_t r_offset = read_le32(bytes.data() + s.offset + pos);

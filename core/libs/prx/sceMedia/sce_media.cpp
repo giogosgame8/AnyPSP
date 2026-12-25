@@ -42,6 +42,8 @@ void sceAtracGetSoundInfo(CpuContext* ctx) {
 void sceAudiocodecInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecDecode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecCheckNeedMem(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudiocodecGetEDRAM(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudiocodecReleaseEDRAM(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceJpegInitMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegDecodeMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -80,6 +82,8 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudiocodec", "sceAudiocodecInit", &sceAudiocodecInit, true);
     reg.register_by_name("sceAudiocodec", "sceAudiocodecDecode", &sceAudiocodecDecode, true);
     reg.register_by_name("sceAudiocodec", "sceAudiocodecCheckNeedMem", &sceAudiocodecCheckNeedMem, true);
+    reg.register_by_name("sceAudiocodec", "sceAudiocodecGetEDRAM", &sceAudiocodecGetEDRAM, true);
+    reg.register_by_name("sceAudiocodec", "sceAudiocodecReleaseEDRAM", &sceAudiocodecReleaseEDRAM, true);
 
     // JPEG
     reg.register_by_name("sceJpeg", "sceJpegInitMJpeg", &sceJpegInitMJpeg, true);

@@ -68,6 +68,9 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/sce_font.cpp
     core/libs/prx/sceMp3/sce_mp3.cpp
+    core/libs/prx/sceDmac/sce_dmac.cpp
+    core/libs/prx/StdioForUser/stdio_for_user.cpp
+    core/libs/prx/KernelLibrary/kernel_library.cpp
     core/libs/prx/sceMedia/sce_media.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)

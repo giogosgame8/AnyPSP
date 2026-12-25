@@ -99,6 +99,23 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
                 } else if (insn.is_vfpu) {
                     ++result.vfpu_opcodes;
                 }
+                // Heuristic: track lui + addiu/ori pairs that form a 32-bit pointer
+                // inside an executable segment (e.g., sceKernelCreateThread entry func).
+                if (insn.op == mips::Op::Lui) {
+                    uint32_t next_raw = 0;
+                    if (elf.read_u32(pc + 4, next_raw)) {
+                        const auto nxt = mips::decode(next_raw, pc + 4);
+                        if (nxt.op == mips::Op::Addiu && nxt.rs == insn.rt) {
+                            const uint32_t addr = (static_cast<uint32_t>(insn.imm) << 16) +
+                                                  static_cast<uint32_t>(nxt.simm);
+                            enqueue(addr);
+                        } else if (nxt.op == mips::Op::Ori && nxt.rs == insn.rt) {
+                            const uint32_t addr = (static_cast<uint32_t>(insn.imm) << 16) |
+                                                  static_cast<uint32_t>(nxt.imm);
+                            enqueue(addr);
+                        }
+                    }
+                }
                 max_addr = std::max(max_addr, pc + 4);
 
                 if (insn.has_delay_slot) {
