@@ -1,5 +1,8 @@
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
+
+#include <cstdio>
 
 namespace anypsp::prx {
 namespace {
@@ -8,6 +11,37 @@ void sceNetInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetFreeThreadinfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetThreadAbort(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetEtherNtostr(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] && ctx->r[5]) {
+        uint8_t mac[6]{};
+        ctx->mem->read_block(ctx->r[4], mac, 6);
+        char buf[32]{};
+        const int n = std::snprintf(buf, sizeof(buf), "%02x:%02x:%02x:%02x:%02x:%02x",
+                                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        if (n > 0) ctx->mem->write_block(ctx->r[5], buf, static_cast<size_t>(n + 1));
+    }
+    ctx->r[2] = 0;
+}
+void sceNetEtherStrton(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] && ctx->r[5]) {
+        const std::string s = ctx->mem->read_cstr(ctx->r[4]);
+        unsigned int m[6]{};
+        if (std::sscanf(s.c_str(), "%x:%x:%x:%x:%x:%x",
+                        &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6) {
+            uint8_t mac[6]{};
+            for (int i = 0; i < 6; ++i) mac[i] = static_cast<uint8_t>(m[i] & 0xFFu);
+            ctx->mem->write_block(ctx->r[5], mac, 6);
+        }
+    }
+    ctx->r[2] = 0;
+}
+void sceNetGetLocalEtherAddr(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4]) {
+        const uint8_t mac[6] = {0x02, 0x00, 0x00, 0x41, 0x50, 0x50};
+        ctx->mem->write_block(ctx->r[4], mac, 6);
+    }
+    ctx->r[2] = 0;
+}
 
 void sceNetInetInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetInetTerm(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -72,6 +106,9 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNet", "sceNetTerm", &sceNetTerm, true);
     reg.register_by_name("sceNet", "sceNetFreeThreadinfo", &sceNetFreeThreadinfo, true);
     reg.register_by_name("sceNet", "sceNetThreadAbort", &sceNetThreadAbort, true);
+    reg.register_by_name("sceNet", "sceNetEtherNtostr", &sceNetEtherNtostr, true);
+    reg.register_by_name("sceNet", "sceNetEtherStrton", &sceNetEtherStrton, true);
+    reg.register_by_name("sceNet", "sceNetGetLocalEtherAddr", &sceNetGetLocalEtherAddr, true);
     reg.register_by_name("sceNetInet", "sceNetInetInit", &sceNetInetInit, true);
     reg.register_by_name("sceNetInet", "sceNetInetTerm", &sceNetInetTerm, true);
     reg.register_by_name("sceNetInet", "sceNetInetGetErrno", &sceNetInetGetErrno, true);

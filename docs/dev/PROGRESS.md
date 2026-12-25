@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 645 | 645 | 0 | **100.00%** |
+| **PRX NIDs** | 654 | 654 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 126 | 126 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -24,7 +24,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `ModuleMgrForUser` | 5 | 5 | 0 | 100.0% |
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
 | `SysMemUserForUser` | 8 | 8 | 0 | 100.0% |
-| `ThreadManForUser` | 82 | 82 | 0 | 100.0% |
+| `ThreadManForUser` | 84 | 84 | 0 | 100.0% |
 | `UtilsForUser` | 12 | 12 | 0 | 100.0% |
 | `sceAac` | 13 | 13 | 0 | 100.0% |
 | `sceAtrac3plus` | 19 | 19 | 0 | 100.0% |
@@ -41,17 +41,17 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceGe_user` | 15 | 15 | 0 | 100.0% |
 | `sceHeap` | 10 | 10 | 0 | 100.0% |
 | `sceHprm` | 6 | 6 | 0 | 100.0% |
-| `sceHttp` | 22 | 22 | 0 | 100.0% |
+| `sceHttp` | 23 | 23 | 0 | 100.0% |
 | `sceImpose` | 7 | 7 | 0 | 100.0% |
 | `sceJpeg` | 5 | 5 | 0 | 100.0% |
 | `sceMp3` | 16 | 16 | 0 | 100.0% |
 | `sceMp4` | 12 | 12 | 0 | 100.0% |
 | `sceMpeg` | 28 | 28 | 0 | 100.0% |
 | `sceMpegbase` | 1 | 1 | 0 | 100.0% |
-| `sceNet` | 4 | 4 | 0 | 100.0% |
+| `sceNet` | 7 | 7 | 0 | 100.0% |
 | `sceNetAdhoc` | 16 | 16 | 0 | 100.0% |
-| `sceNetAdhocMatching` | 10 | 10 | 0 | 100.0% |
-| `sceNetAdhocctl` | 13 | 13 | 0 | 100.0% |
+| `sceNetAdhocMatching` | 11 | 11 | 0 | 100.0% |
+| `sceNetAdhocctl` | 14 | 14 | 0 | 100.0% |
 | `sceNetApctl` | 6 | 6 | 0 | 100.0% |
 | `sceNetInet` | 24 | 24 | 0 | 100.0% |
 | `sceNetResolver` | 7 | 7 | 0 | 100.0% |
@@ -68,7 +68,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsb` | 6 | 6 | 0 | 100.0% |
 | `sceUsbCam` | 20 | 20 | 0 | 100.0% |
 | `sceUsbstorBoot` | 5 | 5 | 0 | 100.0% |
-| `sceUtility` | 33 | 33 | 0 | 100.0% |
+| `sceUtility` | 34 | 34 | 0 | 100.0% |
 | `sceVaudio` | 6 | 6 | 0 | 100.0% |
 | `sceWlanDrv` | 3 | 3 | 0 | 100.0% |
 | `sceWlanDrv_lib` | 3 | 3 | 0 | 100.0% |

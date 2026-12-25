@@ -57,6 +57,10 @@ void sceUtilityMsgDialogShutdownStart(CpuContext* ctx) {
     g_msg_status = 0;
     ctx->r[2] = 0;
 }
+void sceUtilityMsgDialogAbort(CpuContext* ctx) {
+    g_msg_status = 0;
+    ctx->r[2] = 0;
+}
 
 void sceUtilityOskInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityOskUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -97,6 +101,7 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogUpdate", &sceUtilityMsgDialogUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogGetStatus", &sceUtilityMsgDialogGetStatus, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogShutdownStart", &sceUtilityMsgDialogShutdownStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityMsgDialogAbort", &sceUtilityMsgDialogAbort, true);
     reg.register_by_name("sceUtility", "sceUtilityOskInitStart", &sceUtilityOskInitStart, true);
     reg.register_by_name("sceUtility", "sceUtilityOskUpdate", &sceUtilityOskUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilityOskGetStatus", &sceUtilityOskGetStatus, true);

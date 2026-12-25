@@ -36,6 +36,7 @@ void sceHttpSetRecvTimeOut(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpSetResolveTimeOut(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpSetSendTimeOut(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpEnableCookie(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceHttpEnableKeepAlive(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpAddExtraHeader(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpSaveSystemCookie(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpLoadSystemCookie(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -65,6 +66,7 @@ void register_sce_http(nid::NidRegistry& reg) {
     reg.register_by_name("sceHttp", "sceHttpSetResolveTimeOut", &sceHttpSetResolveTimeOut, true);
     reg.register_by_name("sceHttp", "sceHttpSetSendTimeOut", &sceHttpSetSendTimeOut, true);
     reg.register_by_name("sceHttp", "sceHttpEnableCookie", &sceHttpEnableCookie, true);
+    reg.register_by_name("sceHttp", "sceHttpEnableKeepAlive", &sceHttpEnableKeepAlive, true);
     reg.register_by_name("sceHttp", "sceHttpAddExtraHeader", &sceHttpAddExtraHeader, true);
     reg.register_by_name("sceHttp", "sceHttpSaveSystemCookie", &sceHttpSaveSystemCookie, true);
     reg.register_by_name("sceHttp", "sceHttpLoadSystemCookie", &sceHttpLoadSystemCookie, true);

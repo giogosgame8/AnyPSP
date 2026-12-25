@@ -85,6 +85,7 @@ void sceNetAdhocctlGetPeerInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocctlAddHandler(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceNetAdhocctlDelHandler(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocctlGetAdhocId(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlGetNameByAddr(CpuContext* ctx) { ctx->r[2] = 0x80410B07u; }
 
 // sceNetAdhocMatching
 void sceNetAdhocMatchingInit(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -97,6 +98,7 @@ void sceNetAdhocMatchingSetHelloOpt(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocMatchingGetHelloOpt(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocMatchingGetMembers(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocMatchingSelectTarget(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocMatchingCancelTarget(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -159,6 +161,7 @@ void register_sce_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlAddHandler", &sceNetAdhocctlAddHandler, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlDelHandler", &sceNetAdhocctlDelHandler, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetAdhocId", &sceNetAdhocctlGetAdhocId, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetNameByAddr", &sceNetAdhocctlGetNameByAddr, true);
 
     // sceNetAdhocMatching
     reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingInit", &sceNetAdhocMatchingInit, true);
@@ -171,6 +174,7 @@ void register_sce_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetHelloOpt", &sceNetAdhocMatchingGetHelloOpt, true);
     reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetMembers", &sceNetAdhocMatchingGetMembers, true);
     reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSelectTarget", &sceNetAdhocMatchingSelectTarget, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCancelTarget", &sceNetAdhocMatchingCancelTarget, true);
 }
 
 } // namespace anypsp::prx

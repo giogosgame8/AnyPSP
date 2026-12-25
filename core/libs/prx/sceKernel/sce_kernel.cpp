@@ -107,6 +107,7 @@ void sceKernelWaitEventFlag(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
+void sceKernelPollEventFlag(CpuContext* ctx) { sceKernelWaitEventFlag(ctx); }
 
 void sceKernelAllocPartitionMemory(CpuContext* ctx) {
     const uint64_t aligned_size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
@@ -405,6 +406,7 @@ void sceKernelReceiveMbx(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceKernelPollMbx(CpuContext* ctx) { sceKernelReceiveMbx(ctx); }
+void sceKernelReceiveMbxCB(CpuContext* ctx) { sceKernelReceiveMbx(ctx); }
 
 // Virtual Timers & Alarms
 int32_t g_next_vtimer_id = 1;
@@ -486,6 +488,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelClearEventFlag", &sceKernelClearEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelSetEventFlag", &sceKernelSetEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelWaitEventFlag", &sceKernelWaitEventFlag, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelPollEventFlag", &sceKernelPollEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferEventFlagStatus", &sceKernelReferEventFlagStatus, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateMutex", &sceKernelCreateMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelLockMutex", &sceKernelLockMutex, true);
@@ -522,6 +525,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelSendMbx", &sceKernelSendMbx, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReceiveMbx", &sceKernelReceiveMbx, true);
     reg.register_by_name("ThreadManForUser", "sceKernelPollMbx", &sceKernelPollMbx, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReceiveMbxCB", &sceKernelReceiveMbxCB, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateVTimer", &sceKernelCreateVTimer, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteVTimer", &sceKernelDeleteVTimer, true);
     reg.register_by_name("ThreadManForUser", "sceKernelStartVTimer", &sceKernelStartVTimer, true);
