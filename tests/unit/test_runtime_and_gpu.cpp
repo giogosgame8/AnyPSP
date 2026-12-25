@@ -1630,6 +1630,36 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[2], 333u);
     }
 
+    // Wave C: SysMemForKernel, InterruptManagerForKernel, sceSyscon_driver
+    {
+        auto* sm_ms32 = nids.lookup("SysMemForKernel", 0x2F808748u);
+        auto* sm_mmv = nids.lookup("SysMemForKernel", 0x1C4B1713u);
+        EXPECT_TRUE(sm_ms32 && sm_mmv);
+        ctx.r[4] = 0x0890E800u; ctx.r[5] = 0xCAFEBABEu; ctx.r[6] = 16u;
+        sm_ms32->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0890E80Cu), 0xCAFEBABEu);
+        ctx.r[4] = 0x0890E820u; ctx.r[5] = 0x0890E800u; ctx.r[6] = 16u;
+        sm_mmv->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0890E82Cu), 0xCAFEBABEu);
+
+        auto* intr_susp = nids.lookup("InterruptManagerForKernel", 0x750E2507u);
+        auto* intr_res = nids.lookup("InterruptManagerForKernel", 0x494D6D2Bu);
+        EXPECT_TRUE(intr_susp && intr_res);
+        intr_susp->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1u);
+        ctx.r[4] = 1u;
+        intr_res->handler(&ctx);
+
+        auto* sc_pwr = nids.lookup("sceSyscon_driver", 0x09721F7Fu);
+        auto* sc_key = nids.lookup("sceSyscon_driver", 0x34C36FF9u);
+        EXPECT_TRUE(sc_pwr && sc_key);
+        sc_pwr->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80u);
+        ctx.r[4] = 0x0890E900u;
+        sc_key->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0890E900u), 0xFFFFFFFFu);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

@@ -42,6 +42,7 @@ void register_sce_dmac_man(nid::NidRegistry& reg);
 void register_sce_kernel_aliases(nid::NidRegistry& reg);
 void register_sce_kernel_hw_drivers(nid::NidRegistry& reg);
 void register_sce_sysreg_wave_b(nid::NidRegistry& reg);
+void register_sce_kernel_wave_c(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.
 void register_all_prx_modules(nid::NidRegistry& reg);

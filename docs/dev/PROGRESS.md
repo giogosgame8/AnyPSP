@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26403 | 2871 | 23532 | **10.87%** |
+| **PRX NIDs** | 26401 | 3195 | 23206 | **12.10%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -21,7 +21,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `ExceptionManagerForKernel` | 21 | 8 | 13 | 38.1% |
 | `InitForKernel` | 44 | 15 | 29 | 34.1% |
 | `InterruptManager` | 9 | 9 | 0 | 100.0% |
-| `InterruptManagerForKernel` | 112 | 31 | 81 | 27.7% |
+| `InterruptManagerForKernel` | 112 | 64 | 48 | 57.1% |
 | `IoFileMgrForKernel` | 57 | 57 | 0 | 100.0% |
 | `IoFileMgrForUser` | 37 | 37 | 0 | 100.0% |
 | `KDebugForKernel` | 31 | 30 | 1 | 96.8% |
@@ -31,12 +31,12 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `LoadCoreForKernel` | 46 | 46 | 0 | 100.0% |
 | `LoadExecForKernel` | 219 | 7 | 212 | 3.2% |
 | `LoadExecForUser` | 6 | 6 | 0 | 100.0% |
-| `ModuleMgrForKernel` | 97 | 15 | 82 | 15.5% |
+| `ModuleMgrForKernel` | 97 | 53 | 44 | 54.6% |
 | `ModuleMgrForUser` | 21 | 21 | 0 | 100.0% |
 | `RebootForKernel` | 1 | 0 | 1 | 0.0% |
 | `StdioForKernel` | 19 | 19 | 0 | 100.0% |
 | `StdioForUser` | 11 | 11 | 0 | 100.0% |
-| `SysMemForKernel` | 158 | 12 | 146 | 7.6% |
+| `SysMemForKernel` | 158 | 115 | 43 | 72.8% |
 | `SysMemUserForUser` | 31 | 31 | 0 | 100.0% |
 | `SysTimerForKernel` | 9 | 9 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 44 | 0 | 100.0% |
@@ -301,7 +301,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSuspendForKernel` | 16 | 6 | 10 | 37.5% |
 | `sceSuspendForUser` | 6 | 6 | 0 | 100.0% |
 | `sceSysEventForKernel` | 6 | 2 | 4 | 33.3% |
-| `sceSyscon_driver` | 190 | 0 | 190 | 0.0% |
+| `sceSyscon_driver` | 188 | 150 | 38 | 79.8% |
 | `sceSysreg_driver` | 278 | 173 | 105 | 62.2% |
 | `sceTmdlcd_driver` | 72 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 14 | 0.0% |
