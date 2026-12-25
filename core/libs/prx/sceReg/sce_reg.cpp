@@ -58,6 +58,20 @@ void sceRegGetKeysNum(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceRegGetKeys(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegExit(CpuContext* ctx) { g_categories.clear(); ctx->r[2] = 0; }
+void sceRegGetCategoryNumAtRoot(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    ctx->r[2] = 0;
+}
+void sceRegGetCategoryListAtRoot(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegGetKeyInfoByName(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegGetKeyValueByName(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[6] != 0 && ctx->r[7] >= 4) ctx->mem->write_u32(ctx->r[6], 1u);
+    ctx->r[2] = 0;
+}
+void sceRegRemoveCategory(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegRemoveKey(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegRemoveRegistry(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -74,6 +88,14 @@ void register_sce_reg(nid::NidRegistry& reg) {
     reg.register_by_name("sceReg", "sceRegGetKeysNum", &sceRegGetKeysNum, true);
     reg.register_by_name("sceReg", "sceRegGetKeys", &sceRegGetKeys, true);
     reg.register_by_name("sceReg", "sceRegGetKeyValue", &sceRegGetKeyValue, true);
+    reg.register_by_name("sceReg", "sceRegExit", &sceRegExit, true);
+    reg.register_by_name("sceReg", "sceRegGetCategoryListAtRoot", &sceRegGetCategoryListAtRoot, true);
+    reg.register_by_name("sceReg", "sceRegGetCategoryNumAtRoot", &sceRegGetCategoryNumAtRoot, true);
+    reg.register_by_name("sceReg", "sceRegGetKeyInfoByName", &sceRegGetKeyInfoByName, true);
+    reg.register_by_name("sceReg", "sceRegGetKeyValueByName", &sceRegGetKeyValueByName, true);
+    reg.register_by_name("sceReg", "sceRegRemoveCategory", &sceRegRemoveCategory, true);
+    reg.register_by_name("sceReg", "sceRegRemoveKey", &sceRegRemoveKey, true);
+    reg.register_by_name("sceReg", "sceRegRemoveRegistry", &sceRegRemoveRegistry, true);
 }
 
 } // namespace anypsp::prx

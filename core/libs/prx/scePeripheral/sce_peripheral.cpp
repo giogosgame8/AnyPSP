@@ -79,6 +79,42 @@ void sceSdSetIndex(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSdRemoveValue(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSdGetLastIndex(CpuContext* ctx) { ctx->r[2] = 0; }
 
+// Additional sceHprm
+void sceHprmRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceHprmUnregitserCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Additional sceUsb
+void sceUsbGetDrvState(CpuContext* ctx) { ctx->r[2] = 0x100u; } // stopped
+void sceUsbWaitCancel(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbWaitState(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
+void sceUsbWaitStateCB(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
+
+// sceUsbAcc
+void sceUsbAccGetAuthStat(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbAccGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// sceUsbstor & additional sceUsbstorBoot
+void sceUsbstorGetStatus(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootRegisterNotify(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootUnregisterNotify(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootSetLoadAddr(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootSetStatus(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// sceOpenPSIDGetProductCode (clean-room synthetic non-Sony ID)
+void sceOpenPSIDGetProductCode(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        const uint8_t code[8] = {'A', 'N', 'Y', 'P', 'S', 'P', '0', '1'};
+        ctx->mem->write_block(ctx->r[4], code, sizeof(code));
+    }
+    ctx->r[2] = 0;
+}
+
+// sceSircs (IR transceiver)
+void sceSircsInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSircsEnd(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSircsSend(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSircsReceive(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_peripheral(nid::NidRegistry& reg) {
@@ -123,6 +159,25 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
     reg.register_by_name("sceChnnlsv", "sceSdSetIndex", &sceSdSetIndex, true);
     reg.register_by_name("sceChnnlsv", "sceSdRemoveValue", &sceSdRemoveValue, true);
     reg.register_by_name("sceChnnlsv", "sceSdGetLastIndex", &sceSdGetLastIndex, true);
+
+    reg.register_by_name("sceHprm", "sceHprmRegisterCallback", &sceHprmRegisterCallback, true);
+    reg.register_by_name("sceHprm", "sceHprmUnregitserCallback", &sceHprmUnregitserCallback, true);
+    reg.register_by_name("sceUsb", "sceUsbGetDrvState", &sceUsbGetDrvState, true);
+    reg.register_by_name("sceUsb", "sceUsbWaitCancel", &sceUsbWaitCancel, true);
+    reg.register_by_name("sceUsb", "sceUsbWaitState", &sceUsbWaitState, true);
+    reg.register_by_name("sceUsb", "sceUsbWaitStateCB", &sceUsbWaitStateCB, true);
+    reg.register_by_name("sceUsbAcc", "sceUsbAccGetAuthStat", &sceUsbAccGetAuthStat, true);
+    reg.register_by_name("sceUsbAcc", "sceUsbAccGetInfo", &sceUsbAccGetInfo, true);
+    reg.register_by_name("sceUsbstor", "sceUsbstorGetStatus", &sceUsbstorGetStatus, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootRegisterNotify", &sceUsbstorBootRegisterNotify, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootUnregisterNotify", &sceUsbstorBootUnregisterNotify, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootSetLoadAddr", &sceUsbstorBootSetLoadAddr, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootSetStatus", &sceUsbstorBootSetStatus, true);
+    reg.register_by_name("sceOpenPSID", "sceOpenPSIDGetProductCode", &sceOpenPSIDGetProductCode, true);
+    reg.register_by_name("sceSircs", "sceSircsInit", &sceSircsInit, true);
+    reg.register_by_name("sceSircs", "sceSircsEnd", &sceSircsEnd, true);
+    reg.register_by_name("sceSircs", "sceSircsSend", &sceSircsSend, true);
+    reg.register_by_name("sceSircs", "sceSircsReceive", &sceSircsReceive, true);
 }
 
 } // namespace anypsp::prx

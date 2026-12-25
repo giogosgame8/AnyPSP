@@ -50,6 +50,8 @@ void sceAacGetInfoToAddStreamData(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAacGetMaxOutputSample(CpuContext* ctx) { ctx->r[2] = 1024; }
 void sceAacGetSumDecodedSample(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAacResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAacLowLevelInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAacLowLevelDecode(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // sceDEFLATE_Library (real Adler-32 checksum!)
 void sceZlibAdler32(CpuContext* ctx) {
@@ -148,6 +150,8 @@ void register_sce_extra(nid::NidRegistry& reg) {
     reg.register_by_name("sceAac", "sceAacGetMaxOutputSample", &sceAacGetMaxOutputSample, true);
     reg.register_by_name("sceAac", "sceAacGetSumDecodedSample", &sceAacGetSumDecodedSample, true);
     reg.register_by_name("sceAac", "sceAacResetPlayPosition", &sceAacResetPlayPosition, true);
+    reg.register_by_name("sceAac", "sceAacLowLevelInit", &sceAacLowLevelInit, true);
+    reg.register_by_name("sceAac", "sceAacLowLevelDecode", &sceAacLowLevelDecode, true);
 
     // sceDEFLATE_Library (12 NIDs)
     reg.register_by_name("sceDeflt", "sceZlibAdler32", &sceZlibAdler32, true);

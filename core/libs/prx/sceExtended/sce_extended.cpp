@@ -67,6 +67,8 @@ void sceG729EncodeInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceG729EncodeCore(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceG729EncodeReset(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceG729EncodeExit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceG729EncodeInitResource(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceG729EncodeTermResource(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // sceNetAdhocctl
 void sceNetAdhocctlInit(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -146,6 +148,8 @@ void register_sce_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceG729", "sceG729EncodeCore", &sceG729EncodeCore, true);
     reg.register_by_name("sceG729", "sceG729EncodeReset", &sceG729EncodeReset, true);
     reg.register_by_name("sceG729", "sceG729EncodeExit", &sceG729EncodeExit, true);
+    reg.register_by_name("sceG729", "sceG729EncodeInitResource", &sceG729EncodeInitResource, true);
+    reg.register_by_name("sceG729", "sceG729EncodeTermResource", &sceG729EncodeTermResource, true);
 
     // sceNetAdhocctl
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlInit", &sceNetAdhocctlInit, true);

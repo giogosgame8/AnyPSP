@@ -99,6 +99,92 @@ void sceNetAdhocPtpFlush(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocPtpClose(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocGetPtpStat(CpuContext* ctx) { ctx->r[2] = 0; }
 
+// Additional sceNet
+void sceNetGetMallocStat(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4] + 0, 0x20000u); // pool
+        ctx->mem->write_u32(ctx->r[4] + 4, 0x20000u); // maximum
+        ctx->mem->write_u32(ctx->r[4] + 8, 0x20000u); // free
+    }
+    ctx->r[2] = 0;
+}
+
+// Additional sceNetAdhoc
+void sceNetAdhocGameModeCreateMaster(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetAdhocGameModeCreateReplica(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetAdhocGameModeDeleteMaster(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocGameModeDeleteReplica(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocGameModeUpdateMaster(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocGameModeUpdateReplica(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocGetSocketAlert(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    ctx->r[2] = 0;
+}
+void sceNetAdhocSetSocketAlert(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocPollSocket(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlConnectOffline(CpuContext* ctx) { ctx->r[2] = 0x80410709u; }
+
+// Additional sceNetAdhocMatching
+void sceNetAdhocMatchingAbortSendData(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocMatchingCancelTargetWithOpt(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocMatchingGetPoolMaxAlloc(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
+void sceNetAdhocMatchingGetPoolStat(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4] + 0, 0x10000u);
+        ctx->mem->write_u32(ctx->r[4] + 4, 0x10000u);
+        ctx->mem->write_u32(ctx->r[4] + 8, 0x10000u);
+    }
+    ctx->r[2] = 0;
+}
+void sceNetAdhocMatchingSendData(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Additional sceNetAdhocctl
+void sceNetAdhocctlCreateEnterGameMode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlCreateEnterGameModeMin(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlExitGameMode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlGetAddrByName(CpuContext* ctx) { ctx->r[2] = 0x80410B04u; } // not found
+void sceNetAdhocctlGetGameModeInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlGetParameter(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocctlGetScanInfo(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], 0);
+    ctx->r[2] = 0;
+}
+void sceNetAdhocctlJoinEnterGameMode(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Additional sceNetApctl
+void sceNetApctlAddHandler(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetApctlAddInternal03Handler(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetApctlAddInternalHandler(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetApctlDelHandler(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetApctlDelInternal03Handler(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetApctlDelInternalHandler(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetApctlGetBSSDescEntry(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; }
+void sceNetApctlGetBSSDescEntry2(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; }
+void sceNetApctlGetBSSDescEntryUser(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; }
+void sceNetApctlGetBSSDescIDList(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], 0);
+    ctx->r[2] = 0;
+}
+void sceNetApctlGetBSSDescIDList2(CpuContext* ctx) { sceNetApctlGetBSSDescIDList(ctx); }
+void sceNetApctlGetBSSDescIDListUser(CpuContext* ctx) { sceNetApctlGetBSSDescIDList(ctx); }
+void sceNetApctlScan(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetApctlScanSSID2(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetApctlScanUser(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Additional sceNetResolver
+void sceNetResolverPollAsync(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetResolverStartAtoNAsync(CpuContext* ctx) { ctx->r[2] = 0x80410401u; }
+void sceNetResolverStartNtoAAsync(CpuContext* ctx) { ctx->r[2] = 0x80410401u; }
+void sceNetResolverWaitAsync(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// sceNetAdhocDiscover
+void sceNetAdhocDiscoverGetStatus(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocDiscoverInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocDiscoverRequestSuspend(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocDiscoverStop(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocDiscoverTerm(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocDiscoverUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_net(nid::NidRegistry& reg) {
@@ -160,6 +246,55 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpFlush", &sceNetAdhocPtpFlush, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpClose", &sceNetAdhocPtpClose, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetPtpStat", &sceNetAdhocGetPtpStat, true);
+    reg.register_by_name("sceNet", "sceNetGetMallocStat", &sceNetGetMallocStat, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeCreateMaster", &sceNetAdhocGameModeCreateMaster, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeCreateReplica", &sceNetAdhocGameModeCreateReplica, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeDeleteMaster", &sceNetAdhocGameModeDeleteMaster, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeDeleteReplica", &sceNetAdhocGameModeDeleteReplica, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeUpdateMaster", &sceNetAdhocGameModeUpdateMaster, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeUpdateReplica", &sceNetAdhocGameModeUpdateReplica, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetSocketAlert", &sceNetAdhocGetSocketAlert, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPollSocket", &sceNetAdhocPollSocket, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocSetSocketAlert", &sceNetAdhocSetSocketAlert, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocctlConnect", &sceNetAdhocctlConnectOffline, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingAbortSendData", &sceNetAdhocMatchingAbortSendData, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCancelTargetWithOpt", &sceNetAdhocMatchingCancelTargetWithOpt, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetPoolMaxAlloc", &sceNetAdhocMatchingGetPoolMaxAlloc, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetPoolStat", &sceNetAdhocMatchingGetPoolStat, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSendData", &sceNetAdhocMatchingSendData, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreateEnterGameMode", &sceNetAdhocctlCreateEnterGameMode, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreateEnterGameModeMin", &sceNetAdhocctlCreateEnterGameModeMin, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlExitGameMode", &sceNetAdhocctlExitGameMode, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetAddrByName", &sceNetAdhocctlGetAddrByName, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetGameModeInfo", &sceNetAdhocctlGetGameModeInfo, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetParameter", &sceNetAdhocctlGetParameter, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetScanInfo", &sceNetAdhocctlGetScanInfo, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlJoinEnterGameMode", &sceNetAdhocctlJoinEnterGameMode, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlAddHandler", &sceNetApctlAddHandler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlAddInternal03Handler", &sceNetApctlAddInternal03Handler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlAddInternalHandler", &sceNetApctlAddInternalHandler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlDelHandler", &sceNetApctlDelHandler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlDelInternal03Handler", &sceNetApctlDelInternal03Handler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlDelInternalHandler", &sceNetApctlDelInternalHandler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntry", &sceNetApctlGetBSSDescEntry, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntry2", &sceNetApctlGetBSSDescEntry2, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntryUser", &sceNetApctlGetBSSDescEntryUser, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDList", &sceNetApctlGetBSSDescIDList, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDList2", &sceNetApctlGetBSSDescIDList2, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDListUser", &sceNetApctlGetBSSDescIDListUser, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlScan", &sceNetApctlScan, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlScanSSID2", &sceNetApctlScanSSID2, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlScanUser", &sceNetApctlScanUser, true);
+    reg.register_by_name("sceNetResolver", "sceNetResolverPollAsync", &sceNetResolverPollAsync, true);
+    reg.register_by_name("sceNetResolver", "sceNetResolverStartAtoNAsync", &sceNetResolverStartAtoNAsync, true);
+    reg.register_by_name("sceNetResolver", "sceNetResolverStartNtoAAsync", &sceNetResolverStartNtoAAsync, true);
+    reg.register_by_name("sceNetResolver", "sceNetResolverWaitAsync", &sceNetResolverWaitAsync, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverGetStatus", &sceNetAdhocDiscoverGetStatus, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverInitStart", &sceNetAdhocDiscoverInitStart, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverRequestSuspend", &sceNetAdhocDiscoverRequestSuspend, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverStop", &sceNetAdhocDiscoverStop, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverTerm", &sceNetAdhocDiscoverTerm, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverUpdate", &sceNetAdhocDiscoverUpdate, true);
 }
 
 } // namespace anypsp::prx

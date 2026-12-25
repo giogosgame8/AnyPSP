@@ -132,6 +132,10 @@ void register_sce_audio(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudio", "sceAudioSetFrequency", &sceAudioSetFrequency, true);
     reg.register_by_name("sceAudio", "sceAudioSetVolumeOffset", &sceAudioSetVolumeOffset, true);
     reg.register_by_name("sceAudio", "sceAudioWaitInputEnd", &sceAudioWaitInputEnd, true);
+    reg.register_by_name("sceAudioRouting", "sceAudioRoutingGetMode", &sceAudioRoutingGetMode, true);
+    reg.register_by_name("sceAudioRouting", "sceAudioRoutingGetVolumeMode", &sceAudioRoutingGetVolumeMode, true);
+    reg.register_by_name("sceAudioRouting", "sceAudioRoutingSetMode", &sceAudioRoutingSetMode, true);
+    reg.register_by_name("sceAudioRouting", "sceAudioRoutingSetVolumeMode", &sceAudioRoutingSetVolumeMode, true);
 }
 
 } // namespace anypsp::prx

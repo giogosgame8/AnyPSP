@@ -109,12 +109,29 @@ void sceAtracSetSecondBuffer(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAtracGetSecondBufferInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAtracGetSoundSample(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelVolatileMemTryLock(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelVolatileMemLock(CpuContext* ctx) {
+    if (ctx->mem) {
+        if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0x08400000u);
+        if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0x00400000u);
+    }
+    ctx->r[2] = 0;
+}
+void sceKernelVolatileMemUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceAudiocodecInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecDecode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecCheckNeedMem(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecGetEDRAM(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecReleaseEDRAM(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudiocodecGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+
+uint32_t g_backlight_off_time = 0;
+uint32_t g_umd_popup = 1;
+void sceImposeGetBacklightOffTime(CpuContext* ctx) { ctx->r[2] = g_backlight_off_time; }
+void sceImposeSetBacklightOffTime(CpuContext* ctx) { g_backlight_off_time = ctx->r[4]; ctx->r[2] = 0; }
+void sceImposeGetUMDPopup(CpuContext* ctx) { ctx->r[2] = g_umd_popup; }
+void sceImposeSetUMDPopup(CpuContext* ctx) { g_umd_popup = ctx->r[4]; ctx->r[2] = 0; }
+void sceImposeHomeButton(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceJpegInitMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegCreateMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -217,6 +234,7 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudiocodec", "sceAudiocodecCheckNeedMem", &sceAudiocodecCheckNeedMem, true);
     reg.register_by_name("sceAudiocodec", "sceAudiocodecGetEDRAM", &sceAudiocodecGetEDRAM, true);
     reg.register_by_name("sceAudiocodec", "sceAudiocodecReleaseEDRAM", &sceAudiocodecReleaseEDRAM, true);
+    reg.register_by_name("sceAudiocodec", "sceAudiocodecGetInfo", &sceAudiocodecGetInfo, true);
 
     // JPEG
     reg.register_by_name("sceJpeg", "sceJpegInitMJpeg", &sceJpegInitMJpeg, true);
@@ -230,6 +248,8 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerUnlock", &sceSuspendPowerUnlock, true);
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerTick", &sceSuspendPowerTick, true);
     reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemTryLock", &sceKernelVolatileMemTryLock, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemLock", &sceKernelVolatileMemLock, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemUnlock", &sceKernelVolatileMemUnlock, true);
     reg.register_by_name("sceImpose", "sceImposeGetHomePopup", &sceImposeGetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeSetHomePopup", &sceImposeSetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeGetLanguageMode", &sceImposeGetLanguageMode, true);
@@ -237,6 +257,11 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceImpose", "sceImposeGetBatteryIconStatus", &sceImposeGetBatteryIconStatus, true);
     reg.register_by_name("sceImpose", "sceImposeGetParam", &sceImposeGetParam, true);
     reg.register_by_name("sceImpose", "sceImposeSetParam", &sceImposeSetParam, true);
+    reg.register_by_name("sceImpose", "sceImposeGetBacklightOffTime", &sceImposeGetBacklightOffTime, true);
+    reg.register_by_name("sceImpose", "sceImposeSetBacklightOffTime", &sceImposeSetBacklightOffTime, true);
+    reg.register_by_name("sceImpose", "sceImposeGetUMDPopup", &sceImposeGetUMDPopup, true);
+    reg.register_by_name("sceImpose", "sceImposeSetUMDPopup", &sceImposeSetUMDPopup, true);
+    reg.register_by_name("sceImpose", "sceImposeHomeButton", &sceImposeHomeButton, true);
 
     // Higher-level networking (clean offline HLE; sceHttp/sceSsl live in sce_http.cpp)
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocInit", &sceNetAdhocInit, true);
