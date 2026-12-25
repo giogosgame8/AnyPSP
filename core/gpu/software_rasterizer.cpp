@@ -6,6 +6,9 @@
 namespace anypsp::gpu {
 
 std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint32_t height) {
+    if (!src || row_bytes < 16u || (row_bytes % 16u) != 0u || height == 0u) {
+        return {};
+    }
     std::vector<uint8_t> dst(static_cast<size_t>(row_bytes) * height, 0);
     const uint32_t row_blocks = row_bytes / 16u;
     for (uint32_t y = 0; y < height; ++y) {

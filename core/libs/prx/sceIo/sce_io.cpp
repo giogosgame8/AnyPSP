@@ -60,10 +60,13 @@ bool resolve_guest_path(const std::string& guest_path, fs::path& out_path) {
     const fs::path root = fs::weakly_canonical(fs::path(g_vfs_root) / device);
     fs::path candidate = fs::weakly_canonical(root / fs::path(sub));
 
-    // Prevent directory traversal outside sandbox root.
+    // Prevent directory traversal outside sandbox root (and sibling prefix bypass like ms0_evil).
     const auto root_str = root.generic_string();
     const auto cand_str = candidate.generic_string();
-    if (cand_str.rfind(root_str, 0) != 0) {
+    if (cand_str != root_str &&
+        (cand_str.size() <= root_str.size() ||
+         cand_str.compare(0, root_str.size(), root_str) != 0 ||
+         cand_str[root_str.size()] != '/')) {
         return false;
     }
     out_path = candidate;
@@ -127,6 +130,10 @@ void sceIoRead(CpuContext* ctx) {
     auto it = g_files.find(fd);
     if (it == g_files.end() || !it->second->readable || !ctx->mem) {
         ctx->r[2] = SCE_ERRNO_EBADF;
+        return;
+    }
+    if (size == 0) {
+        ctx->r[2] = 0;
         return;
     }
     std::vector<char> host_buf(size);

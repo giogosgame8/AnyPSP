@@ -115,7 +115,7 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
                     }
                     if (insn.op == mips::Op::J) {
                         const uint32_t tgt = insn.branch_target();
-                        if (tgt >= start && !result.import_stubs.count(tgt)) {
+                        if (is_exec_addr(elf, tgt) && tgt >= start && !result.import_stubs.count(tgt)) {
                             fn.internal_labels.insert(tgt);
                             bb_queue.push(tgt);
                         } else {

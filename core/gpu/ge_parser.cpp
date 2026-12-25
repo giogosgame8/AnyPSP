@@ -37,10 +37,10 @@ GeParserState parse_ge_display_list(
             state.offset_addr = data << 8;
             break;
         case GeCmd::Vaddr:
-            state.vaddr = state.base_addr | (data + state.offset_addr);
+            state.vaddr = (state.base_addr | data) + state.offset_addr;
             break;
         case GeCmd::Iaddr:
-            state.iaddr = state.base_addr | (data + state.offset_addr);
+            state.iaddr = (state.base_addr | data) + state.offset_addr;
             break;
         case GeCmd::Prim: {
             const uint32_t prim_type = (data >> 16) & 0x07u;
@@ -49,11 +49,11 @@ GeParserState parse_ge_display_list(
             break;
         }
         case GeCmd::Jump:
-            pc = (state.base_addr | data) & ~3u;
+            pc = ((state.base_addr | data) + state.offset_addr) & ~3u;
             break;
         case GeCmd::Call:
             call_stack.push_back(pc);
-            pc = (state.base_addr | data) & ~3u;
+            pc = ((state.base_addr | data) + state.offset_addr) & ~3u;
             break;
         case GeCmd::Ret:
             if (!call_stack.empty()) {

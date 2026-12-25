@@ -186,7 +186,7 @@ bool LoadedElf::read_cstr(uint32_t vaddr, std::string& out, size_t max_len) cons
         }
         out.push_back(static_cast<char>(seg->data[i]));
     }
-    return true;
+    return false;
 }
 
 std::string LoadedElf::format_inspect_summary() const {

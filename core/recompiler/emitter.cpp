@@ -24,6 +24,18 @@ std::string label_name(uint32_t addr) {
     return oss.str();
 }
 
+std::string escape_json(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c == '\\' || c == '"') out.push_back('\\');
+        if (c == '\n') { out += "\\n"; continue; }
+        if (c == '\r') { out += "\\r"; continue; }
+        out.push_back(c);
+    }
+    return out;
+}
+
 std::string emit_non_branch(const mips::DecodedInsn& d) {
     std::ostringstream o;
     const auto rd = static_cast<int>(d.rd);
@@ -348,7 +360,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         if (fn.internal_labels.count(target) != 0) {
                             cpp << "        goto " << label_name(target) << ";\n";
                         } else {
-                            cpp << "        anypsp::dispatch(ctx, " << hex32(target) << ");\n";
+                            cpp << "        anypsp::dispatch(ctx, " << hex32(target) << ");\n"
+                                << "        return;\n";
                         }
                         cpp << "    }\n";
                     } else {
@@ -454,7 +467,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     if (options.emit_report) {
         std::ostringstream rep;
         rep << "{\n"
-            << "  \"input\": \"" << options.input_elf_path << "\",\n"
+            << "  \"input\": \"" << escape_json(options.input_elf_path) << "\",\n"
             << "  \"entry_point\": \"" << hex32(elf.entry_point) << "\",\n"
             << "  \"functions_emitted\": " << summary.functions_emitted << ",\n"
             << "  \"import_stubs_emitted\": " << summary.import_stubs_emitted << ",\n"

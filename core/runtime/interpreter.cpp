@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <iomanip>
@@ -123,10 +124,15 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     }
     case mips::Op::Div:
         if (ctx->r[d.rt] != 0) {
-            ctx->lo = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rs]) /
-                                            static_cast<int32_t>(ctx->r[d.rt]));
-            ctx->hi = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rs]) %
-                                            static_cast<int32_t>(ctx->r[d.rt]));
+            const int32_t num = static_cast<int32_t>(ctx->r[d.rs]);
+            const int32_t den = static_cast<int32_t>(ctx->r[d.rt]);
+            if (num == INT32_MIN && den == -1) {
+                ctx->lo = static_cast<uint32_t>(INT32_MIN);
+                ctx->hi = 0u;
+            } else {
+                ctx->lo = static_cast<uint32_t>(num / den);
+                ctx->hi = static_cast<uint32_t>(num % den);
+            }
         }
         break;
     case mips::Op::Divu:
@@ -372,7 +378,7 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                 next_pc = ctx->r[d.rs];
                 break;
             case mips::Op::Jalr:
-                ctx->r[d.rd] = pc + 8;
+                if (d.rd != 0) ctx->r[d.rd] = pc + 8;
                 taken = true;
                 next_pc = ctx->r[d.rs];
                 break;

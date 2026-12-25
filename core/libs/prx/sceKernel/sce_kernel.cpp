@@ -75,7 +75,12 @@ void sceKernelWaitSema(CpuContext* ctx) {
 void sceKernelSignalSema(CpuContext* ctx) {
     auto it = g_semas.find(static_cast<int32_t>(ctx->r[4]));
     if (it != g_semas.end()) {
-        it->second.count += static_cast<int32_t>(ctx->r[5]);
+        const int64_t next = static_cast<int64_t>(it->second.count) + static_cast<int32_t>(ctx->r[5]);
+        if (next > it->second.max_count) {
+            ctx->r[2] = 0x800201A3u; // SCE_KERNEL_ERROR_SEMA_OVF
+            return;
+        }
+        it->second.count = static_cast<int32_t>(next);
     }
     ctx->r[2] = 0;
 }
@@ -100,11 +105,12 @@ void sceKernelWaitEventFlag(CpuContext* ctx) {
 }
 
 void sceKernelAllocPartitionMemory(CpuContext* ctx) {
-    const uint32_t size = (ctx->r[7] + 15u) & ~15u;
-    if (g_heap_cursor + size > 0x09F00000u) {
+    const uint64_t aligned_size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
+    if (aligned_size == 0 || aligned_size > (0x09F00000u - g_heap_cursor)) {
         ctx->r[2] = 0x800200D9u; // out of memory
         return;
     }
+    const uint32_t size = static_cast<uint32_t>(aligned_size);
     const int32_t id = g_next_mem++;
     g_mem_blocks[id] = g_heap_cursor;
     g_heap_cursor += size;

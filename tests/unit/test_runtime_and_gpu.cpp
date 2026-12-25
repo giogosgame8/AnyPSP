@@ -180,13 +180,36 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(mem.read_cstr(0x08904200u, 8), std::string("PSP-VFS!"));
     io_close->handler(&ctx);
 
-    // Path traversal must be rejected
+    // Path traversal must be rejected (both parent escape and sibling prefix bypass)
     const char bad_path[] = "ms0:/../../escape.txt";
     mem.write_block(0x08904300u, bad_path, sizeof(bad_path));
     ctx.r[4] = 0x08904300u;
     ctx.r[5] = 0x0202u;
     io_open->handler(&ctx);
     EXPECT_EQ(ctx.r[2], 0x8002032Du);
+
+    const char sib_path[] = "ms0:/../ms0_evil/pwn.txt";
+    mem.write_block(0x08904340u, sib_path, sizeof(sib_path));
+    ctx.r[4] = 0x08904340u;
+    ctx.r[5] = 0x0202u;
+    io_open->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x8002032Du);
+
+    // Regression: sceKernelAllocPartitionMemory integer overflow guard
+    ctx.r[7] = 0xFFFFFFF8u;
+    alloc_fn->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x800200D9u);
+
+    // Regression: MIPS DIV INT32_MIN / -1 must not trap/UB
+    ctx.r[8] = 0x80000000u;
+    ctx.r[9] = 0xFFFFFFFFu;
+    anypsp::interpret_one(&ctx, 0x0109001Au, 0x08903008u); // div $t0, $t1
+    EXPECT_EQ(ctx.lo, 0x80000000u);
+    EXPECT_EQ(ctx.hi, 0u);
+
+    // Regression: unswizzle_16x8 rejects nullptr / unaligned row_bytes
+    EXPECT_TRUE(anypsp::gpu::unswizzle_16x8(nullptr, 16, 8).empty());
+    EXPECT_TRUE(anypsp::gpu::unswizzle_16x8(swz.data(), 10, 8).empty());
 
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
