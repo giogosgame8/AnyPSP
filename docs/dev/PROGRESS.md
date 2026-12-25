@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26401 | 3195 | 23206 | **12.10%** |
+| **PRX NIDs** | 26399 | 3421 | 22978 | **12.96%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -212,7 +212,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceMsVideo` | 1 | 0 | 1 | 0.0% |
 | `sceMsVideoPluginHeap` | 4 | 0 | 4 | 0.0% |
 | `sceMt19937` | 2 | 2 | 0 | 100.0% |
-| `sceNand_driver` | 41 | 0 | 41 | 0.0% |
+| `sceNand_driver` | 41 | 41 | 0 | 100.0% |
 | `sceNet` | 14 | 8 | 6 | 57.1% |
 | `sceNetAdhoc` | 27 | 26 | 1 | 96.3% |
 | `sceNetAdhocAuth_driver` | 14 | 0 | 14 | 0.0% |
@@ -305,11 +305,11 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSysreg_driver` | 278 | 173 | 105 | 62.2% |
 | `sceTmdlcd_driver` | 72 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 14 | 0.0% |
-| `sceUmd` | 67 | 0 | 67 | 0.0% |
+| `sceUmd` | 65 | 63 | 2 | 96.9% |
 | `sceUmd9660_driver` | 75 | 0 | 75 | 0.0% |
 | `sceUmdCacheUser` | 2 | 0 | 2 | 0.0% |
 | `sceUmdCache_driver` | 30 | 0 | 30 | 0.0% |
-| `sceUmdMan_driver` | 231 | 0 | 231 | 0.0% |
+| `sceUmdMan_driver` | 231 | 122 | 109 | 52.8% |
 | `sceUmdUser` | 18 | 18 | 0 | 100.0% |
 | `sceUsb` | 19 | 10 | 9 | 52.6% |
 | `sceUsb1Seg` | 210 | 0 | 210 | 0.0% |

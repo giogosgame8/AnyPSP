@@ -41,6 +41,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel_hw_drivers(reg);
     register_sce_sysreg_wave_b(reg);
     register_sce_kernel_wave_c(reg);
+    register_sce_umd_nand(reg);
     register_sce_kernel_aliases(reg);
 }
 
