@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26387 | 5683 | 20704 | **21.54%** |
+| **PRX NIDs** | 25870 | 6639 | 19231 | **25.66%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -261,7 +261,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePEQ` | 3 | 3 | 0 | 100.0% |
 | `scePEQ_driver` | 4 | 4 | 0 | 100.0% |
 | `scePadSvc_driver` | 40 | 0 | 40 | 0.0% |
-| `scePaf` | 2452 | 0 | 2452 | 0.0% |
+| `scePaf` | 1935 | 956 | 979 | 49.4% |
 | `scePafHeaparea` | 2 | 2 | 0 | 100.0% |
 | `sceParseHttp` | 2 | 2 | 0 | 100.0% |
 | `sceParseUri` | 6 | 6 | 0 | 100.0% |

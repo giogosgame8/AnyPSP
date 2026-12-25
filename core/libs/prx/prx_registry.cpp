@@ -46,6 +46,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_wave_f(reg);
     register_sce_wave_g(reg);
     register_sce_wave_h(reg);
+    register_sce_paf_wave_i(reg);
     register_sce_kernel_aliases(reg);
 }
 

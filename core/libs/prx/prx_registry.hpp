@@ -48,6 +48,7 @@ void register_sce_net_wave_e(nid::NidRegistry& reg);
 void register_sce_wave_f(nid::NidRegistry& reg);
 void register_sce_wave_g(nid::NidRegistry& reg);
 void register_sce_wave_h(nid::NidRegistry& reg);
+void register_sce_paf_wave_i(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.
 void register_all_prx_modules(nid::NidRegistry& reg);
