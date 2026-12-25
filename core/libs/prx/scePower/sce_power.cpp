@@ -56,6 +56,10 @@ void scePowerRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerUnregisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerLock(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerRequestSuspend(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerIdleTimerEnable(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerIdleTimerDisable(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerGetIdleTimer(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -86,6 +90,10 @@ void register_sce_power(nid::NidRegistry& reg) {
     reg.register_by_name("scePower", "scePowerUnregisterCallback", &scePowerUnregisterCallback, true);
     reg.register_by_name("scePower", "scePowerLock", &scePowerLock, true);
     reg.register_by_name("scePower", "scePowerUnlock", &scePowerUnlock, true);
+    reg.register_by_name("scePower", "scePowerRequestSuspend", &scePowerRequestSuspend, true);
+    reg.register_by_name("scePower", "scePowerIdleTimerEnable", &scePowerIdleTimerEnable, true);
+    reg.register_by_name("scePower", "scePowerIdleTimerDisable", &scePowerIdleTimerDisable, true);
+    reg.register_by_name("scePower", "scePowerGetIdleTimer", &scePowerGetIdleTimer, true);
 }
 
 } // namespace anypsp::prx

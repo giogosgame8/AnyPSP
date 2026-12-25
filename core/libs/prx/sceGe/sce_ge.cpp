@@ -39,6 +39,8 @@ void sceGeUnsetCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeGetCmd(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeGetMtx(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeListDeQueue(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeSaveContext(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeRestoreContext(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -62,6 +64,8 @@ void register_sce_ge(nid::NidRegistry& reg) {
     reg.register_by_name("sceGe_user", "sceGeGetCmd", &sceGeGetCmd, true);
     reg.register_by_name("sceGe_user", "sceGeGetMtx", &sceGeGetMtx, true);
     reg.register_by_name("sceGe_user", "sceGeListDeQueue", &sceGeListDeQueue, true);
+    reg.register_by_name("sceGe_user", "sceGeSaveContext", &sceGeSaveContext, true);
+    reg.register_by_name("sceGe_user", "sceGeRestoreContext", &sceGeRestoreContext, true);
 }
 
 } // namespace anypsp::prx

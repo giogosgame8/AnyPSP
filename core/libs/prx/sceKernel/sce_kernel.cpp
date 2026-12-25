@@ -453,6 +453,7 @@ void sceKernelUtilsMt19937Init(CpuContext* ctx) {
 void sceKernelUtilsMt19937UInt(CpuContext* ctx) {
     ctx->r[2] = static_cast<uint32_t>(g_mt19937());
 }
+void sceKernelUtilsMd5Digest(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -555,6 +556,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForUser", "sceKernelLibcClock", &sceKernelLibcClock, true);
     reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937Init", &sceKernelUtilsMt19937Init, true);
     reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937UInt", &sceKernelUtilsMt19937UInt, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMd5Digest", &sceKernelUtilsMd5Digest, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackAll", &sceKernelDcacheWritebackAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackInvalidateAll", &sceKernelDcacheWritebackInvalidateAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);

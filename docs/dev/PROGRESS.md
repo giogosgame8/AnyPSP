@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 634 | 634 | 0 | **100.00%** |
+| **PRX NIDs** | 645 | 645 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 126 | 126 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -25,7 +25,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
 | `SysMemUserForUser` | 8 | 8 | 0 | 100.0% |
 | `ThreadManForUser` | 82 | 82 | 0 | 100.0% |
-| `UtilsForUser` | 11 | 11 | 0 | 100.0% |
+| `UtilsForUser` | 12 | 12 | 0 | 100.0% |
 | `sceAac` | 13 | 13 | 0 | 100.0% |
 | `sceAtrac3plus` | 19 | 19 | 0 | 100.0% |
 | `sceAudio` | 20 | 20 | 0 | 100.0% |
@@ -38,7 +38,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
 | `sceFont` | 4 | 4 | 0 | 100.0% |
 | `sceG729` | 10 | 10 | 0 | 100.0% |
-| `sceGe_user` | 13 | 13 | 0 | 100.0% |
+| `sceGe_user` | 15 | 15 | 0 | 100.0% |
 | `sceHeap` | 10 | 10 | 0 | 100.0% |
 | `sceHprm` | 6 | 6 | 0 | 100.0% |
 | `sceHttp` | 22 | 22 | 0 | 100.0% |
@@ -57,7 +57,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNetResolver` | 7 | 7 | 0 | 100.0% |
 | `sceOpenPSID` | 1 | 1 | 0 | 100.0% |
 | `sceP3da` | 3 | 3 | 0 | 100.0% |
-| `scePower` | 26 | 26 | 0 | 100.0% |
+| `scePower` | 30 | 30 | 0 | 100.0% |
 | `scePsmf` | 5 | 5 | 0 | 100.0% |
 | `sceReg` | 12 | 12 | 0 | 100.0% |
 | `sceRtc` | 18 | 18 | 0 | 100.0% |
@@ -68,7 +68,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsb` | 6 | 6 | 0 | 100.0% |
 | `sceUsbCam` | 20 | 20 | 0 | 100.0% |
 | `sceUsbstorBoot` | 5 | 5 | 0 | 100.0% |
-| `sceUtility` | 29 | 29 | 0 | 100.0% |
+| `sceUtility` | 33 | 33 | 0 | 100.0% |
 | `sceVaudio` | 6 | 6 | 0 | 100.0% |
 | `sceWlanDrv` | 3 | 3 | 0 | 100.0% |
 | `sceWlanDrv_lib` | 3 | 3 | 0 | 100.0% |

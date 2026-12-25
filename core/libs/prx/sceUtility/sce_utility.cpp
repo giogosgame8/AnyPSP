@@ -78,6 +78,10 @@ void sceUtilityHtmlViewerInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityHtmlViewerUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityHtmlViewerGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
 void sceUtilityHtmlViewerShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityGameSharingInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityGameSharingUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityGameSharingGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
+void sceUtilityGameSharingShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -111,6 +115,10 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityHtmlViewerUpdate", &sceUtilityHtmlViewerUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilityHtmlViewerGetStatus", &sceUtilityHtmlViewerGetStatus, true);
     reg.register_by_name("sceUtility", "sceUtilityHtmlViewerShutdownStart", &sceUtilityHtmlViewerShutdownStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityGameSharingInitStart", &sceUtilityGameSharingInitStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityGameSharingUpdate", &sceUtilityGameSharingUpdate, true);
+    reg.register_by_name("sceUtility", "sceUtilityGameSharingGetStatus", &sceUtilityGameSharingGetStatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityGameSharingShutdownStart", &sceUtilityGameSharingShutdownStart, true);
 }
 
 } // namespace anypsp::prx
