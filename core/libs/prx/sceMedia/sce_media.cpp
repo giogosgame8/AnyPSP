@@ -117,7 +117,10 @@ void sceAudiocodecGetEDRAM(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecReleaseEDRAM(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceJpegInitMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegCreateMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegDecodeMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegDeleteMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegFinishMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceSuspendPowerLock(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSuspendPowerUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -217,7 +220,10 @@ void register_sce_media(nid::NidRegistry& reg) {
 
     // JPEG
     reg.register_by_name("sceJpeg", "sceJpegInitMJpeg", &sceJpegInitMJpeg, true);
+    reg.register_by_name("sceJpeg", "sceJpegCreateMJpeg", &sceJpegCreateMJpeg, true);
     reg.register_by_name("sceJpeg", "sceJpegDecodeMJpeg", &sceJpegDecodeMJpeg, true);
+    reg.register_by_name("sceJpeg", "sceJpegDeleteMJpeg", &sceJpegDeleteMJpeg, true);
+    reg.register_by_name("sceJpeg", "sceJpegFinishMJpeg", &sceJpegFinishMJpeg, true);
 
     // Suspend / Impose
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerLock", &sceSuspendPowerLock, true);

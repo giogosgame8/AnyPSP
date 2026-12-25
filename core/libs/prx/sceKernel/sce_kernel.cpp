@@ -423,6 +423,23 @@ void sceKernelChangeThreadDefaultPriority(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelReleaseWaitThread(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelChangeCurrentThreadAttr(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelReferThreadRunStatus(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelGetThreadmanIdList(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[7] != 0) ctx->mem->write_u32(ctx->r[7], 0);
+    ctx->r[2] = 0;
+}
+void sceKernelReferSemaStatus(CpuContext* ctx) {
+    auto it = g_semas.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_semas.end() && ctx->mem && ctx->r[5] != 0) {
+        // SceKernelSemaInfo.currentCount at +44, maxCount at +48
+        ctx->mem->write_u32(ctx->r[5] + 44, static_cast<uint32_t>(it->second.count));
+        ctx->mem->write_u32(ctx->r[5] + 48, static_cast<uint32_t>(it->second.max_count));
+    }
+    ctx->r[2] = 0;
+}
+void sceKernelTerminateDeleteThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelResumeThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelSuspendThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelNotifyCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelLibcClock(CpuContext* ctx) { sceKernelGetSystemTimeLow(ctx); }
 void sceKernelLoadExec(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 void sceKernelGetThreadStackFreeSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
@@ -517,6 +534,12 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelReleaseWaitThread", &sceKernelReleaseWaitThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelChangeCurrentThreadAttr", &sceKernelChangeCurrentThreadAttr, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferThreadRunStatus", &sceKernelReferThreadRunStatus, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetThreadmanIdList", &sceKernelGetThreadmanIdList, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReferSemaStatus", &sceKernelReferSemaStatus, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelTerminateDeleteThread", &sceKernelTerminateDeleteThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelResumeThread", &sceKernelResumeThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSuspendThread", &sceKernelSuspendThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelNotifyCallback", &sceKernelNotifyCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetThreadStackFreeSize", &sceKernelGetThreadStackFreeSize, true);
     reg.register_by_name("ThreadManForUser", "sceKernelWaitSemaCB", &sceKernelWaitSemaCB, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);

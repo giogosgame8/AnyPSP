@@ -30,6 +30,7 @@ void sceHprmPeekLatch(CpuContext* ctx) { sceHprmReadLatch(ctx); }
 
 // sceWlanDrv
 void sceWlanGetSwitchState(CpuContext* ctx) { ctx->r[2] = 0; } // WLAN switch off
+void sceWlanDevIsPowerOn(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceWlanGetEtherAddr(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
         const uint8_t mac[6] = {0x02, 0x00, 0x00, 0x41, 0x50, 0x50}; // locally administered
@@ -89,8 +90,10 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
     reg.register_by_name("sceHprm", "sceHprmPeekLatch", &sceHprmPeekLatch, true);
 
     reg.register_by_name("sceWlanDrv", "sceWlanGetSwitchState", &sceWlanGetSwitchState, true);
+    reg.register_by_name("sceWlanDrv", "sceWlanDevIsPowerOn", &sceWlanDevIsPowerOn, true);
     reg.register_by_name("sceWlanDrv", "sceWlanGetEtherAddr", &sceWlanGetEtherAddr, true);
     reg.register_by_name("sceWlanDrv_lib", "sceWlanGetSwitchState", &sceWlanGetSwitchState, true);
+    reg.register_by_name("sceWlanDrv_lib", "sceWlanDevIsPowerOn", &sceWlanDevIsPowerOn, true);
     reg.register_by_name("sceWlanDrv_lib", "sceWlanGetEtherAddr", &sceWlanGetEtherAddr, true);
 
     reg.register_by_name("sceUsb", "sceUsbStart", &sceUsbStart, true);
