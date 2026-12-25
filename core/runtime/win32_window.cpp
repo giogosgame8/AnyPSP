@@ -2,6 +2,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <vector>
 
 namespace anypsp {
 namespace {
@@ -89,9 +90,21 @@ bool NativeWindow::pump_events() {
 }
 
 void NativeWindow::present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height) {
-    if (!open_ || !hwnd_ || !rgba_pixels) return;
+    if (!open_ || !hwnd_ || !rgba_pixels || width == 0 || height == 0) return;
     HDC hdc = GetDC(static_cast<HWND>(hwnd_));
     if (!hdc) return;
+    // Windows GDI 32bpp BI_RGB expects BGRA byte order; swizzle R <-> B from PSP RGBA8888.
+    static std::vector<uint32_t> bgra;
+    const size_t count = static_cast<size_t>(width) * height;
+    bgra.resize(count);
+    for (size_t i = 0; i < count; ++i) {
+        const uint32_t p = rgba_pixels[i];
+        bgra[i] = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+    }
+    RECT rc{};
+    GetClientRect(static_cast<HWND>(hwnd_), &rc);
+    const int dst_w = (rc.right > rc.left) ? (rc.right - rc.left) : static_cast<int>(width_);
+    const int dst_h = (rc.bottom > rc.top) ? (rc.bottom - rc.top) : static_cast<int>(height_);
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = static_cast<LONG>(width);
@@ -99,9 +112,9 @@ void NativeWindow::present_rgba(const uint32_t* rgba_pixels, uint32_t width, uin
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
-    StretchDIBits(hdc, 0, 0, static_cast<int>(width_), static_cast<int>(height_),
+    StretchDIBits(hdc, 0, 0, dst_w, dst_h,
                   0, 0, static_cast<int>(width), static_cast<int>(height),
-                  rgba_pixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
+                  bgra.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
     ReleaseDC(static_cast<HWND>(hwnd_), hdc);
 }
 

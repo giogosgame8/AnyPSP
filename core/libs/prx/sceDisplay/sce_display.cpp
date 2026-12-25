@@ -1,12 +1,69 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/win32_window.hpp"
+
+#include <algorithm>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
 
 DisplayState g_display;
+NativeWindow* g_window = nullptr;
+std::vector<uint32_t> g_present_buf;
+
+uint32_t decode_fb_pixel(GuestMemory& mem, uint32_t byte_addr, int32_t fmt) {
+    switch (fmt) {
+    case 0: { // GU_PSM_5650
+        const uint16_t p = mem.read_u16(byte_addr);
+        const uint32_t r = ((p & 0x1Fu) * 255u) / 31u;
+        const uint32_t g = (((p >> 5) & 0x3Fu) * 255u) / 63u;
+        const uint32_t b = (((p >> 11) & 0x1Fu) * 255u) / 31u;
+        return 0xFF000000u | (b << 16) | (g << 8) | r;
+    }
+    case 1: { // GU_PSM_5551
+        const uint16_t p = mem.read_u16(byte_addr);
+        const uint32_t r = ((p & 0x1Fu) * 255u) / 31u;
+        const uint32_t g = (((p >> 5) & 0x1Fu) * 255u) / 31u;
+        const uint32_t b = (((p >> 10) & 0x1Fu) * 255u) / 31u;
+        return 0xFF000000u | (b << 16) | (g << 8) | r;
+    }
+    case 2: { // GU_PSM_4444
+        const uint16_t p = mem.read_u16(byte_addr);
+        const uint32_t r = (p & 0xFu) * 17u;
+        const uint32_t g = ((p >> 4) & 0xFu) * 17u;
+        const uint32_t b = ((p >> 8) & 0xFu) * 17u;
+        return 0xFF000000u | (b << 16) | (g << 8) | r;
+    }
+    default: // GU_PSM_8888
+        return mem.read_u32(byte_addr) | 0xFF000000u;
+    }
+}
+
+void present_current_frame(CpuContext* ctx) {
+    if (!g_window || !g_window->is_open() || !ctx || !ctx->mem) return;
+    const uint32_t w = static_cast<uint32_t>(std::max(1, g_display.width));
+    const uint32_t h = static_cast<uint32_t>(std::max(1, g_display.height));
+    const uint32_t stride = static_cast<uint32_t>(std::max(g_display.buffer_width, g_display.width));
+    const uint32_t bpp = (g_display.pixel_format == 3) ? 4u : 2u;
+    g_present_buf.resize(static_cast<size_t>(w) * h);
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint32_t row_addr = g_display.fb_addr + y * stride * bpp;
+        for (uint32_t x = 0; x < w; ++x) {
+            g_present_buf[static_cast<size_t>(y) * w + x] =
+                decode_fb_pixel(*ctx->mem, row_addr + x * bpp, g_display.pixel_format);
+        }
+    }
+    g_window->present_rgba(g_present_buf.data(), w, h);
+    if (!g_window->pump_events()) {
+        ctx->halted = true;
+    } else {
+        set_ctrl_state(g_window->psp_buttons());
+    }
+}
 
 void sceDisplaySetMode(CpuContext* ctx) {
     g_display.mode = static_cast<int32_t>(ctx->r[4]);
@@ -43,6 +100,7 @@ void sceDisplayGetFrameBuf(CpuContext* ctx) {
 
 void sceDisplayWaitVblankStart(CpuContext* ctx) {
     ++g_display.vblank_count;
+    present_current_frame(ctx);
     ctx->r[2] = 0;
 }
 
@@ -102,6 +160,7 @@ void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankSta
 } // namespace
 
 const DisplayState& get_display_state() { return g_display; }
+void set_display_window(NativeWindow* window) { g_window = window; }
 
 void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplaySetMode", &sceDisplaySetMode, true);

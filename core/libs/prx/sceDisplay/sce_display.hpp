@@ -2,6 +2,10 @@
 
 #include <cstdint>
 
+namespace anypsp {
+class NativeWindow;
+} // namespace anypsp
+
 namespace anypsp::prx {
 
 struct DisplayState {
@@ -16,5 +20,7 @@ struct DisplayState {
 };
 
 const DisplayState& get_display_state();
+/// Optionally attach a live NativeWindow for automatic presentation & input polling on vblank.
+void set_display_window(NativeWindow* window);
 
 } // namespace anypsp::prx
