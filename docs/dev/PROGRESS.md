@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26396 | 4099 | 22297 | **15.53%** |
+| **PRX NIDs** | 26396 | 4345 | 22051 | **16.46%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -29,7 +29,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `Kernel_Library` | 19 | 19 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0.0% |
 | `LoadCoreForKernel` | 46 | 46 | 0 | 100.0% |
-| `LoadExecForKernel` | 219 | 7 | 212 | 3.2% |
+| `LoadExecForKernel` | 219 | 25 | 194 | 11.4% |
 | `LoadExecForUser` | 6 | 6 | 0 | 100.0% |
 | `ModuleMgrForKernel` | 97 | 53 | 44 | 54.6% |
 | `ModuleMgrForUser` | 21 | 21 | 0 | 100.0% |
@@ -80,7 +80,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAdler` | 1 | 1 | 0 | 100.0% |
 | `sceAmctrl_driver` | 9 | 7 | 2 | 77.8% |
 | `sceAsfParser` | 24 | 0 | 24 | 0.0% |
-| `sceAta_driver` | 129 | 0 | 129 | 0.0% |
+| `sceAta_driver` | 129 | 73 | 56 | 56.6% |
 | `sceAtrac3plus` | 40 | 40 | 0 | 100.0% |
 | `sceAudio` | 38 | 38 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 100.0% |
@@ -121,7 +121,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceDisplay` | 25 | 25 | 0 | 100.0% |
 | `sceDisplay_driver` | 283 | 24 | 259 | 8.5% |
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
-| `sceDmacplus_driver` | 56 | 0 | 56 | 0.0% |
+| `sceDmacplus_driver` | 56 | 53 | 3 | 94.6% |
 | `sceDve_driver` | 208 | 0 | 208 | 0.0% |
 | `sceEFlash_driver` | 30 | 0 | 30 | 0.0% |
 | `sceFatMS_driver` | 1 | 0 | 1 | 0.0% |
@@ -170,7 +170,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceKermitTTY_driver` | 1 | 0 | 1 | 0.0% |
 | `sceKermit_driver` | 19 | 0 | 19 | 0.0% |
 | `sceLFatFs_driver` | 16 | 0 | 16 | 0.0% |
-| `sceLcdc_driver` | 35 | 0 | 35 | 0.0% |
+| `sceLcdc_driver` | 35 | 20 | 15 | 57.1% |
 | `sceLed_driver` | 5 | 0 | 5 | 0.0% |
 | `sceLibFont` | 29 | 29 | 0 | 100.0% |
 | `sceLibFont_ARIB` | 34 | 0 | 34 | 0.0% |
@@ -179,7 +179,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceLibUpdateDL` | 12 | 0 | 12 | 0.0% |
 | `sceLoadCoreForUser` | 1 | 0 | 1 | 0.0% |
 | `sceMSAudio_driver` | 49 | 0 | 49 | 0.0% |
-| `sceMScm_driver` | 46 | 0 | 46 | 0.0% |
+| `sceMScm_driver` | 46 | 46 | 0 | 100.0% |
 | `sceMSstor_driver` | 2 | 0 | 2 | 0.0% |
 | `sceMcctrl` | 6 | 0 | 6 | 0.0% |
 | `sceMd5` | 4 | 4 | 0 | 100.0% |
@@ -271,7 +271,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePopsMan` | 19 | 0 | 19 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 100.0% |
-| `scePower_driver` | 398 | 60 | 338 | 15.1% |
+| `scePower_driver` | 398 | 96 | 302 | 24.1% |
 | `scePsheet` | 7 | 0 | 7 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 100.0% |

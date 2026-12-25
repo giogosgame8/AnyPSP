@@ -22,25 +22,7 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("LflashFatfmt", 0xB7A424A4u, "sceLflashFatfmtStartFatfmt", &pspsdk_pending_stub, false);
     // LoadCoreForKernel (31 pending APIs)
     // LoadExecForKernel (21 pending APIs)
-    reg.register_handler("LoadExecForKernel", 0x015DA036u, "sceKernelLoadExecBufferVSHUsbWlan", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x061D9514u, "sceKernelLoadExecVSHMs4", &pspsdk_pending_stub, false);
     reg.register_handler("LoadExecForKernel", 0x11412288u, "LoadExecForKernel_11412288", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x1B97BDB3u, "sceKernelLoadExecVSHDisc", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x31DF42BFu, "sceKernelLoadExecVSHMs1", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x4D5C75BEu, "sceKernelLoadExecFromHost", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x4F41E75Eu, "sceKernelLoadExecBufferVSHUsbWlanDebug", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x62A27008u, "sceKernelInvokeExitCallback", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x62C459E1u, "sceKernelLoadExecBufferVSHPlain", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x659188E1u, "sceKernelCheckExitCallback", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x70901231u, "sceKernelLoadExecVSHMs3", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x71A1D738u, "sceKernelLoadExecBufferPlain", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x7B7C47EFu, "sceKernelLoadExecVSHDiscDebug", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x821BE114u, "sceKernelLoadExecVSHDiscUpdater", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0x918782E8u, "sceKernelLoadExecBufferVSHFromHost", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0xAC085B9Eu, "sceKernelLoadExecVSHFromHost", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0xB7AB08DAu, "sceKernelLoadExecVSHMs5", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0xBB28E9B7u, "sceKernelLoadExecBufferPlain0", &pspsdk_pending_stub, false);
-    reg.register_handler("LoadExecForKernel", 0xD9739B89u, "sceKernelUnregisterExitCallback", &pspsdk_pending_stub, false);
     // ModuleMgrForKernel (15 pending APIs)
     // StdioForKernel (7 pending APIs)
     // SysMemForKernel (66 pending APIs)
@@ -853,27 +835,12 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // scePower_driver (64 pending APIs)
     reg.register_handler("scePower_driver", 0x0CD21B1Fu, "scePower_driver_0CD21B1F", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x165CE085u, "scePower_driver_165CE085", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x166922ECu, "scePowerBatteryForbidCharging", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x1BA2FCAEu, "scePowerSetIdleCallback", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x23436A4Au, "scePower_driver_23436A4A", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x23BB0A60u, "scePowerWlanDeactivate", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x2875994Bu, "scePower_driver_2875994B", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x2B51FE2Fu, "scePower_driver_2B51FE2F", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x35B7662Eu, "scePowerGetSectionDescriptionEntry", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x442BFBACu, "scePower_driver_442BFBAC", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x6D2CA84Bu, "scePowerWlanActivate", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x78A1A796u, "scePower_driver_78A1A796", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x79DB9421u, "scePowerRebootStart", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x9CE06934u, "scePowerInit", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xAD5BB433u, "scePowerEnd", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xC23AC778u, "scePowerGetGeEdramRefreshMode", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xD24E6BEBu, "scePowerLimitScCpuClock", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xDD3D4DACu, "scePowerBatteryPermitCharging", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xE0B7A95Du, "scePowerSetGeEdramRefreshMode", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xE8685403u, "scePowerGetLedOffTiming", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0xE8E4E204u, "scePower_driver_E8E4E204", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xF535D928u, "scePowerSetWakeupCondition", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xF9B4DEA1u, "scePowerLimitPllClock", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0xFD18A0FFu, "scePower_driver_FD18A0FF", &pspsdk_pending_stub, false);
     // sceReg_driver (19 pending APIs)
     reg.register_handler("sceReg_driver", 0x98279CF1u, "sceRegInit", &pspsdk_pending_stub, false);
