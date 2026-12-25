@@ -37,10 +37,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceAtrac3plus (1 pending APIs)
     // sceAudioRouting_driver (4 pending APIs)
     // sceAudio_driver (27 pending APIs)
-    reg.register_handler("sceAudio_driver", 0x38553111u, "sceAudio_driver_38553111", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x5C37C0AEu, "sceAudio_driver_5C37C0AE", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xB011922Fu, "sceAudio_driver_B011922F", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xE0727056u, "sceAudio_driver_E0727056", &pspsdk_pending_stub, false);
     // sceAudiocodec (2 pending APIs)
     reg.register_handler("sceAudiocodec", 0x6CD2A861u, "sceAudiocodec_6CD2A861", &pspsdk_pending_stub, false);
     // sceCtrl_driver (7 pending APIs)
@@ -114,7 +110,7 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceNet_lib (95 pending APIs)
     // scePaf (677 pending APIs)
     reg.register_handler("scePaf", 0x16033F84u, "scePaf_16033F84", &pspsdk_pending_stub, false);
-    reg.register_handler("scePaf", 0x503BA324u, "scePaf_503BA324", &pspsdk_pending_stub, false);
+    reg.register_handler("scePaf", 0x503BA324u, "sce_paf_private_fread", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x60CBB63Fu, "scePaf_60CBB63F", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x6840D208u, "scePaf_6840D208", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x6DD28F44u, "scePaf_6DD28F44", &pspsdk_pending_stub, false);
@@ -124,15 +120,8 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xF93D4E1Fu, "scePaf_F93D4E1F", &pspsdk_pending_stub, false);
     // scePower (3 pending APIs)
     // scePower_driver (64 pending APIs)
-    reg.register_handler("scePower_driver", 0x0CD21B1Fu, "scePower_driver_0CD21B1F", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x165CE085u, "scePower_driver_165CE085", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x23436A4Au, "scePower_driver_23436A4A", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x2875994Bu, "scePower_driver_2875994B", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x2B51FE2Fu, "scePower_driver_2B51FE2F", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x442BFBACu, "scePower_driver_442BFBAC", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x78A1A796u, "scePower_driver_78A1A796", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xE8E4E204u, "scePower_driver_E8E4E204", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0xFD18A0FFu, "scePower_driver_FD18A0FF", &pspsdk_pending_stub, false);
+    reg.register_handler("scePower_driver", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &pspsdk_pending_stub, false);
+    reg.register_handler("scePower_driver", 0x2B51FE2Fu, "scePowerGetWlanActivity", &pspsdk_pending_stub, false);
     // sceReg_driver (19 pending APIs)
     // sceRtc_driver (54 pending APIs)
     // sceSysEventForKernel (3 pending APIs)

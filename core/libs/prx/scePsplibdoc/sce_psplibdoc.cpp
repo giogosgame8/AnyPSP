@@ -9004,7 +9004,6 @@ void reg_libdoc_chunk_19(nid::NidRegistry& reg) {
     reg.register_handler("sceFileParserBase", 0xFFC8CFECu, "sceFileParserBase_FFC8CFEC", &libdoc_pending_stub, false);
     reg.register_handler("sceFlashMapper_driver", 0xC4C33071u, "sceFlashMapper_driver_C4C33071", &libdoc_pending_stub, false);
     reg.register_handler("sceGameUpdate", 0xD92F50CAu, "sceGameUpdate_D92F50CA", &libdoc_pending_stub, false);
-    reg.register_handler("sceGe_driver", 0x7CFD2733u, "sceGe_driver_7CFD2733", &libdoc_pending_stub, false);
     reg.register_handler("sceGe_driver", 0xEF1B48C6u, "sceGe_driver_EF1B48C6", &libdoc_pending_stub, false);
     reg.register_handler("sceGe_lazy", 0x31129B95u, "sceGe_lazy_31129B95", &libdoc_pending_stub, false);
     reg.register_handler("sceHIDSvc_driver", 0x1F036052u, "sceHIDSvc_driver_1F036052", &libdoc_pending_stub, false);
@@ -11894,14 +11893,14 @@ void reg_libdoc_chunk_26(nid::NidRegistry& reg) {
     reg.register_handler("sceNetStun", 0xEBF3C24Du, "sceNetStun_EBF3C24D", &libdoc_pending_stub, false);
     reg.register_handler("sceNetStun", 0xFBF60C6Bu, "sceNetStun_FBF60C6B", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0x1038E77Au, "sceNetUpnp_1038E77A", &libdoc_pending_stub, false);
-    reg.register_handler("sceNetUpnp", 0x27045362u, "sceNetUpnp_27045362", &libdoc_pending_stub, false);
-    reg.register_handler("sceNetUpnp", 0x3432B2E5u, "sceNetUpnp_3432B2E5", &libdoc_pending_stub, false);
-    reg.register_handler("sceNetUpnp", 0x3E32ED9Eu, "sceNetUpnp_3E32ED9E", &libdoc_pending_stub, false);
-    reg.register_handler("sceNetUpnp", 0x540491EFu, "sceNetUpnp_540491EF", &libdoc_pending_stub, false);
+    reg.register_handler("sceNetUpnp", 0x27045362u, "sceNetUpnpGetNatInfo", &libdoc_pending_stub, false);
+    reg.register_handler("sceNetUpnp", 0x3432B2E5u, "sceNetUpnpStart", &libdoc_pending_stub, false);
+    reg.register_handler("sceNetUpnp", 0x3E32ED9Eu, "sceNetUpnpStop", &libdoc_pending_stub, false);
+    reg.register_handler("sceNetUpnp", 0x540491EFu, "sceNetUpnpTerm", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0x74A51211u, "sceNetUpnp_74A51211", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0x8513C6D1u, "sceNetUpnp_8513C6D1", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0xC3A35217u, "sceNetUpnp_C3A35217", &libdoc_pending_stub, false);
-    reg.register_handler("sceNetUpnp", 0xE24220B5u, "sceNetUpnp_E24220B5", &libdoc_pending_stub, false);
+    reg.register_handler("sceNetUpnp", 0xE24220B5u, "sceNetUpnpInit", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0xEAF1C841u, "sceNetUpnp_EAF1C841", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0xFDA78483u, "sceNetUpnp_FDA78483", &libdoc_pending_stub, false);
     reg.register_handler("sceNet_lib", 0x43EE76ECu, "sceNet_lib_43EE76EC", &libdoc_pending_stub, false);

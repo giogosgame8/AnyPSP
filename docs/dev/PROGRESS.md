@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 25870 | 3476 | 3163 | 19231 | **13.44%** |
+| **PRX NIDs** | 25870 | 3488 | 3163 | 19219 | **13.48%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -85,7 +85,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAudio` | 38 | 38 | 0 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 4 | 4 | 0 | 0 | 100.0% |
-| `sceAudio_driver` | 51 | 28 | 0 | 23 | 54.9% |
+| `sceAudio_driver` | 51 | 32 | 0 | 19 | 62.8% |
 | `sceAudioc` | 8 | 0 | 8 | 0 | 0.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceAudiocodec` | 10 | 6 | 3 | 1 | 60.0% |
@@ -132,7 +132,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceG729` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceG729_driver` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceGameUpdate` | 7 | 4 | 2 | 1 | 57.1% |
-| `sceGe_driver` | 37 | 35 | 0 | 2 | 94.6% |
+| `sceGe_driver` | 37 | 36 | 0 | 1 | 97.3% |
 | `sceGe_lazy` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceGe_user` | 19 | 19 | 0 | 0 | 100.0% |
 | `sceGpio_driver` | 20 | 20 | 0 | 0 | 100.0% |
@@ -271,7 +271,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 0 | 100.0% |
-| `scePower_driver` | 398 | 60 | 36 | 302 | 15.1% |
+| `scePower_driver` | 398 | 67 | 36 | 295 | 16.8% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 0 | 100.0% |

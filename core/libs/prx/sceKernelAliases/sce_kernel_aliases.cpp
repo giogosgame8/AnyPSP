@@ -285,6 +285,19 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     h = lookup_user_handler(reg, "sceUsbstor", "sceUsbstorGetStatus"); reg.register_handler("sceUsbstor_driver", 0x60066CFEu, "sceUsbstorGetStatus", h, true);
     // sceWlanDrv_driver (1 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "sceWlanDrv", "sceWlanDevIsPowerOn"); reg.register_handler("sceWlanDrv_driver", 0x996E5994u, "sceWlanDevIsPowerOn", h, true);
+    // Resolved from pspdev/psp-ghidra-scripts (12 exact matches to real handlers)
+    h = lookup_user_handler(reg, "sceGe_user", "sceGeListUpdateStallAddr"); reg.register_handler("sceGe_driver", 0x7CFD2733u, "sceGeListUpdateStallAddr", h, true);
+    h = lookup_user_handler(reg, "sceAudio", "sceAudioSRCChReserve"); reg.register_handler("sceAudio_driver", 0x38553111u, "sceAudioSRCChReserve", h, true);
+    h = lookup_user_handler(reg, "sceAudio", "sceAudioSRCChRelease"); reg.register_handler("sceAudio_driver", 0x5C37C0AEu, "sceAudioSRCChRelease", h, true);
+    h = lookup_user_handler(reg, "sceAudio", "sceAudioGetChannelRestLength"); reg.register_handler("sceAudio_driver", 0xB011922Fu, "sceAudioGetChannelRestLength", h, true);
+    h = lookup_user_handler(reg, "sceAudio", "sceAudioSRCOutputBlocking"); reg.register_handler("sceAudio_driver", 0xE0727056u, "sceAudioSRCOutputBlocking", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerSetPowerSwMode"); reg.register_handler("scePower_driver", 0x0CD21B1Fu, "scePowerSetPowerSwMode", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetPowerSwMode"); reg.register_handler("scePower_driver", 0x165CE085u, "scePowerGetPowerSwMode", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetInnerTemp"); reg.register_handler("scePower_driver", 0x23436A4Au, "scePowerGetInnerTemp", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBacklightMaximum"); reg.register_handler("scePower_driver", 0x442BFBACu, "scePowerGetBacklightMaximum", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIsSuspendRequired"); reg.register_handler("scePower_driver", 0x78A1A796u, "scePowerIsSuspendRequired", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetForceSuspendCapacity"); reg.register_handler("scePower_driver", 0xE8E4E204u, "scePowerGetForceSuspendCapacity", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryFullCapacity"); reg.register_handler("scePower_driver", 0xFD18A0FFu, "scePowerGetBatteryFullCapacity", h, true);
 }
 
 } // namespace anypsp::prx
