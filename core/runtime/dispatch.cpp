@@ -23,11 +23,16 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
     }
     ctx->pc = guest_addr;
     ctx->call_stack.push_back(guest_addr);
+    struct CallStackGuard {
+        std::vector<uint32_t>& stack;
+        ~CallStackGuard() {
+            if (!stack.empty()) stack.pop_back();
+        }
+    } guard{ctx->call_stack};
 
     if (ctx->dispatch_table) {
         if (GuestFunc fn = ctx->dispatch_table->lookup(guest_addr)) {
             fn(ctx);
-            if (!ctx->call_stack.empty()) ctx->call_stack.pop_back();
             return;
         }
     }
@@ -44,7 +49,6 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
 
     // Fallback to Allegrex interpreter until return ($ra sentinel)
     run_interpreter(ctx, guest_addr);
-    if (!ctx->call_stack.empty()) ctx->call_stack.pop_back();
 }
 
 } // namespace anypsp

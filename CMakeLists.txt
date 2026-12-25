@@ -46,6 +46,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/diagnostics.cpp
     core/runtime/interpreter.cpp
     core/runtime/scheduler.cpp
+    core/runtime/win32_window.cpp
 )
 target_include_directories(anypsp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)

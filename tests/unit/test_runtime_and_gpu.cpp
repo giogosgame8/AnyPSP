@@ -3,6 +3,9 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceCtrl/sce_ctrl.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "loader/elf_loader.hpp"
 #include "runtime/cpu_context.hpp"
@@ -293,6 +296,47 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.r[2], anypsp::VRAM_BASE);
     edram_size->handler(&ctx);
     EXPECT_EQ(ctx.r[2], anypsp::VRAM_SIZE);
+
+    edram_size->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], anypsp::VRAM_SIZE);
+
+    // Live sceGeListEnQueue -> default SoftwareGeBackend rendering test
+    anypsp::prx::default_ge_backend().clear(0x00000000u);
+    const auto* ge_enq = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeListEnQueue"));
+    EXPECT_TRUE(ge_enq != nullptr);
+    ctx.r[4] = 0x08905100u; // same triangle DL as above
+    ctx.r[5] = 0;
+    ge_enq->handler(&ctx);
+    EXPECT_TRUE(ctx.r[2] >= 1u);
+    EXPECT_EQ(anypsp::prx::default_ge_backend().get_pixel(14, 14), 0xFF0000FFu);
+
+    // sceDisplay state tracking
+    const auto* disp_set = nids.lookup("sceDisplay", anypsp::nid::compute_nid("sceDisplaySetFrameBuf"));
+    EXPECT_TRUE(disp_set != nullptr);
+    ctx.r[4] = 0x04044000u;
+    ctx.r[5] = 512u;
+    ctx.r[6] = 3u;
+    ctx.r[7] = 1u;
+    disp_set->handler(&ctx);
+    EXPECT_EQ(anypsp::prx::get_display_state().fb_addr, 0x04044000u);
+    EXPECT_EQ(anypsp::prx::get_display_state().buffer_width, 512);
+
+    // sceCtrl live button state
+    anypsp::prx::set_ctrl_state(anypsp::prx::PSP_CTRL_CROSS | anypsp::prx::PSP_CTRL_START, 200, 50);
+    const auto* ctrl_read = nids.lookup("sceCtrl", anypsp::nid::compute_nid("sceCtrlReadBufferPositive"));
+    ctx.r[4] = 0x08906000u;
+    ctrl_read->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08906004u), anypsp::prx::PSP_CTRL_CROSS | anypsp::prx::PSP_CTRL_START);
+    EXPECT_EQ(mem.read_u8(0x08906008u), 200u);
+    EXPECT_EQ(mem.read_u8(0x08906009u), 50u);
+
+    // GE line rasterization + matrix registers
+    rast.clear(0);
+    rast.draw_line(2, 2, 10, 2, 0x00FF00FFu);
+    EXPECT_EQ(rast.get_pixel(6, 2), 0x00FF00FFu);
+    rast.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::WorldMatrixNum), 0, 0});
+    rast.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::WorldMatrixData), 0x3F8000u, 0}); // 1.0f
+    EXPECT_EQ(rast.world_matrix()[0], 1.0f);
 
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);

@@ -10,15 +10,15 @@ GuestMemory::GuestMemory()
     : scratchpad_(SCRATCHPAD_SIZE, 0), vram_(VRAM_SIZE, 0), ram_(USER_RAM_SIZE, 0) {}
 
 uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
-    const uint32_t m = mask_addr(addr);
-    if (m >= USER_RAM_BASE && m + size <= USER_RAM_BASE + USER_RAM_SIZE && m + size >= m) {
-        return ram_.data() + (m - USER_RAM_BASE);
+    const uint64_t m = mask_addr(addr);
+    if (m >= USER_RAM_BASE && m + size <= static_cast<uint64_t>(USER_RAM_BASE) + USER_RAM_SIZE) {
+        return ram_.data() + static_cast<size_t>(m - USER_RAM_BASE);
     }
-    if (m >= VRAM_BASE && m + size <= VRAM_BASE + VRAM_SIZE && m + size >= m) {
-        return vram_.data() + (m - VRAM_BASE);
+    if (m >= VRAM_BASE && m + size <= static_cast<uint64_t>(VRAM_BASE) + VRAM_SIZE) {
+        return vram_.data() + static_cast<size_t>(m - VRAM_BASE);
     }
-    if (m >= SCRATCHPAD_BASE && m + size <= SCRATCHPAD_BASE + SCRATCHPAD_SIZE && m + size >= m) {
-        return scratchpad_.data() + (m - SCRATCHPAD_BASE);
+    if (m >= SCRATCHPAD_BASE && m + size <= static_cast<uint64_t>(SCRATCHPAD_BASE) + SCRATCHPAD_SIZE) {
+        return scratchpad_.data() + static_cast<size_t>(m - SCRATCHPAD_BASE);
     }
     std::ostringstream oss;
     oss << "Bad guest memory access at 0x" << std::hex << std::uppercase << std::setw(8)

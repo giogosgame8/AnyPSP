@@ -1,6 +1,7 @@
 #include "gpu/software_rasterizer.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -9,6 +10,13 @@ namespace {
 
 float read_f32(const std::function<uint32_t(uint32_t)>& read_u32, uint32_t addr) {
     const uint32_t bits = read_u32(addr);
+    float f = 0.0f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+float ge_f24_to_f32(uint32_t data24) {
+    const uint32_t bits = (data24 & 0x00FFFFFFu) << 8;
     float f = 0.0f;
     std::memcpy(&f, &bits, sizeof(f));
     return f;
@@ -69,9 +77,81 @@ void SoftwareGeBackend::set_memory_reader(std::function<uint32_t(uint32_t)> read
 }
 
 void SoftwareGeBackend::on_command(const GeCommand& cmd) {
-    if (static_cast<GeCmd>(cmd.opcode) == GeCmd::VertexType) {
+    switch (static_cast<GeCmd>(cmd.opcode)) {
+    case GeCmd::VertexType:
         vertex_type_ = cmd.data;
+        break;
+    case GeCmd::WorldMatrixNum:
+        world_idx_ = cmd.data % 12u;
+        break;
+    case GeCmd::WorldMatrixData:
+        if (world_idx_ < world_mtx_.size()) world_mtx_[world_idx_++] = ge_f24_to_f32(cmd.data);
+        break;
+    case GeCmd::ViewMatrixNum:
+        view_idx_ = cmd.data % 12u;
+        break;
+    case GeCmd::ViewMatrixData:
+        if (view_idx_ < view_mtx_.size()) view_mtx_[view_idx_++] = ge_f24_to_f32(cmd.data);
+        break;
+    case GeCmd::ProjMatrixNum:
+        proj_idx_ = cmd.data % 16u;
+        break;
+    case GeCmd::ProjMatrixData:
+        if (proj_idx_ < proj_mtx_.size()) proj_mtx_[proj_idx_++] = ge_f24_to_f32(cmd.data);
+        break;
+    default:
+        break;
     }
+}
+
+uint32_t SoftwareGeBackend::decode_color(uint32_t col_fmt, uint32_t raw) const {
+    switch (col_fmt) {
+    case 4: { // GU_COLOR_5650
+        const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
+        const uint32_t g = ((raw >> 5) & 0x3Fu) * 255u / 63u;
+        const uint32_t b = ((raw >> 11) & 0x1Fu) * 255u / 31u;
+        return 0xFF000000u | (b << 16) | (g << 8) | r;
+    }
+    case 5: { // GU_COLOR_5551
+        const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
+        const uint32_t g = ((raw >> 5) & 0x1Fu) * 255u / 31u;
+        const uint32_t b = ((raw >> 10) & 0x1Fu) * 255u / 31u;
+        const uint32_t a = ((raw >> 15) & 0x1u) ? 255u : 0u;
+        return (a << 24) | (b << 16) | (g << 8) | r;
+    }
+    case 6: { // GU_COLOR_4444
+        const uint32_t r = ((raw >> 0) & 0xFu) * 17u;
+        const uint32_t g = ((raw >> 4) & 0xFu) * 17u;
+        const uint32_t b = ((raw >> 8) & 0xFu) * 17u;
+        const uint32_t a = ((raw >> 12) & 0xFu) * 17u;
+        return (a << 24) | (b << 16) | (g << 8) | r;
+    }
+    case 7: // GU_COLOR_8888
+        return raw;
+    default:
+        return 0xFFFFFFFFu;
+    }
+}
+
+uint32_t SoftwareGeBackend::vertex_stride() const {
+    GeVertex dummy;
+    uint32_t stride = 0;
+    const uint32_t tex_fmt = vertex_type_ & 0x3u;
+    const uint32_t col_fmt = (vertex_type_ >> 2) & 0x7u;
+    const uint32_t nrm_fmt = (vertex_type_ >> 5) & 0x3u;
+    const uint32_t pos_fmt = (vertex_type_ >> 7) & 0x3u;
+    (void)dummy;
+    if (tex_fmt == 1) stride += 2;
+    else if (tex_fmt == 2) stride += 4;
+    else if (tex_fmt == 3) stride += 8;
+    if (col_fmt == 7) stride += 4;
+    else if (col_fmt >= 4 && col_fmt <= 6) stride += 2;
+    if (nrm_fmt == 1) stride += 3;
+    else if (nrm_fmt == 2) stride += 6;
+    else if (nrm_fmt == 3) stride += 12;
+    if (pos_fmt == 3) stride = ((stride + 3u) & ~3u) + 12u;
+    else if (pos_fmt == 2) stride = ((stride + 1u) & ~1u) + 6u;
+    return stride;
 }
 
 bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out, uint32_t& stride_bytes) const {
@@ -84,33 +164,32 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out, uint32_t& stri
     const uint32_t pos_fmt = (vertex_type_ >> 7) & 0x3u;
 
     uint32_t cur = addr;
-    // Skip texture coords (2 components)
     if (tex_fmt == 1) cur += 2;
     else if (tex_fmt == 2) cur += 4;
     else if (tex_fmt == 3) cur += 8;
 
-    // Color
     out.color = 0xFFFFFFFFu;
-    if (col_fmt == 7) { // GU_COLOR_8888
+    if (col_fmt == 7) {
         out.color = read_u32_(cur);
         cur += 4;
     } else if (col_fmt >= 4 && col_fmt <= 6) {
+        const uint32_t word = read_u32_(cur & ~3u);
+        const uint16_t raw16 = static_cast<uint16_t>((word >> ((cur & 2u) * 8u)) & 0xFFFFu);
+        out.color = decode_color(col_fmt, raw16);
         cur += 2;
     }
 
-    // Skip normal (3 components)
     if (nrm_fmt == 1) cur += 3;
     else if (nrm_fmt == 2) cur += 6;
     else if (nrm_fmt == 3) cur += 12;
 
-    // Align position
-    if (pos_fmt == 3) { // GU_VERTEX_32BITF
+    if (pos_fmt == 3) {
         cur = (cur + 3u) & ~3u;
         out.x = read_f32(read_u32_, cur + 0);
         out.y = read_f32(read_u32_, cur + 4);
         out.z = read_f32(read_u32_, cur + 8);
         cur += 12;
-    } else if (pos_fmt == 2) { // GU_VERTEX_16BIT
+    } else if (pos_fmt == 2) {
         cur = (cur + 1u) & ~1u;
         const uint32_t xy = read_u32_(cur);
         out.x = static_cast<float>(static_cast<int16_t>(xy & 0xFFFFu));
@@ -127,50 +206,89 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out, uint32_t& stri
 }
 
 void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
-                                uint32_t /*iaddr*/) {
+                                uint32_t iaddr) {
     ++prims_received_;
     if (!read_u32_ || vertex_count == 0 || vaddr == 0) {
         return;
     }
 
+    const uint32_t index_fmt = (vertex_type_ >> 11) & 0x3u; // 1=u8, 2=u16
+    const uint32_t stride = vertex_stride();
+    if (stride == 0) {
+        return;
+    }
+
     std::vector<GeVertex> verts;
     verts.reserve(vertex_count);
-    uint32_t cur = vaddr;
     for (uint32_t i = 0; i < vertex_count; ++i) {
+        uint32_t v_idx = i;
+        if (index_fmt == 1 && iaddr != 0) {
+            const uint32_t word = read_u32_((iaddr + i) & ~3u);
+            v_idx = (word >> (((iaddr + i) & 3u) * 8u)) & 0xFFu;
+        } else if (index_fmt == 2 && iaddr != 0) {
+            const uint32_t byte_addr = iaddr + i * 2u;
+            const uint32_t word = read_u32_(byte_addr & ~3u);
+            v_idx = (word >> ((byte_addr & 2u) * 8u)) & 0xFFFFu;
+        }
         GeVertex v;
-        uint32_t stride = 0;
-        if (!read_vertex(cur, v, stride) || stride == 0) {
+        uint32_t s = 0;
+        if (!read_vertex(vaddr + v_idx * stride, v, s)) {
             return;
         }
         verts.push_back(v);
-        cur += stride;
     }
 
-    if (prim_type == 3) { // GU_TRIANGLES
+    switch (prim_type) {
+    case 0: // GU_POINTS
+        for (const auto& v : verts) {
+            set_pixel(static_cast<int32_t>(v.x), static_cast<int32_t>(v.y), v.color);
+        }
+        break;
+    case 1: // GU_LINES
+        for (size_t i = 0; i + 1 < verts.size(); i += 2) {
+            draw_line(static_cast<int32_t>(verts[i].x), static_cast<int32_t>(verts[i].y),
+                      static_cast<int32_t>(verts[i + 1].x), static_cast<int32_t>(verts[i + 1].y),
+                      verts[i + 1].color);
+        }
+        break;
+    case 2: // GU_LINE_STRIP
+        for (size_t i = 0; i + 1 < verts.size(); ++i) {
+            draw_line(static_cast<int32_t>(verts[i].x), static_cast<int32_t>(verts[i].y),
+                      static_cast<int32_t>(verts[i + 1].x), static_cast<int32_t>(verts[i + 1].y),
+                      verts[i + 1].color);
+        }
+        break;
+    case 3: // GU_TRIANGLES
         for (size_t i = 0; i + 2 < verts.size(); i += 3) {
             draw_triangle(verts[i], verts[i + 1], verts[i + 2]);
         }
-    } else if (prim_type == 4) { // GU_TRIANGLE_STRIP
+        break;
+    case 4: // GU_TRIANGLE_STRIP
         for (size_t i = 0; i + 2 < verts.size(); ++i) {
             if ((i & 1) == 0) draw_triangle(verts[i], verts[i + 1], verts[i + 2]);
             else draw_triangle(verts[i + 1], verts[i], verts[i + 2]);
         }
-    } else if (prim_type == 6) { // GU_SPRITES
+        break;
+    case 5: // GU_TRIANGLE_FAN
+        for (size_t i = 1; i + 1 < verts.size(); ++i) {
+            draw_triangle(verts[0], verts[i], verts[i + 1]);
+        }
+        break;
+    case 6: // GU_SPRITES
         for (size_t i = 0; i + 1 < verts.size(); i += 2) {
             fill_rect(static_cast<int32_t>(verts[i].x), static_cast<int32_t>(verts[i].y),
                       static_cast<int32_t>(verts[i + 1].x), static_cast<int32_t>(verts[i + 1].y),
                       verts[i + 1].color);
         }
+        break;
+    default:
+        break;
     }
 }
 
-void SoftwareGeBackend::on_finish() {
-    ++frames_finished_;
-}
+void SoftwareGeBackend::on_finish() { ++frames_finished_; }
 
-void SoftwareGeBackend::clear(uint32_t rgba) {
-    std::fill(fb_.begin(), fb_.end(), rgba);
-}
+void SoftwareGeBackend::clear(uint32_t rgba) { std::fill(fb_.begin(), fb_.end(), rgba); }
 
 void SoftwareGeBackend::set_pixel(int32_t x, int32_t y, uint32_t rgba) {
     if (x < 0 || y < 0 || static_cast<uint32_t>(x) >= width_ ||
@@ -202,6 +320,21 @@ void SoftwareGeBackend::fill_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1
     }
 }
 
+void SoftwareGeBackend::draw_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba) {
+    int32_t dx = std::abs(x1 - x0);
+    int32_t dy = -std::abs(y1 - y0);
+    int32_t sx = (x0 < x1) ? 1 : -1;
+    int32_t sy = (y0 < y1) ? 1 : -1;
+    int32_t err = dx + dy;
+    while (true) {
+        set_pixel(x0, y0, rgba);
+        if (x0 == x1 && y0 == y1) break;
+        const int32_t e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
 void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2) {
     const int32_t min_x = std::max<int32_t>(0, static_cast<int32_t>(std::min({v0.x, v1.x, v2.x})));
     const int32_t max_x = std::min<int32_t>(static_cast<int32_t>(width_) - 1,
@@ -211,9 +344,7 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
                                             static_cast<int32_t>(std::max({v0.y, v1.y, v2.y})));
 
     const float area = edge_fn(v0.x, v0.y, v1.x, v1.y, v2.x, v2.y);
-    if (area == 0.0f) {
-        return;
-    }
+    if (area == 0.0f) return;
     const bool ccw = (area > 0.0f);
 
     for (int32_t y = min_y; y <= max_y; ++y) {
@@ -234,9 +365,7 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
 
 bool SoftwareGeBackend::save_ppm(const std::string& path) const {
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-    if (!ofs) {
-        return false;
-    }
+    if (!ofs) return false;
     ofs << "P6\n" << width_ << " " << height_ << "\n255\n";
     for (uint32_t px : fb_) {
         const char rgb[3] = {

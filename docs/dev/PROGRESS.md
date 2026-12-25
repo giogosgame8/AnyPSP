@@ -3,12 +3,14 @@
 Measured across functions **known & declared** in `core/libs/prx` and opcodes in `core/mips/decoder.hpp`
 (matching the coverage methodology of `boykopovar/AnyPS5`).
 
+![AnyPSP Status Map](progress-map.svg)
+
 ## Summary
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 60 | 60 | 0 | **100.0%** |
-| **MIPS / FPU / VFPU Opcodes** | 107 | 107 | 0 | **100.0%** |
+| **PRX NIDs** | 62 | 62 | 0 | **100.00%** |
+| **MIPS / FPU / VFPU Opcodes** | 107 | 107 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
 
@@ -24,7 +26,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAudio` | 3 | 3 | 0 | 100.0% |
 | `sceAudiocodec` | 1 | 1 | 0 | 100.0% |
 | `sceCtrl` | 4 | 4 | 0 | 100.0% |
-| `sceDisplay` | 4 | 4 | 0 | 100.0% |
+| `sceDisplay` | 6 | 6 | 0 | 100.0% |
 | `sceGe_user` | 5 | 5 | 0 | 100.0% |
 | `sceMpeg` | 1 | 1 | 0 | 100.0% |
 | `scePower` | 7 | 7 | 0 | 100.0% |

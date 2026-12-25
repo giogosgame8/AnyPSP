@@ -22,6 +22,7 @@ std::string escape_json(const std::string& s) {
         if (c == '\\' || c == '"') out.push_back('\\');
         if (c == '\n') { out += "\\n"; continue; }
         if (c == '\r') { out += "\\r"; continue; }
+        if (c == '\t') { out += "\\t"; continue; }
         out.push_back(c);
     }
     return out;

@@ -1,3 +1,5 @@
+#include "libs/prx/sceGe/sce_ge.hpp"
+#include "gpu/ge_parser.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -5,27 +7,38 @@
 namespace anypsp::prx {
 namespace {
 
+gpu::SoftwareGeBackend g_default_sw_backend(480, 272);
+gpu::GeBackend* g_active_backend = &g_default_sw_backend;
+int32_t g_next_list_id = 1;
+
 void sceGeListEnQueue(CpuContext* ctx) {
-    ctx->r[2] = 1; // Synthetic list ID
+    const uint32_t list_addr = ctx->r[4];
+    const uint32_t stall_addr = ctx->r[5];
+    const int32_t qid = g_next_list_id++;
+
+    if (ctx->mem != nullptr && list_addr != 0 && g_active_backend != nullptr) {
+        auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
+        if (g_active_backend == &g_default_sw_backend) {
+            g_default_sw_backend.set_memory_reader(reader);
+        }
+        gpu::parse_ge_display_list(list_addr, stall_addr, reader, *g_active_backend);
+    }
+
+    ctx->r[2] = static_cast<uint32_t>(qid);
 }
 
-void sceGeListSync(CpuContext* ctx) {
-    ctx->r[2] = 0; // Completed
-}
-
-void sceGeDrawSync(CpuContext* ctx) {
-    ctx->r[2] = 0; // Completed
-}
-
-void sceGeEdramGetAddr(CpuContext* ctx) {
-    ctx->r[2] = VRAM_BASE; // 0x04000000
-}
-
-void sceGeEdramGetSize(CpuContext* ctx) {
-    ctx->r[2] = VRAM_SIZE; // 2 MiB
-}
+void sceGeListSync(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeDrawSync(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
+void sceGeEdramGetSize(CpuContext* ctx) { ctx->r[2] = VRAM_SIZE; }
 
 } // namespace
+
+void set_ge_backend(gpu::GeBackend* backend) {
+    g_active_backend = backend ? backend : &g_default_sw_backend;
+}
+
+gpu::SoftwareGeBackend& default_ge_backend() { return g_default_sw_backend; }
 
 void register_sce_ge(nid::NidRegistry& reg) {
     reg.register_by_name("sceGe_user", "sceGeListEnQueue", &sceGeListEnQueue, true);

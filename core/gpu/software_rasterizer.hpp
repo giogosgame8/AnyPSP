@@ -2,6 +2,7 @@
 
 #include "gpu/ge_backend.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -32,7 +33,7 @@ class SoftwareGeBackend final : public GeBackend {
 public:
     explicit SoftwareGeBackend(uint32_t width = 480, uint32_t height = 272);
 
-    /// Supplies a guest-memory word reader so on_prim() can decode real vertex buffers.
+    /// Supplies a guest-memory word reader so on_prim() can decode real vertex/index buffers.
     void set_memory_reader(std::function<uint32_t(uint32_t)> read_u32);
 
     void on_command(const GeCommand& cmd) override;
@@ -44,6 +45,7 @@ public:
     void set_pixel(int32_t x, int32_t y, uint32_t rgba);
     uint32_t get_pixel(int32_t x, int32_t y) const;
     void fill_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
+    void draw_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
     void draw_triangle(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2);
     bool save_ppm(const std::string& path) const;
 
@@ -53,9 +55,14 @@ public:
     uint32_t frames_finished() const { return frames_finished_; }
     uint32_t pixels_written() const { return pixels_written_; }
     const std::vector<uint32_t>& framebuffer() const { return fb_; }
+    const std::array<float, 12>& world_matrix() const { return world_mtx_; }
+    const std::array<float, 12>& view_matrix() const { return view_mtx_; }
+    const std::array<float, 16>& proj_matrix() const { return proj_mtx_; }
 
 private:
     bool read_vertex(uint32_t addr, GeVertex& out, uint32_t& stride_bytes) const;
+    uint32_t vertex_stride() const;
+    uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
 
     uint32_t width_ = 480;
     uint32_t height_ = 272;
@@ -63,6 +70,12 @@ private:
     uint32_t frames_finished_ = 0;
     uint32_t pixels_written_ = 0;
     uint32_t vertex_type_ = 0;
+    uint32_t world_idx_ = 0;
+    uint32_t view_idx_ = 0;
+    uint32_t proj_idx_ = 0;
+    std::array<float, 12> world_mtx_{};
+    std::array<float, 12> view_mtx_{};
+    std::array<float, 16> proj_mtx_{};
     std::function<uint32_t(uint32_t)> read_u32_;
     std::vector<uint32_t> fb_;
 };

@@ -7,7 +7,7 @@
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: anypsp-recomp <input.elf> [--out <output_dir>] [--inspect] [--emit-report]\n";
+        std::cerr << "Usage: anypsp-recomp <input.elf> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>]\n";
         return 1;
     }
 
@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     std::string out_dir;
     bool inspect = false;
     bool emit_report = false;
+    uint32_t reloc_base = 0;
 
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -24,6 +25,8 @@ int main(int argc, char** argv) {
             emit_report = true;
         } else if (arg == "--out" && i + 1 < argc) {
             out_dir = argv[++i];
+        } else if (arg == "--reloc-base" && i + 1 < argc) {
+            reloc_base = static_cast<uint32_t>(std::stoul(argv[++i], nullptr, 0));
         } else {
             std::cerr << "Unknown or incomplete argument: " << arg << "\n";
             return 1;
@@ -31,7 +34,12 @@ int main(int argc, char** argv) {
     }
 
     try {
-        const auto elf = anypsp::loader::load_elf_from_file(input_path);
+        auto elf = anypsp::loader::load_elf_from_file(input_path);
+        if (reloc_base != 0) {
+            const size_t applied = elf.apply_relocations(reloc_base);
+            std::cout << "Applied " << applied << " relocations with base 0x"
+                      << std::hex << reloc_base << std::dec << "\n";
+        }
         if (inspect) {
             std::cout << elf.format_inspect_summary();
             if (out_dir.empty()) {

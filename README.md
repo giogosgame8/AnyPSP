@@ -10,6 +10,14 @@
 
 ---
 
+## Status
+
+![AnyPSP Status Map](docs/dev/progress-map.svg)
+
+See [docs/dev/PROGRESS.md](docs/dev/PROGRESS.md) for the full breakdown. Regenerate anytime with `python tools/progress.py --write docs/dev/PROGRESS.md --write-svg docs/dev/progress-map.svg`.
+
+---
+
 ## Architecture
 
 Unlike the PS5 (x86-64, which can be relinked), the PSP uses a 32-bit **MIPS Allegrex CPU + FPU + VFPU**, a fixed-function **GE (Graphics Engine)** display-list GPU, and a **Media Engine** coprocessor. AnyPSP combines a **static recompiler** with a **native PRX/NID runtime**:
