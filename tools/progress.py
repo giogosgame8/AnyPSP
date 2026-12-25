@@ -29,15 +29,13 @@ OP_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*(?:=\s*0)?\s*,", re.MULTILI
 OP_CASE_RE = re.compile(r"case\s+mips::Op::([A-Z][A-Za-z0-9_]+)\s*:")
 GE_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*=\s*0x[0-9A-Fa-f]+\s*,", re.MULTILINE)
 
-# Files containing safe/offline return handlers rather than deep functional implementations.
+# Files containing named safe/offline stub handlers (Waves E-I).
 OFFLINE_STUB_FILES = {
     "sce_net_wave_e.cpp",
     "sce_wave_f.cpp",
     "sce_wave_g.cpp",
     "sce_wave_h.cpp",
     "sce_paf_wave_i.cpp",
-    "sce_pspsdk_extended.cpp",
-    "sce_psplibdoc.cpp",
 }
 
 
@@ -56,14 +54,14 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
         for lib, name, impl_flag in REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text):
             m = modules[lib]
             m["total"] += 1
-            if is_offline_file:
-                m["offline"] += 1
-                total_offline += 1
-                status = "offline"
-            elif impl_flag == "false":
+            if impl_flag == "false":
                 m["stubbed"] += 1
                 total_stub += 1
                 status = "pending"
+            elif is_offline_file:
+                m["offline"] += 1
+                total_offline += 1
+                status = "offline"
             else:
                 m["implemented"] += 1
                 total_impl += 1
@@ -204,10 +202,10 @@ def render_svg(data: dict[str, Any]) -> str:
     parts.append('<text x="20" y="34" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
                  'font-size="22" font-weight="700">Status</text>')
     bx = 20.0
-    bx = _draw_badge(parts, bx, 48, "Real impl*", f"{nids['total_implemented']} ({nids['percent_implemented']:.2f}%)", "#2ea043")
-    bx = _draw_badge(parts, bx, 48, "Safe/offline stub", f"{nids['total_offline']}", "#d29922")
-    bx = _draw_badge(parts, bx, 48, "Pending (raw NID)", f"{nids['total_stubbed']}", "#6e7681")
-    bx = _draw_badge(parts, bx, 48, "MIPS / FPU / VFPU", f"{ops['total_executed']}/{ops['total_decoded']}", "#2ea043")
+    bx = _draw_badge(parts, bx, 48, "Real", f"{nids['total_implemented']} ({nids['percent_implemented']:.2f}%)", "#2ea043")
+    bx = _draw_badge(parts, bx, 48, "Named stubs", f"{nids['total_offline']}", "#d29922")
+    bx = _draw_badge(parts, bx, 48, "Raw NID", f"{nids['total_stubbed']}", "#6e7681")
+    bx = _draw_badge(parts, bx, 48, "Opcodes", f"{ops['total_executed']}/{ops['total_decoded']}", "#2ea043")
     _draw_badge(parts, bx, 48, "GE cmds", f"{ge['total_commands']}/{ge['total_commands']}", "#2ea043")
 
     # Legend
