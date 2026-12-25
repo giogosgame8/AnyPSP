@@ -83,6 +83,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceKernelDrivers/sce_kernel_drivers.cpp
     core/libs/prx/sceNpAndSys/sce_np_and_sys.cpp
     core/libs/prx/scePspsdkExtended/sce_pspsdk_extended.cpp
+    core/libs/prx/scePsplibdoc/sce_psplibdoc.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
