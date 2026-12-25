@@ -135,6 +135,7 @@ const char* op_name(Op op) {
     case Op::VfpuScl: return "vscl";
     case Op::VfpuMmov: return "vmmov";
     case Op::VfpuMidt: return "vmidt";
+    case Op::VfpuMmul: return "vmmul";
     case Op::VfpuGeneric: return "vfpu.op";
     default: return "unknown";
     }
@@ -369,7 +370,8 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         }
         {
             const uint32_t mask = raw & 0xFFFF0000u;
-            if (mask == 0xF3800000u) d.op = Op::VfpuMmov;
+            if ((raw & 0xFF800000u) == 0xF0000000u) d.op = Op::VfpuMmul;
+            else if (mask == 0xF3800000u) d.op = Op::VfpuMmov;
             else if (mask == 0xF3830000u) d.op = Op::VfpuMidt;
             else d.op = Op::VfpuGeneric;
         }

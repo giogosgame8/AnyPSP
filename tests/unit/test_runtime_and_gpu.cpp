@@ -438,11 +438,44 @@ void run_runtime_and_gpu_tests() {
 
     // sceFont & sceMp3
     const auto* f_info = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetFontInfo"));
-    EXPECT_TRUE(f_info != nullptr);
+    const auto* f_glyph = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetGlyphImage"));
+    EXPECT_TRUE(f_info != nullptr && f_glyph != nullptr);
     ctx.r[5] = 0x08907700u;
     f_info->handler(&ctx);
-    EXPECT_EQ(mem.read_u32(0x08907700u), 12u);
-    EXPECT_EQ(mem.read_u32(0x08907704u), 16u);
+    EXPECT_EQ(mem.read_u32(0x08907700u), 8u);
+    EXPECT_EQ(mem.read_u32(0x08907704u), 8u);
+    mem.write_u32(0x08907720u + 16u, 0x08907800u);
+    ctx.r[5] = static_cast<uint32_t>('A');
+    ctx.r[6] = 0x08907720u;
+    f_glyph->handler(&ctx);
+    EXPECT_EQ(mem.read_u8(0x08907800u), 0xFFu);
+
+    // VFPU vmmul.q (M200 = M000 * M100, identity * M100 == M100)
+    ctx.vf.fill(0.0f);
+    ctx.vf[0] = 1.0f; ctx.vf[5] = 1.0f; ctx.vf[10] = 1.0f; ctx.vf[15] = 1.0f; // M000 = I
+    ctx.vf[16 + 0] = 3.0f; ctx.vf[16 + 4] = 5.0f; ctx.vf[16 + 1] = 7.0f;     // M100
+    // vmmul.q M200 (vd=0x08), M000 (vs=0x00), M100 (vt=0x04)
+    anypsp::interpret_one(&ctx, 0xF0048088u, 0x08903030u);
+    EXPECT_EQ(ctx.vf[32 + 0], 3.0f);
+    EXPECT_EQ(ctx.vf[32 + 4], 5.0f);
+    EXPECT_EQ(ctx.vf[32 + 1], 7.0f);
+
+    // sceSasCore real PCM voice mixing
+    const auto* sas_voice = nids.lookup("sceSasCore", anypsp::nid::compute_nid("__sceSasSetVoice"));
+    EXPECT_TRUE(sas_voice != nullptr);
+    const int16_t voice_pcm[4] = {1000, -500, 2000, 3000};
+    mem.write_block(0x08907900u, voice_pcm, sizeof(voice_pcm));
+    ctx.r[5] = 4u;
+    ctx.r[7] = 44100u;
+    sas_init->handler(&ctx);
+    ctx.r[5] = 0u;           // voice 0
+    ctx.r[6] = 0x08907900u;
+    ctx.r[7] = sizeof(voice_pcm);
+    sas_voice->handler(&ctx);
+    ctx.r[5] = 0x08907940u;
+    sas_core->handler(&ctx);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x08907940u)), 1000);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x08907942u)), 1000);
 
     const auto* mp3_res = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3ReserveMp3Handle"));
     EXPECT_TRUE(mp3_res != nullptr);

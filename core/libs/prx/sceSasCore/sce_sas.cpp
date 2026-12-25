@@ -2,6 +2,7 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -12,6 +13,7 @@ struct SasVoice {
     bool enabled = false;
     uint32_t addr = 0;
     uint32_t size = 0;
+    uint32_t cursor = 0;
 };
 
 struct SasState {
@@ -34,17 +36,34 @@ void __sceSasSetVoice(CpuContext* ctx) {
     if (idx < g_sas.voices.size()) {
         g_sas.voices[idx].addr = ctx->r[6];
         g_sas.voices[idx].size = ctx->r[7];
+        g_sas.voices[idx].cursor = 0;
         g_sas.voices[idx].enabled = (ctx->r[6] != 0 && ctx->r[7] != 0);
     }
     ctx->r[2] = 0;
 }
 
 void __sceSasCore(CpuContext* ctx) {
-    // Emit clean silence buffer (2 channels * int16 * grain samples)
     const uint32_t out_addr = ctx->r[5];
     if (ctx->mem && out_addr != 0 && g_sas.grain > 0 && g_sas.grain <= 4096u) {
-        std::vector<uint8_t> pcm(static_cast<size_t>(g_sas.grain) * 4u, 0);
-        ctx->mem->write_block(out_addr, pcm.data(), pcm.size());
+        std::vector<int32_t> mix(static_cast<size_t>(g_sas.grain) * 2u, 0);
+        for (auto& v : g_sas.voices) {
+            if (!v.enabled) continue;
+            for (uint32_t i = 0; i < g_sas.grain; ++i) {
+                if (v.cursor + 2u > v.size) {
+                    v.enabled = false;
+                    break;
+                }
+                const int16_t s = static_cast<int16_t>(ctx->mem->read_u16(v.addr + v.cursor));
+                v.cursor += 2u;
+                mix[static_cast<size_t>(i) * 2u + 0] += s;
+                mix[static_cast<size_t>(i) * 2u + 1] += s;
+            }
+        }
+        std::vector<int16_t> out(mix.size(), 0);
+        for (size_t i = 0; i < mix.size(); ++i) {
+            out[i] = static_cast<int16_t>(std::clamp<int32_t>(mix[i], -32768, 32767));
+        }
+        ctx->mem->write_block(out_addr, out.data(), out.size() * sizeof(int16_t));
     }
     ctx->r[2] = 0;
 }
