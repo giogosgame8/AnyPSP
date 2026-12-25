@@ -81,16 +81,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsync", &unimplemented_stub, false);
     reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsyncCB", &unimplemented_stub, false);
     reg.register_by_name("IoFileMgrForKernel", "sceIoWrite", &unimplemented_stub, false);
-    // IoFileMgrForUser (9 pending stubs)
-    reg.register_by_name("IoFileMgrForUser", "sceIoCancel", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoGetAsyncStat", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoGetDevType", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoGetFdList", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoIoctlAsync", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoLseek32Async", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoLseekAsync", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoSetAsyncCallback", &unimplemented_stub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoWaitAsyncCB", &unimplemented_stub, false);
     // Kernel_Library (12 pending stubs)
     reg.register_by_name("Kernel_Library", "sceKernelCheckThreadStack", &unimplemented_stub, false);
     reg.register_by_name("Kernel_Library", "sceKernelExitGame", &unimplemented_stub, false);
@@ -418,25 +408,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutHalfwayBuffer", &unimplemented_stub, false);
     reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutHalfwayBufferAndGetID", &unimplemented_stub, false);
     reg.register_by_name("sceAtrac3plus", "sceAtracStartEntry", &unimplemented_stub, false);
-    // sceAudio (18 pending stubs)
-    reg.register_by_name("sceAudio", "sceAudioEnd", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioInit", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioInputBlocking", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioInputInitEx", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioLoopbackTest", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioOneshotOutput", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioOutput2ChangeLength", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioOutput2OutputBlocking", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioOutput2Release", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioOutput2Reserve", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioPollInputEnd", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioRoutingGetMode", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioRoutingGetVolumeMode", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioRoutingSetMode", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioRoutingSetVolumeMode", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioSetFrequency", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioSetVolumeOffset", &unimplemented_stub, false);
-    reg.register_by_name("sceAudio", "sceAudioWaitInputEnd", &unimplemented_stub, false);
     // sceAudioRouting (4 pending stubs)
     reg.register_by_name("sceAudioRouting", "sceAudioRoutingGetMode", &unimplemented_stub, false);
     reg.register_by_name("sceAudioRouting", "sceAudioRoutingGetVolumeMode", &unimplemented_stub, false);
@@ -467,18 +438,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceChkreg_driver", "sceChkregGetPsCode", &unimplemented_stub, false);
     reg.register_by_name("sceChkreg_driver", "sceChkregGetPsFlags", &unimplemented_stub, false);
     reg.register_by_name("sceChkreg_driver", "sceChkregGetPspModel", &unimplemented_stub, false);
-    // sceCtrl (11 pending stubs)
-    reg.register_by_name("sceCtrl", "sceCtrlClearRapidFire", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlGetSuspendingExtraSamples", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlInit", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlPeekBufferNegative2", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlPeekBufferPositive2", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlPeekLatch", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlReadBufferNegative2", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlReadBufferPositive2", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlSetButtonIntercept", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlSetRapidFire", &unimplemented_stub, false);
-    reg.register_by_name("sceCtrl", "sceCtrlSetSuspendingExtraSamples", &unimplemented_stub, false);
     // sceCtrl_driver (22 pending stubs)
     reg.register_by_name("sceCtrl_driver", "sceCtrlClearRapidFire", &unimplemented_stub, false);
     reg.register_by_name("sceCtrl_driver", "sceCtrlGetIdleCancelThreshold", &unimplemented_stub, false);
@@ -502,16 +461,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceCtrl_driver", "sceCtrlSetSamplingCycle", &unimplemented_stub, false);
     reg.register_by_name("sceCtrl_driver", "sceCtrlSetSamplingMode", &unimplemented_stub, false);
     reg.register_by_name("sceCtrl_driver", "sceCtrlSetSuspendingExtraSamples", &unimplemented_stub, false);
-    // sceDisplay (9 pending stubs)
-    reg.register_by_name("sceDisplay", "sceDisplayAdjustAccumulatedHcount", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplayGetBrightness", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplayGetResumeMode", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplayIsVsync", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplaySetBrightness", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplaySetHoldMode", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplaySetResumeMode", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartMulti", &unimplemented_stub, false);
-    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartMultiCB", &unimplemented_stub, false);
     // sceDisplay_driver (23 pending stubs)
     reg.register_by_name("sceDisplay_driver", "sceDisplayAdjustAccumulatedHcount", &unimplemented_stub, false);
     reg.register_by_name("sceDisplay_driver", "sceDisplayGetAccumulatedHcount", &unimplemented_stub, false);
@@ -563,10 +512,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceGe_driver", "sceGeSaveContext", &unimplemented_stub, false);
     reg.register_by_name("sceGe_driver", "sceGeSetCallback", &unimplemented_stub, false);
     reg.register_by_name("sceGe_driver", "sceGeUnsetCallback", &unimplemented_stub, false);
-    // sceGe_user (3 pending stubs)
-    reg.register_by_name("sceGe_user", "sceGeEdramSetAddrTranslation", &unimplemented_stub, false);
-    reg.register_by_name("sceGe_user", "sceGeGetStack", &unimplemented_stub, false);
-    reg.register_by_name("sceGe_user", "sceGeListEnQueueHead", &unimplemented_stub, false);
     // sceHprm (2 pending stubs)
     reg.register_by_name("sceHprm", "sceHprmRegisterCallback", &unimplemented_stub, false);
     reg.register_by_name("sceHprm", "sceHprmUnregitserCallback", &unimplemented_stub, false);
@@ -850,38 +795,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     // sceOpenPSID_driver (2 pending stubs)
     reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetOpenPSID", &unimplemented_stub, false);
     reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetPSID", &unimplemented_stub, false);
-    // sceParseHttp (2 pending stubs)
-    reg.register_by_name("sceParseHttp", "sceParseHttpResponseHeader", &unimplemented_stub, false);
-    reg.register_by_name("sceParseHttp", "sceParseHttpStatusLine", &unimplemented_stub, false);
-    // sceParseUri (4 pending stubs)
-    reg.register_by_name("sceParseUri", "sceUriBuild", &unimplemented_stub, false);
-    reg.register_by_name("sceParseUri", "sceUriEscape", &unimplemented_stub, false);
-    reg.register_by_name("sceParseUri", "sceUriParse", &unimplemented_stub, false);
-    reg.register_by_name("sceParseUri", "sceUriUnescape", &unimplemented_stub, false);
-    // scePower (23 pending stubs)
-    reg.register_by_name("scePower", "scePowerBatteryUpdateInfo", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerCancelRequest", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetBacklightMaximum", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetBatteryChargeCycle", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetBatteryElec", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetCallbackMode", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetForceSuspendCapacity", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetInnerTemp", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetLowBatteryCapacity", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetPllClockFrequencyFloat", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetPllClockFrequencyInt", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetPowerSwMode", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerGetResumeCount", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerIsRequest", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerRequestColdReset", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerRequestStandby", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerSetCallbackMode", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerSetPowerSwMode", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerUnregitserCallback", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerVolatileMemLock", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerVolatileMemTryLock", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerVolatileMemUnlock", &unimplemented_stub, false);
-    reg.register_by_name("scePower", "scePowerWaitRequestCompletion", &unimplemented_stub, false);
     // scePsmf (22 pending stubs)
     reg.register_by_name("scePsmf", "scePsmfCheckEPmap", &unimplemented_stub, false);
     reg.register_by_name("scePsmf", "scePsmfGetCurrentStreamNumber", &unimplemented_stub, false);
@@ -950,35 +863,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceReg", "sceRegRemoveCategory", &unimplemented_stub, false);
     reg.register_by_name("sceReg", "sceRegRemoveKey", &unimplemented_stub, false);
     reg.register_by_name("sceReg", "sceRegRemoveRegistry", &unimplemented_stub, false);
-    // sceRtc (28 pending stubs)
-    reg.register_by_name("sceRtc", "sceRtcFormatRFC2822LocalTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcFormatRFC3339LocalTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetAccumlativeTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetAccumulativeTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetAlarmTick", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetCurrentNetworkTick", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetDosTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetLastAdjustedTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetLastReincarnatedTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetTime64_t", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcGetWin32FileTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcIsAlarmed", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcParseDateTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcParseRFC3339", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcRegisterCallback", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcSetAlarmTick", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcSetDosTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcSetTime64_t", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcSetTime_t", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcSetWin32FileTime", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddDays", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddHours", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddMinutes", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddMonths", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddSeconds", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddWeeks", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcTickAddYears", &unimplemented_stub, false);
-    reg.register_by_name("sceRtc", "sceRtcUnregisterCallback", &unimplemented_stub, false);
     // sceRtc_driver (1 pending stubs)
     reg.register_by_name("sceRtc_driver", "sceRtcSetAlarmTick", &unimplemented_stub, false);
     // sceSasCore (29 pending stubs)

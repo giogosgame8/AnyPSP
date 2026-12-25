@@ -284,6 +284,183 @@ void sceRtcGetTime_t(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+uint64_t g_alarm_tick = 0;
+
+void tick_add_scaled(CpuContext* ctx, int64_t scale) {
+    if (!ctx->mem || !ctx->r[4] || !ctx->r[5]) {
+        ctx->r[2] = 0x80251001u;
+        return;
+    }
+    const uint64_t src = read_u64(ctx->mem, ctx->r[5]);
+    const int32_t amount = static_cast<int32_t>(ctx->r[6]);
+    write_u64(ctx->mem, ctx->r[4], static_cast<uint64_t>(static_cast<int64_t>(src) + static_cast<int64_t>(amount) * scale));
+    ctx->r[2] = 0;
+}
+
+void sceRtcTickAddSeconds(CpuContext* ctx) { tick_add_scaled(ctx, static_cast<int64_t>(kTicksPerSec)); }
+void sceRtcTickAddMinutes(CpuContext* ctx) { tick_add_scaled(ctx, static_cast<int64_t>(kTicksPerSec) * 60LL); }
+void sceRtcTickAddHours(CpuContext* ctx) { tick_add_scaled(ctx, static_cast<int64_t>(kTicksPerSec) * 3600LL); }
+void sceRtcTickAddDays(CpuContext* ctx) { tick_add_scaled(ctx, static_cast<int64_t>(kTicksPerSec) * 86400LL); }
+void sceRtcTickAddWeeks(CpuContext* ctx) { tick_add_scaled(ctx, static_cast<int64_t>(kTicksPerSec) * 86400LL * 7LL); }
+
+void tick_add_months(CpuContext* ctx, int32_t delta_months) {
+    if (!ctx->mem || !ctx->r[4] || !ctx->r[5]) { ctx->r[2] = 0x80251001u; return; }
+    const uint64_t tick = read_u64(ctx->mem, ctx->r[5]);
+    const uint64_t us = tick % kTicksPerSec;
+    const uint64_t total_sec = tick / kTicksPerSec;
+    int32_t y = 1, m = 1, d = 1;
+    days_to_ymd(static_cast<int64_t>(total_sec / 86400ULL), y, m, d);
+    const uint64_t rem_sec = total_sec % 86400ULL;
+    int64_t total_m = (static_cast<int64_t>(y) - 1) * 12 + (m - 1) + delta_months;
+    if (total_m < 0) total_m = 0;
+    y = static_cast<int32_t>(total_m / 12 + 1);
+    m = static_cast<int32_t>(total_m % 12 + 1);
+    const int32_t max_d = days_in_month(y, m);
+    if (d > max_d) d = max_d;
+    const uint64_t out = static_cast<uint64_t>(ymd_to_days(y, m, d)) * 86400ULL * kTicksPerSec +
+                         rem_sec * kTicksPerSec + us;
+    write_u64(ctx->mem, ctx->r[4], out);
+    ctx->r[2] = 0;
+}
+
+void sceRtcTickAddMonths(CpuContext* ctx) { tick_add_months(ctx, static_cast<int32_t>(ctx->r[6])); }
+void sceRtcTickAddYears(CpuContext* ctx) { tick_add_months(ctx, static_cast<int32_t>(ctx->r[6]) * 12); }
+
+void sceRtcFormatRFC2822LocalTime(CpuContext* ctx) { sceRtcFormatRFC2822(ctx); }
+void sceRtcFormatRFC3339LocalTime(CpuContext* ctx) { sceRtcFormatRFC3339(ctx); }
+
+void sceRtcGetTime64_t(CpuContext* ctx) {
+    const RtcDateTime dt = read_dt(ctx->mem, ctx->r[4]);
+    const int64_t days = ymd_to_days(dt.year, dt.month, dt.day) - kUnixEpochDays;
+    const int64_t secs = days * 86400LL + dt.hour * 3600LL + dt.minute * 60LL + dt.second;
+    if (ctx->mem && ctx->r[5] != 0) write_u64(ctx->mem, ctx->r[5], static_cast<uint64_t>(secs));
+    ctx->r[2] = 0;
+}
+
+void write_dt_from_unix(GuestMemory* mem, uint32_t dt_addr, int64_t secs) {
+    const int64_t days = kUnixEpochDays + (secs >= 0 ? (secs / 86400LL) : ((secs - 86399LL) / 86400LL));
+    int64_t rem = secs % 86400LL;
+    if (rem < 0) rem += 86400LL;
+    int32_t y = 1970, m = 1, d = 1;
+    days_to_ymd(days, y, m, d);
+    RtcDateTime dt{
+        static_cast<uint16_t>(y), static_cast<uint16_t>(m), static_cast<uint16_t>(d),
+        static_cast<uint16_t>(rem / 3600LL), static_cast<uint16_t>((rem % 3600LL) / 60LL),
+        static_cast<uint16_t>(rem % 60LL), 0u
+    };
+    write_dt(mem, dt_addr, dt);
+}
+
+void sceRtcSetTime_t(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        write_dt_from_unix(ctx->mem, ctx->r[4], static_cast<int64_t>(static_cast<int32_t>(ctx->r[5])));
+    }
+    ctx->r[2] = 0;
+}
+
+void sceRtcSetTime64_t(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        const int64_t secs = static_cast<int64_t>(ctx->r[6]) |
+                             (static_cast<int64_t>(static_cast<int32_t>(ctx->r[7])) << 32);
+        write_dt_from_unix(ctx->mem, ctx->r[4], secs);
+    }
+    ctx->r[2] = 0;
+}
+
+void sceRtcGetDosTime(CpuContext* ctx) {
+    const RtcDateTime dt = read_dt(ctx->mem, ctx->r[4]);
+    if (ctx->mem && ctx->r[5] != 0) {
+        const uint16_t dos_time = static_cast<uint16_t>(((dt.hour & 0x1F) << 11) |
+                                                        ((dt.minute & 0x3F) << 5) |
+                                                        ((dt.second / 2) & 0x1F));
+        const uint16_t dos_date = static_cast<uint16_t>((((dt.year >= 1980 ? dt.year - 1980 : 0) & 0x7F) << 9) |
+                                                        ((dt.month & 0x0F) << 5) |
+                                                        (dt.day & 0x1F));
+        ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(dos_date) | (static_cast<uint32_t>(dos_time) << 16));
+    }
+    ctx->r[2] = 0;
+}
+
+void sceRtcSetDosTime(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        const uint32_t dos = ctx->r[5];
+        const uint16_t dos_date = static_cast<uint16_t>(dos & 0xFFFFu);
+        const uint16_t dos_time = static_cast<uint16_t>((dos >> 16) & 0xFFFFu);
+        RtcDateTime dt;
+        dt.year = static_cast<uint16_t>(((dos_date >> 9) & 0x7Fu) + 1980u);
+        dt.month = static_cast<uint16_t>((dos_date >> 5) & 0x0Fu);
+        dt.day = static_cast<uint16_t>(dos_date & 0x1Fu);
+        dt.hour = static_cast<uint16_t>((dos_time >> 11) & 0x1Fu);
+        dt.minute = static_cast<uint16_t>((dos_time >> 5) & 0x3Fu);
+        dt.second = static_cast<uint16_t>((dos_time & 0x1Fu) * 2u);
+        dt.microsecond = 0u;
+        write_dt(ctx->mem, ctx->r[4], dt);
+    }
+    ctx->r[2] = 0;
+}
+
+// 1601-01-01 to 0001-01-01 in days = 584388
+constexpr int64_t kWin32EpochDays = 584388LL;
+
+void sceRtcGetWin32FileTime(CpuContext* ctx) {
+    const RtcDateTime dt = read_dt(ctx->mem, ctx->r[4]);
+    const int64_t days = ymd_to_days(dt.year, dt.month, dt.day) - kWin32EpochDays;
+    const uint64_t secs = static_cast<uint64_t>(days) * 86400ULL +
+                          dt.hour * 3600ULL + dt.minute * 60ULL + dt.second;
+    if (ctx->mem && ctx->r[5] != 0) {
+        write_u64(ctx->mem, ctx->r[5], (secs * kTicksPerSec + dt.microsecond) * 10ULL);
+    }
+    ctx->r[2] = 0;
+}
+
+void sceRtcSetWin32FileTime(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0 && ctx->r[5] != 0) {
+        const uint64_t ft = read_u64(ctx->mem, ctx->r[5]);
+        const uint64_t total_us = ft / 10ULL;
+        const uint64_t us = total_us % kTicksPerSec;
+        const uint64_t total_sec = total_us / kTicksPerSec;
+        const int64_t days = kWin32EpochDays + static_cast<int64_t>(total_sec / 86400ULL);
+        uint64_t rem = total_sec % 86400ULL;
+        int32_t y = 1601, m = 1, d = 1;
+        days_to_ymd(days, y, m, d);
+        RtcDateTime dt{
+            static_cast<uint16_t>(y), static_cast<uint16_t>(m), static_cast<uint16_t>(d),
+            static_cast<uint16_t>(rem / 3600ULL), static_cast<uint16_t>((rem % 3600ULL) / 60ULL),
+            static_cast<uint16_t>(rem % 60ULL), static_cast<uint32_t>(us)
+        };
+        write_dt(ctx->mem, ctx->r[4], dt);
+    }
+    ctx->r[2] = 0;
+}
+
+void sceRtcParseDateTime(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4] || !ctx->r[5]) { ctx->r[2] = 0x80251001u; return; }
+    const std::string s = ctx->mem->read_cstr(ctx->r[5], 64);
+    unsigned y = 1970, mo = 1, d = 1, h = 0, mi = 0, se = 0;
+    std::sscanf(s.c_str(), "%u-%u-%uT%u:%u:%u", &y, &mo, &d, &h, &mi, &se);
+    const int64_t days = ymd_to_days(static_cast<int32_t>(y), static_cast<int32_t>(mo), static_cast<int32_t>(d));
+    const uint64_t tick = (static_cast<uint64_t>(days) * 86400ULL + h * 3600ULL + mi * 60ULL + se) * kTicksPerSec;
+    write_u64(ctx->mem, ctx->r[4], tick);
+    ctx->r[2] = 0;
+}
+
+void sceRtcParseRFC3339(CpuContext* ctx) { sceRtcParseDateTime(ctx); }
+void sceRtcGetCurrentNetworkTick(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
+void sceRtcGetAccumulativeTime(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
+void sceRtcGetLastAdjustedTime(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
+void sceRtcGetLastReincarnatedTime(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
+void sceRtcGetAlarmTick(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) write_u64(ctx->mem, ctx->r[4], g_alarm_tick);
+    ctx->r[2] = 0;
+}
+void sceRtcSetAlarmTick(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) g_alarm_tick = read_u64(ctx->mem, ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void sceRtcIsAlarmed(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRtcRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRtcUnregisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_rtc(nid::NidRegistry& reg) {
@@ -305,6 +482,34 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc", "sceRtcFormatRFC2822", &sceRtcFormatRFC2822, true);
     reg.register_by_name("sceRtc", "sceRtcFormatRFC3339", &sceRtcFormatRFC3339, true);
     reg.register_by_name("sceRtc", "sceRtcGetTime_t", &sceRtcGetTime_t, true);
+    reg.register_by_name("sceRtc", "sceRtcFormatRFC2822LocalTime", &sceRtcFormatRFC2822LocalTime, true);
+    reg.register_by_name("sceRtc", "sceRtcFormatRFC3339LocalTime", &sceRtcFormatRFC3339LocalTime, true);
+    reg.register_by_name("sceRtc", "sceRtcGetAccumlativeTime", &sceRtcGetAccumulativeTime, true);
+    reg.register_by_name("sceRtc", "sceRtcGetAccumulativeTime", &sceRtcGetAccumulativeTime, true);
+    reg.register_by_name("sceRtc", "sceRtcGetAlarmTick", &sceRtcGetAlarmTick, true);
+    reg.register_by_name("sceRtc", "sceRtcGetCurrentNetworkTick", &sceRtcGetCurrentNetworkTick, true);
+    reg.register_by_name("sceRtc", "sceRtcGetDosTime", &sceRtcGetDosTime, true);
+    reg.register_by_name("sceRtc", "sceRtcGetLastAdjustedTime", &sceRtcGetLastAdjustedTime, true);
+    reg.register_by_name("sceRtc", "sceRtcGetLastReincarnatedTime", &sceRtcGetLastReincarnatedTime, true);
+    reg.register_by_name("sceRtc", "sceRtcGetTime64_t", &sceRtcGetTime64_t, true);
+    reg.register_by_name("sceRtc", "sceRtcGetWin32FileTime", &sceRtcGetWin32FileTime, true);
+    reg.register_by_name("sceRtc", "sceRtcIsAlarmed", &sceRtcIsAlarmed, true);
+    reg.register_by_name("sceRtc", "sceRtcParseDateTime", &sceRtcParseDateTime, true);
+    reg.register_by_name("sceRtc", "sceRtcParseRFC3339", &sceRtcParseRFC3339, true);
+    reg.register_by_name("sceRtc", "sceRtcRegisterCallback", &sceRtcRegisterCallback, true);
+    reg.register_by_name("sceRtc", "sceRtcSetAlarmTick", &sceRtcSetAlarmTick, true);
+    reg.register_by_name("sceRtc", "sceRtcSetDosTime", &sceRtcSetDosTime, true);
+    reg.register_by_name("sceRtc", "sceRtcSetTime64_t", &sceRtcSetTime64_t, true);
+    reg.register_by_name("sceRtc", "sceRtcSetTime_t", &sceRtcSetTime_t, true);
+    reg.register_by_name("sceRtc", "sceRtcSetWin32FileTime", &sceRtcSetWin32FileTime, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddDays", &sceRtcTickAddDays, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddHours", &sceRtcTickAddHours, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddMinutes", &sceRtcTickAddMinutes, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddMonths", &sceRtcTickAddMonths, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddSeconds", &sceRtcTickAddSeconds, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddWeeks", &sceRtcTickAddWeeks, true);
+    reg.register_by_name("sceRtc", "sceRtcTickAddYears", &sceRtcTickAddYears, true);
+    reg.register_by_name("sceRtc", "sceRtcUnregisterCallback", &sceRtcUnregisterCallback, true);
 }
 
 } // namespace anypsp::prx

@@ -58,6 +58,47 @@ void sceDisplayGetAccumulatedHcount(CpuContext* ctx) {
 void sceDisplayGetFramePerSec(CpuContext* ctx) { ctx->f[0] = 59.94f; ctx->r[2] = 0; }
 void sceDisplayIsForeground(CpuContext* ctx) { ctx->r[2] = 1; }
 
+int32_t g_hcount_adjust = 0;
+int32_t g_brightness_level = 100;
+int32_t g_resume_mode = 0;
+int32_t g_hold_mode = 0;
+
+void sceDisplayAdjustAccumulatedHcount(CpuContext* ctx) {
+    g_hcount_adjust = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void sceDisplayGetBrightness(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_brightness_level));
+    }
+    ctx->r[2] = 0;
+}
+void sceDisplaySetBrightness(CpuContext* ctx) {
+    g_brightness_level = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void sceDisplayGetResumeMode(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_resume_mode));
+    }
+    ctx->r[2] = 0;
+}
+void sceDisplaySetResumeMode(CpuContext* ctx) {
+    g_resume_mode = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void sceDisplaySetHoldMode(CpuContext* ctx) {
+    g_hold_mode = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void sceDisplayIsVsync(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceDisplayWaitVblankStartMulti(CpuContext* ctx) {
+    const uint32_t count = ctx->r[4] > 0 ? ctx->r[4] : 1u;
+    g_display.vblank_count += count;
+    ctx->r[2] = 0;
+}
+void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankStartMulti(ctx); }
+
 } // namespace
 
 const DisplayState& get_display_state() { return g_display; }
@@ -77,6 +118,15 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplayGetAccumulatedHcount", &sceDisplayGetAccumulatedHcount, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetFramePerSec", &sceDisplayGetFramePerSec, true);
     reg.register_by_name("sceDisplay", "sceDisplayIsForeground", &sceDisplayIsForeground, true);
+    reg.register_by_name("sceDisplay", "sceDisplayAdjustAccumulatedHcount", &sceDisplayAdjustAccumulatedHcount, true);
+    reg.register_by_name("sceDisplay", "sceDisplayGetBrightness", &sceDisplayGetBrightness, true);
+    reg.register_by_name("sceDisplay", "sceDisplaySetBrightness", &sceDisplaySetBrightness, true);
+    reg.register_by_name("sceDisplay", "sceDisplayGetResumeMode", &sceDisplayGetResumeMode, true);
+    reg.register_by_name("sceDisplay", "sceDisplaySetResumeMode", &sceDisplaySetResumeMode, true);
+    reg.register_by_name("sceDisplay", "sceDisplaySetHoldMode", &sceDisplaySetHoldMode, true);
+    reg.register_by_name("sceDisplay", "sceDisplayIsVsync", &sceDisplayIsVsync, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartMulti", &sceDisplayWaitVblankStartMulti, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartMultiCB", &sceDisplayWaitVblankStartMultiCB, true);
 }
 
 } // namespace anypsp::prx

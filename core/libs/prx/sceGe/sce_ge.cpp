@@ -41,6 +41,25 @@ void sceGeGetMtx(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeListDeQueue(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeSaveContext(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeRestoreContext(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeEdramSetAddrTranslation(CpuContext* ctx) {
+    static uint32_t g_edram_translation = 0x400u;
+    const uint32_t prev = g_edram_translation;
+    g_edram_translation = ctx->r[4];
+    ctx->r[2] = prev;
+}
+void sceGeGetStack(CpuContext* ctx) {
+    const uint32_t stack_id = ctx->r[4];
+    const uint32_t out_addr = ctx->r[5];
+    if (stack_id >= 32) {
+        ctx->r[2] = 0x80000102u; // invalid index
+        return;
+    }
+    if (ctx->mem && out_addr != 0) {
+        for (uint32_t i = 0; i < 8; ++i) ctx->mem->write_u32(out_addr + i * 4u, 0);
+    }
+    ctx->r[2] = 0;
+}
+void sceGeListEnQueueHead(CpuContext* ctx) { sceGeListEnQueue(ctx); }
 
 } // namespace
 
@@ -66,6 +85,9 @@ void register_sce_ge(nid::NidRegistry& reg) {
     reg.register_by_name("sceGe_user", "sceGeListDeQueue", &sceGeListDeQueue, true);
     reg.register_by_name("sceGe_user", "sceGeSaveContext", &sceGeSaveContext, true);
     reg.register_by_name("sceGe_user", "sceGeRestoreContext", &sceGeRestoreContext, true);
+    reg.register_by_name("sceGe_user", "sceGeEdramSetAddrTranslation", &sceGeEdramSetAddrTranslation, true);
+    reg.register_by_name("sceGe_user", "sceGeGetStack", &sceGeGetStack, true);
+    reg.register_by_name("sceGe_user", "sceGeListEnQueueHead", &sceGeListEnQueueHead, true);
 }
 
 } // namespace anypsp::prx

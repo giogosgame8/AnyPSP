@@ -312,6 +312,65 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(mem.read_u8(0x08906202u), 0x16u);
     EXPECT_EQ(mem.read_u8(0x0890621Fu), 0xADu);
 
+    // Real sceParseUri & sceParseHttp tests
+    const auto* uri_esc = nids.lookup("sceParseUri", anypsp::nid::compute_nid("sceUriEscape"));
+    const auto* uri_unesc = nids.lookup("sceParseUri", anypsp::nid::compute_nid("sceUriUnescape"));
+    EXPECT_TRUE(uri_esc && uri_unesc);
+    const char raw_uri[] = "hello world/a?b=1";
+    mem.write_block(0x08906300u, raw_uri, sizeof(raw_uri));
+    ctx.r[4] = 0x08906320u; // escaped out
+    ctx.r[5] = 0x0890631Cu; // escaped len out
+    ctx.r[6] = 64u;
+    ctx.r[7] = 0x08906300u;
+    uri_esc->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+    EXPECT_EQ(mem.read_cstr(0x08906320u), std::string("hello%20world%2Fa%3Fb%3D1"));
+    ctx.r[4] = 0x08906380u;
+    ctx.r[5] = 0x0890631Cu;
+    ctx.r[6] = 64u;
+    ctx.r[7] = 0x08906320u;
+    uri_unesc->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+    EXPECT_EQ(mem.read_cstr(0x08906380u), std::string("hello world/a?b=1"));
+
+    const auto* http_status = nids.lookup("sceParseHttp", anypsp::nid::compute_nid("sceParseHttpStatusLine"));
+    EXPECT_TRUE(http_status != nullptr);
+    const char status_line[] = "HTTP/1.1 200 OK\r\n";
+    mem.write_block(0x08906400u, status_line, sizeof(status_line));
+    ctx.r[29] = 0x08910000u;
+    mem.write_u32(ctx.r[29] + 16u, 0x08906448u); // statusCode*
+    mem.write_u32(ctx.r[29] + 20u, 0u);
+    mem.write_u32(ctx.r[29] + 24u, 0u);
+    ctx.r[4] = 0x08906400u;
+    ctx.r[5] = static_cast<uint32_t>(sizeof(status_line) - 1);
+    ctx.r[6] = 0x08906440u; // major*
+    ctx.r[7] = 0x08906444u; // minor*
+    http_status->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+    EXPECT_EQ(mem.read_u32(0x08906440u), 1u);
+    EXPECT_EQ(mem.read_u32(0x08906444u), 1u);
+    EXPECT_EQ(mem.read_u32(0x08906448u), 200u);
+
+    // Real sceRtc tick math (TickAddSeconds / TickAddDays)
+    const auto* rtc_add_s = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcTickAddSeconds"));
+    const auto* rtc_add_d = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcTickAddDays"));
+    EXPECT_TRUE(rtc_add_s && rtc_add_d);
+    mem.write_u32(0x08906500u, 0u);
+    mem.write_u32(0x08906504u, 0u);
+    ctx.r[4] = 0x08906510u;
+    ctx.r[5] = 0x08906500u;
+    ctx.r[6] = 5u;
+    rtc_add_s->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08906510u), 5000000u);
+    ctx.r[4] = 0x08906520u;
+    ctx.r[5] = 0x08906510u;
+    ctx.r[6] = 1u;
+    rtc_add_d->handler(&ctx);
+    const uint64_t expected_ticks = 86405ULL * 1000000ULL;
+    const uint64_t got_ticks = static_cast<uint64_t>(mem.read_u32(0x08906520u)) |
+                               (static_cast<uint64_t>(mem.read_u32(0x08906524u)) << 32);
+    EXPECT_EQ(got_ticks, expected_ticks);
+
     // Real PRX relocation application test (R_MIPS_32, R_MIPS_26, R_MIPS_HI16/LO16)
     anypsp::loader::LoadedElf rel_elf;
     anypsp::loader::Segment seg;

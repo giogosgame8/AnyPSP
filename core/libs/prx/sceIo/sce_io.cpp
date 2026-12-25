@@ -395,11 +395,72 @@ void sceIoDevctl(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoSync(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoChstat(CpuContext* ctx) { ctx->r[2] = 0; }
 
+std::unordered_map<int32_t, int32_t> g_async_callbacks;
+
+void sceIoCancel(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    g_async_results.erase(fd);
+    ctx->r[2] = 0;
+}
+void sceIoGetAsyncStat(CpuContext* ctx) {
+    sceIoPollAsync(ctx);
+}
+void sceIoGetDevType(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = (g_files.find(fd) != g_files.end() || (fd >= 0 && fd <= 2)) ? 0x10u : SCE_ERRNO_EBADF;
+}
+void sceIoGetFdList(CpuContext* ctx) {
+    const uint32_t list_addr = ctx->r[4];
+    const uint32_t max_count = ctx->r[5];
+    const uint32_t count_addr = ctx->r[6];
+    uint32_t total = 0;
+    for (const auto& kv : g_files) {
+        if (ctx->mem && list_addr != 0 && total < max_count) {
+            ctx->mem->write_u32(list_addr + total * 4u, static_cast<uint32_t>(kv.first));
+        }
+        ++total;
+    }
+    if (ctx->mem && count_addr != 0) {
+        ctx->mem->write_u32(count_addr, total);
+    }
+    ctx->r[2] = static_cast<uint32_t>(std::min(total, max_count));
+}
+void sceIoIoctlAsync(CpuContext* ctx) {
+    g_async_results[static_cast<int32_t>(ctx->r[4])] = 0;
+    ctx->r[2] = 0;
+}
+void sceIoLseek32Async(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    sceIoLseek32(ctx);
+    g_async_results[fd] = static_cast<int64_t>(static_cast<int32_t>(ctx->r[2]));
+    ctx->r[2] = 0;
+}
+void sceIoLseekAsync(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    sceIoLseek(ctx);
+    const int64_t pos = static_cast<int64_t>(ctx->r[2]) |
+                        (static_cast<int64_t>(ctx->r[3]) << 32);
+    g_async_results[fd] = pos;
+    ctx->r[2] = 0;
+}
+void sceIoSetAsyncCallback(CpuContext* ctx) {
+    g_async_callbacks[static_cast<int32_t>(ctx->r[4])] = static_cast<int32_t>(ctx->r[5]);
+    ctx->r[2] = 0;
+}
+void sceIoWaitAsyncCB(CpuContext* ctx) { sceIoPollAsync(ctx); }
+
 } // namespace
 
 void set_vfs_root(const std::string& host_dir) { g_vfs_root = host_dir; }
 std::string get_vfs_root() { return g_vfs_root; }
-void reset_vfs_handles() { g_files.clear(); g_dirs.clear(); g_next_fd = 3; g_next_dfd = 1; }
+void reset_vfs_handles() {
+    g_files.clear();
+    g_dirs.clear();
+    g_async_results.clear();
+    g_async_callbacks.clear();
+    g_next_fd = 3;
+    g_next_dfd = 1;
+}
 
 void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoOpen", &sceIoOpen, true);
@@ -430,6 +491,15 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoDevctl", &sceIoDevctl, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoSync", &sceIoSync, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoChstat", &sceIoChstat, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoCancel", &sceIoCancel, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoGetAsyncStat", &sceIoGetAsyncStat, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoGetDevType", &sceIoGetDevType, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoGetFdList", &sceIoGetFdList, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoIoctlAsync", &sceIoIoctlAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoLseek32Async", &sceIoLseek32Async, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoLseekAsync", &sceIoLseekAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoSetAsyncCallback", &sceIoSetAsyncCallback, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoWaitAsyncCB", &sceIoWaitAsyncCB, true);
 }
 
 } // namespace anypsp::prx

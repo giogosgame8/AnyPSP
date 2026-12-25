@@ -29,6 +29,7 @@ void register_sce_extended(nid::NidRegistry& reg);
 void register_sce_media(nid::NidRegistry& reg);
 void register_sce_catalog(nid::NidRegistry& reg);
 void register_sce_crypto(nid::NidRegistry& reg);
+void register_sce_parse(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.
 void register_all_prx_modules(nid::NidRegistry& reg);

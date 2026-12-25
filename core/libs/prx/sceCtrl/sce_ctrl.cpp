@@ -72,6 +72,30 @@ void sceCtrlReadLatch(CpuContext* ctx) {
     ctx->r[2] = 1;
 }
 
+int32_t g_extra_samples = 0;
+uint32_t g_button_intercept = 0;
+
+void sceCtrlInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceCtrlPeekLatch(CpuContext* ctx) { sceCtrlReadLatch(ctx); }
+void sceCtrlReadBufferPositive2(CpuContext* ctx) { write_ctrl_sample(ctx, g_buttons); }
+void sceCtrlPeekBufferPositive2(CpuContext* ctx) { write_ctrl_sample(ctx, g_buttons); }
+void sceCtrlReadBufferNegative2(CpuContext* ctx) { write_ctrl_sample(ctx, ~g_buttons); }
+void sceCtrlPeekBufferNegative2(CpuContext* ctx) { write_ctrl_sample(ctx, ~g_buttons); }
+void sceCtrlClearRapidFire(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceCtrlSetRapidFire(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceCtrlGetSuspendingExtraSamples(CpuContext* ctx) {
+    ctx->r[2] = static_cast<uint32_t>(g_extra_samples);
+}
+void sceCtrlSetSuspendingExtraSamples(CpuContext* ctx) {
+    g_extra_samples = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void sceCtrlSetButtonIntercept(CpuContext* ctx) {
+    const uint32_t prev = g_button_intercept;
+    g_button_intercept = ctx->r[4];
+    ctx->r[2] = prev;
+}
+
 } // namespace
 
 void set_ctrl_state(uint32_t buttons, uint8_t lx, uint8_t ly) {
@@ -94,6 +118,17 @@ void register_sce_ctrl(nid::NidRegistry& reg) {
     reg.register_by_name("sceCtrl", "sceCtrlSetIdleCancelThreshold", &sceCtrlSetIdleCancelThreshold, true);
     reg.register_by_name("sceCtrl", "sceCtrlGetIdleCancelThreshold", &sceCtrlGetIdleCancelThreshold, true);
     reg.register_by_name("sceCtrl", "sceCtrlReadLatch", &sceCtrlReadLatch, true);
+    reg.register_by_name("sceCtrl", "sceCtrlInit", &sceCtrlInit, true);
+    reg.register_by_name("sceCtrl", "sceCtrlPeekLatch", &sceCtrlPeekLatch, true);
+    reg.register_by_name("sceCtrl", "sceCtrlReadBufferPositive2", &sceCtrlReadBufferPositive2, true);
+    reg.register_by_name("sceCtrl", "sceCtrlPeekBufferPositive2", &sceCtrlPeekBufferPositive2, true);
+    reg.register_by_name("sceCtrl", "sceCtrlReadBufferNegative2", &sceCtrlReadBufferNegative2, true);
+    reg.register_by_name("sceCtrl", "sceCtrlPeekBufferNegative2", &sceCtrlPeekBufferNegative2, true);
+    reg.register_by_name("sceCtrl", "sceCtrlClearRapidFire", &sceCtrlClearRapidFire, true);
+    reg.register_by_name("sceCtrl", "sceCtrlSetRapidFire", &sceCtrlSetRapidFire, true);
+    reg.register_by_name("sceCtrl", "sceCtrlGetSuspendingExtraSamples", &sceCtrlGetSuspendingExtraSamples, true);
+    reg.register_by_name("sceCtrl", "sceCtrlSetSuspendingExtraSamples", &sceCtrlSetSuspendingExtraSamples, true);
+    reg.register_by_name("sceCtrl", "sceCtrlSetButtonIntercept", &sceCtrlSetButtonIntercept, true);
 }
 
 } // namespace anypsp::prx

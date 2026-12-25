@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 1803 | 687 | 1116 | **38.10%** |
+| **PRX NIDs** | 1803 | 794 | 1009 | **44.04%** |
 | **MIPS / FPU / VFPU Opcodes** | 149 | 149 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -21,7 +21,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `InterruptManager` | 9 | 4 | 5 | 44.4% |
 | `InterruptManagerForKernel` | 23 | 0 | 23 | 0.0% |
 | `IoFileMgrForKernel` | 32 | 0 | 32 | 0.0% |
-| `IoFileMgrForUser` | 37 | 28 | 9 | 75.7% |
+| `IoFileMgrForUser` | 37 | 37 | 0 | 100.0% |
 | `KUBridge` | 2 | 2 | 0 | 100.0% |
 | `Kernel_Library` | 18 | 6 | 12 | 33.3% |
 | `LoadExecForKernel` | 5 | 0 | 5 | 0.0% |
@@ -42,23 +42,23 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAdler` | 1 | 1 | 0 | 100.0% |
 | `sceAmctrl_driver` | 7 | 0 | 7 | 0.0% |
 | `sceAtrac3plus` | 39 | 19 | 20 | 48.7% |
-| `sceAudio` | 38 | 20 | 18 | 52.6% |
+| `sceAudio` | 38 | 38 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 0 | 4 | 0.0% |
 | `sceAudiocodec` | 6 | 5 | 1 | 83.3% |
 | `sceCcc` | 28 | 11 | 17 | 39.3% |
 | `sceChkreg_driver` | 4 | 0 | 4 | 0.0% |
 | `sceChnnlsv` | 6 | 6 | 0 | 100.0% |
-| `sceCtrl` | 22 | 11 | 11 | 50.0% |
+| `sceCtrl` | 22 | 22 | 0 | 100.0% |
 | `sceCtrl_driver` | 22 | 0 | 22 | 0.0% |
 | `sceDeflt` | 12 | 12 | 0 | 100.0% |
-| `sceDisplay` | 23 | 14 | 9 | 60.9% |
+| `sceDisplay` | 23 | 23 | 0 | 100.0% |
 | `sceDisplay_driver` | 23 | 0 | 23 | 0.0% |
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
 | `sceFont` | 23 | 23 | 0 | 100.0% |
 | `sceG729` | 12 | 10 | 2 | 83.3% |
 | `sceGameUpdate` | 4 | 0 | 4 | 0.0% |
 | `sceGe_driver` | 18 | 0 | 18 | 0.0% |
-| `sceGe_user` | 18 | 15 | 3 | 83.3% |
+| `sceGe_user` | 18 | 18 | 0 | 100.0% |
 | `sceHeap` | 10 | 10 | 0 | 100.0% |
 | `sceHprm` | 8 | 6 | 2 | 75.0% |
 | `sceHprm_driver` | 1 | 0 | 1 | 0.0% |
@@ -92,14 +92,14 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceOpenPSID` | 2 | 1 | 1 | 50.0% |
 | `sceOpenPSID_driver` | 2 | 0 | 2 | 0.0% |
 | `sceP3da` | 3 | 3 | 0 | 100.0% |
-| `sceParseHttp` | 2 | 0 | 2 | 0.0% |
-| `sceParseUri` | 4 | 0 | 4 | 0.0% |
-| `scePower` | 53 | 30 | 23 | 56.6% |
+| `sceParseHttp` | 2 | 2 | 0 | 100.0% |
+| `sceParseUri` | 4 | 4 | 0 | 100.0% |
+| `scePower` | 53 | 53 | 0 | 100.0% |
 | `scePsmf` | 27 | 5 | 22 | 18.5% |
 | `scePsmfPlayer` | 28 | 0 | 28 | 0.0% |
 | `scePspNpDrm_user` | 6 | 0 | 6 | 0.0% |
 | `sceReg` | 20 | 12 | 8 | 60.0% |
-| `sceRtc` | 46 | 18 | 28 | 39.1% |
+| `sceRtc` | 46 | 46 | 0 | 100.0% |
 | `sceRtc_driver` | 1 | 0 | 1 | 0.0% |
 | `sceSasCore` | 32 | 3 | 29 | 9.4% |
 | `sceSfmt19937` | 6 | 6 | 0 | 100.0% |

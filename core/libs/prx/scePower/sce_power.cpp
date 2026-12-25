@@ -1,5 +1,6 @@
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
 
 #include <cstring>
 
@@ -61,6 +62,57 @@ void scePowerIdleTimerEnable(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerIdleTimerDisable(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerGetIdleTimer(CpuContext* ctx) { ctx->r[2] = 0; }
 
+int32_t g_callback_mode = 0;
+int32_t g_power_sw_mode = 2; // PSP_POWER_SW_MODE_NORMAL
+bool g_volatile_locked = false;
+
+void scePowerBatteryUpdateInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerCancelRequest(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerGetBacklightMaximum(CpuContext* ctx) { ctx->r[2] = 4; }
+void scePowerGetBatteryChargeCycle(CpuContext* ctx) { ctx->r[2] = 10; }
+void scePowerGetBatteryElec(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerGetCallbackMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_callback_mode); }
+void scePowerSetCallbackMode(CpuContext* ctx) {
+    g_callback_mode = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void scePowerGetForceSuspendCapacity(CpuContext* ctx) { ctx->r[2] = 5; }
+void scePowerGetInnerTemp(CpuContext* ctx) { ctx->r[2] = 28; }
+void scePowerGetLowBatteryCapacity(CpuContext* ctx) { ctx->r[2] = 12; }
+void scePowerGetPllClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = g_cpu_mhz; }
+void scePowerGetPllClockFrequencyFloat(CpuContext* ctx) {
+    return_float_in_f0(ctx, static_cast<float>(g_cpu_mhz));
+}
+void scePowerGetPowerSwMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_power_sw_mode); }
+void scePowerSetPowerSwMode(CpuContext* ctx) {
+    g_power_sw_mode = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+void scePowerGetResumeCount(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerIsRequest(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerRequestColdReset(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerRequestStandby(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerWaitRequestCompletion(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerVolatileMemLock(CpuContext* ctx) {
+    g_volatile_locked = true;
+    if (ctx->mem) {
+        if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0x08400000u);
+        if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0x00400000u); // 4 MB volatile RAM
+    }
+    ctx->r[2] = 0;
+}
+void scePowerVolatileMemTryLock(CpuContext* ctx) {
+    if (g_volatile_locked) {
+        ctx->r[2] = 0x802B0200u; // already locked
+        return;
+    }
+    scePowerVolatileMemLock(ctx);
+}
+void scePowerVolatileMemUnlock(CpuContext* ctx) {
+    g_volatile_locked = false;
+    ctx->r[2] = 0;
+}
+
 } // namespace
 
 void register_sce_power(nid::NidRegistry& reg) {
@@ -94,6 +146,29 @@ void register_sce_power(nid::NidRegistry& reg) {
     reg.register_by_name("scePower", "scePowerIdleTimerEnable", &scePowerIdleTimerEnable, true);
     reg.register_by_name("scePower", "scePowerIdleTimerDisable", &scePowerIdleTimerDisable, true);
     reg.register_by_name("scePower", "scePowerGetIdleTimer", &scePowerGetIdleTimer, true);
+    reg.register_by_name("scePower", "scePowerBatteryUpdateInfo", &scePowerBatteryUpdateInfo, true);
+    reg.register_by_name("scePower", "scePowerCancelRequest", &scePowerCancelRequest, true);
+    reg.register_by_name("scePower", "scePowerGetBacklightMaximum", &scePowerGetBacklightMaximum, true);
+    reg.register_by_name("scePower", "scePowerGetBatteryChargeCycle", &scePowerGetBatteryChargeCycle, true);
+    reg.register_by_name("scePower", "scePowerGetBatteryElec", &scePowerGetBatteryElec, true);
+    reg.register_by_name("scePower", "scePowerGetCallbackMode", &scePowerGetCallbackMode, true);
+    reg.register_by_name("scePower", "scePowerGetForceSuspendCapacity", &scePowerGetForceSuspendCapacity, true);
+    reg.register_by_name("scePower", "scePowerGetInnerTemp", &scePowerGetInnerTemp, true);
+    reg.register_by_name("scePower", "scePowerGetLowBatteryCapacity", &scePowerGetLowBatteryCapacity, true);
+    reg.register_by_name("scePower", "scePowerGetPllClockFrequencyFloat", &scePowerGetPllClockFrequencyFloat, true);
+    reg.register_by_name("scePower", "scePowerGetPllClockFrequencyInt", &scePowerGetPllClockFrequencyInt, true);
+    reg.register_by_name("scePower", "scePowerGetPowerSwMode", &scePowerGetPowerSwMode, true);
+    reg.register_by_name("scePower", "scePowerGetResumeCount", &scePowerGetResumeCount, true);
+    reg.register_by_name("scePower", "scePowerIsRequest", &scePowerIsRequest, true);
+    reg.register_by_name("scePower", "scePowerRequestColdReset", &scePowerRequestColdReset, true);
+    reg.register_by_name("scePower", "scePowerRequestStandby", &scePowerRequestStandby, true);
+    reg.register_by_name("scePower", "scePowerSetCallbackMode", &scePowerSetCallbackMode, true);
+    reg.register_by_name("scePower", "scePowerSetPowerSwMode", &scePowerSetPowerSwMode, true);
+    reg.register_by_name("scePower", "scePowerUnregitserCallback", &scePowerUnregisterCallback, true);
+    reg.register_by_name("scePower", "scePowerVolatileMemLock", &scePowerVolatileMemLock, true);
+    reg.register_by_name("scePower", "scePowerVolatileMemTryLock", &scePowerVolatileMemTryLock, true);
+    reg.register_by_name("scePower", "scePowerVolatileMemUnlock", &scePowerVolatileMemUnlock, true);
+    reg.register_by_name("scePower", "scePowerWaitRequestCompletion", &scePowerWaitRequestCompletion, true);
 }
 
 } // namespace anypsp::prx
