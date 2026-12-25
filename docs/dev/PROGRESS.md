@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26399 | 3421 | 22978 | **12.96%** |
+| **PRX NIDs** | 26396 | 3746 | 22650 | **14.19%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -148,7 +148,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceHprm` | 13 | 8 | 5 | 61.5% |
 | `sceHprm_driver` | 220 | 8 | 212 | 3.6% |
 | `sceHtmlViewerHelper` | 110 | 0 | 110 | 0.0% |
-| `sceHttp` | 87 | 56 | 31 | 64.4% |
+| `sceHttp` | 85 | 82 | 3 | 96.5% |
 | `sceHttpStorage` | 6 | 0 | 6 | 0.0% |
 | `sceHttpStorage_bridge` | 10 | 0 | 10 | 0.0% |
 | `sceHttpStorage_driver` | 7 | 0 | 7 | 0.0% |
@@ -215,12 +215,12 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNand_driver` | 41 | 41 | 0 | 100.0% |
 | `sceNet` | 14 | 8 | 6 | 57.1% |
 | `sceNetAdhoc` | 27 | 26 | 1 | 96.3% |
-| `sceNetAdhocAuth_driver` | 14 | 0 | 14 | 0.0% |
-| `sceNetAdhocAuth_lib` | 14 | 0 | 14 | 0.0% |
+| `sceNetAdhocAuth_driver` | 14 | 10 | 4 | 71.4% |
+| `sceNetAdhocAuth_lib` | 14 | 10 | 4 | 71.4% |
 | `sceNetAdhocDiscover` | 6 | 6 | 0 | 100.0% |
-| `sceNetAdhocDownload` | 36 | 0 | 36 | 0.0% |
+| `sceNetAdhocDownload` | 36 | 29 | 7 | 80.6% |
 | `sceNetAdhocMatching` | 17 | 16 | 1 | 94.1% |
-| `sceNetAdhocTransInt` | 26 | 0 | 26 | 0.0% |
+| `sceNetAdhocTransInt` | 26 | 26 | 0 | 100.0% |
 | `sceNetAdhoc_lib` | 6 | 0 | 6 | 0.0% |
 | `sceNetAdhocctl` | 22 | 22 | 0 | 100.0% |
 | `sceNetAdhocctl_lib` | 8 | 0 | 8 | 0.0% |
@@ -230,15 +230,15 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNetApctl_lib` | 7 | 5 | 2 | 71.4% |
 | `sceNetApctl_lib2` | 6 | 0 | 6 | 0.0% |
 | `sceNetIfhandle` | 2 | 2 | 0 | 100.0% |
-| `sceNetIfhandle_driver` | 63 | 4 | 59 | 6.3% |
-| `sceNetIfhandle_lib` | 41 | 2 | 39 | 4.9% |
-| `sceNetInet` | 34 | 24 | 10 | 70.6% |
-| `sceNetInet_lib` | 27 | 0 | 27 | 0.0% |
+| `sceNetIfhandle_driver` | 63 | 43 | 20 | 68.2% |
+| `sceNetIfhandle_lib` | 41 | 30 | 11 | 73.2% |
+| `sceNetInet` | 34 | 34 | 0 | 100.0% |
+| `sceNetInet_lib` | 27 | 27 | 0 | 100.0% |
 | `sceNetResolver` | 11 | 11 | 0 | 100.0% |
 | `sceNetStun` | 6 | 0 | 6 | 0.0% |
 | `sceNetUpnp` | 11 | 0 | 11 | 0.0% |
 | `sceNetWispr` | 5 | 0 | 5 | 0.0% |
-| `sceNet_lib` | 138 | 12 | 126 | 8.7% |
+| `sceNet_lib` | 137 | 132 | 5 | 96.3% |
 | `sceNp` | 85 | 5 | 80 | 5.9% |
 | `sceNp9660_driver` | 9 | 0 | 9 | 0.0% |
 | `sceNpAuth` | 16 | 2 | 14 | 12.5% |
