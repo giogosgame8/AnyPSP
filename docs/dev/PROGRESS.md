@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26396 | 3746 | 22650 | **14.19%** |
+| **PRX NIDs** | 26396 | 4099 | 22297 | **15.53%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -105,7 +105,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceChnnlsv` | 6 | 6 | 0 | 100.0% |
 | `sceChnnlsv_driver` | 6 | 6 | 0 | 100.0% |
 | `sceClockgen_driver` | 12 | 12 | 0 | 100.0% |
-| `sceCodec_driver` | 62 | 0 | 62 | 0.0% |
+| `sceCodec_driver` | 62 | 14 | 48 | 22.6% |
 | `sceCodepage_driver` | 76 | 0 | 76 | 0.0% |
 | `sceCtrl` | 22 | 22 | 0 | 100.0% |
 | `sceCtrl_driver` | 76 | 33 | 43 | 43.4% |
@@ -297,7 +297,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSircs_driver` | 4 | 4 | 0 | 100.0% |
 | `sceSkypeIo` | 21 | 0 | 21 | 0.0% |
 | `sceSsl` | 12 | 12 | 0 | 100.0% |
-| `sceSsl_lib` | 172 | 0 | 172 | 0.0% |
+| `sceSsl_lib` | 172 | 167 | 5 | 97.1% |
 | `sceSuspendForKernel` | 16 | 6 | 10 | 37.5% |
 | `sceSuspendForUser` | 6 | 6 | 0 | 100.0% |
 | `sceSysEventForKernel` | 6 | 2 | 4 | 33.3% |
@@ -319,7 +319,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsbAcc_internal` | 5 | 0 | 5 | 0.0% |
 | `sceUsbBSMCDC` | 24 | 0 | 24 | 0.0% |
 | `sceUsbBSMCDC_driver` | 96 | 0 | 96 | 0.0% |
-| `sceUsbBus_driver` | 21 | 0 | 21 | 0.0% |
+| `sceUsbBus_driver` | 21 | 15 | 6 | 71.4% |
 | `sceUsbCam` | 55 | 50 | 5 | 90.9% |
 | `sceUsbCam_driver` | 54 | 49 | 5 | 90.7% |
 | `sceUsbDmb` | 27 | 0 | 27 | 0.0% |
@@ -351,7 +351,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceVideoc_driver` | 1 | 0 | 1 | 0.0% |
 | `sceVideocodec` | 14 | 12 | 2 | 85.7% |
 | `sceVideocodec_driver` | 2 | 0 | 2 | 0.0% |
-| `sceVshBridge` | 459 | 3 | 456 | 0.7% |
+| `sceVshBridge` | 459 | 123 | 336 | 26.8% |
 | `sceVshBridge_driver` | 2 | 0 | 2 | 0.0% |
 | `sceVshBridge_msapp` | 30 | 0 | 30 | 0.0% |
 | `sceVshBridge_msapp_driver` | 2 | 0 | 2 | 0.0% |
@@ -364,8 +364,8 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceVshNetconf_bt` | 18 | 0 | 18 | 0.0% |
 | `sceVshRssCommon` | 593 | 0 | 593 | 0.0% |
 | `sceWlanDrv` | 3 | 3 | 0 | 100.0% |
-| `sceWlanDrv_driver` | 102 | 1 | 101 | 1.0% |
-| `sceWlanDrv_lib` | 100 | 3 | 97 | 3.0% |
+| `sceWlanDrv_driver` | 102 | 21 | 81 | 20.6% |
+| `sceWlanDrv_lib` | 100 | 20 | 80 | 20.0% |
 | `sceWmd_driver` | 2 | 0 | 2 | 0.0% |
 | `semaphore` | 4 | 2 | 2 | 50.0% |
 | `syslib` | 5 | 0 | 5 | 0.0% |
