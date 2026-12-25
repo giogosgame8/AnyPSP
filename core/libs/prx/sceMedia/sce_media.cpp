@@ -47,6 +47,9 @@ void sceMpegRingbufferConstruct(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegRingbufferDestruct(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegRingbufferPut(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegRingbufferAvailableSize(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegGetAvcNalAu(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAvcDecodeDetail2(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseCscAvc(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceAtracSetDataAndGetID(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_atrac_id++); }
 void sceAtracReleaseAtracID(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -180,6 +183,9 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegRingbufferDestruct", &sceMpegRingbufferDestruct, true);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferPut", &sceMpegRingbufferPut, true);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferAvailableSize", &sceMpegRingbufferAvailableSize, true);
+    reg.register_by_name("sceMpeg", "sceMpegGetAvcNalAu", &sceMpegGetAvcNalAu, true);
+    reg.register_by_name("sceMpeg", "sceMpegAvcDecodeDetail2", &sceMpegAvcDecodeDetail2, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvc", &sceMpegBaseCscAvc, true);
 
     // ATRAC3plus
     reg.register_by_name("sceAtrac3plus", "sceAtracSetDataAndGetID", &sceAtracSetDataAndGetID, true);

@@ -222,6 +222,14 @@ void sceKernelDeleteCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelCheckCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelSelfStopUnloadModule(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 void sceKernelDevkitVersion(CpuContext* ctx) { ctx->r[2] = 0x06060110u; } // 6.61
+uint32_t g_compiled_sdk_version = 0x06060110u;
+void sceKernelSetCompiledSdkVersion(CpuContext* ctx) {
+    g_compiled_sdk_version = ctx->r[4];
+    ctx->r[2] = 0;
+}
+void sceKernelGetCompiledSdkVersion(CpuContext* ctx) {
+    ctx->r[2] = g_compiled_sdk_version;
+}
 void sceKernelDcacheWritebackInvalidateRange(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelDcacheInvalidateRange(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelDcacheWritebackRange(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -517,6 +525,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelMaxFreeMemSize", &sceKernelMaxFreeMemSize, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelDevkitVersion", &sceKernelDevkitVersion, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelSetCompiledSdkVersion", &sceKernelSetCompiledSdkVersion, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelGetCompiledSdkVersion", &sceKernelGetCompiledSdkVersion, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcTime", &sceKernelLibcTime, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcClock", &sceKernelLibcClock, true);

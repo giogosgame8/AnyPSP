@@ -44,6 +44,7 @@ void sceUsbStop(CpuContext* ctx) { g_usb_state = 0; ctx->r[2] = 0; }
 void sceUsbGetState(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
 void sceUsbActivate(CpuContext* ctx) { g_usb_state = 0x200u; ctx->r[2] = 0; }
 void sceUsbDeactivate(CpuContext* ctx) { g_usb_state = 0; ctx->r[2] = 0; }
+void sceUsbGetDrvList(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // sceOpenPSID (synthetic non-Sony clean-room ID)
 void sceOpenPSIDGetOpenPSID(CpuContext* ctx) {
@@ -97,6 +98,7 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
     reg.register_by_name("sceUsb", "sceUsbGetState", &sceUsbGetState, true);
     reg.register_by_name("sceUsb", "sceUsbActivate", &sceUsbActivate, true);
     reg.register_by_name("sceUsb", "sceUsbDeactivate", &sceUsbDeactivate, true);
+    reg.register_by_name("sceUsb", "sceUsbGetDrvList", &sceUsbGetDrvList, true);
 
     reg.register_by_name("sceOpenPSID", "sceOpenPSIDGetOpenPSID", &sceOpenPSIDGetOpenPSID, true);
 

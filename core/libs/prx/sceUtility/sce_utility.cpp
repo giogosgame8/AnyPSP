@@ -72,6 +72,8 @@ void sceUtilityNetconfInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityNetconfShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityNetconfUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityNetconfGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
+void sceUtilityCheckNetParam(CpuContext* ctx) { ctx->r[2] = 0x80110601u; } // not configured (offline)
+void sceUtilityGetNetParam(CpuContext* ctx) { ctx->r[2] = 0x80110601u; }
 
 } // namespace
 
@@ -99,6 +101,8 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityNetconfShutdownStart", &sceUtilityNetconfShutdownStart, true);
     reg.register_by_name("sceUtility", "sceUtilityNetconfUpdate", &sceUtilityNetconfUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilityNetconfGetStatus", &sceUtilityNetconfGetStatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityCheckNetParam", &sceUtilityCheckNetParam, true);
+    reg.register_by_name("sceUtility", "sceUtilityGetNetParam", &sceUtilityGetNetParam, true);
 }
 
 } // namespace anypsp::prx

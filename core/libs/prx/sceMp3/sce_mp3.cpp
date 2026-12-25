@@ -46,6 +46,7 @@ void sceMp3GetBitRate(CpuContext* ctx) { ctx->r[2] = 128u; }
 void sceMp3GetMp3ChannelNum(CpuContext* ctx) { ctx->r[2] = 2u; }
 void sceMp3GetMaxOutputSample(CpuContext* ctx) { ctx->r[2] = 1152u; }
 void sceMp3ResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3SetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -65,6 +66,7 @@ void register_sce_mp3(nid::NidRegistry& reg) {
     reg.register_by_name("sceMp3", "sceMp3GetMp3ChannelNum", &sceMp3GetMp3ChannelNum, true);
     reg.register_by_name("sceMp3", "sceMp3GetMaxOutputSample", &sceMp3GetMaxOutputSample, true);
     reg.register_by_name("sceMp3", "sceMp3ResetPlayPosition", &sceMp3ResetPlayPosition, true);
+    reg.register_by_name("sceMp3", "sceMp3SetLoopNum", &sceMp3SetLoopNum, true);
 }
 
 } // namespace anypsp::prx

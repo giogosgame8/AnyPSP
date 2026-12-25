@@ -15,6 +15,7 @@ void sceUmdActivate(CpuContext* ctx) { g_umd_activated = true; ctx->r[2] = 0; }
 void sceUmdDeactivate(CpuContext* ctx) { g_umd_activated = false; ctx->r[2] = 0; }
 void sceUmdWaitDriveStat(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUmdWaitDriveStatCB(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUmdWaitDriveStatWithTimer(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUmdGetDriveStat(CpuContext* ctx) {
     ctx->r[2] = PSP_UMD_PRESENT | (g_umd_activated ? (PSP_UMD_READY | PSP_UMD_READABLE) : 0u);
 }
@@ -29,6 +30,7 @@ void register_sce_umd(nid::NidRegistry& reg) {
     reg.register_by_name("sceUmdUser", "sceUmdDeactivate", &sceUmdDeactivate, true);
     reg.register_by_name("sceUmdUser", "sceUmdWaitDriveStat", &sceUmdWaitDriveStat, true);
     reg.register_by_name("sceUmdUser", "sceUmdWaitDriveStatCB", &sceUmdWaitDriveStatCB, true);
+    reg.register_by_name("sceUmdUser", "sceUmdWaitDriveStatWithTimer", &sceUmdWaitDriveStatWithTimer, true);
     reg.register_by_name("sceUmdUser", "sceUmdGetDriveStat", &sceUmdGetDriveStat, true);
     reg.register_by_name("sceUmdUser", "sceUmdRegisterUMDCallBack", &sceUmdRegisterUMDCallBack, true);
     reg.register_by_name("sceUmdUser", "sceUmdUnRegisterUMDCallBack", &sceUmdUnRegisterUMDCallBack, true);
