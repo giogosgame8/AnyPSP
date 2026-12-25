@@ -1686,6 +1686,44 @@ void run_runtime_and_gpu_tests() {
 #endif
     }
 
+    // Real scePaf stdlib, wide-string, heap & math (promoted Yellow -> Green)
+    {
+        auto* p_strlen = nids.lookup("scePaf", 0xCA79D58Bu);
+        auto* p_strcat = nids.lookup("scePaf", 0x26168DD3u);
+        auto* p_wcslen = nids.lookup("scePaf", 0xFD4C9F47u);
+        auto* p_sqrtf = nids.lookup("scePaf", 0x09F5941Eu);
+        auto* p_atoi = nids.lookup("scePaf", 0x6C234A6Au);
+        auto* p_calloc = nids.lookup("scePaf", 0xCE699963u);
+        EXPECT_TRUE(p_strlen && p_strcat && p_wcslen && p_sqrtf && p_atoi && p_calloc);
+
+        mem.write_block(0x0890F000u, "Any", 4);
+        mem.write_block(0x0890F040u, "PSP", 4);
+        ctx.r[4] = 0x0890F000u; ctx.r[5] = 0x0890F040u;
+        p_strcat->handler(&ctx);
+        EXPECT_EQ(mem.read_cstr(0x0890F000u, 32), "AnyPSP");
+        p_strlen->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 6u);
+
+        mem.write_u16(0x0890F080u, 'H'); mem.write_u16(0x0890F082u, 'i'); mem.write_u16(0x0890F084u, 0);
+        ctx.r[4] = 0x0890F080u;
+        p_wcslen->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 2u);
+
+        mem.write_block(0x0890F0C0u, "-42", 4);
+        ctx.r[4] = 0x0890F0C0u;
+        p_atoi->handler(&ctx);
+        EXPECT_EQ(static_cast<int32_t>(ctx.r[2]), -42);
+
+        ctx.f[12] = 9.0f;
+        p_sqrtf->handler(&ctx);
+        EXPECT_EQ(ctx.f[0], 3.0f);
+
+        ctx.r[4] = 4u; ctx.r[5] = 8u;
+        p_calloc->handler(&ctx);
+        EXPECT_TRUE(ctx.r[2] >= 0x09A00000u);
+        EXPECT_EQ(mem.read_u32(ctx.r[2]), 0u);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

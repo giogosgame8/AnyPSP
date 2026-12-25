@@ -98,6 +98,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceWaveG/sce_wave_g.cpp
     core/libs/prx/sceWaveH/sce_wave_h.cpp
     core/libs/prx/scePafWaveI/sce_paf_wave_i.cpp
+    core/libs/prx/scePafStdlib/sce_paf_stdlib.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
