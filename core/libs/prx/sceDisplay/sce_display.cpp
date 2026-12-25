@@ -6,6 +6,9 @@
 #include "runtime/win32_window.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 namespace anypsp::prx {
@@ -14,6 +17,10 @@ namespace {
 DisplayState g_display;
 NativeWindow* g_window = nullptr;
 std::vector<uint32_t> g_present_buf;
+std::string g_dump_ppm_path;
+uint32_t g_dump_after_vblanks = 0;
+uint32_t g_max_vblanks = 0;
+bool g_dumped_frame = false;
 
 uint32_t decode_fb_pixel(GuestMemory& mem, uint32_t byte_addr, int32_t fmt) {
     switch (fmt) {
@@ -98,9 +105,50 @@ void sceDisplayGetFrameBuf(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+void dump_frame_to_ppm(CpuContext* ctx) {
+    if (g_dump_ppm_path.empty() || g_dumped_frame || !ctx || !ctx->mem) return;
+    const uint32_t w = static_cast<uint32_t>(std::max(1, g_display.width));
+    const uint32_t h = static_cast<uint32_t>(std::max(1, g_display.height));
+    const uint32_t stride = static_cast<uint32_t>(std::max(g_display.buffer_width, g_display.width));
+    const uint32_t bpp = (g_display.pixel_format == 3) ? 4u : 2u;
+    std::vector<uint8_t> rgb(static_cast<size_t>(w) * h * 3u);
+    uint64_t nonzero = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint32_t row_addr = g_display.fb_addr + y * stride * bpp;
+        for (uint32_t x = 0; x < w; ++x) {
+            const uint32_t p = decode_fb_pixel(*ctx->mem, row_addr + x * bpp, g_display.pixel_format);
+            const uint8_t b = static_cast<uint8_t>((p >> 16) & 0xFFu);
+            const uint8_t g = static_cast<uint8_t>((p >> 8) & 0xFFu);
+            const uint8_t r = static_cast<uint8_t>(p & 0xFFu);
+            if ((r | g | b) != 0) ++nonzero;
+            const size_t idx = (static_cast<size_t>(y) * w + x) * 3u;
+            rgb[idx + 0] = r;
+            rgb[idx + 1] = g;
+            rgb[idx + 2] = b;
+        }
+    }
+    if (FILE* f = std::fopen(g_dump_ppm_path.c_str(), "wb")) {
+        std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+        std::fwrite(rgb.data(), 1, rgb.size(), f);
+        std::fclose(f);
+        std::fprintf(stderr, "[AnyPSP] Dumped frame %ux%u (fmt=%d fb=0x%08X nonzero=%llu) -> %s\n",
+                     w, h, g_display.pixel_format, g_display.fb_addr,
+                     static_cast<unsigned long long>(nonzero), g_dump_ppm_path.c_str());
+    }
+    g_dumped_frame = true;
+}
+
 void sceDisplayWaitVblankStart(CpuContext* ctx) {
     ++g_display.vblank_count;
     present_current_frame(ctx);
+    if (!g_dump_ppm_path.empty() && !g_dumped_frame && g_display.vblank_count >= g_dump_after_vblanks) {
+        dump_frame_to_ppm(ctx);
+    }
+    if (g_max_vblanks > 0 && g_display.vblank_count >= g_max_vblanks) {
+        ctx->halted = true;
+        std::fflush(nullptr);
+        std::exit(0);
+    }
     ctx->r[2] = 0;
 }
 
@@ -161,6 +209,12 @@ void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankSta
 
 const DisplayState& get_display_state() { return g_display; }
 void set_display_window(NativeWindow* window) { g_window = window; }
+void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks) {
+    g_dump_ppm_path = ppm_path ? ppm_path : "";
+    g_dump_after_vblanks = after_vblanks;
+    g_max_vblanks = max_vblanks;
+    g_dumped_frame = false;
+}
 
 void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplaySetMode", &sceDisplaySetMode, true);

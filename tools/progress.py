@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """AnyPSP progress & coverage tracker (inspired by AnyPS5's Status progress map).
 
-Scans:
-- core/libs/prx/**/*.cpp for reg.register_by_name(lib, name, handler, implemented)
-- core/mips/decoder.hpp for enum class Op entries (decoded opcodes)
-- core/runtime/interpreter.cpp for handled `case mips::Op::...:` labels
-- core/gpu/ge_backend.hpp for enum class GeCmd entries
-
-Outputs JSON, Markdown, or an AnyPS5-style dark-mode SVG treemap status map.
+3-tier honest classification across core/libs/prx/**/*.cpp:
+- GREEN  (implemented): real, stateful/functional handlers
+- YELLOW (offline):     safe/offline stub handlers (Waves E-I) that compile & return
+                        safe defaults/offline errors without full functional backing
+- GRAY   (pending):     cataloged undocumented raw-hex NIDs (implemented=false)
 """
 
 from __future__ import annotations
@@ -31,39 +29,59 @@ OP_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*(?:=\s*0)?\s*,", re.MULTILI
 OP_CASE_RE = re.compile(r"case\s+mips::Op::([A-Z][A-Za-z0-9_]+)\s*:")
 GE_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*=\s*0x[0-9A-Fa-f]+\s*,", re.MULTILINE)
 
+# Files containing safe/offline return handlers rather than deep functional implementations.
+OFFLINE_STUB_FILES = {
+    "sce_net_wave_e.cpp",
+    "sce_wave_f.cpp",
+    "sce_wave_g.cpp",
+    "sce_wave_h.cpp",
+    "sce_paf_wave_i.cpp",
+}
+
 
 def scan_prx_nids(root: Path) -> dict[str, Any]:
     prx_dir = root / "core" / "libs" / "prx"
     modules: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"implemented": 0, "stubbed": 0, "total": 0, "nids": []}
+        lambda: {"implemented": 0, "offline": 0, "stubbed": 0, "total": 0, "nids": []}
     )
     total_impl = 0
+    total_offline = 0
     total_stub = 0
 
     for cpp in sorted(prx_dir.rglob("*.cpp")):
+        is_offline_file = cpp.name in OFFLINE_STUB_FILES
         text = cpp.read_text(encoding="utf-8")
         for lib, name, impl_flag in REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text):
-            is_impl = impl_flag != "false"
             m = modules[lib]
             m["total"] += 1
-            if is_impl:
-                m["implemented"] += 1
-                total_impl += 1
-            else:
+            if impl_flag == "false":
                 m["stubbed"] += 1
                 total_stub += 1
-            m["nids"].append({"name": name, "implemented": is_impl})
+                status = "pending"
+            elif is_offline_file:
+                m["offline"] += 1
+                total_offline += 1
+                status = "offline"
+            else:
+                m["implemented"] += 1
+                total_impl += 1
+                status = "implemented"
+            m["nids"].append({"name": name, "implemented": status == "implemented", "status": status})
 
-    total = total_impl + total_stub
-    pct = (total_impl / total * 100.0) if total else 0.0
+    total = total_impl + total_offline + total_stub
+    pct_real = (total_impl / total * 100.0) if total else 0.0
+    pct_wired = ((total_impl + total_offline) / total * 100.0) if total else 0.0
     return {
         "total_declared": total,
         "total_implemented": total_impl,
+        "total_offline": total_offline,
         "total_stubbed": total_stub,
-        "percent_implemented": round(pct, 2),
+        "percent_implemented": round(pct_real, 2),
+        "percent_wired": round(pct_wired, 2),
         "modules": {
             k: {
                 "implemented": v["implemented"],
+                "offline": v["offline"],
                 "stubbed": v["stubbed"],
                 "total": v["total"],
                 "percent": round((v["implemented"] / v["total"] * 100.0) if v["total"] else 0.0, 2),
@@ -122,7 +140,7 @@ def _draw_badge(parts: list[str], x: float, y: float, label: str, value: str, co
 
 
 def _draw_tile(parts: list[str], x: float, y: float, w: float, h: float, name: str,
-               impl: int, total: int) -> None:
+               impl: int, offline: int, total: int) -> None:
     parts.append(
         f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
         f'fill="#161b22" stroke="#0d1117" stroke-width="2"/>'
@@ -132,7 +150,6 @@ def _draw_tile(parts: list[str], x: float, y: float, w: float, h: float, name: s
     iw, ih = max(8.0, w - 2 * pad), max(8.0, h - 24.0)
 
     if total > 0:
-        # Choose grid dimensions close to tile aspect ratio
         aspect = iw / ih if ih > 0 else 1.0
         cols = max(1, int(math.ceil(math.sqrt(total * aspect))))
         rows = max(1, int(math.ceil(total / cols)))
@@ -143,7 +160,12 @@ def _draw_tile(parts: list[str], x: float, y: float, w: float, h: float, name: s
         for i in range(total):
             r = i // cols
             c = i % cols
-            fill = "#3fb950" if i < impl else "#484f58"
+            if i < impl:
+                fill = "#3fb950"      # Green: real functional handler
+            elif i < impl + offline:
+                fill = "#d29922"      # Yellow: safe/offline stub
+            else:
+                fill = "#484f58"      # Gray: undocumented raw-hex pending
             rx = ix + c * cw + gap * 0.5
             ry = iy + r * ch + gap * 0.5
             rw = max(1.5, cw - gap)
@@ -170,7 +192,6 @@ def render_svg(data: dict[str, Any]) -> str:
     ops = data["opcodes"]
     ge = data["ge"]
     mods = list(nids["modules"].items())
-    # Split into Large / Medium / Small like AnyPS5's status map
     mods_sorted = sorted(mods, key=lambda kv: (-kv[1]["total"], kv[0]))
     large = [m for m in mods_sorted if m[1]["total"] >= 20]
     medium = [m for m in mods_sorted if 5 <= m[1]["total"] < 20]
@@ -178,43 +199,55 @@ def render_svg(data: dict[str, Any]) -> str:
 
     W = 980
     parts: list[str] = []
-    # Header + Badges
     parts.append('<text x="20" y="34" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
                  'font-size="22" font-weight="700">Status</text>')
     bx = 20.0
-    pct_color = "#2ea043" if nids["percent_implemented"] >= 80 else "#d29922"
-    bx = _draw_badge(parts, bx, 48, "PRX libraries*", f"{nids['percent_implemented']:.2f}%", pct_color)
+    bx = _draw_badge(parts, bx, 48, "Real impl*", f"{nids['total_implemented']} ({nids['percent_implemented']:.2f}%)", "#2ea043")
+    bx = _draw_badge(parts, bx, 48, "Safe/offline stub", f"{nids['total_offline']}", "#d29922")
+    bx = _draw_badge(parts, bx, 48, "Pending (raw NID)", f"{nids['total_stubbed']}", "#6e7681")
     bx = _draw_badge(parts, bx, 48, "MIPS / FPU / VFPU", f"{ops['total_executed']}/{ops['total_decoded']}", "#2ea043")
-    bx = _draw_badge(parts, bx, 48, "GE commands", f"{ge['total_commands']}/{ge['total_commands']}", "#2ea043")
-    _draw_badge(parts, bx, 48, "implemented", f"+{nids['total_implemented']} functions", "#1f6feb")
+    _draw_badge(parts, bx, 48, "GE cmds", f"{ge['total_commands']}/{ge['total_commands']}", "#2ea043")
 
+    # Legend
     parts.append(
-        f'<text x="20" y="96" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">'
-        f'System libraries*: {nids["percent_implemented"]:.2f}% '
-        f'({nids["total_implemented"]}/{nids["total_declared"]}) across {len(mods)} libraries</text>'
+        '<rect x="20" y="84" width="10" height="10" rx="2" fill="#3fb950"/>'
+        '<text x="35" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Real / stateful</text>'
+        '<rect x="130" y="84" width="10" height="10" rx="2" fill="#d29922"/>'
+        '<text x="145" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Safe / offline stub (Waves E–I)</text>'
+        '<rect x="330" y="84" width="10" height="10" rx="2" fill="#484f58"/>'
+        '<text x="345" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Undocumented raw-hex pending</text>'
     )
 
-    def section_stats(items: list[tuple[str, dict[str, Any]]]) -> tuple[int, int, float]:
+    parts.append(
+        f'<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">'
+        f'Real implementations: {nids["percent_implemented"]:.2f}% '
+        f'({nids["total_implemented"]}/{nids["total_declared"]}) · '
+        f'Safe/offline stubs: {nids["total_offline"]} · '
+        f'Pending: {nids["total_stubbed"]} across {len(mods)} libraries</text>'
+    )
+
+    def section_stats(items: list[tuple[str, dict[str, Any]]]) -> tuple[int, int, int, float]:
         imp = sum(x[1]["implemented"] for x in items)
+        off = sum(x[1]["offline"] for x in items)
         tot = sum(x[1]["total"] for x in items)
-        return imp, tot, (imp / tot * 100.0 if tot else 0.0)
+        return imp, off, tot, (imp / tot * 100.0 if tot else 0.0)
 
     def draw_section(title: str, items: list[tuple[str, dict[str, Any]]],
                      y: float, cols: int, row_h: float) -> float:
-        si, st, sp = section_stats(items)
+        si, so, st, sp = section_stats(items)
         parts.append(
             f'<text x="20" y="{y:.0f}" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
-            f'font-size="12.5" font-weight="600">{html.escape(title)}: {sp:.2f}% ({si}/{st})</text>'
+            f'font-size="12.5" font-weight="600">{html.escape(title)}: {sp:.2f}% real ({si}/{st}, +{so} offline stubs)</text>'
         )
         rows = max(1, math.ceil(len(items) / cols))
         tw = 940.0 / cols
         for i, (name, info) in enumerate(items):
             c, r = i % cols, i // cols
             _draw_tile(parts, 20.0 + c * tw, y + 10 + r * row_h, tw, row_h,
-                       name, info["implemented"], info["total"])
+                       name, info["implemented"], info["offline"], info["total"])
         return y + 10 + rows * row_h + 24
 
-    cur_y = 122.0
+    cur_y = 138.0
     if large:
         cur_y = draw_section("Large system libraries (20+ NIDs)", large, cur_y, 3, 68.0)
     if medium:
@@ -237,25 +270,25 @@ def render_markdown(data: dict[str, Any]) -> str:
         "# AnyPSP Progress & Coverage",
         "",
         "Measured across functions **known & declared** in `core/libs/prx` and opcodes in `core/mips/decoder.hpp`",
-        "(matching the coverage methodology of `boykopovar/AnyPS5`).",
+        "(3-tier honest classification: **Green** = real/stateful implementation, **Yellow** = safe/offline stub, **Gray** = undocumented raw-hex pending).",
         "",
         "![AnyPSP Status Map](progress-map.svg)",
         "",
         "## Summary",
         "",
-        "| Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |",
-        "|------|-----------------|----------------------|-------------------|----------|",
-        f"| **PRX NIDs** | {nids['total_declared']} | {nids['total_implemented']} | {nids['total_stubbed']} | **{nids['percent_implemented']:.2f}%** |",
-        f"| **MIPS / FPU / VFPU Opcodes** | {ops['total_decoded']} | {ops['total_executed']} | {ops['total_decoded'] - ops['total_executed']} | **{ops['percent_executed']:.2f}%** |",
+        "| Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |",
+        "|------|-----------------|-------------------|---------------------|-------------------|---------------|",
+        f"| **PRX NIDs** | {nids['total_declared']} | {nids['total_implemented']} | {nids['total_offline']} | {nids['total_stubbed']} | **{nids['percent_implemented']:.2f}%** |",
+        f"| **MIPS / FPU / VFPU Opcodes** | {ops['total_decoded']} | {ops['total_executed']} | 0 | {ops['total_decoded'] - ops['total_executed']} | **{ops['percent_executed']:.2f}%** |",
         "",
         "## PRX Library Breakdown",
         "",
-        "| Library | Declared | Implemented | Stubbed | Coverage |",
-        "|---------|----------|-------------|---------|----------|",
+        "| Library | Declared | Real | Offline Stub | Pending | Real % |",
+        "|---------|----------|------|--------------|---------|--------|",
     ]
     for lib, info in nids["modules"].items():
         lines.append(
-            f"| `{lib}` | {info['total']} | {info['implemented']} | {info['stubbed']} | {info['percent']:.1f}% |"
+            f"| `{lib}` | {info['total']} | {info['implemented']} | {info['offline']} | {info['stubbed']} | {info['percent']:.1f}% |"
         )
     lines.append("")
     if ops["pending"]:

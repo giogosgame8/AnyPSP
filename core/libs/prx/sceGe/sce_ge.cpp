@@ -1,8 +1,11 @@
 #include "libs/prx/sceGe/sce_ge.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "gpu/ge_parser.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+
+#include <algorithm>
 
 namespace anypsp::prx {
 namespace {
@@ -17,11 +20,33 @@ void sceGeListEnQueue(CpuContext* ctx) {
     const int32_t qid = g_next_list_id++;
 
     if (ctx->mem != nullptr && list_addr != 0 && g_active_backend != nullptr) {
+        const uint32_t prev_written = g_default_sw_backend.pixels_written();
         auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
         if (g_active_backend == &g_default_sw_backend) {
             g_default_sw_backend.set_memory_reader(reader);
         }
         gpu::parse_ge_display_list(list_addr, stall_addr, reader, *g_active_backend);
+
+        // Flush software-rasterized pixels back into guest VRAM so sceDisplay
+        // presentation and --dump-frame see GE output.
+        if (g_active_backend == &g_default_sw_backend &&
+            g_default_sw_backend.pixels_written() > prev_written) {
+            const auto& ds = get_display_state();
+            const uint32_t w = std::min(g_default_sw_backend.width(),
+                                        static_cast<uint32_t>(std::max(1, ds.width)));
+            const uint32_t h = std::min(g_default_sw_backend.height(),
+                                        static_cast<uint32_t>(std::max(1, ds.height)));
+            const uint32_t stride = static_cast<uint32_t>(std::max(ds.buffer_width, ds.width));
+            const auto& fb = g_default_sw_backend.framebuffer();
+            if (ds.pixel_format == 3 && ds.fb_addr >= VRAM_BASE) {
+                for (uint32_t y = 0; y < h; ++y) {
+                    const uint32_t dst_row = ds.fb_addr + y * stride * 4u;
+                    if (dst_row + w * 4u > VRAM_BASE + VRAM_SIZE) break;
+                    ctx->mem->write_block(dst_row, fb.data() + static_cast<size_t>(y) * g_default_sw_backend.width(),
+                                          static_cast<size_t>(w) * 4u);
+                }
+            }
+        }
     }
 
     ctx->r[2] = static_cast<uint32_t>(qid);

@@ -22,5 +22,7 @@ struct DisplayState {
 const DisplayState& get_display_state();
 /// Optionally attach a live NativeWindow for automatic presentation & input polling on vblank.
 void set_display_window(NativeWindow* window);
+/// Optionally dump the guest VRAM framebuffer as a P6 PPM image after N vblanks (0 = off).
+void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks = 0);
 
 } // namespace anypsp::prx
