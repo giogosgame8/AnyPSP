@@ -383,6 +383,43 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         }
         break;
     }
+    case mips::Op::VfpuLvs: {
+        const uint32_t addr = (ctx->r[d.rs] + d.simm) & ~0x3u;
+        const uint32_t bits = ctx->mem->read_u32(addr);
+        const size_t mtx = (d.vfpu_vt >> 2) & 0x7u;
+        const size_t col = (d.vfpu_vt >> 5) & 0x3u;
+        const size_t row = d.vfpu_vt & 0x3u;
+        float f = 0.0f;
+        std::memcpy(&f, &bits, sizeof(f));
+        ctx->vf[(mtx * 16u) + (col * 4u) + row] = f;
+        break;
+    }
+    case mips::Op::VfpuSvrq: {
+        auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
+            const size_t mtx = (reg >> 2) & 0x7u;
+            const size_t col = (reg >> 5) & 0x3u;
+            const size_t row = reg & 0x3u;
+            return (mtx * 16u) + (((col + lane) & 0x3u) * 4u) + row;
+        };
+        const bool is_right = (raw & 0x2u) != 0;
+        const uint32_t addr = ctx->r[d.rs] + static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
+        const uint32_t aligned = addr & ~0xFu;
+        const uint32_t offset = (addr >> 2) & 0x3u;
+        if (is_right) {
+            for (uint32_t i = offset; i < 4u; ++i) {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &ctx->vf[vf_idx(d.vfpu_vt, static_cast<uint8_t>(i - offset))], sizeof(bits));
+                ctx->mem->write_u32(aligned + i * 4u, bits);
+            }
+        } else {
+            for (uint32_t i = 0; i <= offset; ++i) {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &ctx->vf[vf_idx(d.vfpu_vt, static_cast<uint8_t>(i + (3u - offset)))], sizeof(bits));
+                ctx->mem->write_u32(aligned + i * 4u, bits);
+            }
+        }
+        break;
+    }
     case mips::Op::VfpuPfxs:
         ctx->vpf.pfxs = raw & 0x00FFFFFFu;
         ctx->vpf.pfxs_active = true;

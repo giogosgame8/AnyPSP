@@ -162,7 +162,9 @@ const char* op_name(Op op) {
     case Op::VfpuMidt: return "vmidt";
     case Op::VfpuMmul: return "vmmul";
     case Op::VfpuLvq: return "lv.q";
+    case Op::VfpuLvs: return "lv.s";
     case Op::VfpuSvq: return "sv.q";
+    case Op::VfpuSvrq: return "svlr.q";
     case Op::VfpuMfv: return "mfv";
     case Op::VfpuMtv: return "mtv";
     case Op::VfpuCrsp: return "vcrsp.t";
@@ -433,8 +435,20 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     case 0x2F: d.op = Op::Cache; break;
     case 0x30: d.op = Op::Ll; break;
     case 0x31: d.op = Op::FpuLwc1; d.is_fpu = true; break;
+    case 0x32: // VFPU lv.s
+        d.is_vfpu = true;
+        d.op = Op::VfpuLvs;
+        d.vfpu_vt = static_cast<uint8_t>(((raw >> 16) & 0x1Fu) | ((raw & 0x3u) << 5));
+        d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
+        break;
     case 0x38: d.op = Op::Sc; break;
     case 0x39: d.op = Op::FpuSwc1; d.is_fpu = true; break;
+    case 0x3D: // VFPU svl.q / svr.q (unaligned quad store)
+        d.is_vfpu = true;
+        d.op = Op::VfpuSvrq;
+        d.vfpu_vt = static_cast<uint8_t>(((raw >> 16) & 0x1Fu) | ((raw & 0x3u) << 5));
+        d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
+        break;
     case 0x3E: // VFPU sv.q
         d.is_vfpu = true;
         d.op = Op::VfpuSvq;
