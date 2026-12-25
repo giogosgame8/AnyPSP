@@ -148,6 +148,7 @@ enum class Op : uint16_t {
     VfpuAdd,
     VfpuSub,
     VfpuMul,
+    VfpuDiv,
     VfpuDot,
     VfpuMov,
     VfpuAbs,

@@ -148,6 +148,7 @@ const char* op_name(Op op) {
     case Op::VfpuAdd: return "vadd";
     case Op::VfpuSub: return "vsub";
     case Op::VfpuMul: return "vmul";
+    case Op::VfpuDiv: return "vdiv";
     case Op::VfpuDot: return "vdot";
     case Op::VfpuMov: return "vmov";
     case Op::VfpuAbs: return "vabs";
@@ -375,6 +376,7 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             const uint8_t sub = static_cast<uint8_t>((raw >> 23) & 0x7u);
             if (sub == 0) d.op = Op::VfpuAdd;
             else if (sub == 1) d.op = Op::VfpuSub;
+            else if (sub == 7) d.op = Op::VfpuDiv;
             else d.op = Op::VfpuGeneric;
         } else if (d.opcode == 0x19) {
             const uint8_t sub = static_cast<uint8_t>((raw >> 23) & 0x7u);

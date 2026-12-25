@@ -479,6 +479,7 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::VfpuAdd:
     case mips::Op::VfpuSub:
     case mips::Op::VfpuMul:
+    case mips::Op::VfpuDiv:
     case mips::Op::VfpuDot:
     case mips::Op::VfpuMov:
     case mips::Op::VfpuAbs:
@@ -565,7 +566,6 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
                 }
             }
         } else if (d.op == mips::Op::VfpuVrot) {
-            constexpr float kHalfPi = 1.57079632679f;
             const uint32_t imm5 = (raw >> 16) & 0x1Fu;
             const uint32_t sin_pos = (imm5 >> 2) & 0x3u;
             const uint32_t cos_pos = imm5 & 0x3u;
@@ -617,6 +617,7 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
                 case mips::Op::VfpuAdd: dst = s + t; break;
                 case mips::Op::VfpuSub: dst = s - t; break;
                 case mips::Op::VfpuMul: dst = s * t; break;
+                case mips::Op::VfpuDiv: dst = s / t; break;
                 case mips::Op::VfpuMov: dst = s; break;
                 case mips::Op::VfpuAbs: dst = std::fabs(s); break;
                 case mips::Op::VfpuNeg: dst = -s; break;
