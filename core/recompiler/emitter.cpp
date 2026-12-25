@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -362,6 +363,24 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         }
 
         ++summary.functions_emitted;
+        // Pre-compute which internal labels are actually reachable/emitted in this linear pass
+        // so we never emit a `goto` to an undefined label (e.g., delay-slot or split target).
+        std::unordered_set<uint32_t> emitted_labels;
+        for (uint32_t scan = fn.start; scan < fn.end; ) {
+            if (scan != fn.start && cfg.functions.count(scan) != 0) {
+                break;
+            }
+            if (fn.internal_labels.count(scan) != 0) {
+                emitted_labels.insert(scan);
+            }
+            uint32_t scan_raw = 0;
+            if (!elf.read_u32(scan, scan_raw)) {
+                break;
+            }
+            const auto scan_insn = mips::decode(scan_raw, scan);
+            scan += scan_insn.has_delay_slot ? 8u : 4u;
+        }
+
         cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
             << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
             << "    ctx->r[0] = 0;\n";
@@ -372,7 +391,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                     << "    return;\n";
                 break;
             }
-            if (fn.internal_labels.count(pc) != 0) {
+            if (emitted_labels.count(pc) != 0) {
                 cpp << label_name(pc) << ":\n";
             }
             uint32_t raw = 0;
@@ -428,7 +447,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         cpp << "    " << delay_code << "\n";
                     }
                     cpp << "    ctx->r[0] = 0;\n";
-                    if (fn.internal_labels.count(target) != 0) {
+                    if (emitted_labels.count(target) != 0) {
                         cpp << "    goto " << label_name(target) << ";\n";
                     } else {
                         cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n"
@@ -446,7 +465,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                             cpp << "        " << delay_code << "\n";
                         }
                         cpp << "        ctx->r[0] = 0;\n";
-                        if (fn.internal_labels.count(target) != 0) {
+                        if (emitted_labels.count(target) != 0) {
                             cpp << "        goto " << label_name(target) << ";\n";
                         } else {
                             cpp << "        anypsp::dispatch(ctx, " << hex32(target) << ");\n"
@@ -462,7 +481,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                             cpp << "      " << delay_code << "\n";
                         }
                         cpp << "      ctx->r[0] = 0;\n";
-                        if (fn.internal_labels.count(target) != 0) {
+                        if (emitted_labels.count(target) != 0) {
                             cpp << "      if (_taken) goto " << label_name(target) << "; }\n";
                         } else {
                             cpp << "      if (_taken) { anypsp::dispatch(ctx, " << hex32(target) << "); return; } }\n";
