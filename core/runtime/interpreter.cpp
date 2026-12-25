@@ -6,7 +6,9 @@
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -70,6 +72,12 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::Srav:
         ctx->r[d.rd] = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rt]) >> (ctx->r[d.rs] & 31u));
         break;
+    case mips::Op::Rotr:
+        ctx->r[d.rd] = std::rotr(ctx->r[d.rt], static_cast<int>(d.sa));
+        break;
+    case mips::Op::Rotrv:
+        ctx->r[d.rd] = std::rotr(ctx->r[d.rt], static_cast<int>(ctx->r[d.rs] & 31u));
+        break;
     case mips::Op::Mult: {
         const int64_t p = static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rs])) *
                           static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rt]));
@@ -81,6 +89,36 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         const uint64_t p = static_cast<uint64_t>(ctx->r[d.rs]) * static_cast<uint64_t>(ctx->r[d.rt]);
         ctx->lo = static_cast<uint32_t>(p);
         ctx->hi = static_cast<uint32_t>(p >> 32);
+        break;
+    }
+    case mips::Op::Madd: {
+        int64_t acc = (static_cast<int64_t>(ctx->hi) << 32) | ctx->lo;
+        acc += static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rs])) *
+               static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rt]));
+        ctx->lo = static_cast<uint32_t>(acc);
+        ctx->hi = static_cast<uint32_t>(acc >> 32);
+        break;
+    }
+    case mips::Op::Maddu: {
+        uint64_t acc = (static_cast<uint64_t>(ctx->hi) << 32) | ctx->lo;
+        acc += static_cast<uint64_t>(ctx->r[d.rs]) * static_cast<uint64_t>(ctx->r[d.rt]);
+        ctx->lo = static_cast<uint32_t>(acc);
+        ctx->hi = static_cast<uint32_t>(acc >> 32);
+        break;
+    }
+    case mips::Op::Msub: {
+        int64_t acc = (static_cast<int64_t>(ctx->hi) << 32) | ctx->lo;
+        acc -= static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rs])) *
+               static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rt]));
+        ctx->lo = static_cast<uint32_t>(acc);
+        ctx->hi = static_cast<uint32_t>(acc >> 32);
+        break;
+    }
+    case mips::Op::Msubu: {
+        uint64_t acc = (static_cast<uint64_t>(ctx->hi) << 32) | ctx->lo;
+        acc -= static_cast<uint64_t>(ctx->r[d.rs]) * static_cast<uint64_t>(ctx->r[d.rt]);
+        ctx->lo = static_cast<uint32_t>(acc);
+        ctx->hi = static_cast<uint32_t>(acc >> 32);
         break;
     }
     case mips::Op::Div:
@@ -112,9 +150,73 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         break;
     case mips::Op::Lhu: ctx->r[d.rt] = ctx->mem->read_u16(ctx->r[d.rs] + d.simm); break;
     case mips::Op::Lw: ctx->r[d.rt] = ctx->mem->read_u32(ctx->r[d.rs] + d.simm); break;
+    case mips::Op::Lwl: {
+        const uint32_t addr = ctx->r[d.rs] + d.simm;
+        const uint32_t shift = (3u - (addr & 3u)) * 8u;
+        const uint32_t mem_word = ctx->mem->read_u32(addr & ~3u);
+        const uint32_t mask = (shift == 0) ? 0xFFFFFFFFu : (0xFFFFFFFFu << shift);
+        ctx->r[d.rt] = (ctx->r[d.rt] & ~mask) | (mem_word << shift);
+        break;
+    }
+    case mips::Op::Lwr: {
+        const uint32_t addr = ctx->r[d.rs] + d.simm;
+        const uint32_t shift = (addr & 3u) * 8u;
+        const uint32_t mem_word = ctx->mem->read_u32(addr & ~3u);
+        const uint32_t mask = (shift == 0) ? 0xFFFFFFFFu : (0xFFFFFFFFu >> shift);
+        ctx->r[d.rt] = (ctx->r[d.rt] & ~mask) | (mem_word >> shift);
+        break;
+    }
     case mips::Op::Sb: ctx->mem->write_u8(ctx->r[d.rs] + d.simm, static_cast<uint8_t>(ctx->r[d.rt])); break;
     case mips::Op::Sh: ctx->mem->write_u16(ctx->r[d.rs] + d.simm, static_cast<uint16_t>(ctx->r[d.rt])); break;
     case mips::Op::Sw: ctx->mem->write_u32(ctx->r[d.rs] + d.simm, ctx->r[d.rt]); break;
+    case mips::Op::Swl: {
+        const uint32_t addr = ctx->r[d.rs] + d.simm;
+        const uint32_t shift = (3u - (addr & 3u)) * 8u;
+        const uint32_t mem_word = ctx->mem->read_u32(addr & ~3u);
+        const uint32_t mask = (shift == 0) ? 0xFFFFFFFFu : (0xFFFFFFFFu >> shift);
+        ctx->mem->write_u32(addr & ~3u, (mem_word & ~mask) | (ctx->r[d.rt] >> shift));
+        break;
+    }
+    case mips::Op::Swr: {
+        const uint32_t addr = ctx->r[d.rs] + d.simm;
+        const uint32_t shift = (addr & 3u) * 8u;
+        const uint32_t mem_word = ctx->mem->read_u32(addr & ~3u);
+        const uint32_t mask = (shift == 0) ? 0xFFFFFFFFu : (0xFFFFFFFFu << shift);
+        ctx->mem->write_u32(addr & ~3u, (mem_word & ~mask) | (ctx->r[d.rt] << shift));
+        break;
+    }
+    case mips::Op::Clz:
+        ctx->r[d.rd] = static_cast<uint32_t>(std::countl_zero(ctx->r[d.rs]));
+        break;
+    case mips::Op::Clo:
+        ctx->r[d.rd] = static_cast<uint32_t>(std::countl_one(ctx->r[d.rs]));
+        break;
+    case mips::Op::Ext: {
+        const uint32_t lsb = d.sa;
+        const uint32_t msbd = d.rd;
+        const uint32_t size = msbd + 1u;
+        const uint32_t mask = (size >= 32u) ? 0xFFFFFFFFu : ((1u << size) - 1u);
+        ctx->r[d.rt] = (ctx->r[d.rs] >> lsb) & mask;
+        break;
+    }
+    case mips::Op::Ins: {
+        const uint32_t lsb = d.sa;
+        const uint32_t msb = d.rd;
+        const uint32_t size = (msb >= lsb) ? (msb - lsb + 1u) : 1u;
+        const uint32_t mask = ((size >= 32u) ? 0xFFFFFFFFu : ((1u << size) - 1u)) << lsb;
+        ctx->r[d.rt] = (ctx->r[d.rt] & ~mask) | ((ctx->r[d.rs] << lsb) & mask);
+        break;
+    }
+    case mips::Op::Bitrev: {
+        uint32_t v = ctx->r[d.rt];
+        uint32_t r = 0;
+        for (int i = 0; i < 32; ++i) {
+            r = (r << 1) | (v & 1u);
+            v >>= 1;
+        }
+        ctx->r[d.rd] = r;
+        break;
+    }
     case mips::Op::Min:
         ctx->r[d.rd] = static_cast<uint32_t>(
             std::min(static_cast<int32_t>(ctx->r[d.rs]), static_cast<int32_t>(ctx->r[d.rt])));
@@ -136,6 +238,29 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->r[d.rd] = ((ctx->r[d.rt] & 0x000000FFu) << 24) | ((ctx->r[d.rt] & 0x0000FF00u) << 8) |
                        ((ctx->r[d.rt] & 0x00FF0000u) >> 8) | ((ctx->r[d.rt] & 0xFF000000u) >> 24);
         break;
+    case mips::Op::FpuMfc1: {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &ctx->f[d.rd], sizeof(bits));
+        ctx->r[d.rt] = bits;
+        break;
+    }
+    case mips::Op::FpuMtc1: {
+        float val = 0.0f;
+        std::memcpy(&val, &ctx->r[d.rt], sizeof(val));
+        ctx->f[d.rd] = val;
+        break;
+    }
+    case mips::Op::FpuLwc1: {
+        const uint32_t bits = ctx->mem->read_u32(ctx->r[d.rs] + d.simm);
+        std::memcpy(&ctx->f[d.rt], &bits, sizeof(bits));
+        break;
+    }
+    case mips::Op::FpuSwc1: {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &ctx->f[d.rt], sizeof(bits));
+        ctx->mem->write_u32(ctx->r[d.rs] + d.simm, bits);
+        break;
+    }
     case mips::Op::FpuAddS: ctx->f[d.sa] = ctx->f[d.rd] + ctx->f[d.rt]; break;
     case mips::Op::FpuSubS: ctx->f[d.sa] = ctx->f[d.rd] - ctx->f[d.rt]; break;
     case mips::Op::FpuMulS: ctx->f[d.sa] = ctx->f[d.rd] * ctx->f[d.rt]; break;
@@ -198,6 +323,9 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->vpf.pfxd_active = false;
         break;
     }
+    case mips::Op::Break:
+        ctx->halted = true;
+        break;
     case mips::Op::Syscall:
         handle_syscall(ctx, (raw >> 6) & 0xFFFFFu);
         break;
@@ -258,8 +386,18 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
             case mips::Op::Bgtzl: taken = (static_cast<int32_t>(ctx->r[d.rs]) > 0); break;
             case mips::Op::Bltz:
             case mips::Op::Bltzl: taken = (static_cast<int32_t>(ctx->r[d.rs]) < 0); break;
+            case mips::Op::Bltzal:
+            case mips::Op::Bltzall:
+                ctx->r[31] = pc + 8;
+                taken = (static_cast<int32_t>(ctx->r[d.rs]) < 0);
+                break;
             case mips::Op::Bgez:
             case mips::Op::Bgezl: taken = (static_cast<int32_t>(ctx->r[d.rs]) >= 0); break;
+            case mips::Op::Bgezal:
+            case mips::Op::Bgezall:
+                ctx->r[31] = pc + 8;
+                taken = (static_cast<int32_t>(ctx->r[d.rs]) >= 0);
+                break;
             default: break;
             }
 

@@ -209,8 +209,34 @@ void sceIoGetstat(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void sceIoRemoveStub(CpuContext* ctx) { ctx->report_missing_nid("IoFileMgrForUser", 0xF27A9C51u, "sceIoRemove"); }
-void sceIoMkdirStub(CpuContext* ctx) { ctx->report_missing_nid("IoFileMgrForUser", 0x06A70004u, "sceIoMkdir"); }
+void sceIoRemove(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    fs::path host_path;
+    if (!resolve_guest_path(ctx->mem->read_cstr(ctx->r[4]), host_path)) {
+        ctx->r[2] = SCE_ERRNO_EACCES;
+        return;
+    }
+    std::error_code ec;
+    ctx->r[2] = fs::remove(host_path, ec) ? 0u : SCE_ERRNO_ENOENT;
+}
+
+void sceIoMkdir(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    fs::path host_path;
+    if (!resolve_guest_path(ctx->mem->read_cstr(ctx->r[4]), host_path)) {
+        ctx->r[2] = SCE_ERRNO_EACCES;
+        return;
+    }
+    std::error_code ec;
+    fs::create_directories(host_path, ec);
+    ctx->r[2] = ec ? SCE_ERRNO_EACCES : 0u;
+}
 
 } // namespace
 
@@ -225,8 +251,8 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoWrite", &sceIoWrite, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoLseek", &sceIoLseek, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoGetstat", &sceIoGetstat, true);
-    reg.register_by_name("IoFileMgrForUser", "sceIoRemove", &sceIoRemoveStub, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoMkdir", &sceIoMkdirStub, false);
+    reg.register_by_name("IoFileMgrForUser", "sceIoRemove", &sceIoRemove, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoMkdir", &sceIoMkdir, true);
 }
 
 } // namespace anypsp::prx

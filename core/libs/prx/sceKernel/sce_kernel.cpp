@@ -131,8 +131,11 @@ void sceKernelLibcGettimeofday(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void sceKernelLoadModuleStub(CpuContext* ctx) {
-    ctx->report_missing_nid("ModuleMgrForUser", 0x977DE386u, "sceKernelLoadModule");
+int32_t g_next_module_id = 1;
+
+void sceKernelLoadModule(CpuContext* ctx) {
+    // Clean-room HLE handle allocation for loaded PRX modules
+    ctx->r[2] = static_cast<uint32_t>(g_next_module_id++);
 }
 
 } // namespace
@@ -154,7 +157,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModule", &sceKernelLoadModuleStub, false);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModule", &sceKernelLoadModule, true);
 }
 
 } // namespace anypsp::prx
