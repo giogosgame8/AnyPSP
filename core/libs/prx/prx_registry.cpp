@@ -34,6 +34,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_np_and_sys(reg);
     register_sce_pspsdk_extended(reg);
     register_sce_psplibdoc(reg);
+    register_sce_core_extras(reg);
 }
 
 } // namespace anypsp::prx

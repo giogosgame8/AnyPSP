@@ -610,11 +610,13 @@ void SoftwareGeBackend::draw_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1
 }
 
 void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2) {
-    const int32_t min_x = std::max<int32_t>(0, static_cast<int32_t>(std::min({v0.x, v1.x, v2.x})));
-    const int32_t max_x = std::min<int32_t>(static_cast<int32_t>(width_) - 1,
+    const int32_t min_x = std::max<int32_t>(std::max<int32_t>(0, scissor_x0_),
+                                            static_cast<int32_t>(std::min({v0.x, v1.x, v2.x})));
+    const int32_t max_x = std::min<int32_t>(std::min<int32_t>(static_cast<int32_t>(width_) - 1, scissor_x1_),
                                             static_cast<int32_t>(std::max({v0.x, v1.x, v2.x})));
-    const int32_t min_y = std::max<int32_t>(0, static_cast<int32_t>(std::min({v0.y, v1.y, v2.y})));
-    const int32_t max_y = std::min<int32_t>(static_cast<int32_t>(height_) - 1,
+    const int32_t min_y = std::max<int32_t>(std::max<int32_t>(0, scissor_y0_),
+                                            static_cast<int32_t>(std::min({v0.y, v1.y, v2.y})));
+    const int32_t max_y = std::min<int32_t>(std::min<int32_t>(static_cast<int32_t>(height_) - 1, scissor_y1_),
                                             static_cast<int32_t>(std::max({v0.y, v1.y, v2.y})));
 
     const float area = edge_fn(v0.x, v0.y, v1.x, v1.y, v2.x, v2.y);
@@ -647,8 +649,14 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
                 uint32_t col = (lerp_ch(24) << 24) | (lerp_ch(16) << 16) |
                                (lerp_ch(8) << 8) | lerp_ch(0);
                 if (use_texture) {
-                    const float u = b0 * v0.u + b1 * v1.u + b2 * v2.u;
-                    const float v = b0 * v0.v + b1 * v1.v + b2 * v2.v;
+                    const float q0 = b0 * v0.inv_w;
+                    const float q1 = b1 * v1.inv_w;
+                    const float q2 = b2 * v2.inv_w;
+                    const float q_sum = q0 + q1 + q2;
+                    const float u = (q_sum > 0.0f) ? ((q0 * v0.u + q1 * v1.u + q2 * v2.u) / q_sum)
+                                                   : (b0 * v0.u + b1 * v1.u + b2 * v2.u);
+                    const float v = (q_sum > 0.0f) ? ((q0 * v0.v + q1 * v1.v + q2 * v2.v) / q_sum)
+                                                   : (b0 * v0.v + b1 * v1.v + b2 * v2.v);
                     uint32_t texel = 0;
                     if (sample_texture(u, v, texel)) {
                         // GE default texture function: modulate vertex color by texture RGBA.

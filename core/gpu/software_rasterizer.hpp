@@ -41,6 +41,7 @@ struct GeVertex {
     uint32_t color = 0xFFFFFFFFu;
     float u = 0.0f; // normalized texture coordinate (S)
     float v = 0.0f; // normalized texture coordinate (T)
+    float inv_w = 1.0f; // reciprocal clip W for perspective-correct UV interpolation
 };
 
 /// Headless software rasterizer backend (default PSP resolution: 480x272 RGBA8888).

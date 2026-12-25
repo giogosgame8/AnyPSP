@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26409 | 1889 | 24520 | **7.15%** |
+| **PRX NIDs** | 26409 | 1991 | 24418 | **7.54%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -26,28 +26,28 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `IoFileMgrForUser` | 37 | 37 | 0 | 100.0% |
 | `KDebugForKernel` | 33 | 0 | 33 | 0.0% |
 | `KUBridge` | 2 | 2 | 0 | 100.0% |
-| `Kernel_Library` | 19 | 18 | 1 | 94.7% |
+| `Kernel_Library` | 19 | 19 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0.0% |
 | `LoadCoreForKernel` | 46 | 0 | 46 | 0.0% |
 | `LoadExecForKernel` | 219 | 5 | 214 | 2.3% |
-| `LoadExecForUser` | 6 | 3 | 3 | 50.0% |
+| `LoadExecForUser` | 6 | 6 | 0 | 100.0% |
 | `ModuleMgrForKernel` | 97 | 9 | 88 | 9.3% |
-| `ModuleMgrForUser` | 21 | 14 | 7 | 66.7% |
+| `ModuleMgrForUser` | 21 | 21 | 0 | 100.0% |
 | `RebootForKernel` | 1 | 0 | 1 | 0.0% |
 | `StdioForKernel` | 19 | 8 | 11 | 42.1% |
 | `StdioForUser` | 11 | 11 | 0 | 100.0% |
 | `SysMemForKernel` | 158 | 12 | 146 | 7.6% |
-| `SysMemUserForUser` | 31 | 14 | 17 | 45.2% |
+| `SysMemUserForUser` | 31 | 31 | 0 | 100.0% |
 | `SysTimerForKernel` | 9 | 0 | 9 | 0.0% |
 | `SysclibForKernel` | 47 | 19 | 28 | 40.4% |
 | `SysclibForUser` | 6 | 6 | 0 | 100.0% |
 | `SystemCtrlForKernel` | 34 | 34 | 0 | 100.0% |
 | `SystemCtrlForUser` | 18 | 18 | 0 | 100.0% |
 | `ThreadManForKernel` | 150 | 68 | 82 | 45.3% |
-| `ThreadManForUser` | 154 | 150 | 4 | 97.4% |
+| `ThreadManForUser` | 154 | 154 | 0 | 100.0% |
 | `Uart4ForKernel` | 10 | 0 | 10 | 0.0% |
 | `UtilsForKernel` | 76 | 18 | 58 | 23.7% |
-| `UtilsForUser` | 48 | 12 | 36 | 25.0% |
+| `UtilsForUser` | 48 | 48 | 0 | 100.0% |
 | `content_browser` | 2509 | 0 | 2509 | 0.0% |
 | `file_parser_base` | 191 | 0 | 191 | 0.0% |
 | `marlindownloader` | 9 | 0 | 9 | 0.0% |
@@ -81,7 +81,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAmctrl_driver` | 9 | 7 | 2 | 77.8% |
 | `sceAsfParser` | 24 | 0 | 24 | 0.0% |
 | `sceAta_driver` | 129 | 0 | 129 | 0.0% |
-| `sceAtrac3plus` | 40 | 39 | 1 | 97.5% |
+| `sceAtrac3plus` | 40 | 40 | 0 | 100.0% |
 | `sceAudio` | 38 | 38 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 4 | 0 | 4 | 0.0% |
@@ -118,7 +118,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceDdrdb` | 1 | 0 | 1 | 0.0% |
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0.0% |
 | `sceDeflt` | 12 | 12 | 0 | 100.0% |
-| `sceDisplay` | 25 | 23 | 2 | 92.0% |
+| `sceDisplay` | 25 | 25 | 0 | 100.0% |
 | `sceDisplay_driver` | 283 | 23 | 260 | 8.1% |
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
 | `sceDmacplus_driver` | 56 | 0 | 56 | 0.0% |
@@ -134,7 +134,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceGameUpdate` | 7 | 4 | 3 | 57.1% |
 | `sceGe_driver` | 37 | 18 | 19 | 48.6% |
 | `sceGe_lazy` | 1 | 0 | 1 | 0.0% |
-| `sceGe_user` | 19 | 18 | 1 | 94.7% |
+| `sceGe_user` | 19 | 19 | 0 | 100.0% |
 | `sceGpio_driver` | 20 | 0 | 20 | 0.0% |
 | `sceHIDSvc_driver` | 12 | 0 | 12 | 0.0% |
 | `sceHVAuth` | 3 | 0 | 3 | 0.0% |
@@ -160,7 +160,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceInput_driver` | 31 | 0 | 31 | 0.0% |
 | `sceIoFilemgrDNAS_driver` | 6 | 0 | 6 | 0.0% |
 | `sceIsofs_driver` | 1 | 0 | 1 | 0.0% |
-| `sceJpeg` | 14 | 13 | 1 | 92.9% |
+| `sceJpeg` | 14 | 14 | 0 | 100.0% |
 | `sceKermitFlashfs_driver` | 1 | 0 | 1 | 0.0% |
 | `sceKermitHostfs_driver` | 1 | 0 | 1 | 0.0% |
 | `sceKermitMemory_driver` | 4 | 0 | 4 | 0.0% |
@@ -172,7 +172,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceLFatFs_driver` | 16 | 0 | 16 | 0.0% |
 | `sceLcdc_driver` | 35 | 0 | 35 | 0.0% |
 | `sceLed_driver` | 5 | 0 | 5 | 0.0% |
-| `sceLibFont` | 29 | 28 | 1 | 96.5% |
+| `sceLibFont` | 29 | 29 | 0 | 100.0% |
 | `sceLibFont_ARIB` | 34 | 0 | 34 | 0.0% |
 | `sceLibFont_HV` | 34 | 0 | 34 | 0.0% |
 | `sceLibFttt` | 28 | 28 | 0 | 100.0% |
@@ -206,7 +206,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0.0% |
 | `sceMp3` | 25 | 25 | 0 | 100.0% |
 | `sceMp4` | 37 | 37 | 0 | 100.0% |
-| `sceMpeg` | 71 | 55 | 16 | 77.5% |
+| `sceMpeg` | 71 | 71 | 0 | 100.0% |
 | `sceMpegbase` | 13 | 7 | 6 | 53.9% |
 | `sceMpegbase_driver` | 12 | 0 | 12 | 0.0% |
 | `sceMsVideo` | 1 | 0 | 1 | 0.0% |
@@ -270,7 +270,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePcact_driver` | 2 | 0 | 2 | 0.0% |
 | `scePopsMan` | 19 | 0 | 19 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0.0% |
-| `scePower` | 61 | 53 | 8 | 86.9% |
+| `scePower` | 61 | 61 | 0 | 100.0% |
 | `scePower_driver` | 398 | 0 | 398 | 0.0% |
 | `scePsheet` | 7 | 0 | 7 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0.0% |
@@ -339,7 +339,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsbstor_internal` | 7 | 0 | 7 | 0.0% |
 | `sceUsbstormln` | 6 | 0 | 6 | 0.0% |
 | `sceUsbstormln_driver` | 36 | 0 | 36 | 0.0% |
-| `sceUtility` | 104 | 100 | 4 | 96.2% |
+| `sceUtility` | 104 | 104 | 0 | 100.0% |
 | `sceUtility_driver` | 2 | 0 | 2 | 0.0% |
 | `sceUtility_netparam_internal` | 15 | 0 | 15 | 0.0% |
 | `sceUtility_private` | 242 | 0 | 242 | 0.0% |

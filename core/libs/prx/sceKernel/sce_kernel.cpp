@@ -247,9 +247,53 @@ void sceKernelStartModule(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelStopModule(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelUnloadModule(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelRegisterExitCallback(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceKernelCreateCallback(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceKernelDeleteCallback(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceKernelCheckCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+struct CallbackEntry {
+    uint32_t func = 0;
+    uint32_t arg = 0;
+    uint32_t notify_arg = 0;
+    int32_t notify_count = 0;
+};
+int32_t g_next_cbid = 1;
+std::unordered_map<int32_t, CallbackEntry> g_callbacks;
+
+void fire_pending_callbacks(CpuContext* ctx) {
+    if (!ctx || !ctx->dispatch_table) return;
+    for (auto& [id, cb] : g_callbacks) {
+        if (cb.notify_count > 0 && cb.func != 0) {
+            const uint32_t count = static_cast<uint32_t>(cb.notify_count);
+            const uint32_t narg = cb.notify_arg;
+            cb.notify_count = 0;
+            cb.notify_arg = 0;
+            const auto saved_r = ctx->r;
+            const uint32_t saved_pc = ctx->pc;
+            ctx->r[4] = count;
+            ctx->r[5] = narg;
+            ctx->r[6] = cb.arg;
+            ctx->r[31] = 0;
+            anypsp::dispatch(ctx, cb.func);
+            ctx->r = saved_r;
+            ctx->pc = saved_pc;
+        }
+    }
+}
+
+void sceKernelCreateCallback(CpuContext* ctx) {
+    const int32_t id = g_next_cbid++;
+    g_callbacks[id] = CallbackEntry{ctx->r[5], ctx->r[6], 0, 0};
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+void sceKernelDeleteCallback(CpuContext* ctx) {
+    g_callbacks.erase(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = 0;
+}
+void sceKernelCheckCallback(CpuContext* ctx) {
+    int32_t fired = 0;
+    for (const auto& [id, cb] : g_callbacks) {
+        if (cb.notify_count > 0) fired = 1;
+    }
+    fire_pending_callbacks(ctx);
+    ctx->r[2] = static_cast<uint32_t>(fired);
+}
 void sceKernelSelfStopUnloadModule(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 void sceKernelDevkitVersion(CpuContext* ctx) { ctx->r[2] = 0x06060110u; } // 6.61
 uint32_t g_compiled_sdk_version = 0x06060110u;

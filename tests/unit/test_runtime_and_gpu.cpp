@@ -382,6 +382,15 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(sc.get_pixel(6, 6), 0x00000000u);
     EXPECT_EQ(sc.get_pixel(3, 3), 0xFF00FF00u);
 
+    // Perspective-correct UV interpolation check (non-uniform inv_w across triangle)
+    anypsp::gpu::GeVertex pv0{0.0f, 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 1.0f};
+    anypsp::gpu::GeVertex pv1{20.0f, 0.0f, 0.0f, 0xFFFFFFFFu, 1.0f, 0.0f, 0.25f};
+    anypsp::gpu::GeVertex pv2{0.0f, 20.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 1.0f, 1.0f};
+    sc.clear(0);
+    sc.set_scissor(0, 0, 15, 15);
+    sc.draw_triangle(pv0, pv1, pv2);
+    EXPECT_TRUE(sc.get_pixel(2, 2) == 0xFFFFFFFFu);
+
     // GE texture mapping + UV sampling tests
     {
         // 2x2 RGBA8888 texture: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=white

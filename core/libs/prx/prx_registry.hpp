@@ -35,6 +35,7 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg);
 void register_sce_np_and_sys(nid::NidRegistry& reg);
 void register_sce_pspsdk_extended(nid::NidRegistry& reg);
 void register_sce_psplibdoc(nid::NidRegistry& reg);
+void register_sce_core_extras(nid::NidRegistry& reg);
 
 /// Registers all built-in native HLE PRX modules.
 void register_all_prx_modules(nid::NidRegistry& reg);

@@ -372,25 +372,10 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("UtilsForKernel", 0xF8FCD5BAu, "sceKernelUtilsSha1BlockInit", &pspsdk_pending_stub, false);
     reg.register_handler("UtilsForKernel", 0xFB05FAD0u, "sceKernelIcacheReadTag", &pspsdk_pending_stub, false);
     // UtilsForUser (14 pending APIs)
-    reg.register_handler("UtilsForUser", 0x16641D70u, "sceKernelDcacheReadTag", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x346F6DA8u, "sceKernelUtilsSha1BlockUpdate", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x37FB5C42u, "sceKernelGetGPI", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x4FD31C9Du, "sceKernelIcacheProbe", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x585F1C09u, "sceKernelUtilsSha1BlockResult", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x61E1E525u, "sceKernelUtilsMd5BlockUpdate", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x6AD345D7u, "sceKernelSetGPO", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x80001C4Cu, "sceKernelDcacheProbe", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x840259F1u, "sceKernelUtilsSha1Digest", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0x9E5C5086u, "sceKernelUtilsMd5BlockInit", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0xB8D24E78u, "sceKernelUtilsMd5BlockResult", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0xC2DF770Eu, "sceKernelIcacheInvalidateRange", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0xF8FCD5BAu, "sceKernelUtilsSha1BlockInit", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForUser", 0xFB05FAD0u, "sceKernelIcacheReadTag", &pspsdk_pending_stub, false);
     // sceAmctrl_driver (2 pending APIs)
     reg.register_handler("sceAmctrl_driver", 0x9227EA79u, "sceAmctrl_driver_9227EA79", &pspsdk_pending_stub, false);
     reg.register_handler("sceAmctrl_driver", 0xE04ADD4Cu, "sceAmctrl_driver_E04ADD4C", &pspsdk_pending_stub, false);
     // sceAtrac3plus (1 pending APIs)
-    reg.register_handler("sceAtrac3plus", 0xD5C28CC0u, "sceAtracEndEntry", &pspsdk_pending_stub, false);
     // sceAudioRouting_driver (4 pending APIs)
     reg.register_handler("sceAudioRouting_driver", 0x28235C56u, "sceAudioRoutingGetVolumeMode", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudioRouting_driver", 0x36FD8AA9u, "sceAudioRoutingSetMode", &pspsdk_pending_stub, false);
@@ -436,7 +421,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceCtrl_driver", 0xC3F607F3u, "sceCtrlSuspend", &pspsdk_pending_stub, false);
     reg.register_handler("sceCtrl_driver", 0xE03956E9u, "sceCtrlEnd", &pspsdk_pending_stub, false);
     // sceDisplay (1 pending APIs)
-    reg.register_handler("sceDisplay", 0x31C4BAA8u, "sceDisplay_31C4BAA8", &pspsdk_pending_stub, false);
     // sceDisplay_driver (8 pending APIs)
     reg.register_handler("sceDisplay_driver", 0x206276C2u, "sceDisplayInit", &pspsdk_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0x432D133Fu, "sceDisplayEnable", &pspsdk_pending_stub, false);
@@ -454,7 +438,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceGe_driver", 0x9F2C2948u, "sceGeEnd", &pspsdk_pending_stub, false);
     reg.register_handler("sceGe_driver", 0xB415364Du, "sceGeGetReg", &pspsdk_pending_stub, false);
     // sceGe_user (1 pending APIs)
-    reg.register_handler("sceGe_user", 0x5BAA5439u, "sceGeEdramSetSize", &pspsdk_pending_stub, false);
     // sceHprm (1 pending APIs)
     reg.register_handler("sceHprm", 0x444ED0B7u, "sceHprmUnregisterCallback", &pspsdk_pending_stub, false);
     // sceHprm_driver (17 pending APIs)
@@ -555,7 +538,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceImpose_driver", 0xC7E36CC7u, "sceImposeEnd", &pspsdk_pending_stub, false);
     reg.register_handler("sceImpose_driver", 0xE0887BC8u, "sceImposeGetUMDPopup", &pspsdk_pending_stub, false);
     // sceJpeg (1 pending APIs)
-    reg.register_handler("sceJpeg", 0x9B36444Cu, "sceJpeg_9B36444C", &pspsdk_pending_stub, false);
     // sceKermitFlashfs_driver (1 pending APIs)
     reg.register_handler("sceKermitFlashfs_driver", 0x78D76B63u, "sceKermitFlashfs_driver_78D76B63", &pspsdk_pending_stub, false);
     // sceKermitMemory_driver (3 pending APIs)
@@ -599,13 +581,7 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceKermit_driver", 0x9DDD7DCAu, "sceKermit_driver_9DDD7DCA", &pspsdk_pending_stub, false);
     reg.register_handler("sceKermit_driver", 0xD69C50BBu, "sceKermit_driver_D69C50BB", &pspsdk_pending_stub, false);
     // sceLibFont (1 pending APIs)
-    reg.register_handler("sceLibFont", 0x33FFD07Cu, "sceFontIsElement", &pspsdk_pending_stub, false);
     // sceMpeg (5 pending APIs)
-    reg.register_handler("sceMpeg", 0x11CAB459u, "sceMpeg_11CAB459", &pspsdk_pending_stub, false);
-    reg.register_handler("sceMpeg", 0x988E9E12u, "sceMpeg_988E9E12", &pspsdk_pending_stub, false);
-    reg.register_handler("sceMpeg", 0xB27711A8u, "sceMpeg_B27711A8", &pspsdk_pending_stub, false);
-    reg.register_handler("sceMpeg", 0xC345DED2u, "sceMpeg_C345DED2", &pspsdk_pending_stub, false);
-    reg.register_handler("sceMpeg", 0xD4DD6E75u, "sceMpeg_D4DD6E75", &pspsdk_pending_stub, false);
     // sceMpegbase (2 pending APIs)
     reg.register_handler("sceMpegbase", 0x0530BE4Eu, "sceMpegbase_0530BE4E", &pspsdk_pending_stub, false);
     reg.register_handler("sceMpegbase", 0xAC9E717Eu, "sceMpegbase_AC9E717E", &pspsdk_pending_stub, false);
@@ -1442,9 +1418,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xFF2F98C6u, "sce_paf_private_strncpy", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0xFF74C932u, "scePaf_FF74C932", &pspsdk_pending_stub, false);
     // scePower (3 pending APIs)
-    reg.register_handler("scePower", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower", 0x2B51FE2Fu, "scePowerGetWlanActivity", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &pspsdk_pending_stub, false);
     // scePower_driver (64 pending APIs)
     reg.register_handler("scePower_driver", 0x0074EF9Bu, "scePowerGetResumeCount", &pspsdk_pending_stub, false);
     reg.register_handler("scePower_driver", 0x04B7766Eu, "scePowerRegisterCallback", &pspsdk_pending_stub, false);
