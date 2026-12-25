@@ -31,6 +31,11 @@ void sceGeListSync(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeDrawSync(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 void sceGeEdramGetSize(CpuContext* ctx) { ctx->r[2] = VRAM_SIZE; }
+void sceGeBreak(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeContinue(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeListUpdateStallAddr(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeSetCallback(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceGeUnsetCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -46,6 +51,11 @@ void register_sce_ge(nid::NidRegistry& reg) {
     reg.register_by_name("sceGe_user", "sceGeDrawSync", &sceGeDrawSync, true);
     reg.register_by_name("sceGe_user", "sceGeEdramGetAddr", &sceGeEdramGetAddr, true);
     reg.register_by_name("sceGe_user", "sceGeEdramGetSize", &sceGeEdramGetSize, true);
+    reg.register_by_name("sceGe_user", "sceGeBreak", &sceGeBreak, true);
+    reg.register_by_name("sceGe_user", "sceGeContinue", &sceGeContinue, true);
+    reg.register_by_name("sceGe_user", "sceGeListUpdateStallAddr", &sceGeListUpdateStallAddr, true);
+    reg.register_by_name("sceGe_user", "sceGeSetCallback", &sceGeSetCallback, true);
+    reg.register_by_name("sceGe_user", "sceGeUnsetCallback", &sceGeUnsetCallback, true);
 }
 
 } // namespace anypsp::prx

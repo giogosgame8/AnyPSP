@@ -338,6 +338,47 @@ void run_runtime_and_gpu_tests() {
     rast.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::WorldMatrixData), 0x3F8000u, 0}); // 1.0f
     EXPECT_EQ(rast.world_matrix()[0], 1.0f);
 
+    // sceIo directory ops (mkdir / dopen / dread / dclose / rename / rmdir)
+    const char dir_path[] = "ms0:/mydir";
+    mem.write_block(0x08907000u, dir_path, sizeof(dir_path));
+    const auto* io_mkdir = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoMkdir"));
+    const auto* io_dopen = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoDopen"));
+    const auto* io_dread = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoDread"));
+    const auto* io_dclose = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoDclose"));
+    const auto* io_rmdir = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoRmdir"));
+    ctx.r[4] = 0x08907000u;
+    io_mkdir->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+
+    const char root_ms0[] = "ms0:/";
+    mem.write_block(0x08907100u, root_ms0, sizeof(root_ms0));
+    ctx.r[4] = 0x08907100u;
+    io_dopen->handler(&ctx);
+    const uint32_t dfd = ctx.r[2];
+    EXPECT_TRUE(dfd >= 1u);
+    ctx.r[4] = dfd;
+    ctx.r[5] = 0x08907200u;
+    io_dread->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 1u);
+    io_dclose->handler(&ctx);
+
+    ctx.r[4] = 0x08907000u;
+    io_rmdir->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+
+    // sceUmd & sceUtility
+    const auto* umd_act = nids.lookup("sceUmdUser", anypsp::nid::compute_nid("sceUmdActivate"));
+    const auto* umd_stat = nids.lookup("sceUmdUser", anypsp::nid::compute_nid("sceUmdGetDriveStat"));
+    umd_act->handler(&ctx);
+    umd_stat->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x32u);
+
+    const auto* util_int = nids.lookup("sceUtility", anypsp::nid::compute_nid("sceUtilityGetSystemParamInt"));
+    ctx.r[4] = 8u; // Language = English (1)
+    ctx.r[5] = 0x08907400u;
+    util_int->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08907400u), 1u);
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

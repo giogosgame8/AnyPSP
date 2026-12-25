@@ -11,6 +11,9 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_audio(reg);
     register_sce_rtc(reg);
     register_sce_power(reg);
+    register_sce_umd(reg);
+    register_sce_utility(reg);
+    register_sce_net(reg);
     register_sce_media(reg);
 }
 

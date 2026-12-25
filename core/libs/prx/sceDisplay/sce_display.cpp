@@ -50,6 +50,12 @@ void sceDisplayGetCurrentHcount(CpuContext* ctx) {
     ctx->r[2] = g_display.vblank_count * 286u;
 }
 
+void sceDisplayGetVcount(CpuContext* ctx) { ctx->r[2] = g_display.vblank_count; }
+void sceDisplayIsVblank(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceDisplayGetAccumulatedHcount(CpuContext* ctx) {
+    ctx->r[2] = g_display.vblank_count * 286u;
+}
+
 } // namespace
 
 const DisplayState& get_display_state() { return g_display; }
@@ -60,7 +66,11 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplaySetFrameBuf", &sceDisplaySetFrameBuf, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetFrameBuf", &sceDisplayGetFrameBuf, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStart", &sceDisplayWaitVblankStart, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartCB", &sceDisplayWaitVblankStart, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetCurrentHcount", &sceDisplayGetCurrentHcount, true);
+    reg.register_by_name("sceDisplay", "sceDisplayGetVcount", &sceDisplayGetVcount, true);
+    reg.register_by_name("sceDisplay", "sceDisplayIsVblank", &sceDisplayIsVblank, true);
+    reg.register_by_name("sceDisplay", "sceDisplayGetAccumulatedHcount", &sceDisplayGetAccumulatedHcount, true);
 }
 
 } // namespace anypsp::prx

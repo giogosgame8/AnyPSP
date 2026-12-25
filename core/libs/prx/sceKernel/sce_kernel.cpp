@@ -185,12 +185,40 @@ void sceKernelGetSystemTimeWide(CpuContext* ctx) {
     ctx->r[3] = static_cast<uint32_t>((us >> 32) & 0xFFFFFFFFu);
 }
 
+void sceKernelWaitThreadEnd(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelDeleteThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelTerminateThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelGetThreadId(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceKernelSleepThread(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelSleepThreadCB(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelDcacheWritebackAll(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelDcacheWritebackInvalidateAll(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelIcacheInvalidateAll(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelMaxFreeMemSize(CpuContext* ctx) {
+    ctx->r[2] = (g_heap_cursor < 0x09F00000u) ? (0x09F00000u - g_heap_cursor) : 0u;
+}
+void sceKernelTotalFreeMemSize(CpuContext* ctx) { sceKernelMaxFreeMemSize(ctx); }
+void sceKernelStartModule(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelStopModule(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelUnloadModule(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelRegisterExitCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelCreateCallback(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceKernelDeleteCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelCheckCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("LoadExecForUser", "sceKernelExitGame", &sceKernelExitGame, true);
+    reg.register_by_name("LoadExecForUser", "sceKernelRegisterExitCallback", &sceKernelRegisterExitCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateThread", &sceKernelCreateThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelStartThread", &sceKernelStartThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelWaitThreadEnd", &sceKernelWaitThreadEnd, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteThread", &sceKernelDeleteThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelTerminateThread", &sceKernelTerminateThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetThreadId", &sceKernelGetThreadId, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSleepThread", &sceKernelSleepThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSleepThreadCB", &sceKernelSleepThreadCB, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDelayThread", &sceKernelDelayThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelExitDeleteThread", &sceKernelExitDeleteThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateSema", &sceKernelCreateSema, true);
@@ -204,13 +232,24 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelLockMutex", &sceKernelLockMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelUnlockMutex", &sceKernelUnlockMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteMutex", &sceKernelDeleteMutex, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateCallback", &sceKernelCreateCallback, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteCallback", &sceKernelDeleteCallback, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCheckCallback", &sceKernelCheckCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeLow", &sceKernelGetSystemTimeLow, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeWide", &sceKernelGetSystemTimeWide, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelMaxFreeMemSize", &sceKernelMaxFreeMemSize, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
+    reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackAll", &sceKernelDcacheWritebackAll, true);
+    reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackInvalidateAll", &sceKernelDcacheWritebackInvalidateAll, true);
+    reg.register_by_name("UtilsForUser", "sceKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModule", &sceKernelLoadModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelStartModule", &sceKernelStartModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelStopModule", &sceKernelStopModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelUnloadModule", &sceKernelUnloadModule, true);
 }
 
 } // namespace anypsp::prx

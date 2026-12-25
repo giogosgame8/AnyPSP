@@ -245,11 +245,106 @@ void sceIoMkdir(CpuContext* ctx) {
     ctx->r[2] = ec ? SCE_ERRNO_EACCES : 0u;
 }
 
+void sceIoRmdir(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    fs::path host_path;
+    if (!resolve_guest_path(ctx->mem->read_cstr(ctx->r[4]), host_path)) {
+        ctx->r[2] = SCE_ERRNO_EACCES;
+        return;
+    }
+    std::error_code ec;
+    ctx->r[2] = fs::remove(host_path, ec) ? 0u : SCE_ERRNO_ENOENT;
+}
+
+void sceIoRename(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    fs::path old_path, new_path;
+    if (!resolve_guest_path(ctx->mem->read_cstr(ctx->r[4]), old_path) ||
+        !resolve_guest_path(ctx->mem->read_cstr(ctx->r[5]), new_path)) {
+        ctx->r[2] = SCE_ERRNO_EACCES;
+        return;
+    }
+    std::error_code ec;
+    fs::rename(old_path, new_path, ec);
+    ctx->r[2] = ec ? SCE_ERRNO_ENOENT : 0u;
+}
+
+struct OpenDir {
+    std::vector<fs::directory_entry> entries;
+    size_t cursor = 0;
+};
+int32_t g_next_dfd = 1;
+std::unordered_map<int32_t, OpenDir> g_dirs;
+
+void sceIoDopen(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    fs::path host_path;
+    if (!resolve_guest_path(ctx->mem->read_cstr(ctx->r[4]), host_path) ||
+        !fs::is_directory(host_path)) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    OpenDir d;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(host_path, ec)) {
+        d.entries.push_back(entry);
+    }
+    const int32_t dfd = g_next_dfd++;
+    g_dirs[dfd] = std::move(d);
+    ctx->r[2] = static_cast<uint32_t>(dfd);
+}
+
+void sceIoDread(CpuContext* ctx) {
+    const int32_t dfd = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t dirent_addr = ctx->r[5];
+    auto it = g_dirs.find(dfd);
+    if (it == g_dirs.end() || !ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_EBADF;
+        return;
+    }
+    if (it->second.cursor >= it->second.entries.size()) {
+        ctx->r[2] = 0; // End of directory
+        return;
+    }
+    const auto& ent = it->second.entries[it->second.cursor++];
+    const bool is_dir = ent.is_directory();
+    const uint64_t sz = is_dir ? 0u : ent.file_size();
+    ctx->mem->write_u32(dirent_addr + 0, 0x1FFu);
+    ctx->mem->write_u32(dirent_addr + 4, is_dir ? 0x10u : 0x20u);
+    ctx->mem->write_u32(dirent_addr + 8, static_cast<uint32_t>(sz & 0xFFFFFFFFu));
+    ctx->mem->write_u32(dirent_addr + 12, static_cast<uint32_t>((sz >> 32) & 0xFFFFFFFFu));
+    // SceIoDirent.d_name starts at offset 0x58 (88 bytes)
+    const std::string name = ent.path().filename().string();
+    const size_t n = std::min<size_t>(name.size(), 255);
+    ctx->mem->write_block(dirent_addr + 0x58u, name.data(), n);
+    ctx->mem->write_u8(dirent_addr + 0x58u + static_cast<uint32_t>(n), 0);
+    ctx->r[2] = 1;
+}
+
+void sceIoDclose(CpuContext* ctx) {
+    const int32_t dfd = static_cast<int32_t>(ctx->r[4]);
+    g_dirs.erase(dfd);
+    ctx->r[2] = 0;
+}
+
+void sceIoChdir(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceIoAssign(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceIoUnassign(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void set_vfs_root(const std::string& host_dir) { g_vfs_root = host_dir; }
 std::string get_vfs_root() { return g_vfs_root; }
-void reset_vfs_handles() { g_files.clear(); g_next_fd = 3; }
+void reset_vfs_handles() { g_files.clear(); g_dirs.clear(); g_next_fd = 3; g_next_dfd = 1; }
 
 void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoOpen", &sceIoOpen, true);
@@ -260,6 +355,14 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoGetstat", &sceIoGetstat, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoRemove", &sceIoRemove, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoMkdir", &sceIoMkdir, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoRmdir", &sceIoRmdir, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoRename", &sceIoRename, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoDopen", &sceIoDopen, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoDread", &sceIoDread, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoDclose", &sceIoDclose, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoChdir", &sceIoChdir, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoAssign", &sceIoAssign, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoUnassign", &sceIoUnassign, true);
 }
 
 } // namespace anypsp::prx
