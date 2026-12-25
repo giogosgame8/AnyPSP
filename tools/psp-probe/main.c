@@ -125,3 +125,12 @@ int module_stop(SceSize args, void *argp) {
     }
     return 0;
 }
+
+/* Satisfy newlib abort() reference in PRX builds */
+void _exit(int status) {
+    (void)status;
+    sceKernelSelfStopUnloadModule(1, 0, NULL);
+    for (;;) {
+        sceKernelDelayThread(1000000);
+    }
+}
