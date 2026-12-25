@@ -7,7 +7,7 @@ USE_PSPSDK_LIBC = 1
 
 CFLAGS = -O2 -G0 -Wall
 ASFLAGS = $(CFLAGS)
-LIBS = -lpsprtc -lpsppower -lpspdisplay
+LIBS = -lpsprtc -lpsppower -lpspdisplay -lpspctrl
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build_prx.mak
