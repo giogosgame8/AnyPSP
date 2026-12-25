@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26409 | 1991 | 24418 | **7.54%** |
+| **PRX NIDs** | 26406 | 2041 | 24365 | **7.73%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -22,7 +22,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `InitForKernel` | 44 | 3 | 41 | 6.8% |
 | `InterruptManager` | 9 | 9 | 0 | 100.0% |
 | `InterruptManagerForKernel` | 112 | 23 | 89 | 20.5% |
-| `IoFileMgrForKernel` | 57 | 32 | 25 | 56.1% |
+| `IoFileMgrForKernel` | 57 | 57 | 0 | 100.0% |
 | `IoFileMgrForUser` | 37 | 37 | 0 | 100.0% |
 | `KDebugForKernel` | 33 | 0 | 33 | 0.0% |
 | `KUBridge` | 2 | 2 | 0 | 100.0% |
@@ -39,7 +39,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `SysMemForKernel` | 158 | 12 | 146 | 7.6% |
 | `SysMemUserForUser` | 31 | 31 | 0 | 100.0% |
 | `SysTimerForKernel` | 9 | 0 | 9 | 0.0% |
-| `SysclibForKernel` | 47 | 19 | 28 | 40.4% |
+| `SysclibForKernel` | 44 | 44 | 0 | 100.0% |
 | `SysclibForUser` | 6 | 6 | 0 | 100.0% |
 | `SystemCtrlForKernel` | 34 | 34 | 0 | 100.0% |
 | `SystemCtrlForUser` | 18 | 18 | 0 | 100.0% |

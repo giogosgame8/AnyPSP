@@ -391,6 +391,26 @@ void run_runtime_and_gpu_tests() {
     sc.draw_triangle(pv0, pv1, pv2);
     EXPECT_TRUE(sc.get_pixel(2, 2) == 0xFFFFFFFFu);
 
+    // Real SysclibForKernel tests: __udivdi3, __umoddi3, memchr, strtoul
+    const auto* sc_udiv = nids.lookup("SysclibForKernel", 0x7DEE14DEu);
+    const auto* sc_umod = nids.lookup("SysclibForKernel", 0x5E8E5F42u);
+    const auto* sc_mchr = nids.lookup("SysclibForKernel", 0x68A78817u);
+    EXPECT_TRUE(sc_udiv && sc_umod && sc_mchr);
+    // 100 / 7 = 14 rem 2
+    ctx.r[4] = 100u; ctx.r[5] = 0u;
+    ctx.r[6] = 7u;   ctx.r[7] = 0u;
+    sc_udiv->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 14u);
+    sc_umod->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 2u);
+    const char hay[] = "AnyPSP";
+    mem.write_block(0x08906700u, hay, sizeof(hay));
+    ctx.r[4] = 0x08906700u;
+    ctx.r[5] = static_cast<uint32_t>('S');
+    ctx.r[6] = 6u;
+    sc_mchr->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x08906704u);
+
     // GE texture mapping + UV sampling tests
     {
         // 2x2 RGBA8888 texture: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=white

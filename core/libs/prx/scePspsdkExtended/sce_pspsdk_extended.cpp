@@ -67,17 +67,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0xFB8E22ECu, "sceKernelEnableSubIntr", &pspsdk_pending_stub, false);
     reg.register_handler("InterruptManagerForKernel", 0xFC4374B8u, "sceKernelIsSubInterruptOccurred", &pspsdk_pending_stub, false);
     // IoFileMgrForKernel (11 pending APIs)
-    reg.register_handler("IoFileMgrForKernel", 0x08BD7374u, "sceIoGetDevType", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0x0FACAB19u, "sceIoWriteAsync", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0x1B385D8Fu, "sceIoLseek32Async", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0x71B19E77u, "sceIoLseekAsync", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0x89AA9906u, "sceIoOpenAsync", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0xA12A0514u, "sceIoSetAsyncCallback", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0xB293727Fu, "sceIoChangeAsyncPriority", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0xCB05F8D6u, "sceIoGetAsyncStat", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0xE8BC6571u, "sceIoCancel", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0xE95A012Bu, "sceIoIoctlAsync", &pspsdk_pending_stub, false);
-    reg.register_handler("IoFileMgrForKernel", 0xFF5940B6u, "sceIoCloseAsync", &pspsdk_pending_stub, false);
     // KDebugForKernel (20 pending APIs)
     reg.register_handler("KDebugForKernel", 0x24C32559u, "sceKernelDipsw", &pspsdk_pending_stub, false);
     reg.register_handler("KDebugForKernel", 0x2FF4E9F9u, "sceKernelAssert", &pspsdk_pending_stub, false);
@@ -257,30 +246,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("SysTimerForKernel", 0xC105CF38u, "sceSTimerFree", &pspsdk_pending_stub, false);
     reg.register_handler("SysTimerForKernel", 0xC99073E3u, "sceSTimerAlloc", &pspsdk_pending_stub, false);
     // SysclibForKernel (24 pending APIs)
-    reg.register_handler("SysclibForKernel", 0x097049BDu, "bcopy", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x0DFB7B6Cu, "strpbrk", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x1493EBD9u, "wmemset", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x18FE80DBu, "longjmp", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x1AB53A58u, "strtok_r", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x1D83F344u, "atob", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x243665EDu, "rindex", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x32C767F2u, "look_ctype_table", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x5E8E5F42u, "SysclibForKernel___umoddi3", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x62AE052Fu, "strspn", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x68A78817u, "memchr", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x6A7900E1u, "strtoul", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x7DEE14DEu, "SysclibForKernel___udivdi3", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x7F8A6F23u, "bcmp", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x86FEFCE9u, "bzero", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x87C78FB6u, "prnt", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x87F8D2DAu, "strtok", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x89B79CB1u, "strcspn", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x8AF6B8F8u, "pseudo_fcvt", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0x909C228Bu, "setjmp", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0xD1CD40E5u, "index", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0xD3D1A3B9u, "strncat", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0xD887CACDu, "get_ctype_table", &pspsdk_pending_stub, false);
-    reg.register_handler("SysclibForKernel", 0xDF17F4A2u, "SysclibForKernel___udivmoddi4", &pspsdk_pending_stub, false);
     // ThreadManForKernel (67 pending APIs)
     reg.register_handler("ThreadManForKernel", 0x034A921Fu, "sceKernelGetVTimerTime", &pspsdk_pending_stub, false);
     reg.register_handler("ThreadManForKernel", 0x04E72261u, "sceKernelAllocateKTLS", &pspsdk_pending_stub, false);
