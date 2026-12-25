@@ -516,9 +516,41 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
         break;
     case 6: // GU_SPRITES
         for (size_t i = 0; i + 1 < verts.size(); i += 2) {
-            fill_rect(static_cast<int32_t>(verts[i].x), static_cast<int32_t>(verts[i].y),
-                      static_cast<int32_t>(verts[i + 1].x), static_cast<int32_t>(verts[i + 1].y),
-                      verts[i + 1].color);
+            if (texture_enabled_ && texture_valid_) {
+                const GeVertex& a = verts[i];
+                const GeVertex& b = verts[i + 1];
+                const int32_t lx = std::max<int32_t>(std::max<int32_t>(0, scissor_x0_),
+                                                     static_cast<int32_t>(std::min(a.x, b.x)));
+                const int32_t rx = std::min<int32_t>(std::min<int32_t>(static_cast<int32_t>(width_), scissor_x1_ + 1),
+                                                     static_cast<int32_t>(std::max(a.x, b.x)));
+                const int32_t ty = std::max<int32_t>(std::max<int32_t>(0, scissor_y0_),
+                                                     static_cast<int32_t>(std::min(a.y, b.y)));
+                const int32_t by = std::min<int32_t>(std::min<int32_t>(static_cast<int32_t>(height_), scissor_y1_ + 1),
+                                                     static_cast<int32_t>(std::max(a.y, b.y)));
+                const float dx = b.x - a.x;
+                const float dy = b.y - a.y;
+                const uint32_t vc = b.color;
+                for (int32_t y = ty; y < by; ++y) {
+                    const float tyf = (dy != 0.0f) ? ((static_cast<float>(y) + 0.5f - a.y) / dy) : 0.0f;
+                    const float v = a.v + (b.v - a.v) * tyf;
+                    for (int32_t x = lx; x < rx; ++x) {
+                        const float txf = (dx != 0.0f) ? ((static_cast<float>(x) + 0.5f - a.x) / dx) : 0.0f;
+                        const float u = a.u + (b.u - a.u) * txf;
+                        uint32_t texel = 0xFFFFFFFFu;
+                        if (sample_texture(u, v, texel)) {
+                            const uint32_t r = (((texel >> 0) & 0xFFu) * ((vc >> 0) & 0xFFu)) / 255u;
+                            const uint32_t g = (((texel >> 8) & 0xFFu) * ((vc >> 8) & 0xFFu)) / 255u;
+                            const uint32_t bl = (((texel >> 16) & 0xFFu) * ((vc >> 16) & 0xFFu)) / 255u;
+                            const uint32_t al = (((texel >> 24) & 0xFFu) * ((vc >> 24) & 0xFFu)) / 255u;
+                            set_pixel(x, y, (al << 24) | (bl << 16) | (g << 8) | r);
+                        }
+                    }
+                }
+            } else {
+                fill_rect(static_cast<int32_t>(verts[i].x), static_cast<int32_t>(verts[i].y),
+                          static_cast<int32_t>(verts[i + 1].x), static_cast<int32_t>(verts[i + 1].y),
+                          verts[i + 1].color);
+            }
         }
         break;
     default:
@@ -582,10 +614,10 @@ uint32_t SoftwareGeBackend::get_pixel(int32_t x, int32_t y) const {
 }
 
 void SoftwareGeBackend::fill_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba) {
-    const int32_t lx = std::max<int32_t>(0, std::min(x0, x1));
-    const int32_t rx = std::min<int32_t>(static_cast<int32_t>(width_), std::max(x0, x1));
-    const int32_t ty = std::max<int32_t>(0, std::min(y0, y1));
-    const int32_t by = std::min<int32_t>(static_cast<int32_t>(height_), std::max(y0, y1));
+    const int32_t lx = std::max<int32_t>(std::max<int32_t>(0, scissor_x0_), std::min(x0, x1));
+    const int32_t rx = std::min<int32_t>(std::min<int32_t>(static_cast<int32_t>(width_), scissor_x1_ + 1), std::max(x0, x1));
+    const int32_t ty = std::max<int32_t>(std::max<int32_t>(0, scissor_y0_), std::min(y0, y1));
+    const int32_t by = std::min<int32_t>(std::min<int32_t>(static_cast<int32_t>(height_), scissor_y1_ + 1), std::max(y0, y1));
     for (int32_t y = ty; y < by; ++y) {
         for (int32_t x = lx; x < rx; ++x) {
             fb_[static_cast<size_t>(y) * width_ + static_cast<size_t>(x)] = rgba;
