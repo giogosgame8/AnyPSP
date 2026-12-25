@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26406 | 2165 | 24241 | **8.20%** |
+| **PRX NIDs** | 26406 | 2193 | 24213 | **8.30%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -85,7 +85,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAudio` | 38 | 38 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 4 | 4 | 0 | 100.0% |
-| `sceAudio_driver` | 51 | 0 | 51 | 0.0% |
+| `sceAudio_driver` | 51 | 28 | 23 | 54.9% |
 | `sceAudioc` | 8 | 0 | 8 | 0.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0.0% |
 | `sceAudiocodec` | 10 | 6 | 4 | 60.0% |

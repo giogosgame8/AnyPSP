@@ -757,6 +757,35 @@ void register_sce_audio(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudioRouting", "sceAudioRoutingGetVolumeMode", &sceAudioRoutingGetVolumeMode, true);
     reg.register_by_name("sceAudioRouting", "sceAudioRoutingSetMode", &sceAudioRoutingSetMode, true);
     reg.register_by_name("sceAudioRouting", "sceAudioRoutingSetVolumeMode", &sceAudioRoutingSetVolumeMode, true);
+    // sceAudio_driver (28 named APIs wired directly to the real sceAudio waveOut engine)
+    reg.register_by_name("sceAudio_driver", "sceAudioInputBlocking", &sceAudioInputBlocking, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioOutputBlocking", &sceAudioOutputBlocking, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioOutputPannedBlocking", &sceAudioOutputPannedBlocking, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioEnd", &sceAudioEnd, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioOneshotOutput", &sceAudioOneshotOutput, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioChReserve", &sceAudioChReserve, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioInput", &sceAudioInput, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioChRelease", &sceAudioChRelease, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioInputInit", &sceAudioInputInit, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioInit", &sceAudioInit, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioWaitInputEnd", &sceAudioWaitInputEnd, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioOutput", &sceAudioOutput, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioSetVolumeOffset", &sceAudioSetVolumeOffset, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioChangeChannelConfig", &sceAudioChangeChannelConfig, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioSetFrequency", &sceAudioSetFrequency, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioPollInputEnd", &sceAudioPollInputEnd, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioGetInputLength", &sceAudioGetInputLength, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioLoopbackTest", &sceAudioLoopbackTest, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioChangeChannelVolume", &sceAudioChangeChannelVolume, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioSetChannelDataLen", &sceAudioSetChannelDataLen, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioOutputPanned", &sceAudioOutputPanned, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioInputInitEx", &sceAudioInputInitEx, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioGetChannelRestLen", &sceAudioGetChannelRestLen, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioSRCChReserve", &sceAudioSRCChReserve, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioSRCChRelease", &sceAudioSRCChRelease, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioOutput2GetRestSample", &sceAudioOutput2GetRestSample, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioGetChannelRestLength", &sceAudioGetChannelRestLength, true);
+    reg.register_by_name("sceAudio_driver", "sceAudioSRCOutputBlocking", &sceAudioSRCOutputBlocking, true);
 }
 
 } // namespace anypsp::prx

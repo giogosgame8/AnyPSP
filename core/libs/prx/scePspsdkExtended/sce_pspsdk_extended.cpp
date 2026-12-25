@@ -311,33 +311,10 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceAtrac3plus (1 pending APIs)
     // sceAudioRouting_driver (4 pending APIs)
     // sceAudio_driver (27 pending APIs)
-    reg.register_handler("sceAudio_driver", 0x086E5895u, "sceAudioInputBlocking", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x136CAF51u, "sceAudioOutputBlocking", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x13F592BCu, "sceAudioOutputPannedBlocking", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x210567F7u, "sceAudioEnd", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudio_driver", 0x38553111u, "sceAudio_driver_38553111", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x41EFADE7u, "sceAudioOneshotOutput", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudio_driver", 0x5C37C0AEu, "sceAudio_driver_5C37C0AE", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x5EC81C55u, "sceAudioChReserve", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x6D4BEC68u, "sceAudioInput", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x6FC46853u, "sceAudioChRelease", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x7DE61688u, "sceAudioInputInit", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x80F1F7E0u, "sceAudioInit", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x87B2E651u, "sceAudioWaitInputEnd", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x8C1009B2u, "sceAudioOutput", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x927AC32Bu, "sceAudioSetVolumeOffset", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0x95FD0C2Du, "sceAudioChangeChannelConfig", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xA2BEAA6Cu, "sceAudioSetFrequency", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xA633048Eu, "sceAudioPollInputEnd", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xA708C6A6u, "sceAudioGetInputLength", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudio_driver", 0xB011922Fu, "sceAudio_driver_B011922F", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xB61595C0u, "sceAudioLoopbackTest", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xB7E1D8E7u, "sceAudioChangeChannelVolume", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xCB2E439Eu, "sceAudioSetChannelDataLen", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudio_driver", 0xE0727056u, "sceAudio_driver_E0727056", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xE2D56B2Du, "sceAudioOutputPanned", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xE926D3FBu, "sceAudioInputInitEx", &pspsdk_pending_stub, false);
-    reg.register_handler("sceAudio_driver", 0xE9D97901u, "sceAudioGetChannelRestLen", &pspsdk_pending_stub, false);
     // sceAudiocodec (2 pending APIs)
     reg.register_handler("sceAudiocodec", 0x59176A0Fu, "sceAudiocodecAlcExtendParameter", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudiocodec", 0x6CD2A861u, "sceAudiocodec_6CD2A861", &pspsdk_pending_stub, false);
