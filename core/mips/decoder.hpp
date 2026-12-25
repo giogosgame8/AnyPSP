@@ -111,6 +111,8 @@ enum class Op : uint16_t {
     // FPU (COP1)
     FpuMfc1,
     FpuMtc1,
+    FpuCfc1,
+    FpuCtc1,
     FpuAddS,
     FpuSubS,
     FpuMulS,
@@ -164,6 +166,7 @@ enum class Op : uint16_t {
     VfpuLvq,
     VfpuLvs,
     VfpuSvq,
+    VfpuSvs,
     VfpuSvrq,
     VfpuMfv,
     VfpuMtv,

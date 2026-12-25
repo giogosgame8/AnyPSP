@@ -285,6 +285,12 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->f[d.rd] = val;
         break;
     }
+    case mips::Op::FpuCfc1:
+        ctx->r[d.rt] = (d.rd == 31) ? ctx->fcr31 : 0x00003351u;
+        break;
+    case mips::Op::FpuCtc1:
+        if (d.rd == 31) ctx->fcr31 = ctx->r[d.rt];
+        break;
     case mips::Op::FpuLwc1: {
         const uint32_t bits = ctx->mem->read_u32(ctx->r[d.rs] + d.simm);
         std::memcpy(&ctx->f[d.rt], &bits, sizeof(bits));
@@ -392,6 +398,16 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         float f = 0.0f;
         std::memcpy(&f, &bits, sizeof(f));
         ctx->vf[(mtx * 16u) + (col * 4u) + row] = f;
+        break;
+    }
+    case mips::Op::VfpuSvs: {
+        const uint32_t addr = (ctx->r[d.rs] + d.simm) & ~0x3u;
+        const size_t mtx = (d.vfpu_vt >> 2) & 0x7u;
+        const size_t col = (d.vfpu_vt >> 5) & 0x3u;
+        const size_t row = d.vfpu_vt & 0x3u;
+        uint32_t bits = 0;
+        std::memcpy(&bits, &ctx->vf[(mtx * 16u) + (col * 4u) + row], sizeof(bits));
+        ctx->mem->write_u32(addr, bits);
         break;
     }
     case mips::Op::VfpuSvrq: {

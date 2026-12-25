@@ -112,6 +112,8 @@ const char* op_name(Op op) {
     case Op::Mtic: return "mtic";
     case Op::FpuMfc1: return "mfc1";
     case Op::FpuMtc1: return "mtc1";
+    case Op::FpuCfc1: return "cfc1";
+    case Op::FpuCtc1: return "ctc1";
     case Op::FpuAddS: return "add.s";
     case Op::FpuSubS: return "sub.s";
     case Op::FpuMulS: return "mul.s";
@@ -164,6 +166,7 @@ const char* op_name(Op op) {
     case Op::VfpuLvq: return "lv.q";
     case Op::VfpuLvs: return "lv.s";
     case Op::VfpuSvq: return "sv.q";
+    case Op::VfpuSvs: return "sv.s";
     case Op::VfpuSvrq: return "svlr.q";
     case Op::VfpuMfv: return "mfv";
     case Op::VfpuMtv: return "mtv";
@@ -286,8 +289,12 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         d.is_fpu = true;
         if (d.rs == 0x00) {
             d.op = Op::FpuMfc1;
+        } else if (d.rs == 0x02) {
+            d.op = Op::FpuCfc1;
         } else if (d.rs == 0x04) {
             d.op = Op::FpuMtc1;
+        } else if (d.rs == 0x06) {
+            d.op = Op::FpuCtc1;
         } else if (d.rs == 0x08) { // BC1
             d.has_delay_slot = true;
             switch (d.rt & 0x03u) {
@@ -443,6 +450,12 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         break;
     case 0x38: d.op = Op::Sc; break;
     case 0x39: d.op = Op::FpuSwc1; d.is_fpu = true; break;
+    case 0x3A: // VFPU sv.s
+        d.is_vfpu = true;
+        d.op = Op::VfpuSvs;
+        d.vfpu_vt = static_cast<uint8_t>(((raw >> 16) & 0x1Fu) | ((raw & 0x3u) << 5));
+        d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
+        break;
     case 0x3D: // VFPU svl.q / svr.q (unaligned quad store)
         d.is_vfpu = true;
         d.op = Op::VfpuSvrq;
