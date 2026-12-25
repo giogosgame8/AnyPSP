@@ -20,6 +20,33 @@ void sceMpegAvcDecode(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
+void sceMpegQueryStreamOffset(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0);
+    ctx->r[2] = 0;
+}
+void sceMpegQueryStreamSize(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    ctx->r[2] = 0;
+}
+void sceMpegQueryMemSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
+void sceMpegDelete(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegRegistStream(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceMpegUnRegistStream(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegMallocAvcEsBuf(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceMpegFreeAvcEsBuf(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegQueryAtracEsSize(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegInitAu(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegGetAvcAu(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegGetAtracAu(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegFlushAllStream(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAvcDecodeMode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAvcDecodeStop(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAtracDecode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegRingbufferQueryMemSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
+void sceMpegRingbufferConstruct(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegRingbufferDestruct(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegRingbufferPut(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegRingbufferAvailableSize(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceAtracSetDataAndGetID(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_atrac_id++); }
 void sceAtracReleaseAtracID(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -55,10 +82,6 @@ void sceSuspendPowerTick(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceImposeGetHomePopup(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceImposeSetHomePopup(CpuContext* ctx) { ctx->r[2] = 0; }
 
-void sceSslInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslEnd(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpEnd(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 
@@ -71,6 +94,27 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegCreate", &sceMpegCreate, true);
     reg.register_by_name("sceMpeg", "sceMpegCreateRingbuffer", &sceMpegCreateRingbuffer, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecode", &sceMpegAvcDecode, true);
+    reg.register_by_name("sceMpeg", "sceMpegQueryStreamOffset", &sceMpegQueryStreamOffset, true);
+    reg.register_by_name("sceMpeg", "sceMpegQueryStreamSize", &sceMpegQueryStreamSize, true);
+    reg.register_by_name("sceMpeg", "sceMpegQueryMemSize", &sceMpegQueryMemSize, true);
+    reg.register_by_name("sceMpeg", "sceMpegDelete", &sceMpegDelete, true);
+    reg.register_by_name("sceMpeg", "sceMpegRegistStream", &sceMpegRegistStream, true);
+    reg.register_by_name("sceMpeg", "sceMpegUnRegistStream", &sceMpegUnRegistStream, true);
+    reg.register_by_name("sceMpeg", "sceMpegMallocAvcEsBuf", &sceMpegMallocAvcEsBuf, true);
+    reg.register_by_name("sceMpeg", "sceMpegFreeAvcEsBuf", &sceMpegFreeAvcEsBuf, true);
+    reg.register_by_name("sceMpeg", "sceMpegQueryAtracEsSize", &sceMpegQueryAtracEsSize, true);
+    reg.register_by_name("sceMpeg", "sceMpegInitAu", &sceMpegInitAu, true);
+    reg.register_by_name("sceMpeg", "sceMpegGetAvcAu", &sceMpegGetAvcAu, true);
+    reg.register_by_name("sceMpeg", "sceMpegGetAtracAu", &sceMpegGetAtracAu, true);
+    reg.register_by_name("sceMpeg", "sceMpegFlushAllStream", &sceMpegFlushAllStream, true);
+    reg.register_by_name("sceMpeg", "sceMpegAvcDecodeMode", &sceMpegAvcDecodeMode, true);
+    reg.register_by_name("sceMpeg", "sceMpegAvcDecodeStop", &sceMpegAvcDecodeStop, true);
+    reg.register_by_name("sceMpeg", "sceMpegAtracDecode", &sceMpegAtracDecode, true);
+    reg.register_by_name("sceMpeg", "sceMpegRingbufferQueryMemSize", &sceMpegRingbufferQueryMemSize, true);
+    reg.register_by_name("sceMpeg", "sceMpegRingbufferConstruct", &sceMpegRingbufferConstruct, true);
+    reg.register_by_name("sceMpeg", "sceMpegRingbufferDestruct", &sceMpegRingbufferDestruct, true);
+    reg.register_by_name("sceMpeg", "sceMpegRingbufferPut", &sceMpegRingbufferPut, true);
+    reg.register_by_name("sceMpeg", "sceMpegRingbufferAvailableSize", &sceMpegRingbufferAvailableSize, true);
 
     // ATRAC3plus
     reg.register_by_name("sceAtrac3plus", "sceAtracSetDataAndGetID", &sceAtracSetDataAndGetID, true);
@@ -96,11 +140,7 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceImpose", "sceImposeGetHomePopup", &sceImposeGetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeSetHomePopup", &sceImposeSetHomePopup, true);
 
-    // Higher-level networking (clean offline HLE)
-    reg.register_by_name("sceSsl", "sceSslInit", &sceSslInit, true);
-    reg.register_by_name("sceSsl", "sceSslEnd", &sceSslEnd, true);
-    reg.register_by_name("sceHttp", "sceHttpInit", &sceHttpInit, true);
-    reg.register_by_name("sceHttp", "sceHttpEnd", &sceHttpEnd, true);
+    // Higher-level networking (clean offline HLE; sceHttp/sceSsl live in sce_http.cpp)
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocInit", &sceNetAdhocInit, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocTerm", &sceNetAdhocTerm, true);
 }

@@ -68,6 +68,11 @@ void sceUtilitySavedataUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilitySavedataGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
 void sceUtilitySavedataShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
 
+void sceUtilityNetconfInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityNetconfShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityNetconfUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityNetconfGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
+
 } // namespace
 
 void register_sce_utility(nid::NidRegistry& reg) {
@@ -90,6 +95,10 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilitySavedataUpdate", &sceUtilitySavedataUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilitySavedataGetStatus", &sceUtilitySavedataGetStatus, true);
     reg.register_by_name("sceUtility", "sceUtilitySavedataShutdownStart", &sceUtilitySavedataShutdownStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityNetconfInitStart", &sceUtilityNetconfInitStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityNetconfShutdownStart", &sceUtilityNetconfShutdownStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityNetconfUpdate", &sceUtilityNetconfUpdate, true);
+    reg.register_by_name("sceUtility", "sceUtilityNetconfGetStatus", &sceUtilityNetconfGetStatus, true);
 }
 
 } // namespace anypsp::prx
