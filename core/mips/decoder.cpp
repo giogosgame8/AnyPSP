@@ -118,6 +118,13 @@ const char* op_name(Op op) {
     case Op::VfpuPfxs: return "vpfxs";
     case Op::VfpuPfxt: return "vpfxt";
     case Op::VfpuPfxd: return "vpfxd";
+    case Op::VfpuAdd: return "vadd";
+    case Op::VfpuSub: return "vsub";
+    case Op::VfpuMul: return "vmul";
+    case Op::VfpuDot: return "vdot";
+    case Op::VfpuMov: return "vmov";
+    case Op::VfpuZero: return "vzero";
+    case Op::VfpuOne: return "vone";
     case Op::VfpuGeneric: return "vfpu.op";
     default: return "unknown";
     }
@@ -252,15 +259,42 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     case 0x16: d.op = Op::Blezl; d.has_delay_slot = true; d.is_branch_likely = true; break;
     case 0x17: d.op = Op::Bgtzl; d.has_delay_slot = true; d.is_branch_likely = true; break;
 
-    case 0x18: // VFPU0
-    case 0x19: // VFPU1
-    case 0x1B: // VFPU3
-    case 0x34: // VFPU4
+    case 0x18: // VFPU0 (vadd, vsub, vsbn, vdiv)
+    case 0x19: // VFPU1 (vmul, vdot, vscl, ...)
+    case 0x1B: // VFPU3 (vcmp, ...)
+    case 0x34: // VFPU4 (vmov, vzero, vone, ...)
     case 0x35: // VFPU5
     case 0x36: // VFPU6
-    case 0x37: // VFPU7
+    case 0x37: // VFPU7 (prefix S/T/D)
         d.is_vfpu = true;
-        if (d.opcode == 0x37) {
+        d.vfpu_vd = static_cast<uint8_t>(raw & 0x7Fu);
+        d.vfpu_vs = static_cast<uint8_t>((raw >> 8) & 0x7Fu);
+        d.vfpu_vt = static_cast<uint8_t>((raw >> 16) & 0x7Fu);
+        {
+            const bool b15 = ((raw >> 15) & 1u) != 0;
+            const bool b7 = ((raw >> 7) & 1u) != 0;
+            if (!b15 && !b7) d.vfpu_size = 1;      // .s
+            else if (!b15 && b7) d.vfpu_size = 2;  // .p
+            else if (b15 && !b7) d.vfpu_size = 3;  // .t
+            else d.vfpu_size = 4;                  // .q
+        }
+        if (d.opcode == 0x18) {
+            const uint8_t sub = static_cast<uint8_t>((raw >> 23) & 0x7u);
+            if (sub == 0) d.op = Op::VfpuAdd;
+            else if (sub == 1) d.op = Op::VfpuSub;
+            else d.op = Op::VfpuGeneric;
+        } else if (d.opcode == 0x19) {
+            const uint8_t sub = static_cast<uint8_t>((raw >> 23) & 0x7u);
+            if (sub == 0) d.op = Op::VfpuMul;
+            else if (sub == 1) d.op = Op::VfpuDot;
+            else d.op = Op::VfpuGeneric;
+        } else if (d.opcode == 0x34) {
+            const uint32_t mask = raw & 0xFFFF0000u;
+            if (mask == 0xD0000000u) d.op = Op::VfpuMov;
+            else if (mask == 0xD0060000u) d.op = Op::VfpuZero;
+            else if (mask == 0xD0070000u) d.op = Op::VfpuOne;
+            else d.op = Op::VfpuGeneric;
+        } else if (d.opcode == 0x37) {
             const uint8_t sub = static_cast<uint8_t>((raw >> 24) & 0x3u);
             if (sub == 0) d.op = Op::VfpuPfxs;
             else if (sub == 1) d.op = Op::VfpuPfxt;

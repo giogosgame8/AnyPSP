@@ -35,6 +35,7 @@ target_include_directories(anypsp_mips PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 add_library(anypsp_gpu STATIC
     core/gpu/ge_parser.cpp
     core/gpu/ge_backend.cpp
+    core/gpu/software_rasterizer.cpp
 )
 target_include_directories(anypsp_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 
@@ -57,6 +58,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceGe/sce_ge.cpp
     core/libs/prx/sceCtrl/sce_ctrl.cpp
     core/libs/prx/sceAudio/sce_audio.cpp
+    core/libs/prx/sceRtc/sce_rtc.cpp
     core/libs/prx/sceMedia/sce_media.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
@@ -115,6 +117,12 @@ if(ANYPSP_BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/diagnostics.py
                 summary
                 ${CMAKE_CURRENT_SOURCE_DIR}/docs/run-report-fixtures/stop-missing-nid.json
+                --json
+        )
+        add_test(
+            NAME anypsp_progress_cli
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/progress.py
                 --json
         )
     endif()

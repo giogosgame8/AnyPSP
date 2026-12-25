@@ -1,14 +1,29 @@
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
 #include "runtime/scheduler.hpp"
 
 #include <chrono>
 #include <thread>
+#include <unordered_map>
 
 namespace anypsp::prx {
 namespace {
 
 Scheduler g_scheduler;
+int32_t g_next_sema = 1;
+int32_t g_next_eflag = 1;
+int32_t g_next_mem = 1;
+uint32_t g_heap_cursor = 0x09000000u;
+
+struct SemaState {
+    int32_t count = 0;
+    int32_t max_count = 1;
+};
+
+std::unordered_map<int32_t, SemaState> g_semas;
+std::unordered_map<int32_t, uint32_t> g_eflags;
+std::unordered_map<int32_t, uint32_t> g_mem_blocks;
 
 void sceKernelExitGame(CpuContext* ctx) {
     ctx->halted = true;
@@ -16,14 +31,11 @@ void sceKernelExitGame(CpuContext* ctx) {
 }
 
 void sceKernelCreateThread(CpuContext* ctx) {
-    // a0=name, a1=entry, a2=priority, a3=stackSize
     ctx->r[2] = static_cast<uint32_t>(
         g_scheduler.create_thread("guest_thread", ctx->r[5], static_cast<int32_t>(ctx->r[6]), ctx->r[7]));
 }
 
-void sceKernelStartThread(CpuContext* ctx) {
-    ctx->r[2] = 0;
-}
+void sceKernelStartThread(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceKernelDelayThread(CpuContext* ctx) {
     const uint32_t usec = ctx->r[4];
@@ -38,14 +50,111 @@ void sceKernelExitDeleteThread(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+void sceKernelCreateSema(CpuContext* ctx) {
+    const int32_t id = g_next_sema++;
+    g_semas[id] = SemaState{static_cast<int32_t>(ctx->r[6]), static_cast<int32_t>(ctx->r[7])};
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+
+void sceKernelDeleteSema(CpuContext* ctx) {
+    g_semas.erase(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = 0;
+}
+
+void sceKernelWaitSema(CpuContext* ctx) {
+    auto it = g_semas.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_semas.end()) {
+        const int32_t need = static_cast<int32_t>(ctx->r[5]);
+        if (it->second.count >= need) {
+            it->second.count -= need;
+        }
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelSignalSema(CpuContext* ctx) {
+    auto it = g_semas.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_semas.end()) {
+        it->second.count += static_cast<int32_t>(ctx->r[5]);
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelCreateEventFlag(CpuContext* ctx) {
+    const int32_t id = g_next_eflag++;
+    g_eflags[id] = ctx->r[6];
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+
+void sceKernelSetEventFlag(CpuContext* ctx) {
+    g_eflags[static_cast<int32_t>(ctx->r[4])] |= ctx->r[5];
+    ctx->r[2] = 0;
+}
+
+void sceKernelWaitEventFlag(CpuContext* ctx) {
+    auto it = g_eflags.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_eflags.end() && ctx->mem && ctx->r[7] != 0) {
+        ctx->mem->write_u32(ctx->r[7], it->second);
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelAllocPartitionMemory(CpuContext* ctx) {
+    const uint32_t size = (ctx->r[7] + 15u) & ~15u;
+    if (g_heap_cursor + size > 0x09F00000u) {
+        ctx->r[2] = 0x800200D9u; // out of memory
+        return;
+    }
+    const int32_t id = g_next_mem++;
+    g_mem_blocks[id] = g_heap_cursor;
+    g_heap_cursor += size;
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+
+void sceKernelFreePartitionMemory(CpuContext* ctx) {
+    g_mem_blocks.erase(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = 0;
+}
+
+void sceKernelGetBlockHeadAddr(CpuContext* ctx) {
+    auto it = g_mem_blocks.find(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = (it != g_mem_blocks.end()) ? it->second : 0u;
+}
+
+void sceKernelLibcGettimeofday(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        const auto usec = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+        ctx->mem->write_u32(ctx->r[4] + 0, static_cast<uint32_t>(usec / 1000000));
+        ctx->mem->write_u32(ctx->r[4] + 4, static_cast<uint32_t>(usec % 1000000));
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelLoadModuleStub(CpuContext* ctx) {
+    ctx->report_missing_nid("ModuleMgrForUser", 0x977DE386u, "sceKernelLoadModule");
+}
+
 } // namespace
 
 void register_sce_kernel(nid::NidRegistry& reg) {
-    reg.register_by_name("LoadExecForUser", "sceKernelExitGame", &sceKernelExitGame);
-    reg.register_by_name("ThreadManForUser", "sceKernelCreateThread", &sceKernelCreateThread);
-    reg.register_by_name("ThreadManForUser", "sceKernelStartThread", &sceKernelStartThread);
-    reg.register_by_name("ThreadManForUser", "sceKernelDelayThread", &sceKernelDelayThread);
-    reg.register_by_name("ThreadManForUser", "sceKernelExitDeleteThread", &sceKernelExitDeleteThread);
+    reg.register_by_name("LoadExecForUser", "sceKernelExitGame", &sceKernelExitGame, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateThread", &sceKernelCreateThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelStartThread", &sceKernelStartThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDelayThread", &sceKernelDelayThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelExitDeleteThread", &sceKernelExitDeleteThread, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateSema", &sceKernelCreateSema, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteSema", &sceKernelDeleteSema, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelWaitSema", &sceKernelWaitSema, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSignalSema", &sceKernelSignalSema, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateEventFlag", &sceKernelCreateEventFlag, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSetEventFlag", &sceKernelSetEventFlag, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelWaitEventFlag", &sceKernelWaitEventFlag, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
+    reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModule", &sceKernelLoadModuleStub, false);
 }
 
 } // namespace anypsp::prx

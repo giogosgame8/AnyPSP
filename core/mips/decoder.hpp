@@ -114,10 +114,17 @@ enum class Op : uint16_t {
     FpuNegS,
     FpuLwc1,
     FpuSwc1,
-    // VFPU metadata
+    // VFPU metadata & core vector instructions
     VfpuPfxs,
     VfpuPfxt,
     VfpuPfxd,
+    VfpuAdd,
+    VfpuSub,
+    VfpuMul,
+    VfpuDot,
+    VfpuMov,
+    VfpuZero,
+    VfpuOne,
     VfpuGeneric,
 };
 
@@ -135,6 +142,12 @@ struct DecodedInsn {
     uint16_t imm = 0;
     int32_t simm = 0;
     uint32_t target = 0;
+
+    // VFPU fields (when is_vfpu == true)
+    uint8_t vfpu_size = 0; // 1=.s, 2=.p, 3=.t, 4=.q
+    uint8_t vfpu_vd = 0;
+    uint8_t vfpu_vs = 0;
+    uint8_t vfpu_vt = 0;
 
     bool has_delay_slot = false;
     bool is_branch_likely = false;

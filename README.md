@@ -68,12 +68,19 @@ ctest --preset msvc-x64
 ./build/anypsp-recomp path/to/input.elf --out ./recomp_out --emit-report
 ```
 
-### Diagnostics Tool
+### Diagnostics & Progress Tools
 
 Inspect structured JSON run/crash reports (missing NIDs, unknown opcodes, indirect-jump misses):
 
 ```bash
 python tools/diagnostics.py summary docs/run-report-fixtures/stop-missing-nid.json --json
+```
+
+Generate the **AnyPS5-style NID & opcode coverage report** (declared/found vs. working/implemented):
+
+```bash
+python tools/progress.py --markdown
+python tools/progress.py --json
 ```
 
 ---
@@ -85,6 +92,7 @@ python tools/diagnostics.py summary docs/run-report-fixtures/stop-missing-nid.js
 - [Build Guide](docs/dev/BUILD.md)
 - [Coding Conventions](docs/dev/CONVENTIONS.md)
 - [Diagnostics Workflow](docs/dev/DIAGNOSTICS.md)
+- [Progress & Coverage](docs/dev/PROGRESS.md)
 - [Roadmap](docs/dev/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)

@@ -1,12 +1,142 @@
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <memory>
+#include <unordered_map>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 namespace anypsp::prx {
 namespace {
+
+constexpr int32_t PSP_O_RDONLY = 0x0001;
+constexpr int32_t PSP_O_WRONLY = 0x0002;
+constexpr int32_t PSP_O_RDWR = 0x0003;
+constexpr int32_t PSP_O_CREAT = 0x0200;
+constexpr int32_t PSP_O_TRUNC = 0x0400;
+
+constexpr int32_t PSP_SEEK_SET = 0;
+constexpr int32_t PSP_SEEK_CUR = 1;
+constexpr int32_t PSP_SEEK_END = 2;
+
+constexpr uint32_t SCE_ERRNO_ENOENT = 0x80020321u;
+constexpr uint32_t SCE_ERRNO_EBADF = 0x80020323u;
+constexpr uint32_t SCE_ERRNO_EACCES = 0x8002032Du;
+
+struct OpenFile {
+    std::fstream stream;
+    bool readable = false;
+    bool writable = false;
+};
+
+std::string g_vfs_root;
+int32_t g_next_fd = 3;
+std::unordered_map<int32_t, std::unique_ptr<OpenFile>> g_files;
+
+bool resolve_guest_path(const std::string& guest_path, fs::path& out_path) {
+    if (g_vfs_root.empty()) {
+        return false;
+    }
+    std::string sub;
+    std::string device;
+    if (guest_path.rfind("ms0:/", 0) == 0) {
+        device = "ms0";
+        sub = guest_path.substr(5);
+    } else if (guest_path.rfind("disc0:/", 0) == 0) {
+        device = "disc0";
+        sub = guest_path.substr(7);
+    } else {
+        device = "ms0";
+        sub = guest_path;
+    }
+
+    const fs::path root = fs::weakly_canonical(fs::path(g_vfs_root) / device);
+    fs::path candidate = fs::weakly_canonical(root / fs::path(sub));
+
+    // Prevent directory traversal outside sandbox root.
+    const auto root_str = root.generic_string();
+    const auto cand_str = candidate.generic_string();
+    if (cand_str.rfind(root_str, 0) != 0) {
+        return false;
+    }
+    out_path = candidate;
+    return true;
+}
+
+void sceIoOpen(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    const std::string guest_path = ctx->mem->read_cstr(ctx->r[4]);
+    const int32_t flags = static_cast<int32_t>(ctx->r[5]);
+
+    fs::path host_path;
+    if (!resolve_guest_path(guest_path, host_path)) {
+        ctx->r[2] = SCE_ERRNO_EACCES;
+        return;
+    }
+
+    std::ios::openmode mode = std::ios::binary;
+    const bool r = (flags & PSP_O_RDWR) == PSP_O_RDWR || (flags & PSP_O_RDONLY) == PSP_O_RDONLY;
+    const bool w = (flags & PSP_O_WRONLY) == PSP_O_WRONLY || (flags & PSP_O_RDWR) == PSP_O_RDWR;
+    if (r) mode |= std::ios::in;
+    if (w) mode |= std::ios::out;
+    if (flags & PSP_O_TRUNC) mode |= std::ios::trunc;
+    if ((flags & PSP_O_CREAT) && !fs::exists(host_path)) {
+        fs::create_directories(host_path.parent_path());
+        std::ofstream create_file(host_path, std::ios::binary);
+    }
+
+    auto f = std::make_unique<OpenFile>();
+    f->readable = r;
+    f->writable = w;
+    f->stream.open(host_path, mode);
+    if (!f->stream.is_open()) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    const int32_t fd = g_next_fd++;
+    g_files[fd] = std::move(f);
+    ctx->r[2] = static_cast<uint32_t>(fd);
+}
+
+void sceIoClose(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_files.find(fd);
+    if (it != g_files.end()) {
+        g_files.erase(it);
+        ctx->r[2] = 0;
+        return;
+    }
+    ctx->r[2] = (fd >= 0 && fd <= 2) ? 0u : SCE_ERRNO_EBADF;
+}
+
+void sceIoRead(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t buf_addr = ctx->r[5];
+    const uint32_t size = ctx->r[6];
+
+    auto it = g_files.find(fd);
+    if (it == g_files.end() || !it->second->readable || !ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_EBADF;
+        return;
+    }
+    std::vector<char> host_buf(size);
+    it->second->stream.read(host_buf.data(), static_cast<std::streamsize>(size));
+    const auto got = static_cast<uint32_t>(it->second->stream.gcount());
+    if (got > 0) {
+        ctx->mem->write_block(buf_addr, host_buf.data(), got);
+    }
+    ctx->r[2] = got;
+}
 
 void sceIoWrite(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
@@ -23,23 +153,80 @@ void sceIoWrite(CpuContext* ctx) {
         return;
     }
 
-    ctx->r[2] = 0x80020323u; // SCE_ERROR_ERRNO_INVALID_FILE_DESCRIPTOR
+    auto it = g_files.find(fd);
+    if (it == g_files.end() || !it->second->writable || !ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_EBADF;
+        return;
+    }
+    std::vector<char> host_buf(size);
+    ctx->mem->read_block(buf_addr, host_buf.data(), size);
+    it->second->stream.write(host_buf.data(), static_cast<std::streamsize>(size));
+    it->second->stream.flush();
+    ctx->r[2] = size;
 }
 
-void sceIoOpen(CpuContext* ctx) {
-    ctx->r[2] = 0x80020001u; // Placeholder until host VFS sandbox is wired
+void sceIoLseek(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    const int64_t offset = static_cast<int64_t>(ctx->r[6]) |
+                           (static_cast<int64_t>(static_cast<int32_t>(ctx->r[7])) << 32);
+    const int32_t whence = static_cast<int32_t>(ctx->mem ? ctx->mem->read_u32(ctx->r[29] + 16) : PSP_SEEK_SET);
+
+    auto it = g_files.find(fd);
+    if (it == g_files.end()) {
+        ctx->r[2] = SCE_ERRNO_EBADF;
+        return;
+    }
+    std::ios::seekdir dir = std::ios::beg;
+    if (whence == PSP_SEEK_CUR) dir = std::ios::cur;
+    else if (whence == PSP_SEEK_END) dir = std::ios::end;
+
+    it->second->stream.clear();
+    it->second->stream.seekg(offset, dir);
+    it->second->stream.seekp(offset, dir);
+    const auto pos = static_cast<int64_t>(it->second->stream.tellg());
+    ctx->r[2] = static_cast<uint32_t>(pos & 0xFFFFFFFF);
+    ctx->r[3] = static_cast<uint32_t>((pos >> 32) & 0xFFFFFFFF);
 }
 
-void sceIoClose(CpuContext* ctx) {
+void sceIoGetstat(CpuContext* ctx) {
+    if (!ctx->mem) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    const std::string guest_path = ctx->mem->read_cstr(ctx->r[4]);
+    const uint32_t stat_addr = ctx->r[5];
+    fs::path host_path;
+    if (!resolve_guest_path(guest_path, host_path) || !fs::exists(host_path)) {
+        ctx->r[2] = SCE_ERRNO_ENOENT;
+        return;
+    }
+    const uint64_t sz = fs::is_directory(host_path) ? 0u : fs::file_size(host_path);
+    const uint32_t attr = fs::is_directory(host_path) ? 0x10u : 0x20u;
+    ctx->mem->write_u32(stat_addr + 0, 0x1FFu); // st_mode placeholder
+    ctx->mem->write_u32(stat_addr + 4, attr);   // st_attr
+    ctx->mem->write_u32(stat_addr + 8, static_cast<uint32_t>(sz & 0xFFFFFFFFu));
+    ctx->mem->write_u32(stat_addr + 12, static_cast<uint32_t>((sz >> 32) & 0xFFFFFFFFu));
     ctx->r[2] = 0;
 }
 
+void sceIoRemoveStub(CpuContext* ctx) { ctx->report_missing_nid("IoFileMgrForUser", 0xF27A9C51u, "sceIoRemove"); }
+void sceIoMkdirStub(CpuContext* ctx) { ctx->report_missing_nid("IoFileMgrForUser", 0x06A70004u, "sceIoMkdir"); }
+
 } // namespace
 
+void set_vfs_root(const std::string& host_dir) { g_vfs_root = host_dir; }
+std::string get_vfs_root() { return g_vfs_root; }
+void reset_vfs_handles() { g_files.clear(); g_next_fd = 3; }
+
 void register_sce_io(nid::NidRegistry& reg) {
-    reg.register_by_name("IoFileMgrForUser", "sceIoWrite", &sceIoWrite);
-    reg.register_by_name("IoFileMgrForUser", "sceIoOpen", &sceIoOpen, false);
-    reg.register_by_name("IoFileMgrForUser", "sceIoClose", &sceIoClose);
+    reg.register_by_name("IoFileMgrForUser", "sceIoOpen", &sceIoOpen, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoClose", &sceIoClose, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoRead", &sceIoRead, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoWrite", &sceIoWrite, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoLseek", &sceIoLseek, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoGetstat", &sceIoGetstat, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoRemove", &sceIoRemoveStub, false);
+    reg.register_by_name("IoFileMgrForUser", "sceIoMkdir", &sceIoMkdirStub, false);
 }
 
 } // namespace anypsp::prx

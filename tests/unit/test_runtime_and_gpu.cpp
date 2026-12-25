@@ -1,11 +1,17 @@
 #include "gpu/ge_parser.hpp"
+#include "gpu/software_rasterizer.hpp"
 #include "libs/nid/nid_registry.hpp"
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/interpreter.hpp"
 #include "unit/test_framework.hpp"
 
+#include <cstring>
+#include <filesystem>
 #include <vector>
 
 void run_runtime_and_gpu_tests() {
@@ -79,4 +85,109 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(backend.prims[0].vertex_count, 6u);
     EXPECT_EQ(backend.prims[0].vaddr, 0x100u);
     EXPECT_EQ(backend.finish_count, 1u);
+
+    // SoftwareGeBackend framebuffer + CLUT + unswizzle tests
+    anypsp::gpu::SoftwareGeBackend sw(64, 32);
+    sw.clear(0xFF0000FFu);
+    sw.fill_rect(10, 5, 20, 15, 0x00FF00FFu);
+    EXPECT_EQ(sw.get_pixel(0, 0), 0xFF0000FFu);
+    EXPECT_EQ(sw.get_pixel(12, 8), 0x00FF00FFu);
+
+    uint32_t clut16[16]{};
+    clut16[2] = 0x11223344u;
+    clut16[5] = 0x55667788u;
+    const uint8_t t4_idx[] = {0x52u}; // low nibble=2, high nibble=5
+    const auto t4_rgba = anypsp::gpu::decode_clut_t4(t4_idx, 2, 1, clut16);
+    EXPECT_EQ(t4_rgba[0], 0x11223344u);
+    EXPECT_EQ(t4_rgba[1], 0x55667788u);
+
+    std::vector<uint8_t> swz(128, 0);
+    for (uint32_t i = 0; i < 128; ++i) swz[i] = static_cast<uint8_t>(i);
+    const auto lin = anypsp::gpu::unswizzle_16x8(swz.data(), 16, 8);
+    EXPECT_EQ(lin[0], 0u);
+    EXPECT_EQ(lin[16], 16u);
+    EXPECT_EQ(lin[127], 127u);
+
+    // VFPU vzero.s / vone.s / vadd.s execution
+    ctx.vf.fill(0.0f);
+    // vone.s S000 (0xD0070000), vadd.s S010, S000, S000 (opcode=0x18, sub=0, vd=0x04, vs=0x00, vt=0x00)
+    anypsp::interpret_one(&ctx, 0xD0070000u, 0x08903000u);
+    anypsp::interpret_one(&ctx, 0x60000004u, 0x08903004u);
+    EXPECT_EQ(ctx.vf[0], 1.0f);
+    EXPECT_EQ(ctx.vf[16], 2.0f);
+
+    // PRX registry + sceRtc + sceKernel + sandboxed sceIo VFS
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    const auto* rtc_res = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcGetTickResolution"));
+    EXPECT_TRUE(rtc_res != nullptr && rtc_res->implemented);
+    ctx.nids = &nids;
+    rtc_res->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 1000000u);
+
+    // Alloc partition memory
+    const auto* alloc_fn =
+        nids.lookup("SysMemUserForUser", anypsp::nid::compute_nid("sceKernelAllocPartitionMemory"));
+    const auto* head_fn =
+        nids.lookup("SysMemUserForUser", anypsp::nid::compute_nid("sceKernelGetBlockHeadAddr"));
+    EXPECT_TRUE(alloc_fn != nullptr && head_fn != nullptr);
+    ctx.r[7] = 256;
+    alloc_fn->handler(&ctx);
+    const uint32_t blk_id = ctx.r[2];
+    ctx.r[4] = blk_id;
+    head_fn->handler(&ctx);
+    EXPECT_TRUE(ctx.r[2] >= 0x09000000u);
+
+    // Sandboxed sceIo VFS roundtrip
+    namespace fs = std::filesystem;
+    const fs::path tmp_vfs = fs::temp_directory_path() / "anypsp_vfs_test";
+    fs::remove_all(tmp_vfs);
+    anypsp::prx::set_vfs_root(tmp_vfs.string());
+    anypsp::prx::reset_vfs_handles();
+
+    const char path_str[] = "ms0:/hello.txt";
+    const char payload[] = "PSP-VFS!";
+    mem.write_block(0x08904000u, path_str, sizeof(path_str));
+    mem.write_block(0x08904100u, payload, sizeof(payload) - 1);
+
+    const auto* io_open = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoOpen"));
+    const auto* io_write = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoWrite"));
+    const auto* io_read = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoRead"));
+    const auto* io_close = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoClose"));
+
+    ctx.r[4] = 0x08904000u;
+    ctx.r[5] = 0x0202u | 0x0400u; // O_WRONLY | O_CREAT | O_TRUNC
+    io_open->handler(&ctx);
+    const uint32_t fd = ctx.r[2];
+    EXPECT_TRUE(fd >= 3u);
+
+    ctx.r[4] = fd;
+    ctx.r[5] = 0x08904100u;
+    ctx.r[6] = 8u;
+    io_write->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 8u);
+    io_close->handler(&ctx);
+
+    ctx.r[4] = 0x08904000u;
+    ctx.r[5] = 0x0001u; // O_RDONLY
+    io_open->handler(&ctx);
+    const uint32_t rfd = ctx.r[2];
+    ctx.r[4] = rfd;
+    ctx.r[5] = 0x08904200u;
+    ctx.r[6] = 8u;
+    io_read->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 8u);
+    EXPECT_EQ(mem.read_cstr(0x08904200u, 8), std::string("PSP-VFS!"));
+    io_close->handler(&ctx);
+
+    // Path traversal must be rejected
+    const char bad_path[] = "ms0:/../../escape.txt";
+    mem.write_block(0x08904300u, bad_path, sizeof(bad_path));
+    ctx.r[4] = 0x08904300u;
+    ctx.r[5] = 0x0202u;
+    io_open->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x8002032Du);
+
+    anypsp::prx::reset_vfs_handles();
+    fs::remove_all(tmp_vfs);
 }

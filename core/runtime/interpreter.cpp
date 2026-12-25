@@ -156,6 +156,48 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->vpf.pfxd = raw & 0x00FFFFFFu;
         ctx->vpf.pfxd_active = true;
         break;
+    case mips::Op::VfpuAdd:
+    case mips::Op::VfpuSub:
+    case mips::Op::VfpuMul:
+    case mips::Op::VfpuDot:
+    case mips::Op::VfpuMov:
+    case mips::Op::VfpuZero:
+    case mips::Op::VfpuOne: {
+        // PSP VFPU register layout: 8 matrices x 4 cols x 4 rows (128 floats)
+        auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
+            const size_t mtx = (reg >> 2) & 0x7u;
+            const size_t col = ((reg >> 5) & 0x3u);
+            const size_t row = (reg & 0x3u);
+            return (mtx * 16u) + (((col + lane) & 0x3u) * 4u) + row;
+        };
+        const uint8_t n = d.vfpu_size ? d.vfpu_size : 1;
+        if (d.op == mips::Op::VfpuDot) {
+            float acc = 0.0f;
+            for (uint8_t i = 0; i < n; ++i) {
+                acc += ctx->vf[vf_idx(d.vfpu_vs, i)] * ctx->vf[vf_idx(d.vfpu_vt, i)];
+            }
+            ctx->vf[vf_idx(d.vfpu_vd, 0)] = acc;
+        } else {
+            for (uint8_t i = 0; i < n; ++i) {
+                const float s = ctx->vf[vf_idx(d.vfpu_vs, i)];
+                const float t = ctx->vf[vf_idx(d.vfpu_vt, i)];
+                float& dst = ctx->vf[vf_idx(d.vfpu_vd, i)];
+                switch (d.op) {
+                case mips::Op::VfpuAdd: dst = s + t; break;
+                case mips::Op::VfpuSub: dst = s - t; break;
+                case mips::Op::VfpuMul: dst = s * t; break;
+                case mips::Op::VfpuMov: dst = s; break;
+                case mips::Op::VfpuZero: dst = 0.0f; break;
+                case mips::Op::VfpuOne: dst = 1.0f; break;
+                default: break;
+                }
+            }
+        }
+        ctx->vpf.pfxs_active = false;
+        ctx->vpf.pfxt_active = false;
+        ctx->vpf.pfxd_active = false;
+        break;
+    }
     case mips::Op::Syscall:
         handle_syscall(ctx, (raw >> 6) & 0xFFFFFu);
         break;
