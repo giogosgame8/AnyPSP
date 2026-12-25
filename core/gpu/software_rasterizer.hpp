@@ -26,6 +26,8 @@ struct GeVertex {
     float y = 0.0f;
     float z = 0.0f;
     uint32_t color = 0xFFFFFFFFu;
+    float u = 0.0f; // normalized texture coordinate (S)
+    float v = 0.0f; // normalized texture coordinate (T)
 };
 
 /// Headless software rasterizer backend (default PSP resolution: 480x272 RGBA8888).
@@ -48,6 +50,15 @@ public:
     void set_z_test_enabled(bool enabled) { z_test_enabled_ = enabled; }
     bool blend_enabled() const { return blend_enabled_; }
     bool z_test_enabled() const { return z_test_enabled_; }
+    bool texture_enabled() const { return texture_enabled_; }
+    bool texture_valid() const { return texture_valid_; }
+    uint32_t texture_width() const { return texture_width_; }
+    uint32_t texture_height() const { return texture_height_; }
+    const std::vector<uint32_t>& texture_rgba() const { return texture_rgba_; }
+
+    /// Samples the currently decoded texture at normalized (u, v) with the GE wrap mode.
+    bool sample_texture(float u, float v, uint32_t& rgba) const;
+
     uint32_t get_pixel(int32_t x, int32_t y) const;
     void fill_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
     void draw_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
@@ -68,6 +79,7 @@ private:
     bool read_vertex(uint32_t addr, GeVertex& out, uint32_t& stride_bytes) const;
     uint32_t vertex_stride() const;
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
+    bool decode_texture();
 
     uint32_t width_ = 480;
     uint32_t height_ = 272;
@@ -86,6 +98,25 @@ private:
     std::vector<float> z_buf_;
     bool blend_enabled_ = false;
     bool z_test_enabled_ = false;
+
+    // GE texture state (mip level 0).
+    bool texture_enabled_ = false;
+    uint32_t texaddr0_ = 0;      // TEXADDR0 low 24 bits (16-byte aligned)
+    uint32_t texbufwidth0_ = 0;  // TEXBUFWIDTH0 raw: buf width | address upper bits << 16
+    uint32_t texsize0_ = 0;      // TEXSIZE0 raw: log2(width) | log2(height) << 8
+    uint32_t texformat_ = 0;     // TEXFORMAT bits 0-3
+    uint32_t clutaddr_ = 0;      // CLUTADDR low 24 bits (16-byte aligned)
+    uint32_t clutaddrupper_ = 0; // CLUTADDRUPPER raw (address upper bits << 16)
+    uint32_t clutformat_ = 0;    // CLUTFORMAT raw (bits 0-1 = palette format)
+    uint32_t texwrap_ = 0;       // bit 0 = clamp S, bit 8 = clamp T
+    uint32_t texfilter_ = 0;     // raw (nearest sampling only)
+    uint32_t texmode_ = 0;       // raw (linear texture layout only)
+    uint32_t texmapmode_ = 0;    // raw (explicit UVs only)
+    bool texture_dirty_ = true;
+    bool texture_valid_ = false;
+    uint32_t texture_width_ = 0;
+    uint32_t texture_height_ = 0;
+    std::vector<uint32_t> texture_rgba_;
 };
 
 } // namespace anypsp::gpu

@@ -14,6 +14,15 @@ struct GeParserState {
     uint32_t iaddr = 0;
     uint32_t commands_executed = 0;
     bool finished = false;
+
+    // Texture state for mip level 0, accumulated from GE texture commands.
+    bool texture_map_enable = false;
+    uint32_t tex_addr = 0;      // TEXADDR0 merged with the TEXBUFWIDTH0 high address bits
+    uint32_t tex_buf_width = 0; // TEXBUFWIDTH0 bits 0-15 (pixels per row)
+    uint32_t tex_size = 0;      // TEXSIZE0 raw: log2(width) | log2(height) << 8
+    uint32_t tex_format = 0;    // TEXFORMAT bits 0-3
+    uint32_t clut_addr = 0;     // CLUTADDR merged with the CLUTADDRUPPER high address bits
+    uint32_t clut_format = 0;   // CLUTFORMAT raw
 };
 
 /// Parses a GE display list from guest memory via a read_u32 callback.

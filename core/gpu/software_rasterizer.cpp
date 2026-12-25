@@ -8,8 +8,24 @@
 namespace anypsp::gpu {
 namespace {
 
+uint8_t read_u8_guest(const std::function<uint32_t(uint32_t)>& read_u32, uint32_t addr) {
+    const uint32_t word = read_u32(addr & ~3u);
+    return static_cast<uint8_t>((word >> ((addr & 3u) * 8u)) & 0xFFu);
+}
+
+uint16_t read_u16_guest(const std::function<uint32_t(uint32_t)>& read_u32, uint32_t addr) {
+    const uint32_t word = read_u32(addr & ~3u);
+    return static_cast<uint16_t>((word >> ((addr & 2u) * 8u)) & 0xFFFFu);
+}
+
 float read_f32(const std::function<uint32_t(uint32_t)>& read_u32, uint32_t addr) {
-    const uint32_t bits = read_u32(addr);
+    uint32_t bits = 0;
+    if ((addr & 3u) == 0u) {
+        bits = read_u32(addr);
+    } else {
+        bits = static_cast<uint32_t>(read_u16_guest(read_u32, addr)) |
+               (static_cast<uint32_t>(read_u16_guest(read_u32, addr + 2u)) << 16);
+    }
     float f = 0.0f;
     std::memcpy(&f, &bits, sizeof(f));
     return f;
@@ -76,6 +92,7 @@ SoftwareGeBackend::SoftwareGeBackend(uint32_t width, uint32_t height)
 
 void SoftwareGeBackend::set_memory_reader(std::function<uint32_t(uint32_t)> read_u32) {
     read_u32_ = std::move(read_u32);
+    texture_dirty_ = true;
 }
 
 void SoftwareGeBackend::on_command(const GeCommand& cmd) {
@@ -106,6 +123,50 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
         break;
     case GeCmd::ProjMatrixData:
         if (proj_idx_ < proj_mtx_.size()) proj_mtx_[proj_idx_++] = ge_f24_to_f32(cmd.data);
+        break;
+    case GeCmd::TextureMapEnable:
+        texture_enabled_ = (cmd.data & 1u) != 0;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::TexAddr0:
+        texaddr0_ = cmd.data & 0x00FFFFF0u;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::TexBufWidth0:
+        texbufwidth0_ = cmd.data;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::ClutAddr:
+        clutaddr_ = cmd.data & 0x00FFFFF0u;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::ClutAddrUpper:
+        clutaddrupper_ = cmd.data;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::TexSize0:
+        texsize0_ = cmd.data;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::TexFormat:
+        texformat_ = cmd.data & 0xFu;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::ClutFormat:
+        clutformat_ = cmd.data;
+        texture_dirty_ = true;
+        break;
+    case GeCmd::TexWrap:
+        texwrap_ = cmd.data;
+        break;
+    case GeCmd::TexFilter:
+        texfilter_ = cmd.data;
+        break;
+    case GeCmd::TexMode:
+        texmode_ = cmd.data;
+        break;
+    case GeCmd::TexMapMode:
+        texmapmode_ = cmd.data;
         break;
     default:
         break;
@@ -141,6 +202,129 @@ uint32_t SoftwareGeBackend::decode_color(uint32_t col_fmt, uint32_t raw) const {
     }
 }
 
+bool SoftwareGeBackend::decode_texture() {
+    texture_dirty_ = false;
+    texture_valid_ = false;
+    texture_width_ = 0;
+    texture_height_ = 0;
+    texture_rgba_.clear();
+    if (!texture_enabled_ || !read_u32_) {
+        return false;
+    }
+
+    const uint32_t w_log2 = texsize0_ & 0xFu;
+    const uint32_t h_log2 = (texsize0_ >> 8) & 0xFu;
+    if (w_log2 > 10u || h_log2 > 10u) {
+        return false;
+    }
+    const uint32_t w = 1u << w_log2;
+    const uint32_t h = 1u << h_log2;
+    const uint32_t addr = (texaddr0_ & 0x00FFFFF0u) | ((texbufwidth0_ << 8) & 0x0F000000u);
+    const uint32_t fmt = texformat_ & 0xFu;
+    if (addr == 0 || fmt > 7u) {
+        return false;
+    }
+
+    // CLUT palette: format 0..2 are 16-bit entries (5650/5551/4444), format 3 is RGBA8888.
+    const uint32_t pal_addr = (clutaddr_ & 0x00FFFFF0u) | ((clutaddrupper_ << 8) & 0x0F000000u);
+    const uint32_t pal_fmt = clutformat_ & 0x3u;
+    auto palette_entry = [&](uint32_t index) -> uint32_t {
+        if (pal_fmt == 3u) {
+            return read_u32_(pal_addr + index * 4u);
+        }
+        const uint32_t raw = read_u16_guest(read_u32_, pal_addr + index * 2u);
+        return decode_color(pal_fmt + 4u, raw);
+    };
+
+    const size_t count = static_cast<size_t>(w) * h;
+    std::vector<uint32_t> rgba(count, 0);
+    const std::function<uint32_t(uint32_t)> reader = [this](uint32_t a) { return read_u32_(a); };
+    switch (fmt) {
+    case 0: // GU_PSM_5650
+    case 1: // GU_PSM_5551
+    case 2: // GU_PSM_4444
+        for (size_t i = 0; i < count; ++i) {
+            const uint32_t raw = read_u16_guest(reader, addr + static_cast<uint32_t>(i * 2u));
+            rgba[i] = decode_color(fmt + 4u, raw);
+        }
+        break;
+    case 3: // GU_PSM_8888
+        for (size_t i = 0; i < count; ++i) {
+            rgba[i] = read_u32_(addr + static_cast<uint32_t>(i * 4u));
+        }
+        break;
+    case 4: { // GU_PSM_T4
+        std::vector<uint8_t> indices((count + 1u) / 2u, 0);
+        for (size_t i = 0; i < indices.size(); ++i) {
+            indices[i] = read_u8_guest(reader, addr + static_cast<uint32_t>(i));
+        }
+        std::array<uint32_t, 16> clut{};
+        for (uint32_t i = 0; i < clut.size(); ++i) {
+            clut[i] = palette_entry(i);
+        }
+        rgba = decode_clut_t4(indices.data(), w, h, clut.data());
+        break;
+    }
+    case 5: { // GU_PSM_T8
+        std::vector<uint8_t> indices(count, 0);
+        for (size_t i = 0; i < count; ++i) {
+            indices[i] = read_u8_guest(reader, addr + static_cast<uint32_t>(i));
+        }
+        std::array<uint32_t, 256> clut{};
+        for (uint32_t i = 0; i < clut.size(); ++i) {
+            clut[i] = palette_entry(i);
+        }
+        rgba = decode_clut_t8(indices.data(), w, h, clut.data());
+        break;
+    }
+    case 6: // GU_PSM_T16 (16-bit palette indices)
+        for (size_t i = 0; i < count; ++i) {
+            const uint32_t index = read_u16_guest(reader, addr + static_cast<uint32_t>(i * 2u));
+            rgba[i] = palette_entry(index);
+        }
+        break;
+    case 7: // GU_PSM_T32 (32-bit palette indices)
+        for (size_t i = 0; i < count; ++i) {
+            const uint32_t index = read_u32_(addr + static_cast<uint32_t>(i * 4u)) & 0xFFFFu;
+            rgba[i] = palette_entry(index);
+        }
+        break;
+    default:
+        return false;
+    }
+
+    texture_rgba_ = std::move(rgba);
+    texture_width_ = w;
+    texture_height_ = h;
+    texture_valid_ = true;
+    return true;
+}
+
+bool SoftwareGeBackend::sample_texture(float u, float v, uint32_t& rgba) const {
+    if (!texture_valid_ || texture_rgba_.empty() || texture_width_ == 0 || texture_height_ == 0) {
+        return false;
+    }
+    const bool clamp_u = (texwrap_ & 1u) != 0u;
+    const bool clamp_v = (texwrap_ & 0x100u) != 0u;
+    auto texel_index = [](float t, uint32_t size, bool clamp) -> uint32_t {
+        if (!std::isfinite(t)) {
+            t = 0.0f;
+        }
+        if (clamp) {
+            t = std::clamp(t, 0.0f, 1.0f);
+        } else {
+            t -= std::floor(t);
+        }
+        const int32_t idx = static_cast<int32_t>(std::floor(t * static_cast<float>(size)));
+        return static_cast<uint32_t>(
+            std::clamp<int32_t>(idx, 0, static_cast<int32_t>(size) - 1));
+    };
+    const uint32_t tx = texel_index(u, texture_width_, clamp_u);
+    const uint32_t ty = texel_index(v, texture_height_, clamp_v);
+    rgba = texture_rgba_[static_cast<size_t>(ty) * texture_width_ + tx];
+    return true;
+}
+
 uint32_t SoftwareGeBackend::vertex_stride() const {
     GeVertex dummy;
     uint32_t stride = 0;
@@ -172,9 +356,24 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out, uint32_t& stri
     const uint32_t pos_fmt = (vertex_type_ >> 7) & 0x3u;
 
     uint32_t cur = addr;
-    if (tex_fmt == 1) cur += 2;
-    else if (tex_fmt == 2) cur += 4;
-    else if (tex_fmt == 3) cur += 8;
+    out.u = 0.0f;
+    out.v = 0.0f;
+    if (tex_fmt == 1) {
+        // GU_TEXTURE_8BIT: two unsigned bytes scaled by 1/128.
+        out.u = static_cast<float>(read_u8_guest(read_u32_, cur + 0u)) * (1.0f / 128.0f);
+        out.v = static_cast<float>(read_u8_guest(read_u32_, cur + 1u)) * (1.0f / 128.0f);
+        cur += 2;
+    } else if (tex_fmt == 2) {
+        // GU_TEXTURE_16BIT: two unsigned shorts scaled by 1/32768.
+        out.u = static_cast<float>(read_u16_guest(read_u32_, cur + 0u)) * (1.0f / 32768.0f);
+        out.v = static_cast<float>(read_u16_guest(read_u32_, cur + 2u)) * (1.0f / 32768.0f);
+        cur += 4;
+    } else if (tex_fmt == 3) {
+        // GU_TEXTURE_32BITF: two floats.
+        out.u = read_f32(read_u32_, cur + 0u);
+        out.v = read_f32(read_u32_, cur + 4u);
+        cur += 8;
+    }
 
     out.color = 0xFFFFFFFFu;
     if (col_fmt == 7) {
@@ -218,6 +417,10 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
     ++prims_received_;
     if (!read_u32_ || vertex_count == 0 || vaddr == 0) {
         return;
+    }
+
+    if (texture_dirty_) {
+        decode_texture();
     }
 
     const uint32_t index_fmt = (vertex_type_ >> 11) & 0x3u; // 1=u8, 2=u16
@@ -382,6 +585,8 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
     const float area = edge_fn(v0.x, v0.y, v1.x, v1.y, v2.x, v2.y);
     if (area == 0.0f) return;
     const bool ccw = (area > 0.0f);
+    const bool use_texture = texture_valid_ && !texture_rgba_.empty() &&
+                             ((vertex_type_ & 0x3u) != 0u);
 
     for (int32_t y = min_y; y <= max_y; ++y) {
         for (int32_t x = min_x; x <= max_x; ++x) {
@@ -404,8 +609,23 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
                     const float c2 = static_cast<float>((v2.color >> shift) & 0xFFu);
                     return static_cast<uint32_t>(std::clamp(b0 * c0 + b1 * c1 + b2 * c2, 0.0f, 255.0f));
                 };
-                const uint32_t col = (lerp_ch(24) << 24) | (lerp_ch(16) << 16) |
-                                     (lerp_ch(8) << 8) | lerp_ch(0);
+                uint32_t col = (lerp_ch(24) << 24) | (lerp_ch(16) << 16) |
+                               (lerp_ch(8) << 8) | lerp_ch(0);
+                if (use_texture) {
+                    const float u = b0 * v0.u + b1 * v1.u + b2 * v2.u;
+                    const float v = b0 * v0.v + b1 * v1.v + b2 * v2.v;
+                    uint32_t texel = 0;
+                    if (sample_texture(u, v, texel)) {
+                        // GE default texture function: modulate vertex color by texture RGBA.
+                        auto mod = [](uint32_t a, uint32_t b) -> uint32_t {
+                            return (a * b) / 255u;
+                        };
+                        col = (mod((col >> 24) & 0xFFu, (texel >> 24) & 0xFFu) << 24) |
+                              (mod((col >> 16) & 0xFFu, (texel >> 16) & 0xFFu) << 16) |
+                              (mod((col >> 8) & 0xFFu, (texel >> 8) & 0xFFu) << 8) |
+                              mod((col >> 0) & 0xFFu, (texel >> 0) & 0xFFu);
+                    }
+                }
                 set_pixel_depth(x, y, z, col);
             }
         }

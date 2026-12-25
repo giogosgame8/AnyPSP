@@ -367,6 +367,204 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE((blended & 0xFFu) > 100u && (blended & 0xFFu) < 150u); // R blended
     EXPECT_TRUE(((blended >> 8) & 0xFFu) > 100u && ((blended >> 8) & 0xFFu) < 150u); // G blended
 
+    // GE texture mapping + UV sampling tests
+    {
+        // 2x2 RGBA8888 texture: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=white
+        const uint32_t tex_rgba[4] = {0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u, 0xFFFFFFFFu};
+        mem.write_block(0x08907000u, tex_rgba, sizeof(tex_rgba));
+
+        // 2x2 GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF = 0x3 | (7<<2) | (3<<7)
+        struct TexVert {
+            float u, v;
+            uint32_t color;
+            float x, y, z;
+        };
+        // Full-screen quad drawn as a triangle strip. UV spans 0..3.2 so pixel (x,y)
+        // samples at u = (x+0.5)/20, v = (y+0.5)/20 (two full texture repeats).
+        const TexVert quad[4] = {
+            {0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f},
+            {3.2f, 0.0f, 0xFFFFFFFFu, 64.0f, 0.0f, 0.0f},
+            {0.0f, 3.2f, 0xFFFFFFFFu, 0.0f, 64.0f, 0.0f},
+            {3.2f, 3.2f, 0xFFFFFFFFu, 64.0f, 64.0f, 0.0f},
+        };
+        mem.write_block(0x08907100u, quad, sizeof(quad));
+        TexVert quad_mod[4];
+        for (int i = 0; i < 4; ++i) {
+            quad_mod[i] = quad[i];
+            quad_mod[i].color = 0xFF808080u; // 50% vertex color to check modulation
+        }
+        mem.write_block(0x08907200u, quad_mod, sizeof(quad_mod));
+
+        // CLUT4 indices: (0,0)=0, (1,0)=1, (0,1)=2, (1,1)=3 (low nibble first)
+        const uint8_t clut4_idx[2] = {0x10u, 0x32u};
+        mem.write_block(0x08907010u, clut4_idx, sizeof(clut4_idx));
+        const uint8_t clut8_idx[4] = {0u, 1u, 2u, 3u};
+        mem.write_block(0x08907020u, clut8_idx, sizeof(clut8_idx));
+        uint32_t clut4_pal[16] = {};
+        for (int i = 0; i < 4; ++i) clut4_pal[i] = tex_rgba[i];
+        mem.write_block(0x08907300u, clut4_pal, sizeof(clut4_pal));
+        std::vector<uint32_t> clut8_pal(256, 0u);
+        for (int i = 0; i < 4; ++i) clut8_pal[i] = tex_rgba[i];
+        mem.write_block(0x08907400u, clut8_pal.data(), clut8_pal.size() * sizeof(uint32_t));
+
+        // GU_TEXTURE_16BIT UV quad: uv = (32767, 0) etc. scaled by 1/32768.
+        struct Uv16Vert {
+            uint16_t u, v;
+            uint32_t color;
+            float x, y, z;
+        };
+        const Uv16Vert uv16_quad[4] = {
+            {0u, 0u, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f},
+            {32767u, 0u, 0xFFFFFFFFu, 64.0f, 0.0f, 0.0f},
+            {0u, 32767u, 0xFFFFFFFFu, 0.0f, 64.0f, 0.0f},
+            {32767u, 32767u, 0xFFFFFFFFu, 64.0f, 64.0f, 0.0f},
+        };
+        mem.write_block(0x08907500u, uv16_quad, sizeof(uv16_quad));
+
+        // GU_TEXTURE_8BIT UV quad: packed 20-byte vertices (u8,u8, color8888, pad, pos32f).
+        std::vector<uint8_t> uv8_verts(4u * 20u, 0u);
+        const uint8_t uv8_corners[4][2] = {{0u, 0u}, {127u, 0u}, {0u, 127u}, {127u, 127u}};
+        for (int i = 0; i < 4; ++i) {
+            uint8_t* p = uv8_verts.data() + static_cast<size_t>(i) * 20u;
+            p[0] = uv8_corners[i][0];
+            p[1] = uv8_corners[i][1];
+            const uint32_t col = 0xFFFFFFFFu;
+            std::memcpy(p + 2, &col, 4);
+            const float pos[3] = {static_cast<float>((i == 1 || i == 3) ? 64 : 0),
+                                  static_cast<float>((i >= 2) ? 64 : 0), 0.0f};
+            std::memcpy(p + 8, pos, 12);
+        }
+        mem.write_block(0x08907600u, uv8_verts.data(), uv8_verts.size());
+
+        anypsp::gpu::SoftwareGeBackend tex_rast(64, 64);
+        tex_rast.set_memory_reader([&](uint32_t addr) { return mem.read_u32(addr); });
+
+        auto run_tex_dl = [&](uint32_t dl_addr, uint32_t vaddr_data, uint32_t vtype,
+                              uint32_t texaddr_data, uint32_t texbufwidth, uint32_t texsize,
+                              uint32_t texformat, uint32_t clutaddr_data, uint32_t clutupper,
+                              uint32_t clutformat, uint32_t texwrap) {
+            const std::vector<uint32_t> tex_dl = {
+                0x10080000u, // BASE = 0x08000000
+                0x12000000u | (vtype & 0x00FFFFFFu),       // VTYPE
+                0xA0000000u | (texaddr_data & 0x00FFFFF0u), // TEXADDR0
+                0xA8000000u | (texbufwidth & 0x00FFFFFFu),  // TEXBUFWIDTH0
+                0xB0000000u | (clutaddr_data & 0x00FFFFF0u), // CLUTADDR
+                0xB1000000u | (clutupper & 0x00FFFFFFu),    // CLUTADDRUPPER
+                0xB8000000u | (texsize & 0x00FFFFFFu),      // TEXSIZE0
+                0xC3000000u | (texformat & 0xFu),           // TEXFORMAT
+                0xC5000000u | (clutformat & 0x00FFFFFFu),   // CLUTFORMAT
+                0xC7000000u | (texwrap & 0x00FFFFFFu),      // TEXWRAP
+                0x1E000001u,                                // TEXTUREMAPENABLE = 1
+                0x01000000u | (vaddr_data & 0x00FFFFFFu),   // VADDR
+                0x04040004u,                                // PRIM TRIANGLE_STRIP, 4 verts
+                0x0F000000u,                                // FINISH
+                0x0C000000u,                                // END
+            };
+            mem.write_block(dl_addr, tex_dl.data(), tex_dl.size() * sizeof(uint32_t));
+            tex_rast.clear(0xFF000000u);
+            return anypsp::gpu::parse_ge_display_list(
+                dl_addr, 0, [&](uint32_t addr) { return mem.read_u32(addr); }, tex_rast);
+        };
+
+        // RGBA8888 2x2 texture, repeat wrap, f32 UVs (0x19F).
+        // Texture address 0x08907000: low 24 bits 0x907000 in TEXADDR0, upper nibble 8
+        // in TEXBUFWIDTH0 bits 16-19, buffer width 2 pixels in bits 0-15.
+        auto tex_state = run_tex_dl(0x08907900u, 0x00907100u, 0x19Fu, 0x00907000u, 0x00080002u,
+                                    0x00000101u, 3u, 0u, 0u, 0u, 0u);
+        EXPECT_TRUE(tex_state.finished);
+        EXPECT_TRUE(tex_state.texture_map_enable);
+        EXPECT_EQ(tex_state.tex_addr, 0x08907000u);
+        EXPECT_EQ(tex_state.tex_buf_width, 2u);
+        EXPECT_EQ(tex_state.tex_size, 0x101u);
+        EXPECT_EQ(tex_state.tex_format, 3u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        EXPECT_EQ(tex_rast.texture_width(), 2u);
+        EXPECT_EQ(tex_rast.texture_height(), 2u);
+        EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);   // texel (0,0) red
+        EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF00FF00u);  // texel (1,0) green
+        EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFFFF0000u);  // texel (0,1) blue
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu); // texel (1,1) white
+        EXPECT_EQ(tex_rast.get_pixel(25, 5), 0xFF0000FFu);  // u=1.275 repeats to texel 0
+        EXPECT_EQ(tex_rast.get_pixel(25, 25), 0xFF0000FFu); // u=v=1.275 repeats to (0,0)
+
+        // Clamp wrap (GU_TEX_WRAP_CLAMP on S and T = 0x101): u=1.275 clamps to texel 1.
+        tex_state = run_tex_dl(0x08907980u, 0x00907100u, 0x19Fu, 0x00907000u, 0x00080002u,
+                               0x00000101u, 3u, 0u, 0u, 0u, 0x101u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(25, 5), 0xFF00FF00u);   // clamp S -> texel (1,0)
+        EXPECT_EQ(tex_rast.get_pixel(25, 25), 0xFFFFFFFFu);  // clamp S,T -> texel (1,1)
+
+        // Vertex color modulation: 0xFF808080 * red texel -> 0xFF000080.
+        run_tex_dl(0x08907A00u, 0x00907200u, 0x19Fu, 0x00907000u, 0x00080002u,
+                   0x00000101u, 3u, 0u, 0u, 0u, 0u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF000080u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFF808080u);
+
+        // TEXBUFWIDTH0 bits 16-19 supply texture address bits 24-27: a second copy of
+        // the texture lives at 0x09807000, whose upper nibble 9 comes only from
+        // TEXBUFWIDTH0 (TEXADDR0 carries the low 24 bits 0x807000).
+        mem.write_block(0x09807000u, tex_rgba, sizeof(tex_rgba));
+        tex_state = run_tex_dl(0x08907A80u, 0x00907100u, 0x19Fu, 0x00807000u, 0x00090002u,
+                               0x00000101u, 3u, 0u, 0u, 0u, 0u);
+        EXPECT_EQ(tex_state.tex_addr, 0x09807000u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+
+        // CLUT4 (GU_PSM_T4) with a 16-entry RGBA8888 palette at CLUTADDR 0x08907300.
+        tex_state = run_tex_dl(0x08907B00u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+                               0x00000101u, 4u, 0x00907300u, 0x00080000u, 3u, 0u);
+        EXPECT_EQ(tex_state.tex_addr, 0x08907010u);
+        EXPECT_EQ(tex_state.clut_addr, 0x08907300u);
+        EXPECT_EQ(tex_state.clut_format, 3u);
+        EXPECT_EQ(tex_state.tex_format, 4u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFFFF0000u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+
+        // CLUT8 (GU_PSM_T8) with a 256-entry RGBA8888 palette at CLUTADDR 0x08907400.
+        tex_state = run_tex_dl(0x08907B80u, 0x00907100u, 0x19Fu, 0x00907020u, 0x00080002u,
+                               0x00000101u, 5u, 0x00907400u, 0x00080000u, 3u, 0u);
+        EXPECT_EQ(tex_state.clut_addr, 0x08907400u);
+        EXPECT_EQ(tex_state.tex_format, 5u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFFFF0000u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+
+        // GU_TEXTURE_16BIT UVs (VTYPE tex bits = 2): 0x2 | 0x1C | 0x180 = 0x19E.
+        run_tex_dl(0x08907C00u, 0x00907500u, 0x19Eu, 0x00907000u, 0x00080002u,
+                   0x00000101u, 3u, 0u, 0u, 0u, 0u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(50, 5), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 50), 0xFFFF0000u);
+        EXPECT_EQ(tex_rast.get_pixel(50, 50), 0xFFFFFFFFu);
+
+        // GU_TEXTURE_8BIT UVs (VTYPE tex bits = 1): 0x1 | 0x1C | 0x180 = 0x19D.
+        run_tex_dl(0x08907C80u, 0x00907600u, 0x19Du, 0x00907000u, 0x00080002u,
+                   0x00000101u, 3u, 0u, 0u, 0u, 0u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(50, 5), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 50), 0xFFFF0000u);
+        EXPECT_EQ(tex_rast.get_pixel(50, 50), 0xFFFFFFFFu);
+
+        // Direct sampler API follows the same wrap rules.
+        uint32_t sampled = 0u;
+        EXPECT_TRUE(tex_rast.sample_texture(0.25f, 0.75f, sampled));
+        EXPECT_EQ(sampled, 0xFFFF0000u); // blue = texel (0,1)
+        EXPECT_TRUE(tex_rast.sample_texture(0.99f, 0.01f, sampled));
+        EXPECT_EQ(sampled, 0xFF00FF00u); // green = texel (1,0)
+    }
+
     // Real RFC/FIPS crypto tests: sceAdler32, sceMd5Digest, sceSha256Digest
     const char abc[] = "abc";
     mem.write_block(0x08906000u, abc, 3);

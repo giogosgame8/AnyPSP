@@ -48,6 +48,31 @@ GeParserState parse_ge_display_list(
             backend.on_prim(prim_type, count, state.vaddr, state.iaddr);
             break;
         }
+        case GeCmd::TextureMapEnable:
+            state.texture_map_enable = (data & 1u) != 0;
+            break;
+        case GeCmd::TexAddr0:
+            state.tex_addr = (state.tex_addr & 0x0F000000u) | (data & 0x00FFFFF0u);
+            break;
+        case GeCmd::TexBufWidth0:
+            state.tex_buf_width = data & 0xFFFFu;
+            state.tex_addr = (state.tex_addr & 0x00FFFFF0u) | ((data << 8) & 0x0F000000u);
+            break;
+        case GeCmd::ClutAddr:
+            state.clut_addr = (state.clut_addr & 0x0F000000u) | (data & 0x00FFFFF0u);
+            break;
+        case GeCmd::ClutAddrUpper:
+            state.clut_addr = (state.clut_addr & 0x00FFFFF0u) | ((data << 8) & 0x0F000000u);
+            break;
+        case GeCmd::TexSize0:
+            state.tex_size = data;
+            break;
+        case GeCmd::TexFormat:
+            state.tex_format = data & 0xFu;
+            break;
+        case GeCmd::ClutFormat:
+            state.clut_format = data;
+            break;
         case GeCmd::Jump:
             pc = ((state.base_addr | data) + state.offset_addr) & ~3u;
             break;
