@@ -13,15 +13,21 @@ namespace anypsp::recompiler {
 namespace {
 
 std::string hex32(uint32_t v) {
-    std::ostringstream oss;
-    oss << "0x" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << v << "u";
-    return oss.str();
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out = "0x00000000u";
+    for (int i = 0; i < 8; ++i) {
+        out[9 - i] = kHex[(v >> (i * 4)) & 0xFu];
+    }
+    return out;
 }
 
 std::string label_name(uint32_t addr) {
-    std::ostringstream oss;
-    oss << "L_" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << addr;
-    return oss.str();
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out = "L_00000000";
+    for (int i = 0; i < 8; ++i) {
+        out[9 - i] = kHex[(addr >> (i * 4)) & 0xFu];
+    }
+    return out;
 }
 
 std::string escape_json(const std::string& s) {
@@ -350,6 +356,11 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
             << "    ctx->r[0] = 0;\n";
 
         for (uint32_t pc = fn.start; pc < fn.end; ) {
+            if (pc != fn.start && cfg.functions.count(pc) != 0) {
+                cpp << "    anypsp::dispatch(ctx, " << hex32(pc) << ");\n"
+                    << "    return;\n";
+                break;
+            }
             if (fn.internal_labels.count(pc) != 0) {
                 cpp << label_name(pc) << ":\n";
             }
@@ -482,17 +493,24 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
              << "    anypsp_register_recompiled_functions(dispatch);\n\n";
 
-    // Embed PT_LOAD segments as static byte arrays so the generated binary is self-contained.
+    // Embed PT_LOAD segments as static byte arrays using a fast hex lookup table.
+    static constexpr char kHex[] = "0123456789ABCDEF";
     for (size_t i = 0; i < elf.segments.size(); ++i) {
         const auto& seg = elf.segments[i];
         if (!seg.data.empty()) {
-            main_cpp << "    static const uint8_t seg_" << i << "[] = {";
+            std::string arr;
+            arr.reserve(seg.data.size() * 6 + 64);
+            arr += "    static const uint8_t seg_" + std::to_string(i) + "[] = {";
             for (size_t b = 0; b < seg.data.size(); ++b) {
-                if (b % 16 == 0) main_cpp << "\n        ";
-                main_cpp << "0x" << std::hex << std::uppercase << std::setw(2) << std::setfill('0')
-                         << static_cast<int>(seg.data[b]) << ", ";
+                if ((b & 15u) == 0) arr += "\n        ";
+                const uint8_t byte = seg.data[b];
+                arr += "0x";
+                arr.push_back(kHex[(byte >> 4) & 0xFu]);
+                arr.push_back(kHex[byte & 0xFu]);
+                arr += ", ";
             }
-            main_cpp << "\n    };\n"
+            arr += "\n    };\n";
+            main_cpp << arr
                      << "    mem.write_block(" << hex32(seg.vaddr) << ", seg_" << i
                      << ", sizeof(seg_" << i << "));\n\n";
         }

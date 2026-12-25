@@ -5,41 +5,62 @@
 #include <iomanip>
 #include <queue>
 #include <sstream>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace anypsp::recompiler {
 namespace {
 
 std::string make_func_name(uint32_t addr) {
-    std::ostringstream oss;
-    oss << "func_" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << addr;
-    return oss.str();
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out = "func_00000000";
+    for (int i = 0; i < 8; ++i) {
+        out[12 - i] = kHex[(addr >> (i * 4)) & 0xFu];
+    }
+    return out;
 }
 
 constexpr uint32_t SHF_EXECINSTR = 0x4u;
 
-bool is_exec_addr(const loader::LoadedElf& elf, uint32_t addr) {
-    if (!elf.sections.empty()) {
-        bool has_exec_sections = false;
-        for (const auto& s : elf.sections) {
-            if ((s.flags & SHF_EXECINSTR) != 0 && s.size > 0) {
-                has_exec_sections = true;
-                if (addr >= s.addr && addr < s.addr + s.size) {
-                    return true;
-                }
-            }
-        }
-        if (has_exec_sections) {
-            return false;
+struct ExecRange {
+    uint32_t start = 0;
+    uint32_t end = 0;
+};
+
+std::vector<ExecRange> build_exec_ranges(const loader::LoadedElf& elf) {
+    std::vector<ExecRange> ranges;
+    for (const auto& s : elf.sections) {
+        if ((s.flags & SHF_EXECINSTR) != 0 && s.size > 0) {
+            ranges.push_back({s.addr, s.addr + s.size});
         }
     }
-    const auto* seg = elf.find_segment(addr);
-    return seg && seg->is_executable();
+    if (ranges.empty()) {
+        for (const auto& seg : elf.segments) {
+            if (seg.is_executable() && seg.memsz > 0) {
+                ranges.push_back({seg.vaddr, seg.vaddr + seg.memsz});
+            }
+        }
+    }
+    std::sort(ranges.begin(), ranges.end(), [](const ExecRange& a, const ExecRange& b) {
+        return a.start < b.start;
+    });
+    return ranges;
+}
+
+bool in_exec_ranges(const std::vector<ExecRange>& ranges, uint32_t addr) {
+    for (const auto& r : ranges) {
+        if (addr < r.start) return false;
+        if (addr < r.end) return true;
+    }
+    return false;
 }
 
 } // namespace
 
 CfgResult analyze_cfg(const loader::LoadedElf& elf) {
     CfgResult result;
+    const auto exec_ranges = build_exec_ranges(elf);
 
     // Seed import stubs first so we never treat them as normal user functions.
     for (const auto& imp : elf.imports) {
@@ -56,12 +77,13 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
         }
     }
 
-    std::set<uint32_t> discovered_starts;
+    std::unordered_set<uint32_t> discovered_starts;
+    discovered_starts.reserve(4096);
     std::queue<uint32_t> worklist;
 
     auto enqueue = [&](uint32_t addr) {
         if (addr == 0 || (addr & 3u) != 0) return;
-        if (!is_exec_addr(elf, addr)) return;
+        if (!in_exec_ranges(exec_ranges, addr)) return;
         if (result.import_stubs.count(addr) != 0) return;
         if (discovered_starts.insert(addr).second) {
             worklist.push(addr);
@@ -87,6 +109,8 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
     }
 
     // Explore reachable instructions & discover jal targets
+    std::unordered_set<uint32_t> visited;
+    visited.reserve(1024);
     while (!worklist.empty()) {
         const uint32_t start = worklist.front();
         worklist.pop();
@@ -96,7 +120,7 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
         fn.name = make_func_name(start);
 
         uint32_t max_addr = start;
-        std::set<uint32_t> visited;
+        visited.clear();
         std::queue<uint32_t> bb_queue;
         bb_queue.push(start);
 
@@ -104,7 +128,11 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
             uint32_t pc = bb_queue.front();
             bb_queue.pop();
 
-            while (is_exec_addr(elf, pc) && visited.insert(pc).second) {
+            while (in_exec_ranges(exec_ranges, pc) && visited.insert(pc).second) {
+                // Stop falling through into another discovered function or import stub.
+                if (pc != start && (discovered_starts.count(pc) != 0 || result.import_stubs.count(pc) != 0)) {
+                    break;
+                }
                 uint32_t raw = 0;
                 if (!elf.read_u32(pc, raw)) {
                     break;
@@ -148,7 +176,8 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
                     }
                     if (insn.op == mips::Op::J) {
                         const uint32_t tgt = insn.branch_target();
-                        if (is_exec_addr(elf, tgt) && tgt >= start && !result.import_stubs.count(tgt)) {
+                        if (in_exec_ranges(exec_ranges, tgt) && tgt >= start &&
+                            discovered_starts.count(tgt) == 0 && !result.import_stubs.count(tgt)) {
                             fn.internal_labels.insert(tgt);
                             bb_queue.push(tgt);
                         } else {
@@ -165,7 +194,8 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
                     }
                     // Conditional branch
                     const uint32_t tgt = insn.branch_target();
-                    if (is_exec_addr(elf, tgt)) {
+                    if (in_exec_ranges(exec_ranges, tgt) && tgt >= start &&
+                        discovered_starts.count(tgt) == 0 && !result.import_stubs.count(tgt)) {
                         fn.internal_labels.insert(tgt);
                         bb_queue.push(tgt);
                     }
