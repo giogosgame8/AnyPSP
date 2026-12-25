@@ -47,6 +47,15 @@ void sceMp3GetMp3ChannelNum(CpuContext* ctx) { ctx->r[2] = 2u; }
 void sceMp3GetMaxOutputSample(CpuContext* ctx) { ctx->r[2] = 1152u; }
 void sceMp3ResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMp3SetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3EndEntry(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3StartEntry(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3GetFrameNum(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3GetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3GetMPEGVersion(CpuContext* ctx) { ctx->r[2] = 1; } // MPEG-1
+void sceMp3GetSumDecodedSample(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3LowLevelInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3LowLevelDecode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMp3ResetPlayPositionByFrame(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -67,6 +76,15 @@ void register_sce_mp3(nid::NidRegistry& reg) {
     reg.register_by_name("sceMp3", "sceMp3GetMaxOutputSample", &sceMp3GetMaxOutputSample, true);
     reg.register_by_name("sceMp3", "sceMp3ResetPlayPosition", &sceMp3ResetPlayPosition, true);
     reg.register_by_name("sceMp3", "sceMp3SetLoopNum", &sceMp3SetLoopNum, true);
+    reg.register_by_name("sceMp3", "sceMp3EndEntry", &sceMp3EndEntry, true);
+    reg.register_by_name("sceMp3", "sceMp3GetFrameNum", &sceMp3GetFrameNum, true);
+    reg.register_by_name("sceMp3", "sceMp3GetLoopNum", &sceMp3GetLoopNum, true);
+    reg.register_by_name("sceMp3", "sceMp3GetMPEGVersion", &sceMp3GetMPEGVersion, true);
+    reg.register_by_name("sceMp3", "sceMp3GetSumDecodedSample", &sceMp3GetSumDecodedSample, true);
+    reg.register_by_name("sceMp3", "sceMp3LowLevelDecode", &sceMp3LowLevelDecode, true);
+    reg.register_by_name("sceMp3", "sceMp3LowLevelInit", &sceMp3LowLevelInit, true);
+    reg.register_by_name("sceMp3", "sceMp3ResetPlayPositionByFrame", &sceMp3ResetPlayPositionByFrame, true);
+    reg.register_by_name("sceMp3", "sceMp3StartEntry", &sceMp3StartEntry, true);
 }
 
 } // namespace anypsp::prx

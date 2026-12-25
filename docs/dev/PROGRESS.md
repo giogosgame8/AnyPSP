@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 1803 | 919 | 884 | **50.97%** |
+| **PRX NIDs** | 1799 | 1132 | 667 | **62.92%** |
 | **MIPS / FPU / VFPU Opcodes** | 149 | 149 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -25,16 +25,16 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `KUBridge` | 2 | 2 | 0 | 100.0% |
 | `Kernel_Library` | 18 | 18 | 0 | 100.0% |
 | `LoadExecForKernel` | 5 | 0 | 5 | 0.0% |
-| `LoadExecForUser` | 4 | 3 | 1 | 75.0% |
+| `LoadExecForUser` | 3 | 3 | 0 | 100.0% |
 | `ModuleMgrForKernel` | 9 | 0 | 9 | 0.0% |
-| `ModuleMgrForUser` | 14 | 5 | 9 | 35.7% |
+| `ModuleMgrForUser` | 14 | 14 | 0 | 100.0% |
 | `StdioForKernel` | 8 | 0 | 8 | 0.0% |
 | `StdioForUser` | 11 | 11 | 0 | 100.0% |
 | `SysMemForKernel` | 12 | 0 | 12 | 0.0% |
-| `SysMemUserForUser` | 14 | 8 | 6 | 57.1% |
+| `SysMemUserForUser` | 14 | 14 | 0 | 100.0% |
 | `SysclibForKernel` | 19 | 0 | 19 | 0.0% |
 | `ThreadManForKernel` | 68 | 0 | 68 | 0.0% |
-| `ThreadManForUser` | 153 | 84 | 69 | 54.9% |
+| `ThreadManForUser` | 150 | 150 | 0 | 100.0% |
 | `UtilsForKernel` | 18 | 0 | 18 | 0.0% |
 | `UtilsForUser` | 12 | 12 | 0 | 100.0% |
 | `sceATRAC3plus_Library` | 37 | 0 | 37 | 0.0% |
@@ -62,19 +62,19 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceHeap` | 10 | 10 | 0 | 100.0% |
 | `sceHprm` | 8 | 8 | 0 | 100.0% |
 | `sceHprm_driver` | 1 | 0 | 1 | 0.0% |
-| `sceHttp` | 56 | 23 | 33 | 41.1% |
+| `sceHttp` | 56 | 56 | 0 | 100.0% |
 | `sceIdStorage_driver` | 1 | 0 | 1 | 0.0% |
 | `sceImpose` | 12 | 12 | 0 | 100.0% |
 | `sceImpose_driver` | 2 | 0 | 2 | 0.0% |
-| `sceJpeg` | 13 | 5 | 8 | 38.5% |
+| `sceJpeg` | 13 | 13 | 0 | 100.0% |
 | `sceLibFont` | 28 | 0 | 28 | 0.0% |
 | `sceLibFttt` | 28 | 0 | 28 | 0.0% |
 | `sceMd5` | 4 | 4 | 0 | 100.0% |
 | `sceMePower_driver` | 1 | 0 | 1 | 0.0% |
-| `sceMp3` | 25 | 16 | 9 | 64.0% |
+| `sceMp3` | 25 | 25 | 0 | 100.0% |
 | `sceMp4` | 37 | 12 | 25 | 32.4% |
 | `sceMpeg` | 55 | 28 | 27 | 50.9% |
-| `sceMpegbase` | 7 | 1 | 6 | 14.3% |
+| `sceMpegbase` | 7 | 7 | 0 | 100.0% |
 | `sceMt19937` | 2 | 2 | 0 | 100.0% |
 | `sceNet` | 8 | 8 | 0 | 100.0% |
 | `sceNetAdhoc` | 26 | 26 | 0 | 100.0% |
@@ -105,7 +105,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSfmt19937` | 6 | 6 | 0 | 100.0% |
 | `sceSha256` | 1 | 1 | 0 | 100.0% |
 | `sceSircs` | 4 | 4 | 0 | 100.0% |
-| `sceSsl` | 12 | 2 | 10 | 16.7% |
+| `sceSsl` | 12 | 12 | 0 | 100.0% |
 | `sceSuspendForKernel` | 6 | 0 | 6 | 0.0% |
 | `sceSuspendForUser` | 6 | 6 | 0 | 100.0% |
 | `sceSysEventForKernel` | 2 | 0 | 2 | 0.0% |
@@ -118,7 +118,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsbMic` | 7 | 0 | 7 | 0.0% |
 | `sceUsbstor` | 1 | 1 | 0 | 100.0% |
 | `sceUsbstorBoot` | 9 | 9 | 0 | 100.0% |
-| `sceUtility` | 100 | 34 | 66 | 34.0% |
+| `sceUtility` | 100 | 100 | 0 | 100.0% |
 | `sceVaudio` | 6 | 6 | 0 | 100.0% |
 | `sceVaudio_driver` | 6 | 0 | 6 | 0.0% |
 | `sceVideocodec` | 12 | 0 | 12 | 0.0% |

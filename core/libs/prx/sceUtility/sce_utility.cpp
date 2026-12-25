@@ -86,6 +86,8 @@ void sceUtilityGameSharingInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityGameSharingUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityGameSharingGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
 void sceUtilityGameSharingShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void util_ok(CpuContext* ctx) { ctx->r[2] = 0; }
+void util_finished(CpuContext* ctx) { ctx->r[2] = 3; }
 
 } // namespace
 
@@ -124,6 +126,73 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityGameSharingUpdate", &sceUtilityGameSharingUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilityGameSharingGetStatus", &sceUtilityGameSharingGetStatus, true);
     reg.register_by_name("sceUtility", "sceUtilityGameSharingShutdownStart", &sceUtilityGameSharingShutdownStart, true);
+    // Additional headless utility dialogs & module loaders
+    reg.register_by_name("sceUtility", "sceNetplayDialogInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceNetplayDialogUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceNetplayDialogGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceNetplayDialogShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAuthDialogInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAuthDialogUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAuthDialogGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityAuthDialogShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAutoConnectInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAutoConnectUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAutoConnectGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityAutoConnectShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityAutoConnectAbort", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityDNASInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityDNASUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityDNASGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityDNASShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallAbort", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityGetNetParamLatestID", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityLoadUsbModule", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityUnloadUsbModule", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityUnloadAvModule", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityPS3ScanInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityPS3ScanUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityPS3ScanGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityPS3ScanShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityPsnInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityPsnUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityPsnGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityPsnShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssReaderInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssReaderContStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssReaderUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssReaderGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssReaderShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssSubscriberInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssSubscriberUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssSubscriberGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityRssSubscriberShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilitySavedataErrInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilitySavedataErrUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilitySavedataErrGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilitySavedataErrShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotContStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotShutdownStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilitySetSystemParamInt", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilitySetSystemParamString", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutInitStart", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutUpdate", &util_ok, true);
+    reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutGetStatus", &util_finished, true);
+    reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutShutdownStart", &util_ok, true);
 }
 
 } // namespace anypsp::prx

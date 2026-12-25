@@ -50,6 +50,12 @@ void sceMpegRingbufferAvailableSize(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegGetAvcNalAu(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegAvcDecodeDetail2(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegBaseCscAvc(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseCscAvcRange(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseCscInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseCscVme(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBasePESpacketCopy(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseYCrCbCopy(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseYCrCbCopyVme(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceAtracSetDataAndGetID(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_atrac_id++); }
 void sceAtracReleaseAtracID(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -135,6 +141,14 @@ void sceImposeHomeButton(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceJpegInitMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegCreateMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegCsc(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegDecodeMJpegSuccessively(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegDecodeMJpegYCbCr(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegDecodeMJpegYCbCrSuccessively(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegDecompressAllImage(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegGetOutputInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegMJpegCsc(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceJpegMJpegCscWithColorOption(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegDecodeMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegDeleteMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegFinishMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -206,6 +220,12 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegGetAvcNalAu", &sceMpegGetAvcNalAu, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecodeDetail2", &sceMpegAvcDecodeDetail2, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvc", &sceMpegBaseCscAvc, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvcRange", &sceMpegBaseCscAvcRange, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBaseCscInit", &sceMpegBaseCscInit, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBaseCscVme", &sceMpegBaseCscVme, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBasePESpacketCopy", &sceMpegBasePESpacketCopy, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBaseYCrCbCopy", &sceMpegBaseYCrCbCopy, true);
+    reg.register_by_name("sceMpegbase", "sceMpegBaseYCrCbCopyVme", &sceMpegBaseYCrCbCopyVme, true);
 
     // ATRAC3plus
     reg.register_by_name("sceAtrac3plus", "sceAtracSetDataAndGetID", &sceAtracSetDataAndGetID, true);
@@ -242,6 +262,14 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceJpeg", "sceJpegDecodeMJpeg", &sceJpegDecodeMJpeg, true);
     reg.register_by_name("sceJpeg", "sceJpegDeleteMJpeg", &sceJpegDeleteMJpeg, true);
     reg.register_by_name("sceJpeg", "sceJpegFinishMJpeg", &sceJpegFinishMJpeg, true);
+    reg.register_by_name("sceJpeg", "sceJpegCsc", &sceJpegCsc, true);
+    reg.register_by_name("sceJpeg", "sceJpegDecodeMJpegSuccessively", &sceJpegDecodeMJpegSuccessively, true);
+    reg.register_by_name("sceJpeg", "sceJpegDecodeMJpegYCbCr", &sceJpegDecodeMJpegYCbCr, true);
+    reg.register_by_name("sceJpeg", "sceJpegDecodeMJpegYCbCrSuccessively", &sceJpegDecodeMJpegYCbCrSuccessively, true);
+    reg.register_by_name("sceJpeg", "sceJpegDecompressAllImage", &sceJpegDecompressAllImage, true);
+    reg.register_by_name("sceJpeg", "sceJpegGetOutputInfo", &sceJpegGetOutputInfo, true);
+    reg.register_by_name("sceJpeg", "sceJpegMJpegCsc", &sceJpegMJpegCsc, true);
+    reg.register_by_name("sceJpeg", "sceJpegMJpegCscWithColorOption", &sceJpegMJpegCscWithColorOption, true);
 
     // Suspend / Impose
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerLock", &sceSuspendPowerLock, true);
