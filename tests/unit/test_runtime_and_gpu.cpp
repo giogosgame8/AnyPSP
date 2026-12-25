@@ -13,6 +13,7 @@
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/interpreter.hpp"
+#include "runtime/scheduler.hpp"
 #include "unit/test_framework.hpp"
 
 #include <chrono>
@@ -1658,6 +1659,31 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = 0x0890E900u;
         sc_key->handler(&ctx);
         EXPECT_EQ(mem.read_u32(0x0890E900u), 0xFFFFFFFFu);
+    }
+
+    // Cooperative Win32 fiber scheduler (inline fallback on non-Windows)
+    {
+        anypsp::Scheduler sched;
+        std::vector<int> trace;
+        sched.spawn_fiber("fiber_a", [&]() {
+            trace.push_back(1);
+            sched.yield_current();
+            trace.push_back(3);
+        });
+        sched.spawn_fiber("fiber_b", [&]() {
+            trace.push_back(2);
+            sched.yield_current();
+            trace.push_back(4);
+        });
+        sched.run_all_fibers();
+        EXPECT_EQ(trace.size(), static_cast<size_t>(4));
+#ifdef _WIN32
+        // Win32 CreateFiber/SwitchToFiber must truly interleave A -> B -> A -> B
+        EXPECT_EQ(trace[0], 1);
+        EXPECT_EQ(trace[1], 2);
+        EXPECT_EQ(trace[2], 3);
+        EXPECT_EQ(trace[3], 4);
+#endif
     }
 
     anypsp::prx::reset_vfs_handles();
