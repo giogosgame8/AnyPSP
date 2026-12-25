@@ -255,6 +255,11 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->r[d.rd] = ((ctx->r[d.rt] & 0x000000FFu) << 24) | ((ctx->r[d.rt] & 0x0000FF00u) << 8) |
                        ((ctx->r[d.rt] & 0x00FF0000u) >> 8) | ((ctx->r[d.rt] & 0xFF000000u) >> 24);
         break;
+    case mips::Op::Mfic:
+        ctx->r[d.rt] = 1u; // Interrupts enabled (virtualized user-mode)
+        break;
+    case mips::Op::Mtic:
+        break;
     case mips::Op::FpuMfc1: {
         uint32_t bits = 0;
         std::memcpy(&bits, &ctx->f[d.rd], sizeof(bits));

@@ -10,7 +10,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
 | **PRX NIDs** | 673 | 673 | 0 | **100.00%** |
-| **MIPS / FPU / VFPU Opcodes** | 147 | 147 | 0 | **100.00%** |
+| **MIPS / FPU / VFPU Opcodes** | 149 | 149 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
 

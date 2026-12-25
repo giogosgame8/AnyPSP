@@ -104,6 +104,8 @@ enum class Op : uint16_t {
     Seb,
     Seh,
     Bitrev,
+    Mfic,
+    Mtic,
     // FPU (COP1)
     FpuMfc1,
     FpuMtc1,

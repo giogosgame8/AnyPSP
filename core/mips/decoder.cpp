@@ -106,6 +106,8 @@ const char* op_name(Op op) {
     case Op::Seb: return "seb";
     case Op::Seh: return "seh";
     case Op::Bitrev: return "bitrev";
+    case Op::Mfic: return "mfic";
+    case Op::Mtic: return "mtic";
     case Op::FpuMfc1: return "mfc1";
     case Op::FpuMtc1: return "mtc1";
     case Op::FpuAddS: return "add.s";
@@ -390,6 +392,12 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         } else {
             d.op = Op::VfpuGeneric;
         }
+        break;
+
+    case 0x1C: // SPECIAL2 (Allegrex mfic/mtic)
+        if (d.funct == 0x24) d.op = Op::Mfic;
+        else if (d.funct == 0x26) d.op = Op::Mtic;
+        else d.op = Op::Unknown;
         break;
 
     case 0x1F: // SPECIAL3 (Allegrex)

@@ -61,4 +61,8 @@ void run_mips_decoder_tests() {
     EXPECT_EQ(decode(0x460C4037u).op, Op::FpuCUleS);
     EXPECT_EQ(decode(0x45000002u).op, Op::FpuBc1f);
     EXPECT_EQ(decode(0x4501000Du).op, Op::FpuBc1t);
+
+    // Allegrex mfic / mtic
+    EXPECT_EQ(decode(0x70020024u).op, Op::Mfic);
+    EXPECT_EQ(decode(0x70040026u).op, Op::Mtic);
 }
