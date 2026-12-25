@@ -50,4 +50,15 @@ void run_mips_decoder_tests() {
     EXPECT_EQ(decode(0xF0800080u).op, Op::VfpuTfm2);
     EXPECT_EQ(decode(0xF1008000u).op, Op::VfpuTfm3);
     EXPECT_EQ(decode(0xF1808080u).op, Op::VfpuTfm4);
+
+    // Allegrex movz / movn / teq & COP1 FPU branch/compare/convert
+    EXPECT_EQ(decode(0x0052180Au).op, Op::Movz);
+    EXPECT_EQ(decode(0x0062200Bu).op, Op::Movn);
+    EXPECT_EQ(decode(0x002001F4u).op, Op::Teq);
+    EXPECT_EQ(decode(0x46800020u).op, Op::FpuCvtSW);
+    EXPECT_EQ(decode(0x460039CDu).op, Op::FpuTruncWS);
+    EXPECT_EQ(decode(0x460B4034u).op, Op::FpuCOltS);
+    EXPECT_EQ(decode(0x460C4037u).op, Op::FpuCUleS);
+    EXPECT_EQ(decode(0x45000002u).op, Op::FpuBc1f);
+    EXPECT_EQ(decode(0x4501000Du).op, Op::FpuBc1t);
 }

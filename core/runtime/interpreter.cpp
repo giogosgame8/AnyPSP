@@ -39,6 +39,17 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::Sync:
     case mips::Op::Cache:
         break;
+    case mips::Op::Movz:
+        if (ctx->r[d.rt] == 0) ctx->r[d.rd] = ctx->r[d.rs];
+        break;
+    case mips::Op::Movn:
+        if (ctx->r[d.rt] != 0) ctx->r[d.rd] = ctx->r[d.rs];
+        break;
+    case mips::Op::Teq:
+        if (ctx->r[d.rs] == ctx->r[d.rt]) {
+            throw std::runtime_error("MIPS TEQ trap triggered");
+        }
+        break;
     case mips::Op::Add:
     case mips::Op::Addu: ctx->r[d.rd] = ctx->r[d.rs] + ctx->r[d.rt]; break;
     case mips::Op::Addi:
@@ -275,6 +286,60 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::FpuAbsS: ctx->f[d.sa] = std::fabs(ctx->f[d.rd]); break;
     case mips::Op::FpuMovS: ctx->f[d.sa] = ctx->f[d.rd]; break;
     case mips::Op::FpuNegS: ctx->f[d.sa] = -ctx->f[d.rd]; break;
+    case mips::Op::FpuCvtSW: {
+        int32_t i = 0;
+        std::memcpy(&i, &ctx->f[d.rd], sizeof(i));
+        ctx->f[d.sa] = static_cast<float>(i);
+        break;
+    }
+    case mips::Op::FpuCvtWS:
+    case mips::Op::FpuRoundWS: {
+        const int32_t i = static_cast<int32_t>(std::lrintf(ctx->f[d.rd]));
+        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
+        break;
+    }
+    case mips::Op::FpuTruncWS: {
+        const int32_t i = static_cast<int32_t>(std::truncf(ctx->f[d.rd]));
+        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
+        break;
+    }
+    case mips::Op::FpuCeilWS: {
+        const int32_t i = static_cast<int32_t>(std::ceilf(ctx->f[d.rd]));
+        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
+        break;
+    }
+    case mips::Op::FpuFloorWS: {
+        const int32_t i = static_cast<int32_t>(std::floorf(ctx->f[d.rd]));
+        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
+        break;
+    }
+    case mips::Op::FpuCUnS:
+    case mips::Op::FpuCEqS:
+    case mips::Op::FpuCOltS:
+    case mips::Op::FpuCUltS:
+    case mips::Op::FpuCOleS:
+    case mips::Op::FpuCUleS:
+    case mips::Op::FpuCLtS:
+    case mips::Op::FpuCLeS: {
+        const float fs = ctx->f[d.rd];
+        const float ft = ctx->f[d.rt];
+        const bool unord = std::isnan(fs) || std::isnan(ft);
+        bool cc = false;
+        switch (d.op) {
+        case mips::Op::FpuCUnS: cc = unord; break;
+        case mips::Op::FpuCEqS: cc = !unord && (fs == ft); break;
+        case mips::Op::FpuCOltS:
+        case mips::Op::FpuCLtS: cc = !unord && (fs < ft); break;
+        case mips::Op::FpuCUltS: cc = unord || (fs < ft); break;
+        case mips::Op::FpuCOleS:
+        case mips::Op::FpuCLeS: cc = !unord && (fs <= ft); break;
+        case mips::Op::FpuCUleS: cc = unord || (fs <= ft); break;
+        default: break;
+        }
+        if (cc) ctx->fcr31 |= 0x00800000u;
+        else ctx->fcr31 &= ~0x00800000u;
+        break;
+    }
     case mips::Op::VfpuLvq:
     case mips::Op::VfpuSvq: {
         auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
@@ -522,6 +587,14 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
             case mips::Op::Bgezall:
                 ctx->r[31] = pc + 8;
                 taken = (static_cast<int32_t>(ctx->r[d.rs]) >= 0);
+                break;
+            case mips::Op::FpuBc1f:
+            case mips::Op::FpuBc1fl:
+                taken = ((ctx->fcr31 & 0x00800000u) == 0);
+                break;
+            case mips::Op::FpuBc1t:
+            case mips::Op::FpuBc1tl:
+                taken = ((ctx->fcr31 & 0x00800000u) != 0);
                 break;
             default: break;
             }

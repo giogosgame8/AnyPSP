@@ -92,6 +92,9 @@ const char* op_name(Op op) {
     case Op::Break: return "break";
     case Op::Sync: return "sync";
     case Op::Cache: return "cache";
+    case Op::Movz: return "movz";
+    case Op::Movn: return "movn";
+    case Op::Teq: return "teq";
     case Op::Clz: return "clz";
     case Op::Clo: return "clo";
     case Op::Min: return "min";
@@ -115,6 +118,24 @@ const char* op_name(Op op) {
     case Op::FpuNegS: return "neg.s";
     case Op::FpuLwc1: return "lwc1";
     case Op::FpuSwc1: return "swc1";
+    case Op::FpuCvtSW: return "cvt.s.w";
+    case Op::FpuCvtWS: return "cvt.w.s";
+    case Op::FpuTruncWS: return "trunc.w.s";
+    case Op::FpuRoundWS: return "round.w.s";
+    case Op::FpuCeilWS: return "ceil.w.s";
+    case Op::FpuFloorWS: return "floor.w.s";
+    case Op::FpuCUnS: return "c.un.s";
+    case Op::FpuCEqS: return "c.eq.s";
+    case Op::FpuCOltS: return "c.olt.s";
+    case Op::FpuCUltS: return "c.ult.s";
+    case Op::FpuCOleS: return "c.ole.s";
+    case Op::FpuCUleS: return "c.ule.s";
+    case Op::FpuCLtS: return "c.lt.s";
+    case Op::FpuCLeS: return "c.le.s";
+    case Op::FpuBc1f: return "bc1f";
+    case Op::FpuBc1t: return "bc1t";
+    case Op::FpuBc1fl: return "bc1fl";
+    case Op::FpuBc1tl: return "bc1tl";
     case Op::VfpuPfxs: return "vpfxs";
     case Op::VfpuPfxt: return "vpfxt";
     case Op::VfpuPfxd: return "vpfxd";
@@ -189,6 +210,8 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             d.is_call = true;
             d.is_unconditional = true;
             break;
+        case 0x0A: d.op = Op::Movz; break;
+        case 0x0B: d.op = Op::Movn; break;
         case 0x0C: d.op = Op::Syscall; break;
         case 0x0D: d.op = Op::Break; break;
         case 0x0F: d.op = Op::Sync; break;
@@ -218,6 +241,7 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         case 0x2D: d.op = Op::Min; break;
         case 0x2E: d.op = Op::Msub; break;
         case 0x2F: d.op = Op::Msubu; break;
+        case 0x34: d.op = Op::Teq; break;
         default: d.op = Op::Unknown; break;
         }
         break;
@@ -258,6 +282,14 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             d.op = Op::FpuMfc1;
         } else if (d.rs == 0x04) {
             d.op = Op::FpuMtc1;
+        } else if (d.rs == 0x08) { // BC1
+            d.has_delay_slot = true;
+            switch (d.rt & 0x03u) {
+            case 0: d.op = Op::FpuBc1f; break;
+            case 1: d.op = Op::FpuBc1t; break;
+            case 2: d.op = Op::FpuBc1fl; d.is_branch_likely = true; break;
+            case 3: d.op = Op::FpuBc1tl; d.is_branch_likely = true; break;
+            }
         } else if (d.rs == 0x10) { // FMT=S
             switch (d.funct) {
             case 0x00: d.op = Op::FpuAddS; break;
@@ -268,8 +300,24 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             case 0x05: d.op = Op::FpuAbsS; break;
             case 0x06: d.op = Op::FpuMovS; break;
             case 0x07: d.op = Op::FpuNegS; break;
+            case 0x0C: d.op = Op::FpuRoundWS; break;
+            case 0x0D: d.op = Op::FpuTruncWS; break;
+            case 0x0E: d.op = Op::FpuCeilWS; break;
+            case 0x0F: d.op = Op::FpuFloorWS; break;
+            case 0x24: d.op = Op::FpuCvtWS; break;
+            case 0x31: d.op = Op::FpuCUnS; break;
+            case 0x32: d.op = Op::FpuCEqS; break;
+            case 0x34: d.op = Op::FpuCOltS; break;
+            case 0x35: d.op = Op::FpuCUltS; break;
+            case 0x36: d.op = Op::FpuCOleS; break;
+            case 0x37: d.op = Op::FpuCUleS; break;
+            case 0x3C: d.op = Op::FpuCLtS; break;
+            case 0x3E: d.op = Op::FpuCLeS; break;
             default: d.op = Op::Unknown; break;
             }
+        } else if (d.rs == 0x14) { // FMT=W
+            if (d.funct == 0x20) d.op = Op::FpuCvtSW;
+            else d.op = Op::Unknown;
         }
         break;
 
