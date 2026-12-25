@@ -93,6 +93,11 @@ void sceDisplaySetFrameBuf(CpuContext* ctx) {
     g_display.buffer_width = static_cast<int32_t>(ctx->r[5]);
     g_display.pixel_format = static_cast<int32_t>(ctx->r[6]);
     g_display.sync = static_cast<int32_t>(ctx->r[7]);
+    static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
+    if (kTrace) {
+        std::fprintf(stderr, "[TRACE_GFX] sceDisplaySetFrameBuf(fb=0x%08X, bufW=%d, fmt=%d, sync=%d)\n",
+                     g_display.fb_addr, g_display.buffer_width, g_display.pixel_format, g_display.sync);
+    }
     ctx->r[2] = 0;
 }
 

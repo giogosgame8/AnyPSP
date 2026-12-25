@@ -6,49 +6,83 @@
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
 
 namespace anypsp::prx {
 namespace {
 
+struct GeListState {
+    uint32_t current_pc = 0;
+    uint32_t stall_addr = 0;
+    bool finished = false;
+};
+
 gpu::SoftwareGeBackend g_default_sw_backend(480, 272);
 gpu::GeBackend* g_active_backend = &g_default_sw_backend;
 int32_t g_next_list_id = 1;
+std::unordered_map<int32_t, GeListState> g_ge_lists;
+
+void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
+    if (g_active_backend != &g_default_sw_backend || !ctx || !ctx->mem) return;
+    if (g_default_sw_backend.pixels_written() <= prev_written) return;
+    const auto& ds = get_display_state();
+    const uint32_t w = std::min(g_default_sw_backend.width(),
+                                static_cast<uint32_t>(std::max(1, ds.width)));
+    const uint32_t h = std::min(g_default_sw_backend.height(),
+                                static_cast<uint32_t>(std::max(1, ds.height)));
+    const uint32_t stride = static_cast<uint32_t>(std::max(ds.buffer_width, ds.width));
+    const auto& fb = g_default_sw_backend.framebuffer();
+    if (ds.pixel_format == 3 && ds.fb_addr >= VRAM_BASE) {
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint32_t dst_row = ds.fb_addr + y * stride * 4u;
+            if (dst_row + w * 4u > VRAM_BASE + VRAM_SIZE) break;
+            ctx->mem->write_block(dst_row, fb.data() + static_cast<size_t>(y) * g_default_sw_backend.width(),
+                                  static_cast<size_t>(w) * 4u);
+        }
+    }
+}
+
+void run_ge_slice(CpuContext* ctx, int32_t qid, uint32_t stall_addr) {
+    auto it = g_ge_lists.find(qid);
+    if (it == g_ge_lists.end() || it->second.finished || !ctx || !ctx->mem || !g_active_backend) return;
+    auto& st = it->second;
+    st.stall_addr = stall_addr;
+    if (st.current_pc == 0 || (stall_addr != 0 && st.current_pc == stall_addr)) return;
+
+    const uint32_t prev_written = g_default_sw_backend.pixels_written();
+    auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
+    if (g_active_backend == &g_default_sw_backend) {
+        g_default_sw_backend.set_memory_reader(reader);
+    }
+    const auto res = gpu::parse_ge_display_list(st.current_pc, stall_addr, reader, *g_active_backend);
+    st.current_pc = (stall_addr != 0) ? stall_addr : st.current_pc;
+    st.finished = res.finished;
+    static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
+    if (kTrace) {
+        std::fprintf(stderr, "[TRACE_GFX]   GE qid=%d pc->0x%08X finished=%d delta=%u total=%u prims=%u\n",
+                     qid, st.current_pc, res.finished ? 1 : 0,
+                     g_default_sw_backend.pixels_written() - prev_written,
+                     g_default_sw_backend.pixels_written(),
+                     g_default_sw_backend.prims_received());
+    }
+    flush_sw_backend_to_vram(ctx, prev_written);
+}
 
 void sceGeListEnQueue(CpuContext* ctx) {
     const uint32_t list_addr = ctx->r[4];
     const uint32_t stall_addr = ctx->r[5];
     const int32_t qid = g_next_list_id++;
-
-    if (ctx->mem != nullptr && list_addr != 0 && g_active_backend != nullptr) {
-        const uint32_t prev_written = g_default_sw_backend.pixels_written();
-        auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
-        if (g_active_backend == &g_default_sw_backend) {
-            g_default_sw_backend.set_memory_reader(reader);
-        }
-        gpu::parse_ge_display_list(list_addr, stall_addr, reader, *g_active_backend);
-
-        // Flush software-rasterized pixels back into guest VRAM so sceDisplay
-        // presentation and --dump-frame see GE output.
-        if (g_active_backend == &g_default_sw_backend &&
-            g_default_sw_backend.pixels_written() > prev_written) {
-            const auto& ds = get_display_state();
-            const uint32_t w = std::min(g_default_sw_backend.width(),
-                                        static_cast<uint32_t>(std::max(1, ds.width)));
-            const uint32_t h = std::min(g_default_sw_backend.height(),
-                                        static_cast<uint32_t>(std::max(1, ds.height)));
-            const uint32_t stride = static_cast<uint32_t>(std::max(ds.buffer_width, ds.width));
-            const auto& fb = g_default_sw_backend.framebuffer();
-            if (ds.pixel_format == 3 && ds.fb_addr >= VRAM_BASE) {
-                for (uint32_t y = 0; y < h; ++y) {
-                    const uint32_t dst_row = ds.fb_addr + y * stride * 4u;
-                    if (dst_row + w * 4u > VRAM_BASE + VRAM_SIZE) break;
-                    ctx->mem->write_block(dst_row, fb.data() + static_cast<size_t>(y) * g_default_sw_backend.width(),
-                                          static_cast<size_t>(w) * 4u);
-                }
-            }
-        }
+    static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
+    if (kTrace) {
+        std::fprintf(stderr, "[TRACE_GFX] sceGeListEnQueue(qid=%d list=0x%08X, stall=0x%08X)\n",
+                     qid, list_addr, stall_addr);
     }
-
+    g_ge_lists[qid] = GeListState{list_addr, stall_addr, false};
+    if (list_addr != 0) {
+        run_ge_slice(ctx, qid, stall_addr);
+    }
     ctx->r[2] = static_cast<uint32_t>(qid);
 }
 
@@ -58,7 +92,16 @@ void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 void sceGeEdramGetSize(CpuContext* ctx) { ctx->r[2] = VRAM_SIZE; }
 void sceGeBreak(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeContinue(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGeListUpdateStallAddr(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeListUpdateStallAddr(CpuContext* ctx) {
+    const int32_t qid = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t stall = ctx->r[5];
+    static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
+    if (kTrace) {
+        std::fprintf(stderr, "[TRACE_GFX] sceGeListUpdateStallAddr(qid=%d, stall=0x%08X)\n", qid, stall);
+    }
+    run_ge_slice(ctx, qid, stall);
+    ctx->r[2] = 0;
+}
 void sceGeSetCallback(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceGeUnsetCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeGetCmd(CpuContext* ctx) { ctx->r[2] = 0; }
