@@ -355,23 +355,24 @@ bool SoftwareGeBackend::sample_texture(float u, float v, uint32_t& rgba) const {
 }
 
 uint32_t SoftwareGeBackend::vertex_stride() const {
-    GeVertex dummy;
     uint32_t stride = 0;
+    uint32_t max_align = 1;
     const uint32_t tex_fmt = vertex_type_ & 0x3u;
     const uint32_t col_fmt = (vertex_type_ >> 2) & 0x7u;
     const uint32_t nrm_fmt = (vertex_type_ >> 5) & 0x3u;
     const uint32_t pos_fmt = (vertex_type_ >> 7) & 0x3u;
-    (void)dummy;
-    if (tex_fmt == 1) stride += 2;
-    else if (tex_fmt == 2) stride += 4;
-    else if (tex_fmt == 3) stride += 8;
-    if (col_fmt == 7) stride += 4;
-    else if (col_fmt >= 4 && col_fmt <= 6) stride += 2;
-    if (nrm_fmt == 1) stride += 3;
-    else if (nrm_fmt == 2) stride += 6;
-    else if (nrm_fmt == 3) stride += 12;
-    if (pos_fmt == 3) stride = ((stride + 3u) & ~3u) + 12u;
-    else if (pos_fmt == 2) stride = ((stride + 1u) & ~1u) + 6u;
+    if (tex_fmt == 1) { stride += 2; max_align = std::max(max_align, 1u); }
+    else if (tex_fmt == 2) { stride = (stride + 1u) & ~1u; stride += 4; max_align = std::max(max_align, 2u); }
+    else if (tex_fmt == 3) { stride = (stride + 3u) & ~3u; stride += 8; max_align = std::max(max_align, 4u); }
+    if (col_fmt == 7) { stride = (stride + 3u) & ~3u; stride += 4; max_align = std::max(max_align, 4u); }
+    else if (col_fmt >= 4 && col_fmt <= 6) { stride = (stride + 1u) & ~1u; stride += 2; max_align = std::max(max_align, 2u); }
+    if (nrm_fmt == 1) { stride += 3; }
+    else if (nrm_fmt == 2) { stride = (stride + 1u) & ~1u; stride += 6; max_align = std::max(max_align, 2u); }
+    else if (nrm_fmt == 3) { stride = (stride + 3u) & ~3u; stride += 12; max_align = std::max(max_align, 4u); }
+    if (pos_fmt == 1) { stride += 3u; }
+    else if (pos_fmt == 2) { stride = ((stride + 1u) & ~1u) + 6u; max_align = std::max(max_align, 2u); }
+    else if (pos_fmt == 3) { stride = ((stride + 3u) & ~3u) + 12u; max_align = std::max(max_align, 4u); }
+    stride = (stride + (max_align - 1u)) & ~(max_align - 1u);
     return stride;
 }
 
@@ -427,12 +428,15 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out, uint32_t& stri
         cur += 12;
     } else if (pos_fmt == 2) {
         cur = (cur + 1u) & ~1u;
-        const uint32_t xy = read_u32_(cur);
-        out.x = static_cast<float>(static_cast<int16_t>(xy & 0xFFFFu));
-        out.y = static_cast<float>(static_cast<int16_t>((xy >> 16) & 0xFFFFu));
-        const uint32_t z = read_u32_(cur + 4);
-        out.z = static_cast<float>(static_cast<int16_t>(z & 0xFFFFu));
+        out.x = static_cast<float>(static_cast<int16_t>(read_u16_guest(read_u32_, cur + 0u)));
+        out.y = static_cast<float>(static_cast<int16_t>(read_u16_guest(read_u32_, cur + 2u)));
+        out.z = static_cast<float>(static_cast<int16_t>(read_u16_guest(read_u32_, cur + 4u)));
         cur += 6;
+    } else if (pos_fmt == 1) {
+        out.x = static_cast<float>(static_cast<int8_t>(read_u8_guest(read_u32_, cur + 0u)));
+        out.y = static_cast<float>(static_cast<int8_t>(read_u8_guest(read_u32_, cur + 1u)));
+        out.z = static_cast<float>(static_cast<int8_t>(read_u8_guest(read_u32_, cur + 2u)));
+        cur += 3;
     } else {
         return false;
     }
