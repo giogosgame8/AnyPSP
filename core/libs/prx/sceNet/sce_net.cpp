@@ -25,17 +25,28 @@ void sceNetInetAccept(CpuContext* ctx) { ctx->r[2] = 0xFFFFFFFFu; }
 void sceNetInetSelect(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetInetGetsockname(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetInetGetpeername(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetInetSendto(CpuContext* ctx) { ctx->r[2] = ctx->r[6]; }
+void sceNetInetRecvfrom(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetInetInetAton(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetInetShutdown(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetInetSendmsg(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetInetInetAddr(CpuContext* ctx) { ctx->r[2] = 0xFFFFFFFFu; }
+void sceNetInetInetNtop(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetInetInetPton(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceNetResolverInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetResolverTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetResolverCreate(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetResolverDelete(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetResolverStartNtoA(CpuContext* ctx) { ctx->r[2] = 0x80410401u; } // offline
+void sceNetResolverStartAtoN(CpuContext* ctx) { ctx->r[2] = 0x80410401u; } // offline
+void sceNetResolverStop(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceNetApctlInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlDisconnect(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlGetState(CpuContext* ctx) { ctx->r[2] = 0; } // Disconnected
+void sceNetApctlGetInfo(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; } // not connected
 
 // sceNetAdhoc PDP/PTP (clean offline HLE)
 void sceNetAdhocPdpCreate(CpuContext* ctx) { ctx->r[2] = 1; }
@@ -76,15 +87,26 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetInet", "sceNetInetSelect", &sceNetInetSelect, true);
     reg.register_by_name("sceNetInet", "sceNetInetGetsockname", &sceNetInetGetsockname, true);
     reg.register_by_name("sceNetInet", "sceNetInetGetpeername", &sceNetInetGetpeername, true);
+    reg.register_by_name("sceNetInet", "sceNetInetSendto", &sceNetInetSendto, true);
+    reg.register_by_name("sceNetInet", "sceNetInetRecvfrom", &sceNetInetRecvfrom, true);
+    reg.register_by_name("sceNetInet", "sceNetInetInetAton", &sceNetInetInetAton, true);
+    reg.register_by_name("sceNetInet", "sceNetInetShutdown", &sceNetInetShutdown, true);
+    reg.register_by_name("sceNetInet", "sceNetInetSendmsg", &sceNetInetSendmsg, true);
+    reg.register_by_name("sceNetInet", "sceNetInetInetAddr", &sceNetInetInetAddr, true);
+    reg.register_by_name("sceNetInet", "sceNetInetInetNtop", &sceNetInetInetNtop, true);
+    reg.register_by_name("sceNetInet", "sceNetInetInetPton", &sceNetInetInetPton, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverInit", &sceNetResolverInit, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverTerm", &sceNetResolverTerm, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverCreate", &sceNetResolverCreate, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverDelete", &sceNetResolverDelete, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverStartNtoA", &sceNetResolverStartNtoA, true);
+    reg.register_by_name("sceNetResolver", "sceNetResolverStartAtoN", &sceNetResolverStartAtoN, true);
+    reg.register_by_name("sceNetResolver", "sceNetResolverStop", &sceNetResolverStop, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlInit", &sceNetApctlInit, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlTerm", &sceNetApctlTerm, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlDisconnect", &sceNetApctlDisconnect, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlGetState", &sceNetApctlGetState, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlGetInfo", &sceNetApctlGetInfo, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpCreate", &sceNetAdhocPdpCreate, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpDelete", &sceNetAdhocPdpDelete, true);
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpSend", &sceNetAdhocPdpSend, true);

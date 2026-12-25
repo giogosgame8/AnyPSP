@@ -101,6 +101,7 @@ void sceAtracGetBitrate(CpuContext* ctx) {
     if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 128u);
     ctx->r[2] = 0;
 }
+void sceAtracSetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceAudiocodecInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecDecode(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -192,6 +193,7 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceAtrac3plus", "sceAtracGetChannel", &sceAtracGetChannel, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracGetSamplingRate", &sceAtracGetSamplingRate, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracGetBitrate", &sceAtracGetBitrate, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracSetLoopNum", &sceAtracSetLoopNum, true);
 
     // Audio codecs
     reg.register_by_name("sceAudiocodec", "sceAudiocodecInit", &sceAudiocodecInit, true);
