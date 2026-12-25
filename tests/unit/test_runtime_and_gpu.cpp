@@ -514,11 +514,15 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
 
         // CLUT4 (GU_PSM_T4) with a 16-entry RGBA8888 palette at CLUTADDR 0x08907300.
+        // CLUTFORMAT 0x00FF03: palette format 3 (RGBA8888), mask 0xFF, shift 0, start 0.
         tex_state = run_tex_dl(0x08907B00u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
-                               0x00000101u, 4u, 0x00907300u, 0x00080000u, 3u, 0u);
+                               0x00000101u, 4u, 0x00907300u, 0x00080000u, 0x0000FF03u, 0u);
         EXPECT_EQ(tex_state.tex_addr, 0x08907010u);
         EXPECT_EQ(tex_state.clut_addr, 0x08907300u);
-        EXPECT_EQ(tex_state.clut_format, 3u);
+        EXPECT_EQ(tex_state.clut_format, 0x0000FF03u);
+        EXPECT_EQ(tex_state.clut_shift, 0u);
+        EXPECT_EQ(tex_state.clut_mask, 0xFFu);
+        EXPECT_EQ(tex_state.clut_start_index, 0u);
         EXPECT_EQ(tex_state.tex_format, 4u);
         EXPECT_TRUE(tex_rast.texture_valid());
         EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
@@ -530,8 +534,9 @@ void run_runtime_and_gpu_tests() {
 
         // CLUT8 (GU_PSM_T8) with a 256-entry RGBA8888 palette at CLUTADDR 0x08907400.
         tex_state = run_tex_dl(0x08907B80u, 0x00907100u, 0x19Fu, 0x00907020u, 0x00080002u,
-                               0x00000101u, 5u, 0x00907400u, 0x00080000u, 3u, 0u);
+                               0x00000101u, 5u, 0x00907400u, 0x00080000u, 0x0000FF03u, 0u);
         EXPECT_EQ(tex_state.clut_addr, 0x08907400u);
+        EXPECT_EQ(tex_state.clut_format, 0x0000FF03u);
         EXPECT_EQ(tex_state.tex_format, 5u);
         EXPECT_TRUE(tex_rast.texture_valid());
         EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
@@ -556,6 +561,142 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(tex_rast.get_pixel(50, 5), 0xFF00FF00u);
         EXPECT_EQ(tex_rast.get_pixel(5, 50), 0xFFFF0000u);
         EXPECT_EQ(tex_rast.get_pixel(50, 50), 0xFFFFFFFFu);
+
+        // 16-bit pixel formats: RGB565 (GU_PSM_5650), RGBA5551 and RGBA4444.
+        // Same 2x2 color pattern (red, green / blue, white) encoded as 16-bit pixels.
+        const uint16_t rgb565_px[4] = {0x001Fu, 0x07E0u, 0xF800u, 0xFFFFu};
+        const uint16_t rgba5551_px[4] = {0x801Fu, 0x83E0u, 0xFC00u, 0xFFFFu};
+        const uint16_t rgba4444_px[4] = {0xF00Fu, 0xF0F0u, 0xFF00u, 0xFFFFu};
+        mem.write_block(0x08907040u, rgb565_px, sizeof(rgb565_px));
+        mem.write_block(0x08907050u, rgba5551_px, sizeof(rgba5551_px));
+        mem.write_block(0x08907060u, rgba4444_px, sizeof(rgba4444_px));
+
+        struct Fmt16Case {
+            uint32_t dl_addr;
+            uint32_t addr_data;
+            uint32_t format;
+        };
+        const Fmt16Case fmt16_cases[3] = {
+            {0x08907D00u, 0x00907040u, 0u}, // GU_PSM_5650 (RGB565)
+            {0x08907D80u, 0x00907050u, 1u}, // GU_PSM_5551
+            {0x08907E00u, 0x00907060u, 2u}, // GU_PSM_4444
+        };
+        for (const auto& c : fmt16_cases) {
+            tex_state = run_tex_dl(c.dl_addr, 0x00907100u, 0x19Fu, c.addr_data, 0x00080002u,
+                                   0x00000101u, c.format, 0u, 0u, 0u, 0u);
+            EXPECT_EQ(tex_state.tex_format, c.format);
+            EXPECT_TRUE(tex_rast.texture_valid());
+            EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
+            for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+            EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+            EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF00FF00u);
+            EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFFFF0000u);
+            EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+        }
+
+        // CLUT4 with an RGB565 16-bit palette (CLUTFORMAT palette format 0, mask 0xFF).
+        uint16_t pal16[16] = {};
+        const uint16_t pal5650[4] = {0x001Fu, 0x07E0u, 0xF800u, 0xFFFFu};
+        std::memcpy(pal16, pal5650, sizeof(pal5650));
+        mem.write_block(0x08907300u, pal16, sizeof(pal16));
+        tex_state = run_tex_dl(0x08907E80u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+                               0x00000101u, 4u, 0x00907300u, 0x00080000u, 0x0000FF00u, 0u);
+        EXPECT_EQ(tex_state.clut_format, 0x0000FF00u);
+        EXPECT_EQ(tex_state.clut_mask, 0xFFu);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        EXPECT_EQ(tex_rast.texture_rgba().size(), static_cast<size_t>(4));
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFFFF0000u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+
+        // CLUT4 with an RGBA5551 16-bit palette (palette format 1).
+        std::memset(pal16, 0, sizeof(pal16));
+        const uint16_t pal5551[4] = {0x801Fu, 0x83E0u, 0xFC00u, 0xFFFFu};
+        std::memcpy(pal16, pal5551, sizeof(pal5551));
+        mem.write_block(0x08907300u, pal16, sizeof(pal16));
+        run_tex_dl(0x08907F00u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+                   0x00000101u, 4u, 0x00907300u, 0x00080000u, 0x0000FF01u, 0u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+        EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFFFF0000u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+
+        // CLUT8 with an RGBA4444 16-bit palette (palette format 2, 256 entries = 512 bytes).
+        uint16_t pal8_4444[256] = {};
+        const uint16_t pal4444[4] = {0xF00Fu, 0xF0F0u, 0xFF00u, 0xFFFFu};
+        std::memcpy(pal8_4444, pal4444, sizeof(pal4444));
+        mem.write_block(0x08907400u, pal8_4444, sizeof(pal8_4444));
+        run_tex_dl(0x08907F80u, 0x00907100u, 0x19Fu, 0x00907020u, 0x00080002u,
+                   0x00000101u, 5u, 0x00907400u, 0x00080000u, 0x0000FF02u, 0u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+        EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+
+        // CLUT index transform (CLUTFORMAT shift/mask/start): T8, shift=1, mask=0x07,
+        // start=(4<<4)=64. Indices 0,1 -> palette entry 64 (red); 2,3 -> entry 65 (green).
+        // CLUTFORMAT = 3 | (1 << 2) | (0x07 << 8) | (4 << 16) = 0x040707.
+        std::vector<uint32_t> transform_pal(256, 0u);
+        transform_pal[64] = 0xFF0000FFu;
+        transform_pal[65] = 0xFF00FF00u;
+        mem.write_block(0x08907400u, transform_pal.data(), transform_pal.size() * sizeof(uint32_t));
+        tex_state = run_tex_dl(0x08908000u, 0x00907100u, 0x19Fu, 0x00907020u, 0x00080002u,
+                               0x00000101u, 5u, 0x00907400u, 0x00080000u, 0x00040707u, 0u);
+        EXPECT_EQ(tex_state.clut_shift, 1u);
+        EXPECT_EQ(tex_state.clut_mask, 7u);
+        EXPECT_EQ(tex_state.clut_start_index, 64u);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        EXPECT_EQ(tex_rast.texture_rgba()[0], 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.texture_rgba()[1], 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.texture_rgba()[2], 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.texture_rgba()[3], 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(5, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(15, 5), 0xFF0000FFu);
+        EXPECT_EQ(tex_rast.get_pixel(5, 15), 0xFF00FF00u);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFF00FF00u);
+
+        // T4 with a start position: CLUTFORMAT = 3 | (0x0F << 8) | (2 << 16) = 0x020F03,
+        // mapping indices 0..3 to palette entries 32..35.
+        std::vector<uint32_t> t4_transform_pal(256, 0u);
+        for (int i = 0; i < 4; ++i) t4_transform_pal[32 + i] = tex_rgba[i];
+        mem.write_block(0x08907400u, t4_transform_pal.data(), t4_transform_pal.size() * sizeof(uint32_t));
+        tex_state = run_tex_dl(0x08908080u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+                               0x00000101u, 4u, 0x00907400u, 0x00080000u, 0x00020F03u, 0u);
+        EXPECT_EQ(tex_state.clut_start_index, 32u);
+        EXPECT_EQ(tex_state.clut_mask, 0x0Fu);
+        EXPECT_TRUE(tex_rast.texture_valid());
+        for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
+        EXPECT_EQ(tex_rast.get_pixel(15, 15), 0xFFFFFFFFu);
+
+        // Direct 16-bit pixel decode helpers.
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0x001Fu), 0xFF0000FFu); // red
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0x07E0u), 0xFF00FF00u); // green
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0xF800u), 0xFFFF0000u); // blue
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0xFFFFu), 0xFFFFFFFFu); // white
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0x0000u), 0xFF000000u); // opaque black
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0x8410u), 0xFF838183u); // r=16,g=32,b=16
+        EXPECT_EQ(anypsp::gpu::decode_rgba5551(0x801Fu), 0xFF0000FFu); // red, opaque
+        EXPECT_EQ(anypsp::gpu::decode_rgba5551(0x83E0u), 0xFF00FF00u); // green, opaque
+        EXPECT_EQ(anypsp::gpu::decode_rgba5551(0xFC00u), 0xFFFF0000u); // blue, opaque
+        EXPECT_EQ(anypsp::gpu::decode_rgba5551(0x7FFFu), 0x00FFFFFFu); // transparent white
+        EXPECT_EQ(anypsp::gpu::decode_rgba5551(0x0000u), 0x00000000u); // transparent black
+        EXPECT_EQ(anypsp::gpu::decode_rgba4444(0xF00Fu), 0xFF0000FFu); // red, opaque
+        EXPECT_EQ(anypsp::gpu::decode_rgba4444(0xF0F0u), 0xFF00FF00u); // green, opaque
+        EXPECT_EQ(anypsp::gpu::decode_rgba4444(0xFF00u), 0xFFFF0000u); // blue, opaque
+        EXPECT_EQ(anypsp::gpu::decode_rgba4444(0x1234u), 0x11223344u); // a=1,r=4,g=3,b=2
+        EXPECT_EQ(anypsp::gpu::decode_rgba4444(0x8000u), 0x88000000u); // alpha 8/15, black
+
+        // Direct CLUT index transform helper (CLUTFORMAT shift / mask / start).
+        EXPECT_EQ(anypsp::gpu::transform_clut_index(5u, 0x0000FF03u), 5u); // pspgl-style identity
+        EXPECT_EQ(anypsp::gpu::transform_clut_index(0x0Au, 3u | (1u << 2) | (0x0Fu << 8)), 5u);
+        EXPECT_EQ(anypsp::gpu::transform_clut_index(0x12u, 3u | (4u << 2) | (0x0Fu << 8)), 1u);
+        // Start position 2 -> palette index 32; 32-bit palettes wrap at 256 entries.
+        EXPECT_EQ(anypsp::gpu::transform_clut_index(1u, 0x0000FF03u | (2u << 16)), 33u);
+        EXPECT_EQ(anypsp::gpu::transform_clut_index(1u, 0x0000FF03u | (16u << 16)), 1u);
+        // 16-bit palettes can address 512 entries.
+        EXPECT_EQ(anypsp::gpu::transform_clut_index(1u, 0x0000FF00u | (16u << 16)), 257u);
 
         // Direct sampler API follows the same wrap rules.
         uint32_t sampled = 0u;

@@ -63,6 +63,39 @@ std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint
     return dst;
 }
 
+uint32_t decode_rgb565(uint16_t raw) {
+    const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
+    const uint32_t g = ((raw >> 5) & 0x3Fu) * 255u / 63u;
+    const uint32_t b = ((raw >> 11) & 0x1Fu) * 255u / 31u;
+    return 0xFF000000u | (b << 16) | (g << 8) | r;
+}
+
+uint32_t decode_rgba5551(uint16_t raw) {
+    const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
+    const uint32_t g = ((raw >> 5) & 0x1Fu) * 255u / 31u;
+    const uint32_t b = ((raw >> 10) & 0x1Fu) * 255u / 31u;
+    const uint32_t a = ((raw >> 15) & 0x1u) ? 255u : 0u;
+    return (a << 24) | (b << 16) | (g << 8) | r;
+}
+
+uint32_t decode_rgba4444(uint16_t raw) {
+    const uint32_t r = ((raw >> 0) & 0xFu) * 17u;
+    const uint32_t g = ((raw >> 4) & 0xFu) * 17u;
+    const uint32_t b = ((raw >> 8) & 0xFu) * 17u;
+    const uint32_t a = ((raw >> 12) & 0xFu) * 17u;
+    return (a << 24) | (b << 16) | (g << 8) | r;
+}
+
+uint32_t transform_clut_index(uint32_t index, uint32_t clut_format) {
+    const uint32_t palette_format = clut_format & 0x3u;
+    // The GE CLUT buffer is 1 KiB: 256 RGBA8888 entries or 512 16-bit entries.
+    const uint32_t wrap_mask = (palette_format == 3u) ? 0xFFu : 0x1FFu;
+    const uint32_t shift = (clut_format >> 2) & 0x1Fu;
+    const uint32_t mask = (clut_format >> 8) & 0xFFu;
+    const uint32_t start = ((clut_format >> 16) & 0x1Fu) << 4;
+    return ((index >> shift) & mask) | (start & wrap_mask);
+}
+
 std::vector<uint32_t> decode_clut_t4(const uint8_t* indices, uint32_t width, uint32_t height,
                                      const uint32_t* clut16) {
     const size_t count = static_cast<size_t>(width) * height;
@@ -175,26 +208,12 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
 
 uint32_t SoftwareGeBackend::decode_color(uint32_t col_fmt, uint32_t raw) const {
     switch (col_fmt) {
-    case 4: { // GU_COLOR_5650
-        const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
-        const uint32_t g = ((raw >> 5) & 0x3Fu) * 255u / 63u;
-        const uint32_t b = ((raw >> 11) & 0x1Fu) * 255u / 31u;
-        return 0xFF000000u | (b << 16) | (g << 8) | r;
-    }
-    case 5: { // GU_COLOR_5551
-        const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
-        const uint32_t g = ((raw >> 5) & 0x1Fu) * 255u / 31u;
-        const uint32_t b = ((raw >> 10) & 0x1Fu) * 255u / 31u;
-        const uint32_t a = ((raw >> 15) & 0x1u) ? 255u : 0u;
-        return (a << 24) | (b << 16) | (g << 8) | r;
-    }
-    case 6: { // GU_COLOR_4444
-        const uint32_t r = ((raw >> 0) & 0xFu) * 17u;
-        const uint32_t g = ((raw >> 4) & 0xFu) * 17u;
-        const uint32_t b = ((raw >> 8) & 0xFu) * 17u;
-        const uint32_t a = ((raw >> 12) & 0xFu) * 17u;
-        return (a << 24) | (b << 16) | (g << 8) | r;
-    }
+    case 4: // GU_COLOR_5650
+        return decode_rgb565(static_cast<uint16_t>(raw));
+    case 5: // GU_COLOR_5551
+        return decode_rgba5551(static_cast<uint16_t>(raw));
+    case 6: // GU_COLOR_4444
+        return decode_rgba4444(static_cast<uint16_t>(raw));
     case 7: // GU_COLOR_8888
         return raw;
     default:
@@ -260,7 +279,7 @@ bool SoftwareGeBackend::decode_texture() {
         }
         std::array<uint32_t, 16> clut{};
         for (uint32_t i = 0; i < clut.size(); ++i) {
-            clut[i] = palette_entry(i);
+            clut[i] = palette_entry(transform_clut_index(i, clutformat_));
         }
         rgba = decode_clut_t4(indices.data(), w, h, clut.data());
         break;
@@ -272,7 +291,7 @@ bool SoftwareGeBackend::decode_texture() {
         }
         std::array<uint32_t, 256> clut{};
         for (uint32_t i = 0; i < clut.size(); ++i) {
-            clut[i] = palette_entry(i);
+            clut[i] = palette_entry(transform_clut_index(i, clutformat_));
         }
         rgba = decode_clut_t8(indices.data(), w, h, clut.data());
         break;
@@ -280,13 +299,13 @@ bool SoftwareGeBackend::decode_texture() {
     case 6: // GU_PSM_T16 (16-bit palette indices)
         for (size_t i = 0; i < count; ++i) {
             const uint32_t index = read_u16_guest(reader, addr + static_cast<uint32_t>(i * 2u));
-            rgba[i] = palette_entry(index);
+            rgba[i] = palette_entry(transform_clut_index(index, clutformat_));
         }
         break;
     case 7: // GU_PSM_T32 (32-bit palette indices)
         for (size_t i = 0; i < count; ++i) {
             const uint32_t index = read_u32_(addr + static_cast<uint32_t>(i * 4u)) & 0xFFFFu;
-            rgba[i] = palette_entry(index);
+            rgba[i] = palette_entry(transform_clut_index(index, clutformat_));
         }
         break;
     default:

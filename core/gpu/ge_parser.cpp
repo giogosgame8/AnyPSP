@@ -72,6 +72,9 @@ GeParserState parse_ge_display_list(
             break;
         case GeCmd::ClutFormat:
             state.clut_format = data;
+            state.clut_shift = (data >> 2) & 0x1Fu;
+            state.clut_mask = (data >> 8) & 0xFFu;
+            state.clut_start_index = ((data >> 16) & 0x1Fu) << 4;
             break;
         case GeCmd::Jump:
             pc = ((state.base_addr | data) + state.offset_addr) & ~3u;

@@ -23,6 +23,9 @@ struct GeParserState {
     uint32_t tex_format = 0;    // TEXFORMAT bits 0-3
     uint32_t clut_addr = 0;     // CLUTADDR merged with the CLUTADDRUPPER high address bits
     uint32_t clut_format = 0;   // CLUTFORMAT raw
+    uint32_t clut_shift = 0;    // CLUTFORMAT bits 2-6 (texel index right shift)
+    uint32_t clut_mask = 0;     // CLUTFORMAT bits 8-15 (texel index mask after shift)
+    uint32_t clut_start_index = 0; // (CLUTFORMAT bits 16-20) << 4: first palette index
 };
 
 /// Parses a GE display list from guest memory via a read_u32 callback.

@@ -21,6 +21,19 @@ std::vector<uint32_t> decode_clut_t4(const uint8_t* indices, uint32_t width, uin
 std::vector<uint32_t> decode_clut_t8(const uint8_t* indices, uint32_t width, uint32_t height,
                                      const uint32_t* clut256);
 
+/// Decodes a GE 16-bit RGB565 pixel (GU_PSM_5650 / CLUT 5650) to RGBA8888 (opaque).
+uint32_t decode_rgb565(uint16_t raw);
+
+/// Decodes a GE 16-bit RGBA5551 pixel (GU_PSM_5551 / CLUT 5551) to RGBA8888.
+uint32_t decode_rgba5551(uint16_t raw);
+
+/// Decodes a GE 16-bit RGBA4444 pixel (GU_PSM_4444 / CLUT 4444) to RGBA8888.
+uint32_t decode_rgba4444(uint16_t raw);
+
+/// Transforms a raw texel index with CLUTFORMAT's shift (bits 2-6), mask (bits 8-15) and
+/// start position (bits 16-20, in 16-entry units), wrapping inside the 1 KiB CLUT buffer.
+uint32_t transform_clut_index(uint32_t index, uint32_t clut_format);
+
 struct GeVertex {
     float x = 0.0f;
     float y = 0.0f;
