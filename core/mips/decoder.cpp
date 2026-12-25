@@ -164,6 +164,8 @@ const char* op_name(Op op) {
     case Op::VfpuMidt: return "vmidt";
     case Op::VfpuMzero: return "vmzero";
     case Op::VfpuMone: return "vmone";
+    case Op::VfpuViim: return "viim.s";
+    case Op::VfpuVfim: return "vfim.s";
     case Op::VfpuMmul: return "vmmul";
     case Op::VfpuLvq: return "lv.q";
     case Op::VfpuLvs: return "lv.s";
@@ -401,7 +403,15 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             if (sub == 0) d.op = Op::VfpuPfxs;
             else if (sub == 1) d.op = Op::VfpuPfxt;
             else if (sub == 2) d.op = Op::VfpuPfxd;
-            else d.op = Op::VfpuGeneric;
+            else if (((raw >> 23) & 1u) == 0) {
+                d.op = Op::VfpuViim;
+                d.vfpu_vt = static_cast<uint8_t>((raw >> 16) & 0x7Fu);
+                d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFFu));
+            } else {
+                d.op = Op::VfpuVfim;
+                d.vfpu_vt = static_cast<uint8_t>((raw >> 16) & 0x7Fu);
+                d.imm = static_cast<uint16_t>(raw & 0xFFFFu);
+            }
         } else {
             d.op = Op::VfpuGeneric;
         }

@@ -164,6 +164,8 @@ enum class Op : uint16_t {
     VfpuMidt,
     VfpuMzero,
     VfpuMone,
+    VfpuViim,
+    VfpuVfim,
     VfpuMmul,
     VfpuLvq,
     VfpuLvs,

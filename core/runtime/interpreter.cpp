@@ -448,6 +448,34 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->vpf.pfxd = raw & 0x00FFFFFFu;
         ctx->vpf.pfxd_active = true;
         break;
+    case mips::Op::VfpuViim: {
+        const size_t mtx = (d.vfpu_vt >> 2) & 0x7u;
+        const size_t col = (d.vfpu_vt >> 5) & 0x3u;
+        const size_t row = d.vfpu_vt & 0x3u;
+        ctx->vf[(mtx * 16u) + (col * 4u) + row] = static_cast<float>(d.simm);
+        break;
+    }
+    case mips::Op::VfpuVfim: {
+        const uint16_t h = d.imm;
+        const uint32_t sign = static_cast<uint32_t>(h >> 15) << 31;
+        const uint32_t exp = (h >> 10) & 0x1Fu;
+        const uint32_t mant = h & 0x3FFu;
+        uint32_t bits = 0;
+        if (exp == 0) {
+            bits = sign;
+        } else if (exp == 31) {
+            bits = sign | 0x7F800000u | (mant << 13);
+        } else {
+            bits = sign | ((exp + 112u) << 23) | (mant << 13);
+        }
+        float val = 0.0f;
+        std::memcpy(&val, &bits, sizeof(val));
+        const size_t mtx = (d.vfpu_vt >> 2) & 0x7u;
+        const size_t col = (d.vfpu_vt >> 5) & 0x3u;
+        const size_t row = d.vfpu_vt & 0x3u;
+        ctx->vf[(mtx * 16u) + (col * 4u) + row] = val;
+        break;
+    }
     case mips::Op::VfpuAdd:
     case mips::Op::VfpuSub:
     case mips::Op::VfpuMul:
