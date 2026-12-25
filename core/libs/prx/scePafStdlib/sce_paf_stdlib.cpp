@@ -263,6 +263,133 @@ void paf_fabsf(CpuContext* ctx) { ctx->f[0] = std::fabs(ctx->f[12]); }
 void paf_srand(CpuContext* ctx) { g_paf_rng.seed(ctx->r[4]); ctx->r[2] = 0; }
 void paf_rand(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_paf_rng() & 0x7FFFFFFFu); }
 
+// Real UTF-8 / UTF-16 / UCS-4 conversion & validation (sceCcc inside scePaf)
+uint32_t decode_utf8_at(const GuestMemory& mem, uint32_t& addr) {
+    const uint8_t b0 = mem.read_u8(addr++);
+    if (b0 < 0x80u) return b0;
+    if ((b0 & 0xE0u) == 0xC0u) {
+        const uint8_t b1 = mem.read_u8(addr++);
+        return ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+    }
+    if ((b0 & 0xF0u) == 0xE0u) {
+        const uint8_t b1 = mem.read_u8(addr++);
+        const uint8_t b2 = mem.read_u8(addr++);
+        return ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+    }
+    if ((b0 & 0xF8u) == 0xF0u) {
+        const uint8_t b1 = mem.read_u8(addr++);
+        const uint8_t b2 = mem.read_u8(addr++);
+        const uint8_t b3 = mem.read_u8(addr++);
+        return ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
+    }
+    return 0xFFFDu;
+}
+
+void ccc_strlen_utf8(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = 0; return; }
+    uint32_t p = ctx->r[4];
+    uint32_t count = 0;
+    while (count < 65536 && ctx->mem->read_u8(p) != 0) {
+        decode_utf8_at(*ctx->mem, p);
+        ++count;
+    }
+    ctx->r[2] = count;
+}
+
+void ccc_strlen_utf16(CpuContext* ctx) { paf_wcslen(ctx); }
+
+void ccc_is_valid_ucs4(CpuContext* ctx) {
+    const uint32_t cp = ctx->r[4];
+    const bool valid = (cp <= 0x10FFFFu) && !(cp >= 0xD800u && cp <= 0xDFFFu);
+    ctx->r[2] = valid ? 1u : 0u;
+}
+
+void ccc_decode_utf8(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = 0; return; }
+    uint32_t p = ctx->mem->read_u32(ctx->r[4]);
+    const uint32_t cp = decode_utf8_at(*ctx->mem, p);
+    ctx->mem->write_u32(ctx->r[4], p);
+    ctx->r[2] = cp;
+}
+
+void ccc_decode_utf16(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = 0; return; }
+    uint32_t p = ctx->mem->read_u32(ctx->r[4]);
+    const uint16_t u0 = ctx->mem->read_u16(p);
+    p += 2;
+    uint32_t cp = u0;
+    if (u0 >= 0xD800u && u0 <= 0xDBFFu) {
+        const uint16_t u1 = ctx->mem->read_u16(p);
+        if (u1 >= 0xDC00u && u1 <= 0xDFFFu) {
+            p += 2;
+            cp = 0x10000u + ((static_cast<uint32_t>(u0 - 0xD800u) << 10) | (u1 - 0xDC00u));
+        }
+    }
+    ctx->mem->write_u32(ctx->r[4], p);
+    ctx->r[2] = cp;
+}
+
+void ccc_encode_utf16(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = 0; return; }
+    uint32_t dst = ctx->mem->read_u32(ctx->r[4]);
+    const uint32_t cp = ctx->r[5];
+    if (cp <= 0xFFFFu) {
+        ctx->mem->write_u16(dst, static_cast<uint16_t>(cp));
+        dst += 2;
+    } else if (cp <= 0x10FFFFu) {
+        const uint32_t v = cp - 0x10000u;
+        ctx->mem->write_u16(dst + 0, static_cast<uint16_t>(0xD800u | (v >> 10)));
+        ctx->mem->write_u16(dst + 2, static_cast<uint16_t>(0xDC00u | (v & 0x3FFu)));
+        dst += 4;
+    }
+    ctx->mem->write_u32(ctx->r[4], dst);
+    ctx->r[2] = cp;
+}
+
+void ccc_utf8_to_utf16(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4] || !ctx->r[6]) { ctx->r[2] = 0; return; }
+    const uint32_t dst = ctx->r[4];
+    const uint32_t max_chars = ctx->r[5];
+    uint32_t src = ctx->r[6];
+    uint32_t written = 0;
+    while (written < max_chars && ctx->mem->read_u8(src) != 0) {
+        const uint32_t cp = decode_utf8_at(*ctx->mem, src);
+        if (cp <= 0xFFFFu) {
+            ctx->mem->write_u16(dst + written * 2u, static_cast<uint16_t>(cp));
+            ++written;
+        }
+    }
+    if (written < max_chars) ctx->mem->write_u16(dst + written * 2u, 0);
+    ctx->r[2] = written;
+}
+
+void ccc_utf16_to_utf8(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4] || !ctx->r[6]) { ctx->r[2] = 0; return; }
+    const uint32_t dst = ctx->r[4];
+    const uint32_t max_bytes = ctx->r[5];
+    uint32_t src = ctx->r[6];
+    uint32_t written = 0;
+    while (written < max_bytes) {
+        const uint16_t cp = ctx->mem->read_u16(src);
+        src += 2;
+        if (cp == 0) break;
+        if (cp < 0x80u) {
+            ctx->mem->write_u8(dst + written++, static_cast<uint8_t>(cp));
+        } else if (cp < 0x800u && written + 2 <= max_bytes) {
+            ctx->mem->write_u8(dst + written++, static_cast<uint8_t>(0xC0u | (cp >> 6)));
+            ctx->mem->write_u8(dst + written++, static_cast<uint8_t>(0x80u | (cp & 0x3Fu)));
+        } else if (written + 3 <= max_bytes) {
+            ctx->mem->write_u8(dst + written++, static_cast<uint8_t>(0xE0u | (cp >> 12)));
+            ctx->mem->write_u8(dst + written++, static_cast<uint8_t>(0x80u | ((cp >> 6) & 0x3Fu)));
+            ctx->mem->write_u8(dst + written++, static_cast<uint8_t>(0x80u | (cp & 0x3Fu)));
+        } else {
+            break;
+        }
+    }
+    if (written < max_bytes) ctx->mem->write_u8(dst + written, 0);
+    ctx->r[2] = written;
+}
+
 } // namespace
 
 void register_sce_paf_stdlib(nid::NidRegistry& reg) {
@@ -320,6 +447,16 @@ void register_sce_paf_stdlib(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xFEAFC77Au, "sce_paf_private_fabsf", &paf_fabsf, true);
     reg.register_handler("scePaf", 0xA82E3C19u, "sce_paf_private_srand", &paf_srand, true);
     reg.register_handler("scePaf", 0x4370175Au, "sce_paf_private_rand", &paf_rand, true);
+
+    // UTF-8 / UTF-16 / UCS-4 (8)
+    reg.register_handler("scePaf", 0x00D1378Fu, "sceCccUTF8toUTF16", &ccc_utf8_to_utf16, true);
+    reg.register_handler("scePaf", 0x41B724A5u, "sceCccUTF16toUTF8", &ccc_utf16_to_utf8, true);
+    reg.register_handler("scePaf", 0x4BDEB2A8u, "sceCccStrlenUTF16", &ccc_strlen_utf16, true);
+    reg.register_handler("scePaf", 0xB7D3C112u, "sceCccStrlenUTF8", &ccc_strlen_utf8, true);
+    reg.register_handler("scePaf", 0xC6A8BEE2u, "sceCccDecodeUTF8", &ccc_decode_utf8, true);
+    reg.register_handler("scePaf", 0xE0CF8091u, "sceCccDecodeUTF16", &ccc_decode_utf16, true);
+    reg.register_handler("scePaf", 0x8406F469u, "sceCccEncodeUTF16", &ccc_encode_utf16, true);
+    reg.register_handler("scePaf", 0xD2B18485u, "sceCccIsValidUCS4", &ccc_is_valid_ucs4, true);
 }
 
 } // namespace anypsp::prx

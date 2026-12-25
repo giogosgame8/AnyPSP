@@ -1722,6 +1722,25 @@ void run_runtime_and_gpu_tests() {
         p_calloc->handler(&ctx);
         EXPECT_TRUE(ctx.r[2] >= 0x09A00000u);
         EXPECT_EQ(mem.read_u32(ctx.r[2]), 0u);
+
+        auto* c_u8u16 = nids.lookup("scePaf", 0x00D1378Fu);
+        auto* c_u16u8 = nids.lookup("scePaf", 0x41B724A5u);
+        auto* c_valid = nids.lookup("scePaf", 0xD2B18485u);
+        EXPECT_TRUE(c_u8u16 && c_u16u8 && c_valid);
+        mem.write_block(0x0890F200u, "PSP", 4);
+        ctx.r[4] = 0x0890F220u; ctx.r[5] = 16u; ctx.r[6] = 0x0890F200u;
+        c_u8u16->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 3u);
+        ctx.r[4] = 0x0890F260u; ctx.r[5] = 16u; ctx.r[6] = 0x0890F220u;
+        c_u16u8->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 3u);
+        EXPECT_EQ(mem.read_cstr(0x0890F260u, 16), "PSP");
+        ctx.r[4] = 0xD800u;
+        c_valid->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 0x0041u;
+        c_valid->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1u);
     }
 
     anypsp::prx::reset_vfs_handles();
