@@ -1,0 +1,29 @@
+# AnyPSP Usage Guide
+
+## Inspecting an ELF / PRX
+
+```bash
+anypsp-recomp input.elf --inspect
+```
+
+Prints ELF header details, program segments, `sceModuleInfo` metadata (if present), and all imported/exported library names and NIDs.
+
+## Recompiling to Native C++20
+
+```bash
+anypsp-recomp input.elf --out ./recomp_out --emit-report
+```
+
+Generates:
+- `recomp_funcs.hpp` — declarations for every discovered `func_XXXXXXXX(anypsp::CpuContext*)`
+- `recomp_funcs.cpp` — lifted C++20 implementations
+- `main.cpp` — runtime bootstrap harness that loads ELF segments into `GuestMemory`, registers dispatch entries & NID handlers, and invokes the entry point
+- `CMakeLists.txt` — build file linking against `anypsp_runtime` and `anypsp_prx`
+- `recomp_report.json` (when `--emit-report` is passed) — summary of discovered functions, imports, and unimplemented/fallback instructions
+
+## Running Diagnostics
+
+```bash
+python tools/diagnostics.py summary docs/run-report-fixtures/stop-missing-nid.json
+python tools/diagnostics.py summary docs/run-report-fixtures/stop-missing-nid.json --json
+```

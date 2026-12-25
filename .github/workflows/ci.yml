@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANYPSP_BUILD_TESTS=ON
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DANYPSP_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run unit & integration tests
+        working-directory: build
+        run: ctest -C Release --output-on-failure
+
+      - name: Verify diagnostics CLI (Linux)
+        if: runner.os == 'Linux'
+        run: python3 tools/diagnostics.py summary docs/run-report-fixtures/stop-missing-nid.json --json
+
+      - name: Verify diagnostics CLI (Windows)
+        if: runner.os == 'Windows'
+        run: python tools/diagnostics.py summary docs/run-report-fixtures/stop-missing-nid.json --json

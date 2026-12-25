@@ -1,0 +1,18 @@
+#pragma once
+
+#include "libs/nid/nid_registry.hpp"
+
+namespace anypsp::prx {
+
+void register_sce_kernel(nid::NidRegistry& reg);
+void register_sce_io(nid::NidRegistry& reg);
+void register_sce_display(nid::NidRegistry& reg);
+void register_sce_ge(nid::NidRegistry& reg);
+void register_sce_ctrl(nid::NidRegistry& reg);
+void register_sce_audio(nid::NidRegistry& reg);
+void register_sce_media(nid::NidRegistry& reg);
+
+/// Registers all built-in native HLE PRX modules.
+void register_all_prx_modules(nid::NidRegistry& reg);
+
+} // namespace anypsp::prx

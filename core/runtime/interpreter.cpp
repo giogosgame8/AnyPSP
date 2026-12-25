@@ -1,0 +1,255 @@
+#include "runtime/interpreter.hpp"
+#include "libs/nid/nid_registry.hpp"
+#include "mips/decoder.hpp"
+#include "runtime/diagnostics.hpp"
+#include "runtime/dispatch.hpp"
+#include "runtime/guest_memory.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+
+namespace anypsp {
+
+void handle_syscall(CpuContext* ctx, uint32_t code) {
+    if (ctx->nids) {
+        if (const auto* entry = ctx->nids->lookup_by_nid(code)) {
+            if (entry->handler && entry->implemented) {
+                entry->handler(ctx);
+                ctx->r[0] = 0;
+                return;
+            }
+        }
+    }
+    ctx->report_missing_nid("syscall", code, "");
+}
+
+void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
+    const auto d = mips::decode(raw, pc);
+    ++ctx->instructions_executed;
+    ctx->pc = pc;
+
+    switch (d.op) {
+    case mips::Op::Nop:
+    case mips::Op::Sync:
+    case mips::Op::Cache:
+        break;
+    case mips::Op::Add:
+    case mips::Op::Addu: ctx->r[d.rd] = ctx->r[d.rs] + ctx->r[d.rt]; break;
+    case mips::Op::Addi:
+    case mips::Op::Addiu: ctx->r[d.rt] = ctx->r[d.rs] + static_cast<uint32_t>(d.simm); break;
+    case mips::Op::Sub:
+    case mips::Op::Subu: ctx->r[d.rd] = ctx->r[d.rs] - ctx->r[d.rt]; break;
+    case mips::Op::And: ctx->r[d.rd] = ctx->r[d.rs] & ctx->r[d.rt]; break;
+    case mips::Op::Andi: ctx->r[d.rt] = ctx->r[d.rs] & d.imm; break;
+    case mips::Op::Or: ctx->r[d.rd] = ctx->r[d.rs] | ctx->r[d.rt]; break;
+    case mips::Op::Ori: ctx->r[d.rt] = ctx->r[d.rs] | d.imm; break;
+    case mips::Op::Xor: ctx->r[d.rd] = ctx->r[d.rs] ^ ctx->r[d.rt]; break;
+    case mips::Op::Xori: ctx->r[d.rt] = ctx->r[d.rs] ^ d.imm; break;
+    case mips::Op::Nor: ctx->r[d.rd] = ~(ctx->r[d.rs] | ctx->r[d.rt]); break;
+    case mips::Op::Lui: ctx->r[d.rt] = static_cast<uint32_t>(d.imm) << 16; break;
+    case mips::Op::Slt:
+        ctx->r[d.rd] = (static_cast<int32_t>(ctx->r[d.rs]) < static_cast<int32_t>(ctx->r[d.rt])) ? 1u : 0u;
+        break;
+    case mips::Op::Sltu: ctx->r[d.rd] = (ctx->r[d.rs] < ctx->r[d.rt]) ? 1u : 0u; break;
+    case mips::Op::Slti:
+        ctx->r[d.rt] = (static_cast<int32_t>(ctx->r[d.rs]) < d.simm) ? 1u : 0u;
+        break;
+    case mips::Op::Sltiu:
+        ctx->r[d.rt] = (ctx->r[d.rs] < static_cast<uint32_t>(d.simm)) ? 1u : 0u;
+        break;
+    case mips::Op::Sll: ctx->r[d.rd] = ctx->r[d.rt] << d.sa; break;
+    case mips::Op::Srl: ctx->r[d.rd] = ctx->r[d.rt] >> d.sa; break;
+    case mips::Op::Sra:
+        ctx->r[d.rd] = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rt]) >> d.sa);
+        break;
+    case mips::Op::Sllv: ctx->r[d.rd] = ctx->r[d.rt] << (ctx->r[d.rs] & 31u); break;
+    case mips::Op::Srlv: ctx->r[d.rd] = ctx->r[d.rt] >> (ctx->r[d.rs] & 31u); break;
+    case mips::Op::Srav:
+        ctx->r[d.rd] = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rt]) >> (ctx->r[d.rs] & 31u));
+        break;
+    case mips::Op::Mult: {
+        const int64_t p = static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rs])) *
+                          static_cast<int64_t>(static_cast<int32_t>(ctx->r[d.rt]));
+        ctx->lo = static_cast<uint32_t>(p);
+        ctx->hi = static_cast<uint32_t>(p >> 32);
+        break;
+    }
+    case mips::Op::Multu: {
+        const uint64_t p = static_cast<uint64_t>(ctx->r[d.rs]) * static_cast<uint64_t>(ctx->r[d.rt]);
+        ctx->lo = static_cast<uint32_t>(p);
+        ctx->hi = static_cast<uint32_t>(p >> 32);
+        break;
+    }
+    case mips::Op::Div:
+        if (ctx->r[d.rt] != 0) {
+            ctx->lo = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rs]) /
+                                            static_cast<int32_t>(ctx->r[d.rt]));
+            ctx->hi = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[d.rs]) %
+                                            static_cast<int32_t>(ctx->r[d.rt]));
+        }
+        break;
+    case mips::Op::Divu:
+        if (ctx->r[d.rt] != 0) {
+            ctx->lo = ctx->r[d.rs] / ctx->r[d.rt];
+            ctx->hi = ctx->r[d.rs] % ctx->r[d.rt];
+        }
+        break;
+    case mips::Op::Mfhi: ctx->r[d.rd] = ctx->hi; break;
+    case mips::Op::Mthi: ctx->hi = ctx->r[d.rs]; break;
+    case mips::Op::Mflo: ctx->r[d.rd] = ctx->lo; break;
+    case mips::Op::Mtlo: ctx->lo = ctx->r[d.rs]; break;
+    case mips::Op::Lb:
+        ctx->r[d.rt] = static_cast<uint32_t>(static_cast<int32_t>(
+            static_cast<int8_t>(ctx->mem->read_u8(ctx->r[d.rs] + d.simm))));
+        break;
+    case mips::Op::Lbu: ctx->r[d.rt] = ctx->mem->read_u8(ctx->r[d.rs] + d.simm); break;
+    case mips::Op::Lh:
+        ctx->r[d.rt] = static_cast<uint32_t>(static_cast<int32_t>(
+            static_cast<int16_t>(ctx->mem->read_u16(ctx->r[d.rs] + d.simm))));
+        break;
+    case mips::Op::Lhu: ctx->r[d.rt] = ctx->mem->read_u16(ctx->r[d.rs] + d.simm); break;
+    case mips::Op::Lw: ctx->r[d.rt] = ctx->mem->read_u32(ctx->r[d.rs] + d.simm); break;
+    case mips::Op::Sb: ctx->mem->write_u8(ctx->r[d.rs] + d.simm, static_cast<uint8_t>(ctx->r[d.rt])); break;
+    case mips::Op::Sh: ctx->mem->write_u16(ctx->r[d.rs] + d.simm, static_cast<uint16_t>(ctx->r[d.rt])); break;
+    case mips::Op::Sw: ctx->mem->write_u32(ctx->r[d.rs] + d.simm, ctx->r[d.rt]); break;
+    case mips::Op::Min:
+        ctx->r[d.rd] = static_cast<uint32_t>(
+            std::min(static_cast<int32_t>(ctx->r[d.rs]), static_cast<int32_t>(ctx->r[d.rt])));
+        break;
+    case mips::Op::Max:
+        ctx->r[d.rd] = static_cast<uint32_t>(
+            std::max(static_cast<int32_t>(ctx->r[d.rs]), static_cast<int32_t>(ctx->r[d.rt])));
+        break;
+    case mips::Op::Seb:
+        ctx->r[d.rd] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(ctx->r[d.rt])));
+        break;
+    case mips::Op::Seh:
+        ctx->r[d.rd] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(ctx->r[d.rt])));
+        break;
+    case mips::Op::Wsbh:
+        ctx->r[d.rd] = ((ctx->r[d.rt] & 0x00FF00FFu) << 8) | ((ctx->r[d.rt] & 0xFF00FF00u) >> 8);
+        break;
+    case mips::Op::Wsbw:
+        ctx->r[d.rd] = ((ctx->r[d.rt] & 0x000000FFu) << 24) | ((ctx->r[d.rt] & 0x0000FF00u) << 8) |
+                       ((ctx->r[d.rt] & 0x00FF0000u) >> 8) | ((ctx->r[d.rt] & 0xFF000000u) >> 24);
+        break;
+    case mips::Op::FpuAddS: ctx->f[d.sa] = ctx->f[d.rd] + ctx->f[d.rt]; break;
+    case mips::Op::FpuSubS: ctx->f[d.sa] = ctx->f[d.rd] - ctx->f[d.rt]; break;
+    case mips::Op::FpuMulS: ctx->f[d.sa] = ctx->f[d.rd] * ctx->f[d.rt]; break;
+    case mips::Op::FpuDivS: ctx->f[d.sa] = ctx->f[d.rd] / ctx->f[d.rt]; break;
+    case mips::Op::FpuSqrtS: ctx->f[d.sa] = std::sqrt(ctx->f[d.rd]); break;
+    case mips::Op::FpuAbsS: ctx->f[d.sa] = std::fabs(ctx->f[d.rd]); break;
+    case mips::Op::FpuMovS: ctx->f[d.sa] = ctx->f[d.rd]; break;
+    case mips::Op::FpuNegS: ctx->f[d.sa] = -ctx->f[d.rd]; break;
+    case mips::Op::VfpuPfxs:
+        ctx->vpf.pfxs = raw & 0x00FFFFFFu;
+        ctx->vpf.pfxs_active = true;
+        break;
+    case mips::Op::VfpuPfxt:
+        ctx->vpf.pfxt = raw & 0x00FFFFFFu;
+        ctx->vpf.pfxt_active = true;
+        break;
+    case mips::Op::VfpuPfxd:
+        ctx->vpf.pfxd = raw & 0x00FFFFFFu;
+        ctx->vpf.pfxd_active = true;
+        break;
+    case mips::Op::Syscall:
+        handle_syscall(ctx, (raw >> 6) & 0xFFFFFu);
+        break;
+    default: {
+        std::ostringstream oss;
+        oss << "Unimplemented instruction " << mips::op_name(d.op) << " (raw=0x"
+            << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << raw
+            << ") at PC=0x" << std::setw(8) << pc;
+        if (ctx->diagnostics) {
+            ctx->diagnostics->record_error(*ctx, "unknown_instruction", oss.str());
+        }
+        throw std::runtime_error(oss.str());
+    }
+    }
+
+    ctx->r[0] = 0;
+}
+
+void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
+    uint32_t pc = start_pc;
+    const uint32_t saved_ra = ctx->r[31];
+
+    for (uint64_t step = 0; step < max_steps && !ctx->halted; ++step) {
+        const uint32_t raw = ctx->mem->read_u32(pc);
+        const auto d = mips::decode(raw, pc);
+
+        if (d.has_delay_slot) {
+            const uint32_t delay_raw = ctx->mem->read_u32(pc + 4);
+            bool taken = false;
+            uint32_t next_pc = pc + 8;
+
+            switch (d.op) {
+            case mips::Op::J:
+                taken = true;
+                next_pc = d.branch_target();
+                break;
+            case mips::Op::Jal:
+                ctx->r[31] = pc + 8;
+                taken = true;
+                next_pc = d.branch_target();
+                break;
+            case mips::Op::Jr:
+                taken = true;
+                next_pc = ctx->r[d.rs];
+                break;
+            case mips::Op::Jalr:
+                ctx->r[d.rd] = pc + 8;
+                taken = true;
+                next_pc = ctx->r[d.rs];
+                break;
+            case mips::Op::Beq:
+            case mips::Op::Beql: taken = (ctx->r[d.rs] == ctx->r[d.rt]); break;
+            case mips::Op::Bne:
+            case mips::Op::Bnel: taken = (ctx->r[d.rs] != ctx->r[d.rt]); break;
+            case mips::Op::Blez:
+            case mips::Op::Blezl: taken = (static_cast<int32_t>(ctx->r[d.rs]) <= 0); break;
+            case mips::Op::Bgtz:
+            case mips::Op::Bgtzl: taken = (static_cast<int32_t>(ctx->r[d.rs]) > 0); break;
+            case mips::Op::Bltz:
+            case mips::Op::Bltzl: taken = (static_cast<int32_t>(ctx->r[d.rs]) < 0); break;
+            case mips::Op::Bgez:
+            case mips::Op::Bgezl: taken = (static_cast<int32_t>(ctx->r[d.rs]) >= 0); break;
+            default: break;
+            }
+
+            if (d.op != mips::Op::J && d.op != mips::Op::Jal && d.op != mips::Op::Jr &&
+                d.op != mips::Op::Jalr && taken) {
+                next_pc = d.branch_target();
+            }
+
+            if (!d.is_branch_likely || taken) {
+                interpret_one(ctx, delay_raw, pc + 4);
+            }
+
+            if (d.is_return && next_pc == saved_ra) {
+                return;
+            }
+            if (d.op == mips::Op::Jal && ctx->dispatch_table &&
+                ctx->dispatch_table->lookup(next_pc) != nullptr) {
+                dispatch(ctx, next_pc);
+                pc += 8;
+                continue;
+            }
+            pc = next_pc;
+            continue;
+        }
+
+        interpret_one(ctx, raw, pc);
+        pc += 4;
+    }
+
+    if (!ctx->halted) {
+        throw std::runtime_error("Fallback interpreter exceeded maximum step limit");
+    }
+}
+
+} // namespace anypsp

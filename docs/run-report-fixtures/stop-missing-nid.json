@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "timestamp": "2026-12-25T08:00:00Z",
+  "status": "stopped",
+  "error": {
+    "kind": "missing_nid",
+    "message": "Unimplemented NID 0x12345678 in module 'sceKernelThreadMgr'",
+    "module": "sceKernelThreadMgr",
+    "nid": "0x12345678",
+    "symbol_hint": "sceKernelExampleMissingCall"
+  },
+  "guest": {
+    "pc": "0x08900140",
+    "ra": "0x089000A8",
+    "sp": "0x09FFFFC0",
+    "call_stack": [
+      "0x08900000",
+      "0x08900090",
+      "0x08900140"
+    ],
+    "registers": {
+      "zero": "0x00000000",
+      "a0": "0x00000001",
+      "a1": "0x08904000",
+      "v0": "0x00000000",
+      "sp": "0x09FFFFC0",
+      "ra": "0x089000A8"
+    }
+  },
+  "stats": {
+    "executed_instructions": 1482,
+    "compiled_functions": 12,
+    "missing_nids": 1,
+    "unknown_instructions": 0,
+    "indirect_jump_misses": 0
+  }
+}

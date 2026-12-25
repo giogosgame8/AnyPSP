@@ -1,0 +1,470 @@
+#include "recompiler/emitter.hpp"
+#include "mips/decoder.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+
+namespace anypsp::recompiler {
+namespace {
+
+std::string hex32(uint32_t v) {
+    std::ostringstream oss;
+    oss << "0x" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << v << "u";
+    return oss.str();
+}
+
+std::string label_name(uint32_t addr) {
+    std::ostringstream oss;
+    oss << "L_" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << addr;
+    return oss.str();
+}
+
+std::string emit_non_branch(const mips::DecodedInsn& d) {
+    std::ostringstream o;
+    const auto rd = static_cast<int>(d.rd);
+    const auto rs = static_cast<int>(d.rs);
+    const auto rt = static_cast<int>(d.rt);
+
+    switch (d.op) {
+    case mips::Op::Nop:
+    case mips::Op::Sync:
+    case mips::Op::Cache:
+        o << "/* " << mips::op_name(d.op) << " */";
+        break;
+    case mips::Op::Add:
+    case mips::Op::Addu:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rs << "] + ctx->r[" << rt << "];";
+        break;
+    case mips::Op::Addi:
+    case mips::Op::Addiu:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->r[" << rs << "] + static_cast<uint32_t>(" << d.simm << ");";
+        break;
+    case mips::Op::Sub:
+    case mips::Op::Subu:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rs << "] - ctx->r[" << rt << "];";
+        break;
+    case mips::Op::And:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rs << "] & ctx->r[" << rt << "];";
+        break;
+    case mips::Op::Andi:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->r[" << rs << "] & 0x" << std::hex << d.imm << "u;";
+        break;
+    case mips::Op::Or:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rs << "] | ctx->r[" << rt << "];";
+        break;
+    case mips::Op::Ori:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->r[" << rs << "] | 0x" << std::hex << d.imm << "u;";
+        break;
+    case mips::Op::Xor:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rs << "] ^ ctx->r[" << rt << "];";
+        break;
+    case mips::Op::Xori:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->r[" << rs << "] ^ 0x" << std::hex << d.imm << "u;";
+        break;
+    case mips::Op::Nor:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ~(ctx->r[" << rs << "] | ctx->r[" << rt << "]);";
+        break;
+    case mips::Op::Slt:
+        if (rd != 0) o << "ctx->r[" << rd << "] = (static_cast<int32_t>(ctx->r[" << rs << "]) < static_cast<int32_t>(ctx->r[" << rt << "])) ? 1u : 0u;";
+        break;
+    case mips::Op::Sltu:
+        if (rd != 0) o << "ctx->r[" << rd << "] = (ctx->r[" << rs << "] < ctx->r[" << rt << "]) ? 1u : 0u;";
+        break;
+    case mips::Op::Slti:
+        if (rt != 0) o << "ctx->r[" << rt << "] = (static_cast<int32_t>(ctx->r[" << rs << "]) < " << d.simm << ") ? 1u : 0u;";
+        break;
+    case mips::Op::Sltiu:
+        if (rt != 0) o << "ctx->r[" << rt << "] = (ctx->r[" << rs << "] < static_cast<uint32_t>(" << d.simm << ")) ? 1u : 0u;";
+        break;
+    case mips::Op::Lui:
+        if (rt != 0) o << "ctx->r[" << rt << "] = " << hex32(static_cast<uint32_t>(d.imm) << 16) << ";";
+        break;
+    case mips::Op::Sll:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rt << "] << " << static_cast<int>(d.sa) << "u;";
+        break;
+    case mips::Op::Srl:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rt << "] >> " << static_cast<int>(d.sa) << "u;";
+        break;
+    case mips::Op::Sra:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rt << "]) >> " << static_cast<int>(d.sa) << ");";
+        break;
+    case mips::Op::Sllv:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rt << "] << (ctx->r[" << rs << "] & 31u);";
+        break;
+    case mips::Op::Srlv:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->r[" << rt << "] >> (ctx->r[" << rs << "] & 31u);";
+        break;
+    case mips::Op::Srav:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rt << "]) >> (ctx->r[" << rs << "] & 31u));";
+        break;
+    case mips::Op::Mult:
+        o << "{ int64_t p = static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rs << "])) * static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rt << "])); ctx->lo = static_cast<uint32_t>(p); ctx->hi = static_cast<uint32_t>(p >> 32); }";
+        break;
+    case mips::Op::Multu:
+        o << "{ uint64_t p = static_cast<uint64_t>(ctx->r[" << rs << "]) * static_cast<uint64_t>(ctx->r[" << rt << "]); ctx->lo = static_cast<uint32_t>(p); ctx->hi = static_cast<uint32_t>(p >> 32); }";
+        break;
+    case mips::Op::Div:
+        o << "if (ctx->r[" << rt << "] != 0) { ctx->lo = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rs << "]) / static_cast<int32_t>(ctx->r[" << rt << "])); ctx->hi = static_cast<uint32_t>(static_cast<int32_t>(ctx->r[" << rs << "]) % static_cast<int32_t>(ctx->r[" << rt << "])); }";
+        break;
+    case mips::Op::Divu:
+        o << "if (ctx->r[" << rt << "] != 0) { ctx->lo = ctx->r[" << rs << "] / ctx->r[" << rt << "]; ctx->hi = ctx->r[" << rs << "] % ctx->r[" << rt << "]; }";
+        break;
+    case mips::Op::Mfhi:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->hi;";
+        break;
+    case mips::Op::Mthi:
+        o << "ctx->hi = ctx->r[" << rs << "];";
+        break;
+    case mips::Op::Mflo:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ctx->lo;";
+        break;
+    case mips::Op::Mtlo:
+        o << "ctx->lo = ctx->r[" << rs << "];";
+        break;
+    case mips::Op::Lb:
+        if (rt != 0) o << "ctx->r[" << rt << "] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(ctx->mem->read_u8(ctx->r[" << rs << "] + " << d.simm << "))));";
+        break;
+    case mips::Op::Lbu:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->mem->read_u8(ctx->r[" << rs << "] + " << d.simm << ");";
+        break;
+    case mips::Op::Lh:
+        if (rt != 0) o << "ctx->r[" << rt << "] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(ctx->mem->read_u16(ctx->r[" << rs << "] + " << d.simm << "))));";
+        break;
+    case mips::Op::Lhu:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->mem->read_u16(ctx->r[" << rs << "] + " << d.simm << ");";
+        break;
+    case mips::Op::Lw:
+        if (rt != 0) o << "ctx->r[" << rt << "] = ctx->mem->read_u32(ctx->r[" << rs << "] + " << d.simm << ");";
+        break;
+    case mips::Op::Sb:
+        o << "ctx->mem->write_u8(ctx->r[" << rs << "] + " << d.simm << ", static_cast<uint8_t>(ctx->r[" << rt << "]));";
+        break;
+    case mips::Op::Sh:
+        o << "ctx->mem->write_u16(ctx->r[" << rs << "] + " << d.simm << ", static_cast<uint16_t>(ctx->r[" << rt << "]));";
+        break;
+    case mips::Op::Sw:
+        o << "ctx->mem->write_u32(ctx->r[" << rs << "] + " << d.simm << ", ctx->r[" << rt << "]);";
+        break;
+    case mips::Op::Min:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(std::min(static_cast<int32_t>(ctx->r[" << rs << "]), static_cast<int32_t>(ctx->r[" << rt << "])));";
+        break;
+    case mips::Op::Max:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(std::max(static_cast<int32_t>(ctx->r[" << rs << "]), static_cast<int32_t>(ctx->r[" << rt << "])));";
+        break;
+    case mips::Op::Seb:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(ctx->r[" << rt << "])));";
+        break;
+    case mips::Op::Seh:
+        if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(ctx->r[" << rt << "])));";
+        break;
+    case mips::Op::Wsbh:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ((ctx->r[" << rt << "] & 0x00FF00FFu) << 8) | ((ctx->r[" << rt << "] & 0xFF00FF00u) >> 8);";
+        break;
+    case mips::Op::Wsbw:
+        if (rd != 0) o << "ctx->r[" << rd << "] = ((ctx->r[" << rt << "] & 0x000000FFu) << 24) | ((ctx->r[" << rt << "] & 0x0000FF00u) << 8) | ((ctx->r[" << rt << "] & 0x00FF0000u) >> 8) | ((ctx->r[" << rt << "] & 0xFF000000u) >> 24);";
+        break;
+    case mips::Op::Syscall:
+        o << "anypsp::handle_syscall(ctx, " << hex32((d.raw >> 6) & 0xFFFFFu) << ");";
+        break;
+    default:
+        // Fallback to interpreter for unlifted/VFPU/FPU instructions.
+        o << "anypsp::interpret_one(ctx, " << hex32(d.raw) << ", " << hex32(d.pc) << ");";
+        break;
+    }
+    return o.str();
+}
+
+std::string branch_condition(const mips::DecodedInsn& d) {
+    const auto rs = static_cast<int>(d.rs);
+    const auto rt = static_cast<int>(d.rt);
+    switch (d.op) {
+    case mips::Op::Beq:
+    case mips::Op::Beql: return "ctx->r[" + std::to_string(rs) + "] == ctx->r[" + std::to_string(rt) + "]";
+    case mips::Op::Bne:
+    case mips::Op::Bnel: return "ctx->r[" + std::to_string(rs) + "] != ctx->r[" + std::to_string(rt) + "]";
+    case mips::Op::Blez:
+    case mips::Op::Blezl: return "static_cast<int32_t>(ctx->r[" + std::to_string(rs) + "]) <= 0";
+    case mips::Op::Bgtz:
+    case mips::Op::Bgtzl: return "static_cast<int32_t>(ctx->r[" + std::to_string(rs) + "]) > 0";
+    case mips::Op::Bltz:
+    case mips::Op::Bltzl:
+    case mips::Op::Bltzal:
+    case mips::Op::Bltzall: return "static_cast<int32_t>(ctx->r[" + std::to_string(rs) + "]) < 0";
+    case mips::Op::Bgez:
+    case mips::Op::Bgezl:
+    case mips::Op::Bgezal:
+    case mips::Op::Bgezall: return "static_cast<int32_t>(ctx->r[" + std::to_string(rs) + "]) >= 0";
+    default: return "false";
+    }
+}
+
+void write_text_file(const fs::path& path, const std::string& content) {
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs) {
+        throw std::runtime_error("Failed to write output file: " + path.string());
+    }
+    ofs << content;
+}
+
+} // namespace
+
+EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
+                             const EmitOptions& options) {
+    const fs::path out_dir(options.output_dir);
+    fs::create_directories(out_dir);
+
+    EmitSummary summary;
+    summary.unknown_opcodes = cfg.unknown_opcodes;
+    summary.vfpu_opcodes = cfg.vfpu_opcodes;
+
+    // 1. Header
+    std::ostringstream hpp;
+    hpp << "#pragma once\n\n"
+        << "#include \"runtime/cpu_context.hpp\"\n\n"
+        << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table);\n\n";
+    for (const auto& [addr, fn] : cfg.functions) {
+        hpp << "void " << fn.name << "(anypsp::CpuContext* ctx);\n";
+    }
+    write_text_file(out_dir / "recomp_funcs.hpp", hpp.str());
+
+    // 2. Source
+    std::ostringstream cpp;
+    cpp << "#include \"recomp_funcs.hpp\"\n"
+        << "#include \"runtime/dispatch.hpp\"\n"
+        << "#include \"runtime/guest_memory.hpp\"\n"
+        << "#include \"runtime/interpreter.hpp\"\n"
+        << "#include \"libs/nid/nid_registry.hpp\"\n\n"
+        << "#include <algorithm>\n\n";
+
+    cpp << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table) {\n";
+    for (const auto& [addr, fn] : cfg.functions) {
+        cpp << "    table.register_function(" << hex32(addr) << ", &" << fn.name << ");\n";
+    }
+    cpp << "}\n\n";
+
+    for (const auto& [addr, fn] : cfg.functions) {
+        if (fn.is_import_stub) {
+            ++summary.import_stubs_emitted;
+            cpp << "// Import stub: " << fn.import_library << " NID " << hex32(fn.import_nid) << "\n"
+                << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
+                << "    ctx->pc = " << hex32(addr) << ";\n"
+                << "    if (ctx->nids) {\n"
+                << "        if (const auto* e = ctx->nids->lookup(\"" << fn.import_library
+                << "\", " << hex32(fn.import_nid) << ")) {\n"
+                << "            if (e->handler && e->implemented) { e->handler(ctx); ctx->r[0] = 0; return; }\n"
+                << "        }\n"
+                << "    }\n"
+                << "    ctx->report_missing_nid(\"" << fn.import_library << "\", "
+                << hex32(fn.import_nid) << ", \"\");\n"
+                << "}\n\n";
+            continue;
+        }
+
+        ++summary.functions_emitted;
+        cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
+            << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
+            << "    ctx->r[0] = 0;\n";
+
+        for (uint32_t pc = fn.start; pc < fn.end; ) {
+            if (fn.internal_labels.count(pc) != 0) {
+                cpp << label_name(pc) << ":\n";
+            }
+            uint32_t raw = 0;
+            if (!elf.read_u32(pc, raw)) {
+                break;
+            }
+            const auto insn = mips::decode(raw, pc);
+            cpp << "    // " << hex32(pc) << ": " << mips::disassemble(insn) << "\n";
+
+            if (insn.has_delay_slot) {
+                uint32_t delay_raw = 0;
+                elf.read_u32(pc + 4, delay_raw);
+                const auto delay_insn = mips::decode(delay_raw, pc + 4);
+                const std::string delay_code = emit_non_branch(delay_insn);
+
+                if (insn.op == mips::Op::Jal) {
+                    const uint32_t target = insn.branch_target();
+                    cpp << "    ctx->r[31] = " << hex32(pc + 8) << ";\n";
+                    if (!delay_code.empty()) {
+                        cpp << "    " << delay_code << "\n";
+                    }
+                    cpp << "    ctx->r[0] = 0;\n";
+                    auto it = cfg.functions.find(target);
+                    if (it != cfg.functions.end()) {
+                        cpp << "    " << it->second.name << "(ctx);\n";
+                    } else {
+                        cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n";
+                    }
+                } else if (insn.op == mips::Op::Jr) {
+                    cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "];\n";
+                    if (!delay_code.empty()) {
+                        cpp << "      " << delay_code << "\n";
+                    }
+                    cpp << "      ctx->r[0] = 0;\n";
+                    if (insn.is_return) {
+                        cpp << "      return; }\n";
+                    } else {
+                        cpp << "      anypsp::dispatch(ctx, _tgt); return; }\n";
+                    }
+                } else if (insn.op == mips::Op::Jalr) {
+                    cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "];\n";
+                    if (insn.rd != 0) {
+                        cpp << "      ctx->r[" << static_cast<int>(insn.rd) << "] = " << hex32(pc + 8) << ";\n";
+                    }
+                    if (!delay_code.empty()) {
+                        cpp << "      " << delay_code << "\n";
+                    }
+                    cpp << "      ctx->r[0] = 0;\n"
+                        << "      anypsp::dispatch(ctx, _tgt); }\n";
+                } else if (insn.op == mips::Op::J) {
+                    const uint32_t target = insn.branch_target();
+                    if (!delay_code.empty()) {
+                        cpp << "    " << delay_code << "\n";
+                    }
+                    cpp << "    ctx->r[0] = 0;\n";
+                    if (fn.internal_labels.count(target) != 0) {
+                        cpp << "    goto " << label_name(target) << ";\n";
+                    } else {
+                        cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n"
+                            << "    return;\n";
+                    }
+                } else {
+                    const uint32_t target = insn.branch_target();
+                    const std::string cond = branch_condition(insn);
+                    if (insn.is_branch_likely) {
+                        cpp << "    if (" << cond << ") {\n";
+                        if (insn.is_call) {
+                            cpp << "        ctx->r[31] = " << hex32(pc + 8) << ";\n";
+                        }
+                        if (!delay_code.empty()) {
+                            cpp << "        " << delay_code << "\n";
+                        }
+                        cpp << "        ctx->r[0] = 0;\n";
+                        if (fn.internal_labels.count(target) != 0) {
+                            cpp << "        goto " << label_name(target) << ";\n";
+                        } else {
+                            cpp << "        anypsp::dispatch(ctx, " << hex32(target) << ");\n";
+                        }
+                        cpp << "    }\n";
+                    } else {
+                        cpp << "    { const bool _taken = (" << cond << ");\n";
+                        if (insn.is_call) {
+                            cpp << "      ctx->r[31] = " << hex32(pc + 8) << ";\n";
+                        }
+                        if (!delay_code.empty()) {
+                            cpp << "      " << delay_code << "\n";
+                        }
+                        cpp << "      ctx->r[0] = 0;\n";
+                        if (fn.internal_labels.count(target) != 0) {
+                            cpp << "      if (_taken) goto " << label_name(target) << "; }\n";
+                        } else {
+                            cpp << "      if (_taken) { anypsp::dispatch(ctx, " << hex32(target) << "); return; } }\n";
+                        }
+                    }
+                }
+
+                pc += 8;
+                continue;
+            }
+
+            const std::string code = emit_non_branch(insn);
+            if (!code.empty()) {
+                cpp << "    " << code << "\n";
+            }
+            cpp << "    ctx->r[0] = 0;\n";
+            pc += 4;
+        }
+        cpp << "}\n\n";
+    }
+
+    write_text_file(out_dir / "recomp_funcs.cpp", cpp.str());
+
+    // 3. main.cpp bootstrap
+    std::ostringstream main_cpp;
+    main_cpp << "#include \"recomp_funcs.hpp\"\n"
+             << "#include \"runtime/cpu_context.hpp\"\n"
+             << "#include \"runtime/dispatch.hpp\"\n"
+             << "#include \"runtime/guest_memory.hpp\"\n"
+             << "#include \"libs/nid/nid_registry.hpp\"\n"
+             << "#include \"libs/prx/prx_registry.hpp\"\n\n"
+             << "#include <cstring>\n"
+             << "#include <iostream>\n"
+             << "#include <vector>\n\n"
+             << "int main() {\n"
+             << "    anypsp::GuestMemory mem;\n"
+             << "    anypsp::nid::NidRegistry nids;\n"
+             << "    anypsp::DispatchTable dispatch;\n"
+             << "    anypsp::prx::register_all_prx_modules(nids);\n"
+             << "    anypsp_register_recompiled_functions(dispatch);\n\n";
+
+    // Embed PT_LOAD segments as static byte arrays so the generated binary is self-contained.
+    for (size_t i = 0; i < elf.segments.size(); ++i) {
+        const auto& seg = elf.segments[i];
+        if (!seg.data.empty()) {
+            main_cpp << "    static const uint8_t seg_" << i << "[] = {";
+            for (size_t b = 0; b < seg.data.size(); ++b) {
+                if (b % 16 == 0) main_cpp << "\n        ";
+                main_cpp << "0x" << std::hex << std::uppercase << std::setw(2) << std::setfill('0')
+                         << static_cast<int>(seg.data[b]) << ", ";
+            }
+            main_cpp << "\n    };\n"
+                     << "    mem.write_block(" << hex32(seg.vaddr) << ", seg_" << i
+                     << ", sizeof(seg_" << i << "));\n\n";
+        }
+    }
+
+    main_cpp << "    anypsp::CpuContext ctx;\n"
+             << "    ctx.mem = &mem;\n"
+             << "    ctx.nids = &nids;\n"
+             << "    ctx.dispatch_table = &dispatch;\n"
+             << "    ctx.r[29] = 0x09FFFFC0u; // SP\n"
+             << "    ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
+             << "    ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
+             << "    try {\n"
+             << "        anypsp::dispatch(&ctx, " << hex32(elf.entry_point) << ");\n"
+             << "    } catch (const std::exception& ex) {\n"
+             << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
+             << "        return 1;\n"
+             << "    }\n"
+             << "    return 0;\n"
+             << "}\n";
+    write_text_file(out_dir / "main.cpp", main_cpp.str());
+
+    // 4. Generated CMakeLists.txt
+    std::ostringstream cmake;
+    cmake << "cmake_minimum_required(VERSION 3.22)\n"
+          << "project(AnyPSPRecompiled LANGUAGES CXX)\n"
+          << "set(CMAKE_CXX_STANDARD 20)\n"
+          << "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
+          << "if(NOT DEFINED ANYPSP_SOURCE_DIR)\n"
+          << "    message(FATAL_ERROR \"Set -DANYPSP_SOURCE_DIR=<path to AnyPSP>\")\n"
+          << "endif()\n"
+          << "add_subdirectory(${ANYPSP_SOURCE_DIR} ${CMAKE_BINARY_DIR}/anypsp_core)\n"
+          << "add_executable(recompiled_app main.cpp recomp_funcs.cpp)\n"
+          << "target_include_directories(recompiled_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})\n"
+          << "target_link_libraries(recompiled_app PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp_gpu anypsp_mips)\n";
+    write_text_file(out_dir / "CMakeLists.txt", cmake.str());
+
+    // 5. Optional JSON report
+    if (options.emit_report) {
+        std::ostringstream rep;
+        rep << "{\n"
+            << "  \"input\": \"" << options.input_elf_path << "\",\n"
+            << "  \"entry_point\": \"" << hex32(elf.entry_point) << "\",\n"
+            << "  \"functions_emitted\": " << summary.functions_emitted << ",\n"
+            << "  \"import_stubs_emitted\": " << summary.import_stubs_emitted << ",\n"
+            << "  \"unknown_opcodes\": " << summary.unknown_opcodes << ",\n"
+            << "  \"vfpu_opcodes\": " << summary.vfpu_opcodes << "\n"
+            << "}\n";
+        write_text_file(out_dir / "recomp_report.json", rep.str());
+    }
+
+    return summary;
+}
+
+} // namespace anypsp::recompiler

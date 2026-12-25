@@ -1,0 +1,160 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace anypsp::mips {
+
+enum class Op : uint16_t {
+    Unknown = 0,
+    Nop,
+    // Arithmetic / Logic
+    Add,
+    Addu,
+    Addi,
+    Addiu,
+    Sub,
+    Subu,
+    And,
+    Andi,
+    Or,
+    Ori,
+    Xor,
+    Xori,
+    Nor,
+    Slt,
+    Sltu,
+    Slti,
+    Sltiu,
+    Lui,
+    // Shifts / Rotates
+    Sll,
+    Srl,
+    Sra,
+    Sllv,
+    Srlv,
+    Srav,
+    Rotr,
+    Rotrv,
+    // Multiply / Divide
+    Mult,
+    Multu,
+    Div,
+    Divu,
+    Madd,
+    Maddu,
+    Msub,
+    Msubu,
+    Mfhi,
+    Mthi,
+    Mflo,
+    Mtlo,
+    // Memory
+    Lb,
+    Lbu,
+    Lh,
+    Lhu,
+    Lw,
+    Lwl,
+    Lwr,
+    Sb,
+    Sh,
+    Sw,
+    Swl,
+    Swr,
+    // Branches
+    Beq,
+    Bne,
+    Blez,
+    Bgtz,
+    Bltz,
+    Bgez,
+    Bltzal,
+    Bgezal,
+    Beql,
+    Bnel,
+    Blezl,
+    Bgtzl,
+    Bltzl,
+    Bgezl,
+    Bltzall,
+    Bgezall,
+    // Jumps
+    J,
+    Jal,
+    Jr,
+    Jalr,
+    // System / Special
+    Syscall,
+    Break,
+    Sync,
+    Cache,
+    // Allegrex extensions
+    Clz,
+    Clo,
+    Min,
+    Max,
+    Ext,
+    Ins,
+    Wsbh,
+    Wsbw,
+    Seb,
+    Seh,
+    Bitrev,
+    // FPU (COP1)
+    FpuMfc1,
+    FpuMtc1,
+    FpuAddS,
+    FpuSubS,
+    FpuMulS,
+    FpuDivS,
+    FpuSqrtS,
+    FpuAbsS,
+    FpuMovS,
+    FpuNegS,
+    FpuLwc1,
+    FpuSwc1,
+    // VFPU metadata
+    VfpuPfxs,
+    VfpuPfxt,
+    VfpuPfxd,
+    VfpuGeneric,
+};
+
+struct DecodedInsn {
+    uint32_t raw = 0;
+    uint32_t pc = 0;
+    Op op = Op::Unknown;
+
+    uint8_t opcode = 0;
+    uint8_t rs = 0;
+    uint8_t rt = 0;
+    uint8_t rd = 0;
+    uint8_t sa = 0;
+    uint8_t funct = 0;
+    uint16_t imm = 0;
+    int32_t simm = 0;
+    uint32_t target = 0;
+
+    bool has_delay_slot = false;
+    bool is_branch_likely = false;
+    bool is_call = false;
+    bool is_return = false;
+    bool is_unconditional = false;
+    bool is_vfpu = false;
+    bool is_fpu = false;
+
+    uint32_t branch_target() const {
+        if (op == Op::J || op == Op::Jal) {
+            return ((pc + 4) & 0xF0000000u) | (target << 2);
+        }
+        return pc + 4 + static_cast<uint32_t>(simm << 2);
+    }
+};
+
+DecodedInsn decode(uint32_t raw, uint32_t pc = 0);
+const char* op_name(Op op);
+const char* gpr_name(uint8_t reg);
+std::string disassemble(const DecodedInsn& insn);
+
+} // namespace anypsp::mips

@@ -1,0 +1,121 @@
+cmake_minimum_required(VERSION 3.22)
+project(AnyPSP VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(ANYPSP_BUILD_TESTS "Build AnyPSP unit and integration tests" ON)
+
+if(MSVC)
+    add_compile_options(/W4 /permissive- /utf-8 /EHsc)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# Core libraries
+add_library(anypsp_nid STATIC
+    core/libs/nid/sha1.cpp
+    core/libs/nid/nid_registry.cpp
+)
+target_include_directories(anypsp_nid PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+
+add_library(anypsp_loader STATIC
+    core/loader/elf_loader.cpp
+)
+target_include_directories(anypsp_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(anypsp_loader PUBLIC anypsp_nid)
+
+add_library(anypsp_mips STATIC
+    core/mips/decoder.cpp
+)
+target_include_directories(anypsp_mips PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+
+add_library(anypsp_gpu STATIC
+    core/gpu/ge_parser.cpp
+    core/gpu/ge_backend.cpp
+)
+target_include_directories(anypsp_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+
+add_library(anypsp_runtime STATIC
+    core/runtime/guest_memory.cpp
+    core/runtime/cpu_context.cpp
+    core/runtime/dispatch.cpp
+    core/runtime/diagnostics.cpp
+    core/runtime/interpreter.cpp
+    core/runtime/scheduler.cpp
+)
+target_include_directories(anypsp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
+
+add_library(anypsp_prx STATIC
+    core/libs/prx/prx_registry.cpp
+    core/libs/prx/sceKernel/sce_kernel.cpp
+    core/libs/prx/sceIo/sce_io.cpp
+    core/libs/prx/sceDisplay/sce_display.cpp
+    core/libs/prx/sceGe/sce_ge.cpp
+    core/libs/prx/sceCtrl/sce_ctrl.cpp
+    core/libs/prx/sceAudio/sce_audio.cpp
+    core/libs/prx/sceMedia/sce_media.cpp
+)
+target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
+
+add_library(anypsp_recompiler STATIC
+    core/recompiler/cfg.cpp
+    core/recompiler/emitter.cpp
+)
+target_include_directories(anypsp_recompiler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(anypsp_recompiler PUBLIC anypsp_loader anypsp_mips anypsp_nid)
+
+# CLI tool: anypsp-recomp
+add_executable(anypsp-recomp
+    core/recompiler/main.cpp
+)
+target_link_libraries(anypsp-recomp PRIVATE anypsp_recompiler)
+
+if(ANYPSP_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(anypsp_unit_tests
+        tests/unit/test_main.cpp
+        tests/unit/test_nid_and_loader.cpp
+        tests/unit/test_mips_decoder.cpp
+        tests/unit/test_runtime_and_gpu.cpp
+    )
+    target_link_libraries(anypsp_unit_tests PRIVATE
+        anypsp_recompiler
+        anypsp_prx
+        anypsp_runtime
+        anypsp_gpu
+        anypsp_mips
+        anypsp_loader
+        anypsp_nid
+    )
+    target_include_directories(anypsp_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME anypsp_unit_tests COMMAND anypsp_unit_tests)
+
+    # Integration test: builds synthetic MIPS ELF -> recompiles with anypsp-recomp ->
+    # compiles generated C++20 -> links against anypsp_runtime + anypsp_prx -> executes & checks output.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+        add_test(
+            NAME anypsp_integration_e2e
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run_e2e.py
+                --recomp $<TARGET_FILE:anypsp-recomp>
+                --source-dir ${CMAKE_CURRENT_SOURCE_DIR}
+                --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                --config $<CONFIG>
+        )
+        add_test(
+            NAME anypsp_diagnostics_cli
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/diagnostics.py
+                summary
+                ${CMAKE_CURRENT_SOURCE_DIR}/docs/run-report-fixtures/stop-missing-nid.json
+                --json
+        )
+    endif()
+endif()

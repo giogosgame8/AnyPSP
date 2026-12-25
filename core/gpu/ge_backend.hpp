@@ -1,0 +1,73 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace anypsp::gpu {
+
+enum class GeCmd : uint8_t {
+    Nop = 0x00,
+    Vaddr = 0x01,
+    Iaddr = 0x02,
+    Prim = 0x04,
+    Jump = 0x08,
+    Call = 0x0A,
+    Ret = 0x0B,
+    End = 0x0C,
+    Finish = 0x0F,
+    Base = 0x10,
+    VertexType = 0x12,
+    OffsetAddr = 0x13,
+    WorldMatrixNum = 0x3A,
+    WorldMatrixData = 0x3B,
+    ViewMatrixNum = 0x3C,
+    ViewMatrixData = 0x3D,
+    ProjMatrixNum = 0x3E,
+    ProjMatrixData = 0x3F,
+};
+
+struct GeCommand {
+    uint8_t opcode = 0;
+    uint32_t data = 0; // 24-bit payload
+    uint32_t addr = 0; // guest address where fetched
+};
+
+class GeBackend {
+public:
+    virtual ~GeBackend() = default;
+    virtual void on_command(const GeCommand& cmd) = 0;
+    virtual void on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
+                         uint32_t iaddr) = 0;
+    virtual void on_finish() = 0;
+};
+
+class NullGeBackend final : public GeBackend {
+public:
+    void on_command(const GeCommand&) override {}
+    void on_prim(uint32_t, uint32_t, uint32_t, uint32_t) override {}
+    void on_finish() override {}
+};
+
+class RecordingGeBackend final : public GeBackend {
+public:
+    void on_command(const GeCommand& cmd) override { commands.push_back(cmd); }
+    void on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
+                 uint32_t iaddr) override {
+        prims.push_back({prim_type, vertex_count, vaddr, iaddr});
+    }
+    void on_finish() override { ++finish_count; }
+
+    struct RecordedPrim {
+        uint32_t prim_type = 0;
+        uint32_t vertex_count = 0;
+        uint32_t vaddr = 0;
+        uint32_t iaddr = 0;
+    };
+
+    std::vector<GeCommand> commands;
+    std::vector<RecordedPrim> prims;
+    uint32_t finish_count = 0;
+};
+
+} // namespace anypsp::gpu

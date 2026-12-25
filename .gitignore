@@ -1,0 +1,51 @@
+# Build directories
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+CTestTestfile.cmake
+Testing/
+*.sln
+*.vcxproj*
+*.dir/
+
+# Compiled binaries & objects
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# IDEs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated outputs & user dumps (never commit PSP binaries or keys)
+*.elf
+*.ELF
+*.prx
+*.PRX
+*.pbp
+*.PBP
+*.iso
+*.ISO
+*.cso
+*.CSO
+*.bin
+recomp_out/
+run_reports/

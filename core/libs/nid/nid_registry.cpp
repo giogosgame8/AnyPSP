@@ -1,0 +1,88 @@
+#include "libs/nid/nid_registry.hpp"
+#include "libs/nid/sha1.hpp"
+
+#include <iomanip>
+#include <sstream>
+
+namespace anypsp::nid {
+
+std::string NidRegistry::make_key(std::string_view library, uint32_t nid) {
+    std::string key;
+    key.reserve(library.size() + 10);
+    key.append(library);
+    key.push_back(':');
+    char buf[9];
+    std::snprintf(buf, sizeof(buf), "%08X", nid);
+    key.append(buf);
+    return key;
+}
+
+void NidRegistry::register_handler(std::string library, uint32_t nid, std::string name,
+                                   NidHandler handler, bool implemented) {
+    const std::string key = make_key(library, nid);
+    auto it = by_lib_nid_.find(key);
+    if (it != by_lib_nid_.end()) {
+        auto& e = entries_[it->second];
+        e.name = std::move(name);
+        e.handler = handler;
+        e.implemented = implemented;
+        return;
+    }
+
+    const size_t idx = entries_.size();
+    entries_.push_back(NidEntry{std::move(library), nid, std::move(name), handler, implemented});
+    by_lib_nid_[key] = idx;
+    if (by_nid_.find(nid) == by_nid_.end()) {
+        by_nid_[nid] = idx;
+    }
+}
+
+void NidRegistry::register_by_name(std::string library, std::string name, NidHandler handler,
+                                   bool implemented) {
+    const uint32_t nid = compute_nid(name);
+    register_handler(std::move(library), nid, std::move(name), handler, implemented);
+}
+
+const NidEntry* NidRegistry::lookup(std::string_view library, uint32_t nid) const {
+    const std::string key = make_key(library, nid);
+    auto it = by_lib_nid_.find(key);
+    if (it != by_lib_nid_.end()) {
+        return &entries_[it->second];
+    }
+    return nullptr;
+}
+
+const NidEntry* NidRegistry::lookup_by_nid(uint32_t nid) const {
+    auto it = by_nid_.find(nid);
+    if (it != by_nid_.end()) {
+        return &entries_[it->second];
+    }
+    return nullptr;
+}
+
+void NidRegistry::clear() {
+    entries_.clear();
+    by_lib_nid_.clear();
+    by_nid_.clear();
+}
+
+std::string generate_stub_source(std::string_view library, uint32_t nid,
+                                 std::string_view name_hint) {
+    std::ostringstream oss;
+    oss << "// Auto-generated stub for " << library << " NID 0x"
+        << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << nid;
+    if (!name_hint.empty()) {
+        oss << " (" << name_hint << ")";
+    }
+    oss << "\n";
+    oss << "void stub_" << library << "_"
+        << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << nid
+        << "(anypsp::CpuContext* ctx) {\n"
+        << "    ctx->report_missing_nid(\"" << library << "\", 0x"
+        << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << nid << "u, \""
+        << name_hint << "\");\n"
+        << "}\n";
+    return oss.str();
+}
+
+} // namespace anypsp::nid

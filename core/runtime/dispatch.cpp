@@ -1,0 +1,50 @@
+#include "runtime/dispatch.hpp"
+#include "runtime/diagnostics.hpp"
+#include "runtime/interpreter.hpp"
+
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+
+namespace anypsp {
+
+void DispatchTable::register_function(uint32_t guest_addr, GuestFunc fn) {
+    table_[guest_addr] = fn;
+}
+
+GuestFunc DispatchTable::lookup(uint32_t guest_addr) const {
+    auto it = table_.find(guest_addr);
+    return (it != table_.end()) ? it->second : nullptr;
+}
+
+void dispatch(CpuContext* ctx, uint32_t guest_addr) {
+    if (!ctx) {
+        throw std::runtime_error("dispatch called with null CpuContext");
+    }
+    ctx->pc = guest_addr;
+    ctx->call_stack.push_back(guest_addr);
+
+    if (ctx->dispatch_table) {
+        if (GuestFunc fn = ctx->dispatch_table->lookup(guest_addr)) {
+            fn(ctx);
+            if (!ctx->call_stack.empty()) ctx->call_stack.pop_back();
+            return;
+        }
+    }
+
+    if (ctx->strict_mode) {
+        std::ostringstream oss;
+        oss << "Indirect jump miss to uncompiled address 0x" << std::hex << std::uppercase
+            << std::setw(8) << std::setfill('0') << guest_addr;
+        if (ctx->diagnostics) {
+            ctx->diagnostics->record_error(*ctx, "indirect_jump_miss", oss.str());
+        }
+        throw std::runtime_error(oss.str());
+    }
+
+    // Fallback to Allegrex interpreter until return ($ra sentinel)
+    run_interpreter(ctx, guest_addr);
+    if (!ctx->call_stack.empty()) ctx->call_stack.pop_back();
+}
+
+} // namespace anypsp

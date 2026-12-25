@@ -1,0 +1,396 @@
+#include "mips/decoder.hpp"
+
+#include <iomanip>
+#include <sstream>
+
+namespace anypsp::mips {
+
+const char* gpr_name(uint8_t reg) {
+    static constexpr const char* kNames[32] = {
+        "zero", "at", "v0", "v1", "a0", "a1", "a2", "a3",
+        "t0",   "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+        "s0",   "s1", "s2", "s3", "s4", "s5", "s6", "s7",
+        "t8",   "t9", "k0", "k1", "gp", "sp", "fp", "ra",
+    };
+    return (reg < 32) ? kNames[reg] : "??";
+}
+
+const char* op_name(Op op) {
+    switch (op) {
+    case Op::Nop: return "nop";
+    case Op::Add: return "add";
+    case Op::Addu: return "addu";
+    case Op::Addi: return "addi";
+    case Op::Addiu: return "addiu";
+    case Op::Sub: return "sub";
+    case Op::Subu: return "subu";
+    case Op::And: return "and";
+    case Op::Andi: return "andi";
+    case Op::Or: return "or";
+    case Op::Ori: return "ori";
+    case Op::Xor: return "xor";
+    case Op::Xori: return "xori";
+    case Op::Nor: return "nor";
+    case Op::Slt: return "slt";
+    case Op::Sltu: return "sltu";
+    case Op::Slti: return "slti";
+    case Op::Sltiu: return "sltiu";
+    case Op::Lui: return "lui";
+    case Op::Sll: return "sll";
+    case Op::Srl: return "srl";
+    case Op::Sra: return "sra";
+    case Op::Sllv: return "sllv";
+    case Op::Srlv: return "srlv";
+    case Op::Srav: return "srav";
+    case Op::Rotr: return "rotr";
+    case Op::Rotrv: return "rotrv";
+    case Op::Mult: return "mult";
+    case Op::Multu: return "multu";
+    case Op::Div: return "div";
+    case Op::Divu: return "divu";
+    case Op::Madd: return "madd";
+    case Op::Maddu: return "maddu";
+    case Op::Msub: return "msub";
+    case Op::Msubu: return "msubu";
+    case Op::Mfhi: return "mfhi";
+    case Op::Mthi: return "mthi";
+    case Op::Mflo: return "mflo";
+    case Op::Mtlo: return "mtlo";
+    case Op::Lb: return "lb";
+    case Op::Lbu: return "lbu";
+    case Op::Lh: return "lh";
+    case Op::Lhu: return "lhu";
+    case Op::Lw: return "lw";
+    case Op::Lwl: return "lwl";
+    case Op::Lwr: return "lwr";
+    case Op::Sb: return "sb";
+    case Op::Sh: return "sh";
+    case Op::Sw: return "sw";
+    case Op::Swl: return "swl";
+    case Op::Swr: return "swr";
+    case Op::Beq: return "beq";
+    case Op::Bne: return "bne";
+    case Op::Blez: return "blez";
+    case Op::Bgtz: return "bgtz";
+    case Op::Bltz: return "bltz";
+    case Op::Bgez: return "bgez";
+    case Op::Bltzal: return "bltzal";
+    case Op::Bgezal: return "bgezal";
+    case Op::Beql: return "beql";
+    case Op::Bnel: return "bnel";
+    case Op::Blezl: return "blezl";
+    case Op::Bgtzl: return "bgtzl";
+    case Op::Bltzl: return "bltzl";
+    case Op::Bgezl: return "bgezl";
+    case Op::Bltzall: return "bltzall";
+    case Op::Bgezall: return "bgezall";
+    case Op::J: return "j";
+    case Op::Jal: return "jal";
+    case Op::Jr: return "jr";
+    case Op::Jalr: return "jalr";
+    case Op::Syscall: return "syscall";
+    case Op::Break: return "break";
+    case Op::Sync: return "sync";
+    case Op::Cache: return "cache";
+    case Op::Clz: return "clz";
+    case Op::Clo: return "clo";
+    case Op::Min: return "min";
+    case Op::Max: return "max";
+    case Op::Ext: return "ext";
+    case Op::Ins: return "ins";
+    case Op::Wsbh: return "wsbh";
+    case Op::Wsbw: return "wsbw";
+    case Op::Seb: return "seb";
+    case Op::Seh: return "seh";
+    case Op::Bitrev: return "bitrev";
+    case Op::FpuMfc1: return "mfc1";
+    case Op::FpuMtc1: return "mtc1";
+    case Op::FpuAddS: return "add.s";
+    case Op::FpuSubS: return "sub.s";
+    case Op::FpuMulS: return "mul.s";
+    case Op::FpuDivS: return "div.s";
+    case Op::FpuSqrtS: return "sqrt.s";
+    case Op::FpuAbsS: return "abs.s";
+    case Op::FpuMovS: return "mov.s";
+    case Op::FpuNegS: return "neg.s";
+    case Op::FpuLwc1: return "lwc1";
+    case Op::FpuSwc1: return "swc1";
+    case Op::VfpuPfxs: return "vpfxs";
+    case Op::VfpuPfxt: return "vpfxt";
+    case Op::VfpuPfxd: return "vpfxd";
+    case Op::VfpuGeneric: return "vfpu.op";
+    default: return "unknown";
+    }
+}
+
+DecodedInsn decode(uint32_t raw, uint32_t pc) {
+    DecodedInsn d;
+    d.raw = raw;
+    d.pc = pc;
+    d.opcode = static_cast<uint8_t>((raw >> 26) & 0x3Fu);
+    d.rs = static_cast<uint8_t>((raw >> 21) & 0x1Fu);
+    d.rt = static_cast<uint8_t>((raw >> 16) & 0x1Fu);
+    d.rd = static_cast<uint8_t>((raw >> 11) & 0x1Fu);
+    d.sa = static_cast<uint8_t>((raw >> 6) & 0x1Fu);
+    d.funct = static_cast<uint8_t>(raw & 0x3Fu);
+    d.imm = static_cast<uint16_t>(raw & 0xFFFFu);
+    d.simm = static_cast<int32_t>(static_cast<int16_t>(d.imm));
+    d.target = raw & 0x03FFFFFFu;
+
+    if (raw == 0) {
+        d.op = Op::Nop;
+        return d;
+    }
+
+    switch (d.opcode) {
+    case 0x00: // SPECIAL
+        switch (d.funct) {
+        case 0x00: d.op = Op::Sll; break;
+        case 0x02: d.op = (d.rs == 1) ? Op::Rotr : Op::Srl; break;
+        case 0x03: d.op = Op::Sra; break;
+        case 0x04: d.op = Op::Sllv; break;
+        case 0x06: d.op = (d.sa == 1) ? Op::Rotrv : Op::Srlv; break;
+        case 0x07: d.op = Op::Srav; break;
+        case 0x08:
+            d.op = Op::Jr;
+            d.has_delay_slot = true;
+            d.is_unconditional = true;
+            d.is_return = (d.rs == 31);
+            break;
+        case 0x09:
+            d.op = Op::Jalr;
+            d.has_delay_slot = true;
+            d.is_call = true;
+            d.is_unconditional = true;
+            break;
+        case 0x0C: d.op = Op::Syscall; break;
+        case 0x0D: d.op = Op::Break; break;
+        case 0x0F: d.op = Op::Sync; break;
+        case 0x10: d.op = Op::Mfhi; break;
+        case 0x11: d.op = Op::Mthi; break;
+        case 0x12: d.op = Op::Mflo; break;
+        case 0x13: d.op = Op::Mtlo; break;
+        case 0x16: d.op = Op::Clz; break;
+        case 0x17: d.op = Op::Clo; break;
+        case 0x18: d.op = Op::Mult; break;
+        case 0x19: d.op = Op::Multu; break;
+        case 0x1A: d.op = Op::Div; break;
+        case 0x1B: d.op = Op::Divu; break;
+        case 0x1C: d.op = Op::Madd; break;
+        case 0x1D: d.op = Op::Maddu; break;
+        case 0x20: d.op = Op::Add; break;
+        case 0x21: d.op = Op::Addu; break;
+        case 0x22: d.op = Op::Sub; break;
+        case 0x23: d.op = Op::Subu; break;
+        case 0x24: d.op = Op::And; break;
+        case 0x25: d.op = Op::Or; break;
+        case 0x26: d.op = Op::Xor; break;
+        case 0x27: d.op = Op::Nor; break;
+        case 0x2A: d.op = Op::Slt; break;
+        case 0x2B: d.op = Op::Sltu; break;
+        case 0x2C: d.op = Op::Max; break;
+        case 0x2D: d.op = Op::Min; break;
+        case 0x2E: d.op = Op::Msub; break;
+        case 0x2F: d.op = Op::Msubu; break;
+        default: d.op = Op::Unknown; break;
+        }
+        break;
+
+    case 0x01: // REGIMM
+        d.has_delay_slot = true;
+        switch (d.rt) {
+        case 0x00: d.op = Op::Bltz; break;
+        case 0x01: d.op = Op::Bgez; break;
+        case 0x02: d.op = Op::Bltzl; d.is_branch_likely = true; break;
+        case 0x03: d.op = Op::Bgezl; d.is_branch_likely = true; break;
+        case 0x10: d.op = Op::Bltzal; d.is_call = true; break;
+        case 0x11: d.op = Op::Bgezal; d.is_call = true; break;
+        case 0x12: d.op = Op::Bltzall; d.is_branch_likely = true; d.is_call = true; break;
+        case 0x13: d.op = Op::Bgezall; d.is_branch_likely = true; d.is_call = true; break;
+        default: d.has_delay_slot = false; d.op = Op::Unknown; break;
+        }
+        break;
+
+    case 0x02: d.op = Op::J; d.has_delay_slot = true; d.is_unconditional = true; break;
+    case 0x03: d.op = Op::Jal; d.has_delay_slot = true; d.is_call = true; d.is_unconditional = true; break;
+    case 0x04: d.op = Op::Beq; d.has_delay_slot = true; break;
+    case 0x05: d.op = Op::Bne; d.has_delay_slot = true; break;
+    case 0x06: d.op = Op::Blez; d.has_delay_slot = true; break;
+    case 0x07: d.op = Op::Bgtz; d.has_delay_slot = true; break;
+    case 0x08: d.op = Op::Addi; break;
+    case 0x09: d.op = Op::Addiu; break;
+    case 0x0A: d.op = Op::Slti; break;
+    case 0x0B: d.op = Op::Sltiu; break;
+    case 0x0C: d.op = Op::Andi; break;
+    case 0x0D: d.op = Op::Ori; break;
+    case 0x0E: d.op = Op::Xori; break;
+    case 0x0F: d.op = Op::Lui; break;
+
+    case 0x11: // COP1 (FPU)
+        d.is_fpu = true;
+        if (d.rs == 0x00) {
+            d.op = Op::FpuMfc1;
+        } else if (d.rs == 0x04) {
+            d.op = Op::FpuMtc1;
+        } else if (d.rs == 0x10) { // FMT=S
+            switch (d.funct) {
+            case 0x00: d.op = Op::FpuAddS; break;
+            case 0x01: d.op = Op::FpuSubS; break;
+            case 0x02: d.op = Op::FpuMulS; break;
+            case 0x03: d.op = Op::FpuDivS; break;
+            case 0x04: d.op = Op::FpuSqrtS; break;
+            case 0x05: d.op = Op::FpuAbsS; break;
+            case 0x06: d.op = Op::FpuMovS; break;
+            case 0x07: d.op = Op::FpuNegS; break;
+            default: d.op = Op::Unknown; break;
+            }
+        }
+        break;
+
+    case 0x14: d.op = Op::Beql; d.has_delay_slot = true; d.is_branch_likely = true; break;
+    case 0x15: d.op = Op::Bnel; d.has_delay_slot = true; d.is_branch_likely = true; break;
+    case 0x16: d.op = Op::Blezl; d.has_delay_slot = true; d.is_branch_likely = true; break;
+    case 0x17: d.op = Op::Bgtzl; d.has_delay_slot = true; d.is_branch_likely = true; break;
+
+    case 0x18: // VFPU0
+    case 0x19: // VFPU1
+    case 0x1B: // VFPU3
+    case 0x34: // VFPU4
+    case 0x35: // VFPU5
+    case 0x36: // VFPU6
+    case 0x37: // VFPU7
+        d.is_vfpu = true;
+        if (d.opcode == 0x37) {
+            const uint8_t sub = static_cast<uint8_t>((raw >> 24) & 0x3u);
+            if (sub == 0) d.op = Op::VfpuPfxs;
+            else if (sub == 1) d.op = Op::VfpuPfxt;
+            else if (sub == 2) d.op = Op::VfpuPfxd;
+            else d.op = Op::VfpuGeneric;
+        } else {
+            d.op = Op::VfpuGeneric;
+        }
+        break;
+
+    case 0x1F: // SPECIAL3 (Allegrex)
+        switch (d.funct) {
+        case 0x00: d.op = Op::Ext; break;
+        case 0x04: d.op = Op::Ins; break;
+        case 0x20:
+            if (d.sa == 0x02) d.op = Op::Wsbh;
+            else if (d.sa == 0x03) d.op = Op::Wsbw;
+            else if (d.sa == 0x10) d.op = Op::Seb;
+            else if (d.sa == 0x14) d.op = Op::Bitrev;
+            else if (d.sa == 0x18) d.op = Op::Seh;
+            else d.op = Op::Unknown;
+            break;
+        default: d.op = Op::Unknown; break;
+        }
+        break;
+
+    case 0x20: d.op = Op::Lb; break;
+    case 0x21: d.op = Op::Lh; break;
+    case 0x22: d.op = Op::Lwl; break;
+    case 0x23: d.op = Op::Lw; break;
+    case 0x24: d.op = Op::Lbu; break;
+    case 0x25: d.op = Op::Lhu; break;
+    case 0x26: d.op = Op::Lwr; break;
+    case 0x28: d.op = Op::Sb; break;
+    case 0x29: d.op = Op::Sh; break;
+    case 0x2A: d.op = Op::Swl; break;
+    case 0x2B: d.op = Op::Sw; break;
+    case 0x2E: d.op = Op::Swr; break;
+    case 0x2F: d.op = Op::Cache; break;
+    case 0x31: d.op = Op::FpuLwc1; d.is_fpu = true; break;
+    case 0x39: d.op = Op::FpuSwc1; d.is_fpu = true; break;
+    default: d.op = Op::Unknown; break;
+    }
+
+    return d;
+}
+
+std::string disassemble(const DecodedInsn& insn) {
+    std::ostringstream oss;
+    oss << op_name(insn.op);
+    switch (insn.op) {
+    case Op::Nop:
+    case Op::Sync:
+        break;
+    case Op::J:
+    case Op::Jal:
+        oss << " 0x" << std::hex << std::uppercase << std::setw(8) << std::setfill('0')
+            << insn.branch_target();
+        break;
+    case Op::Jr:
+        oss << " $" << gpr_name(insn.rs);
+        break;
+    case Op::Addiu:
+    case Op::Addi:
+    case Op::Slti:
+    case Op::Sltiu:
+        oss << " $" << gpr_name(insn.rt) << ", $" << gpr_name(insn.rs) << ", " << insn.simm;
+        break;
+    case Op::Ori:
+    case Op::Andi:
+    case Op::Xori:
+        oss << " $" << gpr_name(insn.rt) << ", $" << gpr_name(insn.rs) << ", 0x"
+            << std::hex << std::uppercase << insn.imm;
+        break;
+    case Op::Lui:
+        oss << " $" << gpr_name(insn.rt) << ", 0x" << std::hex << std::uppercase << insn.imm;
+        break;
+    case Op::Lw:
+    case Op::Sw:
+    case Op::Lb:
+    case Op::Lbu:
+    case Op::Lh:
+    case Op::Lhu:
+    case Op::Sb:
+    case Op::Sh:
+    case Op::Lwl:
+    case Op::Lwr:
+    case Op::Swl:
+    case Op::Swr:
+        oss << " $" << gpr_name(insn.rt) << ", " << insn.simm << "($" << gpr_name(insn.rs) << ")";
+        break;
+    case Op::Add:
+    case Op::Addu:
+    case Op::Sub:
+    case Op::Subu:
+    case Op::And:
+    case Op::Or:
+    case Op::Xor:
+    case Op::Nor:
+    case Op::Slt:
+    case Op::Sltu:
+    case Op::Min:
+    case Op::Max:
+        oss << " $" << gpr_name(insn.rd) << ", $" << gpr_name(insn.rs) << ", $"
+            << gpr_name(insn.rt);
+        break;
+    case Op::Sll:
+    case Op::Srl:
+    case Op::Sra:
+    case Op::Rotr:
+        oss << " $" << gpr_name(insn.rd) << ", $" << gpr_name(insn.rt) << ", "
+            << static_cast<int>(insn.sa);
+        break;
+    case Op::Beq:
+    case Op::Bne:
+    case Op::Beql:
+    case Op::Bnel:
+        oss << " $" << gpr_name(insn.rs) << ", $" << gpr_name(insn.rt) << ", 0x"
+            << std::hex << std::uppercase << std::setw(8) << std::setfill('0')
+            << insn.branch_target();
+        break;
+    case Op::Syscall:
+        oss << " 0x" << std::hex << std::uppercase << ((insn.raw >> 6) & 0xFFFFFu);
+        break;
+    default:
+        oss << " [raw=0x" << std::hex << std::uppercase << std::setw(8) << std::setfill('0')
+            << insn.raw << "]";
+        break;
+    }
+    return oss.str();
+}
+
+} // namespace anypsp::mips

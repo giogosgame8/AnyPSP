@@ -1,0 +1,375 @@
+#include "loader/elf_loader.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+
+namespace anypsp::loader {
+namespace {
+
+uint16_t read_le16(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+}
+
+uint32_t read_le32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+std::string read_fixed_cstr(const uint8_t* p, size_t max_len) {
+    size_t n = 0;
+    while (n < max_len && p[n] != '\0') {
+        ++n;
+    }
+    return std::string(reinterpret_cast<const char*>(p), n);
+}
+
+bool read_bytes_from_segments(const LoadedElf& elf, uint32_t vaddr, uint8_t* dst, size_t len) {
+    const Segment* seg = elf.find_segment(vaddr);
+    if (!seg) {
+        return false;
+    }
+    const uint32_t rel = vaddr - seg->vaddr;
+    if (rel + len > seg->data.size()) {
+        return false;
+    }
+    std::memcpy(dst, seg->data.data() + rel, len);
+    return true;
+}
+
+void parse_module_info_from_bytes(LoadedElf& elf, const uint8_t* buf, size_t len) {
+    if (len < 52) {
+        return;
+    }
+    elf.module_info.valid = true;
+    elf.module_info.attributes = read_le16(buf + 0);
+    elf.module_info.version = read_le16(buf + 2);
+    elf.module_info.name = read_fixed_cstr(buf + 4, 28);
+    elf.module_info.gp_value = read_le32(buf + 32);
+    elf.module_info.ent_top = read_le32(buf + 36);
+    elf.module_info.ent_end = read_le32(buf + 40);
+    elf.module_info.stub_top = read_le32(buf + 44);
+    elf.module_info.stub_end = read_le32(buf + 48);
+}
+
+void parse_exports(LoadedElf& elf) {
+    if (!elf.module_info.valid || elf.module_info.ent_end <= elf.module_info.ent_top) {
+        return;
+    }
+    uint32_t cur = elf.module_info.ent_top;
+    while (cur + 16 <= elf.module_info.ent_end) {
+        uint8_t hdr[16]{};
+        if (!read_bytes_from_segments(elf, cur, hdr, sizeof(hdr))) {
+            break;
+        }
+        const uint32_t name_ptr = read_le32(hdr + 0);
+        // version at +4, attr at +6
+        const uint8_t ent_len = hdr[8]; // in 32-bit words
+        const uint8_t var_count = hdr[9];
+        const uint16_t func_count = read_le16(hdr + 10);
+        const uint32_t table_ptr = read_le32(hdr + 12);
+
+        std::string lib_name = "root";
+        if (name_ptr != 0) {
+            elf.read_cstr(name_ptr, lib_name);
+        }
+
+        const uint32_t total = static_cast<uint32_t>(func_count) + static_cast<uint32_t>(var_count);
+        for (uint32_t i = 0; i < total; ++i) {
+            uint32_t nid = 0;
+            uint32_t target = 0;
+            if (!elf.read_u32(table_ptr + i * 4, nid) ||
+                !elf.read_u32(table_ptr + (total + i) * 4, target)) {
+                break;
+            }
+            elf.exports.push_back(ExportEntry{
+                lib_name,
+                nid,
+                target,
+                i >= func_count,
+            });
+        }
+
+        const uint32_t step = std::max<uint32_t>(ent_len * 4u, 16u);
+        cur += step;
+    }
+}
+
+void parse_imports(LoadedElf& elf) {
+    if (!elf.module_info.valid || elf.module_info.stub_end <= elf.module_info.stub_top) {
+        return;
+    }
+    uint32_t cur = elf.module_info.stub_top;
+    while (cur + 20 <= elf.module_info.stub_end) {
+        uint8_t hdr[20]{};
+        if (!read_bytes_from_segments(elf, cur, hdr, sizeof(hdr))) {
+            break;
+        }
+        const uint32_t name_ptr = read_le32(hdr + 0);
+        const uint8_t ent_len = hdr[8]; // in 32-bit words
+        const uint8_t var_count = hdr[9];
+        const uint16_t func_count = read_le16(hdr + 10);
+        const uint32_t nid_table = read_le32(hdr + 12);
+        const uint32_t stub_table = read_le32(hdr + 16);
+
+        std::string lib_name = "unknown";
+        if (name_ptr != 0) {
+            elf.read_cstr(name_ptr, lib_name);
+        }
+
+        for (uint32_t i = 0; i < func_count; ++i) {
+            uint32_t nid = 0;
+            if (!elf.read_u32(nid_table + i * 4, nid)) {
+                break;
+            }
+            elf.imports.push_back(ImportEntry{
+                lib_name,
+                nid,
+                stub_table + i * 8, // Each MIPS import stub is 2 instructions (8 bytes)
+                false,
+            });
+        }
+
+        if (var_count > 0 && ent_len >= 6) {
+            uint32_t var_table = 0;
+            if (elf.read_u32(cur + 20, var_table)) {
+                for (uint32_t i = 0; i < var_count; ++i) {
+                    uint32_t nid = 0;
+                    if (elf.read_u32(var_table + i * 8, nid)) {
+                        elf.imports.push_back(ImportEntry{lib_name, nid, 0, true});
+                    }
+                }
+            }
+        }
+
+        const uint32_t step = std::max<uint32_t>(ent_len * 4u, 20u);
+        cur += step;
+    }
+}
+
+} // namespace
+
+const Segment* LoadedElf::find_segment(uint32_t vaddr) const {
+    for (const auto& seg : segments) {
+        if (vaddr >= seg.vaddr && vaddr < seg.vaddr + seg.memsz) {
+            return &seg;
+        }
+    }
+    return nullptr;
+}
+
+bool LoadedElf::read_u32(uint32_t vaddr, uint32_t& out) const {
+    uint8_t b[4]{};
+    if (!read_bytes_from_segments(*this, vaddr, b, 4)) {
+        return false;
+    }
+    out = read_le32(b);
+    return true;
+}
+
+bool LoadedElf::read_cstr(uint32_t vaddr, std::string& out, size_t max_len) const {
+    const Segment* seg = find_segment(vaddr);
+    if (!seg) {
+        return false;
+    }
+    const uint32_t rel = vaddr - seg->vaddr;
+    if (rel >= seg->data.size()) {
+        return false;
+    }
+    out.clear();
+    for (size_t i = rel; i < seg->data.size() && out.size() < max_len; ++i) {
+        if (seg->data[i] == '\0') {
+            return true;
+        }
+        out.push_back(static_cast<char>(seg->data[i]));
+    }
+    return true;
+}
+
+std::string LoadedElf::format_inspect_summary() const {
+    std::ostringstream oss;
+    oss << "AnyPSP ELF/PRX Inspection\n";
+    oss << "  Type:        " << (is_prx ? "PRX (0xFFA0)" : "ELF32") << " (e_type=0x"
+        << std::hex << std::uppercase << type << ")\n";
+    oss << "  Machine:     MIPS (" << std::dec << machine << ")\n";
+    oss << "  Entry Point: 0x" << std::hex << std::uppercase << std::setw(8)
+        << std::setfill('0') << entry_point << "\n";
+    oss << "  Segments:    " << std::dec << segments.size() << "\n";
+    for (size_t i = 0; i < segments.size(); ++i) {
+        const auto& s = segments[i];
+        oss << "    [" << i << "] vaddr=0x" << std::hex << std::setw(8) << std::setfill('0')
+            << s.vaddr << " filesz=0x" << s.filesz << " memsz=0x" << s.memsz << " flags="
+            << ((s.flags & PF_R) ? 'R' : '-') << ((s.flags & PF_W) ? 'W' : '-')
+            << ((s.flags & PF_X) ? 'X' : '-') << "\n";
+    }
+    if (module_info.valid) {
+        oss << "  sceModuleInfo:\n";
+        oss << "    Name:     " << module_info.name << "\n";
+        oss << "    Attr:     0x" << std::hex << std::setw(4) << std::setfill('0')
+            << module_info.attributes << "  Version: 0x" << module_info.version << "\n";
+        oss << "    GP:       0x" << std::hex << std::setw(8) << std::setfill('0')
+            << module_info.gp_value << "\n";
+    }
+    oss << "  Relocations: " << std::dec << relocations.size() << "\n";
+    oss << "  Exports:     " << exports.size() << "\n";
+    for (const auto& e : exports) {
+        oss << "    [EXP] " << e.library << " NID=0x" << std::hex << std::setw(8)
+            << std::setfill('0') << e.nid << " addr=0x" << e.target_addr << "\n";
+    }
+    oss << "  Imports:     " << std::dec << imports.size() << "\n";
+    for (const auto& imp : imports) {
+        oss << "    [IMP] " << imp.library << " NID=0x" << std::hex << std::setw(8)
+            << std::setfill('0') << imp.nid << " stub=0x" << imp.stub_addr << "\n";
+    }
+    return oss.str();
+}
+
+LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
+    if (bytes.size() < 52) {
+        throw std::runtime_error("ELF file is too small to contain an ELF32 header");
+    }
+    if (read_le32(bytes.data()) != ELF_MAGIC) {
+        throw std::runtime_error("Invalid ELF magic (expected decrypted ELF32)");
+    }
+    if (bytes[4] != 1) {
+        throw std::runtime_error("Unsupported ELF class (expected ELF32)");
+    }
+    if (bytes[5] != 1) {
+        throw std::runtime_error("Unsupported ELF endianness (expected little-endian)");
+    }
+
+    LoadedElf elf;
+    elf.type = read_le16(bytes.data() + 16);
+    elf.machine = read_le16(bytes.data() + 18);
+    if (elf.machine != EM_MIPS) {
+        throw std::runtime_error("Unsupported ELF machine type (expected MIPS)");
+    }
+    elf.is_prx = (elf.type == 0xFFA0u);
+    elf.entry_point = read_le32(bytes.data() + 24);
+    const uint32_t phoff = read_le32(bytes.data() + 28);
+    const uint32_t shoff = read_le32(bytes.data() + 32);
+    elf.flags = read_le32(bytes.data() + 36);
+    const uint16_t phentsize = read_le16(bytes.data() + 42);
+    const uint16_t phnum = read_le16(bytes.data() + 44);
+    const uint16_t shentsize = read_le16(bytes.data() + 46);
+    const uint16_t shnum = read_le16(bytes.data() + 48);
+    const uint16_t shstrndx = read_le16(bytes.data() + 50);
+
+    // Program headers
+    for (uint16_t i = 0; i < phnum; ++i) {
+        const size_t off = static_cast<size_t>(phoff) + static_cast<size_t>(i) * phentsize;
+        if (off + 32 > bytes.size()) {
+            throw std::runtime_error("Program header out of bounds");
+        }
+        Segment seg;
+        seg.type = read_le32(bytes.data() + off + 0);
+        seg.offset = read_le32(bytes.data() + off + 4);
+        seg.vaddr = read_le32(bytes.data() + off + 8);
+        seg.paddr = read_le32(bytes.data() + off + 12);
+        seg.filesz = read_le32(bytes.data() + off + 16);
+        seg.memsz = read_le32(bytes.data() + off + 20);
+        seg.flags = read_le32(bytes.data() + off + 24);
+        seg.align = read_le32(bytes.data() + off + 28);
+
+        if (seg.type == PT_LOAD) {
+            if (static_cast<size_t>(seg.offset) + seg.filesz > bytes.size()) {
+                throw std::runtime_error("PT_LOAD segment extends past end of ELF file");
+            }
+            seg.data.assign(seg.memsz, 0);
+            if (seg.filesz > 0) {
+                const size_t copy_len = std::min<size_t>(seg.filesz, seg.memsz);
+                std::memcpy(seg.data.data(), bytes.data() + seg.offset, copy_len);
+            }
+            elf.segments.push_back(std::move(seg));
+        }
+    }
+
+    // Section headers
+    if (shnum > 0 && shoff > 0 && shentsize >= 40) {
+        std::vector<Section> raw_sections;
+        raw_sections.reserve(shnum);
+        for (uint16_t i = 0; i < shnum; ++i) {
+            const size_t off = static_cast<size_t>(shoff) + static_cast<size_t>(i) * shentsize;
+            if (off + 40 > bytes.size()) {
+                throw std::runtime_error("Section header out of bounds");
+            }
+            Section s;
+            s.info = 0;
+            s.type = read_le32(bytes.data() + off + 4);
+            s.flags = read_le32(bytes.data() + off + 8);
+            s.addr = read_le32(bytes.data() + off + 12);
+            s.offset = read_le32(bytes.data() + off + 16);
+            s.size = read_le32(bytes.data() + off + 20);
+            s.link = read_le32(bytes.data() + off + 24);
+            s.info = read_le32(bytes.data() + off + 28);
+            s.addralign = read_le32(bytes.data() + off + 32);
+            s.entsize = read_le32(bytes.data() + off + 36);
+            // Store sh_name temporarily in addr? No, re-read below.
+            raw_sections.push_back(std::move(s));
+        }
+
+        const uint8_t* strtab = nullptr;
+        size_t strtab_size = 0;
+        if (shstrndx < shnum) {
+            const auto& shs = raw_sections[shstrndx];
+            if (static_cast<size_t>(shs.offset) + shs.size <= bytes.size()) {
+                strtab = bytes.data() + shs.offset;
+                strtab_size = shs.size;
+            }
+        }
+
+        for (uint16_t i = 0; i < shnum; ++i) {
+            const size_t off = static_cast<size_t>(shoff) + static_cast<size_t>(i) * shentsize;
+            const uint32_t name_off = read_le32(bytes.data() + off + 0);
+            if (strtab && name_off < strtab_size) {
+                raw_sections[i].name =
+                    read_fixed_cstr(strtab + name_off, strtab_size - name_off);
+            }
+        }
+
+        for (const auto& s : raw_sections) {
+            if (s.name == ".rodata.sceModuleInfo" &&
+                static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
+                parse_module_info_from_bytes(elf, bytes.data() + s.offset, s.size);
+            }
+            if (s.type == SHT_REL && s.entsize >= 8 &&
+                static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
+                for (uint32_t pos = 0; pos + 8 <= s.size; pos += s.entsize) {
+                    const uint32_t r_offset = read_le32(bytes.data() + s.offset + pos);
+                    const uint32_t r_info = read_le32(bytes.data() + s.offset + pos + 4);
+                    elf.relocations.push_back(Relocation{
+                        r_offset,
+                        static_cast<uint8_t>(r_info & 0xFFu),
+                        r_info >> 8,
+                        s.name,
+                    });
+                }
+            }
+        }
+
+        elf.sections = std::move(raw_sections);
+    }
+
+    parse_exports(elf);
+    parse_imports(elf);
+    return elf;
+}
+
+LoadedElf load_elf_from_file(const std::string& path) {
+    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+    if (!ifs) {
+        throw std::runtime_error("Failed to open ELF file: " + path);
+    }
+    const auto size = static_cast<size_t>(ifs.tellg());
+    ifs.seekg(0, std::ios::beg);
+    std::vector<uint8_t> buf(size);
+    if (size > 0 && !ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size))) {
+        throw std::runtime_error("Failed to read ELF file: " + path);
+    }
+    return load_elf_from_memory(buf);
+}
+
+} // namespace anypsp::loader

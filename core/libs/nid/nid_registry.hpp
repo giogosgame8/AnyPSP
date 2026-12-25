@@ -1,0 +1,51 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace anypsp {
+struct CpuContext;
+} // namespace anypsp
+
+namespace anypsp::nid {
+
+using NidHandler = void (*)(anypsp::CpuContext* ctx);
+
+struct NidEntry {
+    std::string library;
+    uint32_t nid = 0;
+    std::string name;
+    NidHandler handler = nullptr;
+    bool implemented = false;
+};
+
+class NidRegistry {
+public:
+    void register_handler(std::string library, uint32_t nid, std::string name,
+                          NidHandler handler, bool implemented = true);
+
+    void register_by_name(std::string library, std::string name, NidHandler handler,
+                          bool implemented = true);
+
+    const NidEntry* lookup(std::string_view library, uint32_t nid) const;
+    const NidEntry* lookup_by_nid(uint32_t nid) const;
+    const std::vector<NidEntry>& entries() const { return entries_; }
+
+    void clear();
+
+private:
+    static std::string make_key(std::string_view library, uint32_t nid);
+
+    std::vector<NidEntry> entries_;
+    std::unordered_map<std::string, size_t> by_lib_nid_;
+    std::unordered_map<uint32_t, size_t> by_nid_;
+};
+
+/// Generates a clean C++20 stub snippet for an unimplemented NID.
+std::string generate_stub_source(std::string_view library, uint32_t nid,
+                                 std::string_view name_hint = "");
+
+} // namespace anypsp::nid

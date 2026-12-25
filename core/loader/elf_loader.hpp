@@ -1,0 +1,109 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace anypsp::loader {
+
+constexpr uint32_t ELF_MAGIC = 0x464C457Fu; // "\x7FELF" LE
+constexpr uint16_t EM_MIPS = 8;
+constexpr uint32_t PT_LOAD = 1;
+constexpr uint32_t SHT_REL = 9;
+constexpr uint32_t PF_X = 0x1;
+constexpr uint32_t PF_W = 0x2;
+constexpr uint32_t PF_R = 0x4;
+
+// PSP/MIPS relocation types
+constexpr uint8_t R_MIPS_NONE = 0;
+constexpr uint8_t R_MIPS_16 = 1;
+constexpr uint8_t R_MIPS_32 = 2;
+constexpr uint8_t R_MIPS_26 = 4;
+constexpr uint8_t R_MIPS_HI16 = 5;
+constexpr uint8_t R_MIPS_LO16 = 6;
+
+struct Segment {
+    uint32_t type = 0;
+    uint32_t offset = 0;
+    uint32_t vaddr = 0;
+    uint32_t paddr = 0;
+    uint32_t filesz = 0;
+    uint32_t memsz = 0;
+    uint32_t flags = 0;
+    uint32_t align = 0;
+    std::vector<uint8_t> data;
+
+    bool is_executable() const { return (flags & PF_X) != 0; }
+};
+
+struct Section {
+    std::string name;
+    uint32_t type = 0;
+    uint32_t flags = 0;
+    uint32_t addr = 0;
+    uint32_t offset = 0;
+    uint32_t size = 0;
+    uint32_t link = 0;
+    uint32_t info = 0;
+    uint32_t addralign = 0;
+    uint32_t entsize = 0;
+};
+
+struct Relocation {
+    uint32_t offset = 0;
+    uint8_t type = 0;
+    uint32_t sym_info = 0;
+    std::string section_name;
+};
+
+struct ModuleInfo {
+    bool valid = false;
+    uint16_t attributes = 0;
+    uint16_t version = 0;
+    std::string name;
+    uint32_t gp_value = 0;
+    uint32_t ent_top = 0;
+    uint32_t ent_end = 0;
+    uint32_t stub_top = 0;
+    uint32_t stub_end = 0;
+};
+
+struct ExportEntry {
+    std::string library;
+    uint32_t nid = 0;
+    uint32_t target_addr = 0;
+    bool is_variable = false;
+};
+
+struct ImportEntry {
+    std::string library;
+    uint32_t nid = 0;
+    uint32_t stub_addr = 0;
+    bool is_variable = false;
+};
+
+struct LoadedElf {
+    uint16_t type = 0;
+    uint16_t machine = 0;
+    uint32_t entry_point = 0;
+    uint32_t flags = 0;
+    bool is_prx = false;
+
+    std::vector<Segment> segments;
+    std::vector<Section> sections;
+    std::vector<Relocation> relocations;
+    ModuleInfo module_info;
+    std::vector<ExportEntry> exports;
+    std::vector<ImportEntry> imports;
+
+    bool read_u32(uint32_t vaddr, uint32_t& out) const;
+    bool read_cstr(uint32_t vaddr, std::string& out, size_t max_len = 128) const;
+    const Segment* find_segment(uint32_t vaddr) const;
+    std::string format_inspect_summary() const;
+};
+
+LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes);
+LoadedElf load_elf_from_file(const std::string& path);
+
+} // namespace anypsp::loader

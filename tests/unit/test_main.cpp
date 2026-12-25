@@ -1,0 +1,15 @@
+#include "unit/test_framework.hpp"
+
+void run_nid_and_loader_tests();
+void run_mips_decoder_tests();
+void run_runtime_and_gpu_tests();
+
+int main() {
+    run_nid_and_loader_tests();
+    run_mips_decoder_tests();
+    run_runtime_and_gpu_tests();
+
+    std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
+              << anypsp_test::g_failures << " failures.\n";
+    return (anypsp_test::g_failures == 0) ? 0 : 1;
+}

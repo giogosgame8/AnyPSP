@@ -1,0 +1,15 @@
+#include "libs/prx/prx_registry.hpp"
+
+namespace anypsp::prx {
+
+void register_all_prx_modules(nid::NidRegistry& reg) {
+    register_sce_kernel(reg);
+    register_sce_io(reg);
+    register_sce_display(reg);
+    register_sce_ge(reg);
+    register_sce_ctrl(reg);
+    register_sce_audio(reg);
+    register_sce_media(reg);
+}
+
+} // namespace anypsp::prx
