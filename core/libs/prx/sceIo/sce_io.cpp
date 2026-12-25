@@ -382,6 +382,17 @@ void sceIoPollAsync(CpuContext* ctx) {
 
 void sceIoWaitAsync(CpuContext* ctx) { sceIoPollAsync(ctx); }
 void sceIoChangeAsyncPriority(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceIoOpenAsync(CpuContext* ctx) { sceIoOpen(ctx); }
+void sceIoWriteAsync(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    sceIoWrite(ctx);
+    g_async_results[fd] = static_cast<int64_t>(static_cast<int32_t>(ctx->r[2]));
+    ctx->r[2] = 0;
+}
+void sceIoCloseAsync(CpuContext* ctx) { sceIoClose(ctx); }
+void sceIoIoctl(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceIoDevctl(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceIoSync(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -407,10 +418,16 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoChdir", &sceIoChdir, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoAssign", &sceIoAssign, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoUnassign", &sceIoUnassign, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoOpenAsync", &sceIoOpenAsync, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoReadAsync", &sceIoReadAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoWriteAsync", &sceIoWriteAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoCloseAsync", &sceIoCloseAsync, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoPollAsync", &sceIoPollAsync, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoWaitAsync", &sceIoWaitAsync, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoChangeAsyncPriority", &sceIoChangeAsyncPriority, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoIoctl", &sceIoIoctl, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoDevctl", &sceIoDevctl, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoSync", &sceIoSync, true);
 }
 
 } // namespace anypsp::prx

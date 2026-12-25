@@ -42,4 +42,12 @@ void run_mips_decoder_tests() {
     const auto vpfxs = decode(0xDC000000u);
     EXPECT_EQ(vpfxs.op, Op::VfpuPfxs);
     EXPECT_TRUE(vpfxs.is_vfpu);
+
+    // VFPU mfv / mtv / vcrsp.t / vtfm2.p / vtfm3.t / vtfm4.q
+    EXPECT_EQ(decode(0x48600000u).op, Op::VfpuMfv);
+    EXPECT_EQ(decode(0x48E00000u).op, Op::VfpuMtv);
+    EXPECT_EQ(decode(0xF2808000u).op, Op::VfpuCrsp);
+    EXPECT_EQ(decode(0xF0800080u).op, Op::VfpuTfm2);
+    EXPECT_EQ(decode(0xF1008000u).op, Op::VfpuTfm3);
+    EXPECT_EQ(decode(0xF1808080u).op, Op::VfpuTfm4);
 }

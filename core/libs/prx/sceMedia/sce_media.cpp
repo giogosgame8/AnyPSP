@@ -79,8 +79,32 @@ void sceSuspendPowerLock(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSuspendPowerUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSuspendPowerTick(CpuContext* ctx) { ctx->r[2] = 0; }
 
-void sceImposeGetHomePopup(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceImposeSetHomePopup(CpuContext* ctx) { ctx->r[2] = 0; }
+int32_t g_impose_lang = 1; // English
+int32_t g_impose_btn = 1;  // Cross confirm
+int32_t g_impose_home = 1;
+void sceImposeGetHomePopup(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_impose_home); }
+void sceImposeSetHomePopup(CpuContext* ctx) { g_impose_home = static_cast<int32_t>(ctx->r[4]); ctx->r[2] = 0; }
+void sceImposeGetLanguageMode(CpuContext* ctx) {
+    if (ctx->mem) {
+        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_impose_lang));
+        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(g_impose_btn));
+    }
+    ctx->r[2] = 0;
+}
+void sceImposeSetLanguageMode(CpuContext* ctx) {
+    g_impose_lang = static_cast<int32_t>(ctx->r[4]);
+    g_impose_btn = static_cast<int32_t>(ctx->r[5]);
+    ctx->r[2] = 0;
+}
+void sceImposeGetBatteryIconStatus(CpuContext* ctx) {
+    if (ctx->mem) {
+        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], 0); // not charging
+        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], 3); // full bars
+    }
+    ctx->r[2] = 0;
+}
+void sceImposeGetParam(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceImposeSetParam(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceNetAdhocInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocTerm(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -139,6 +163,11 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerTick", &sceSuspendPowerTick, true);
     reg.register_by_name("sceImpose", "sceImposeGetHomePopup", &sceImposeGetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeSetHomePopup", &sceImposeSetHomePopup, true);
+    reg.register_by_name("sceImpose", "sceImposeGetLanguageMode", &sceImposeGetLanguageMode, true);
+    reg.register_by_name("sceImpose", "sceImposeSetLanguageMode", &sceImposeSetLanguageMode, true);
+    reg.register_by_name("sceImpose", "sceImposeGetBatteryIconStatus", &sceImposeGetBatteryIconStatus, true);
+    reg.register_by_name("sceImpose", "sceImposeGetParam", &sceImposeGetParam, true);
+    reg.register_by_name("sceImpose", "sceImposeSetParam", &sceImposeSetParam, true);
 
     // Higher-level networking (clean offline HLE; sceHttp/sceSsl live in sce_http.cpp)
     reg.register_by_name("sceNetAdhoc", "sceNetAdhocInit", &sceNetAdhocInit, true);

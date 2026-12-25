@@ -329,7 +329,13 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::VfpuScl:
     case mips::Op::VfpuMmov:
     case mips::Op::VfpuMidt:
-    case mips::Op::VfpuMmul: {
+    case mips::Op::VfpuMmul:
+    case mips::Op::VfpuMfv:
+    case mips::Op::VfpuMtv:
+    case mips::Op::VfpuCrsp:
+    case mips::Op::VfpuTfm2:
+    case mips::Op::VfpuTfm3:
+    case mips::Op::VfpuTfm4: {
         // PSP VFPU register layout: 8 matrices x 4 cols x 4 rows (128 floats)
         auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
             const size_t mtx = (reg >> 2) & 0x7u;
@@ -339,7 +345,40 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         };
         constexpr float kHalfPi = 1.5707963267948966f;
         const uint8_t n = d.vfpu_size ? d.vfpu_size : 1;
-        if (d.op == mips::Op::VfpuMmul) {
+        if (d.op == mips::Op::VfpuMfv) {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &ctx->vf[vf_idx(d.vfpu_vd, 0)], sizeof(bits));
+            ctx->r[d.rt] = bits;
+        } else if (d.op == mips::Op::VfpuMtv) {
+            float val = 0.0f;
+            std::memcpy(&val, &ctx->r[d.rt], sizeof(val));
+            ctx->vf[vf_idx(d.vfpu_vd, 0)] = val;
+        } else if (d.op == mips::Op::VfpuCrsp) {
+            const float ax = ctx->vf[vf_idx(d.vfpu_vs, 0)];
+            const float ay = ctx->vf[vf_idx(d.vfpu_vs, 1)];
+            const float az = ctx->vf[vf_idx(d.vfpu_vs, 2)];
+            const float bx = ctx->vf[vf_idx(d.vfpu_vt, 0)];
+            const float by = ctx->vf[vf_idx(d.vfpu_vt, 1)];
+            const float bz = ctx->vf[vf_idx(d.vfpu_vt, 2)];
+            ctx->vf[vf_idx(d.vfpu_vd, 0)] = ay * bz - az * by;
+            ctx->vf[vf_idx(d.vfpu_vd, 1)] = az * bx - ax * bz;
+            ctx->vf[vf_idx(d.vfpu_vd, 2)] = ax * by - ay * bx;
+        } else if (d.op == mips::Op::VfpuTfm2 || d.op == mips::Op::VfpuTfm3 ||
+                   d.op == mips::Op::VfpuTfm4) {
+            const uint8_t dim = (d.op == mips::Op::VfpuTfm2) ? 2 : (d.op == mips::Op::VfpuTfm3 ? 3 : 4);
+            const size_t sm = ((d.vfpu_vs >> 2) & 0x7u) * 16u;
+            float res[4]{};
+            for (uint8_t r = 0; r < dim; ++r) {
+                float acc = 0.0f;
+                for (uint8_t c = 0; c < dim; ++c) {
+                    acc += ctx->vf[sm + c * 4u + r] * ctx->vf[vf_idx(d.vfpu_vt, c)];
+                }
+                res[r] = acc;
+            }
+            for (uint8_t r = 0; r < dim; ++r) {
+                ctx->vf[vf_idx(d.vfpu_vd, r)] = res[r];
+            }
+        } else if (d.op == mips::Op::VfpuMmul) {
             const size_t dm = ((d.vfpu_vd >> 2) & 0x7u) * 16u;
             const size_t sm = ((d.vfpu_vs >> 2) & 0x7u) * 16u;
             const size_t tm = ((d.vfpu_vt >> 2) & 0x7u) * 16u;

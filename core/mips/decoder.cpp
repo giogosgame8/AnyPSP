@@ -138,6 +138,12 @@ const char* op_name(Op op) {
     case Op::VfpuMmul: return "vmmul";
     case Op::VfpuLvq: return "lv.q";
     case Op::VfpuSvq: return "sv.q";
+    case Op::VfpuMfv: return "mfv";
+    case Op::VfpuMtv: return "mtv";
+    case Op::VfpuCrsp: return "vcrsp.t";
+    case Op::VfpuTfm2: return "vtfm2.p";
+    case Op::VfpuTfm3: return "vtfm3.t";
+    case Op::VfpuTfm4: return "vtfm4.q";
     case Op::VfpuGeneric: return "vfpu.op";
     default: return "unknown";
     }
@@ -267,6 +273,14 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         }
         break;
 
+    case 0x12: // COP2 (VFPU mfv/mtv)
+        d.is_vfpu = true;
+        d.vfpu_vd = static_cast<uint8_t>(raw & 0x7Fu);
+        if ((raw & 0xFFE0FF80u) == 0x48600000u) d.op = Op::VfpuMfv;
+        else if ((raw & 0xFFE0FF80u) == 0x48E00000u) d.op = Op::VfpuMtv;
+        else d.op = Op::VfpuGeneric;
+        break;
+
     case 0x14: d.op = Op::Beql; d.has_delay_slot = true; d.is_branch_likely = true; break;
     case 0x15: d.op = Op::Bnel; d.has_delay_slot = true; d.is_branch_likely = true; break;
     case 0x16: d.op = Op::Blezl; d.has_delay_slot = true; d.is_branch_likely = true; break;
@@ -382,7 +396,11 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         }
         {
             const uint32_t mask = raw & 0xFFFF0000u;
-            if ((raw & 0xFF800000u) == 0xF0000000u) d.op = Op::VfpuMmul;
+            if ((raw & 0xFF808080u) == 0xF2808000u) d.op = Op::VfpuCrsp;
+            else if ((raw & 0xFF808080u) == 0xF0800080u) { d.op = Op::VfpuTfm2; d.vfpu_size = 2; }
+            else if ((raw & 0xFF808080u) == 0xF1008000u) { d.op = Op::VfpuTfm3; d.vfpu_size = 3; }
+            else if ((raw & 0xFF808080u) == 0xF1808080u) { d.op = Op::VfpuTfm4; d.vfpu_size = 4; }
+            else if ((raw & 0xFF800000u) == 0xF0000000u) d.op = Op::VfpuMmul;
             else if (mask == 0xF3800000u) d.op = Op::VfpuMmov;
             else if (mask == 0xF3830000u) d.op = Op::VfpuMidt;
             else d.op = Op::VfpuGeneric;

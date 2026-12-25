@@ -13,8 +13,16 @@ void sceAudioOutputPannedBlocking(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioChangeChannelVolume(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioChangeChannelConfig(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioGetChannelRestLen(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioGetChannelRestLength(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioSetChannelDataLen(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioSRCChReserve(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioSRCChRelease(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioSRCOutputBlocking(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioSRCInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioSRCTerm(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioInputInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioInput(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioGetInputLength(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -28,8 +36,16 @@ void register_sce_audio(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudio", "sceAudioChangeChannelVolume", &sceAudioChangeChannelVolume, true);
     reg.register_by_name("sceAudio", "sceAudioChangeChannelConfig", &sceAudioChangeChannelConfig, true);
     reg.register_by_name("sceAudio", "sceAudioGetChannelRestLen", &sceAudioGetChannelRestLen, true);
+    reg.register_by_name("sceAudio", "sceAudioGetChannelRestLength", &sceAudioGetChannelRestLength, true);
+    reg.register_by_name("sceAudio", "sceAudioSetChannelDataLen", &sceAudioSetChannelDataLen, true);
     reg.register_by_name("sceAudio", "sceAudioSRCChReserve", &sceAudioSRCChReserve, true);
     reg.register_by_name("sceAudio", "sceAudioSRCChRelease", &sceAudioSRCChRelease, true);
+    reg.register_by_name("sceAudio", "sceAudioSRCOutputBlocking", &sceAudioSRCOutputBlocking, true);
+    reg.register_by_name("sceAudio", "sceAudioSRCInit", &sceAudioSRCInit, true);
+    reg.register_by_name("sceAudio", "sceAudioSRCTerm", &sceAudioSRCTerm, true);
+    reg.register_by_name("sceAudio", "sceAudioInputInit", &sceAudioInputInit, true);
+    reg.register_by_name("sceAudio", "sceAudioInput", &sceAudioInput, true);
+    reg.register_by_name("sceAudio", "sceAudioGetInputLength", &sceAudioGetInputLength, true);
 }
 
 } // namespace anypsp::prx

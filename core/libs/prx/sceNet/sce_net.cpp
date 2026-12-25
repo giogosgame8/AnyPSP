@@ -37,6 +37,22 @@ void sceNetApctlTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlDisconnect(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlGetState(CpuContext* ctx) { ctx->r[2] = 0; } // Disconnected
 
+// sceNetAdhoc PDP/PTP (clean offline HLE)
+void sceNetAdhocPdpCreate(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetAdhocPdpDelete(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocPdpSend(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocPdpRecv(CpuContext* ctx) { ctx->r[2] = 0x80410709u; } // WOULDBLOCK
+void sceNetAdhocGetPdpStat(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocPtpOpen(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetAdhocPtpConnect(CpuContext* ctx) { ctx->r[2] = 0x80410709u; }
+void sceNetAdhocPtpListen(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceNetAdhocPtpAccept(CpuContext* ctx) { ctx->r[2] = 0x80410709u; }
+void sceNetAdhocPtpSend(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocPtpRecv(CpuContext* ctx) { ctx->r[2] = 0x80410709u; }
+void sceNetAdhocPtpFlush(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocPtpClose(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceNetAdhocGetPtpStat(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_net(nid::NidRegistry& reg) {
@@ -69,6 +85,20 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetApctl", "sceNetApctlTerm", &sceNetApctlTerm, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlDisconnect", &sceNetApctlDisconnect, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlGetState", &sceNetApctlGetState, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpCreate", &sceNetAdhocPdpCreate, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpDelete", &sceNetAdhocPdpDelete, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpSend", &sceNetAdhocPdpSend, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpRecv", &sceNetAdhocPdpRecv, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetPdpStat", &sceNetAdhocGetPdpStat, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpOpen", &sceNetAdhocPtpOpen, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpConnect", &sceNetAdhocPtpConnect, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpListen", &sceNetAdhocPtpListen, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpAccept", &sceNetAdhocPtpAccept, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpSend", &sceNetAdhocPtpSend, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpRecv", &sceNetAdhocPtpRecv, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpFlush", &sceNetAdhocPtpFlush, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpClose", &sceNetAdhocPtpClose, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetPtpStat", &sceNetAdhocGetPtpStat, true);
 }
 
 } // namespace anypsp::prx

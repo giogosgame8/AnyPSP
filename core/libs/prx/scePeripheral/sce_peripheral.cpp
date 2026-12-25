@@ -62,6 +62,21 @@ void scePsmfSpecifyStream(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePsmfGetVideoInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePsmfGetAudioInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 
+// sceUsbstorBoot
+void sceUsbstorBootRegisterNotifyCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootUnregisterNotifyCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootSetCapacity(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootGetDataSize(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbstorBootTell(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// sceChnnlsv (clean-room stubs, zero Sony keys)
+void sceSdCreateList(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSdSetMember(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSdCleanList(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSdSetIndex(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSdRemoveValue(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSdGetLastIndex(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_peripheral(nid::NidRegistry& reg) {
@@ -74,6 +89,8 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
 
     reg.register_by_name("sceWlanDrv", "sceWlanGetSwitchState", &sceWlanGetSwitchState, true);
     reg.register_by_name("sceWlanDrv", "sceWlanGetEtherAddr", &sceWlanGetEtherAddr, true);
+    reg.register_by_name("sceWlanDrv_lib", "sceWlanGetSwitchState", &sceWlanGetSwitchState, true);
+    reg.register_by_name("sceWlanDrv_lib", "sceWlanGetEtherAddr", &sceWlanGetEtherAddr, true);
 
     reg.register_by_name("sceUsb", "sceUsbStart", &sceUsbStart, true);
     reg.register_by_name("sceUsb", "sceUsbStop", &sceUsbStop, true);
@@ -88,6 +105,19 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
     reg.register_by_name("scePsmf", "scePsmfSpecifyStream", &scePsmfSpecifyStream, true);
     reg.register_by_name("scePsmf", "scePsmfGetVideoInfo", &scePsmfGetVideoInfo, true);
     reg.register_by_name("scePsmf", "scePsmfGetAudioInfo", &scePsmfGetAudioInfo, true);
+
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootRegisterNotifyCallback", &sceUsbstorBootRegisterNotifyCallback, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootUnregisterNotifyCallback", &sceUsbstorBootUnregisterNotifyCallback, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootSetCapacity", &sceUsbstorBootSetCapacity, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootGetDataSize", &sceUsbstorBootGetDataSize, true);
+    reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootTell", &sceUsbstorBootTell, true);
+
+    reg.register_by_name("sceChnnlsv", "sceSdCreateList", &sceSdCreateList, true);
+    reg.register_by_name("sceChnnlsv", "sceSdSetMember", &sceSdSetMember, true);
+    reg.register_by_name("sceChnnlsv", "sceSdCleanList", &sceSdCleanList, true);
+    reg.register_by_name("sceChnnlsv", "sceSdSetIndex", &sceSdSetIndex, true);
+    reg.register_by_name("sceChnnlsv", "sceSdRemoveValue", &sceSdRemoveValue, true);
+    reg.register_by_name("sceChnnlsv", "sceSdGetLastIndex", &sceSdGetLastIndex, true);
 }
 
 } // namespace anypsp::prx
