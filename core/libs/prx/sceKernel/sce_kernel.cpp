@@ -215,6 +215,14 @@ void sceKernelDcacheInvalidateRange(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelDcacheWritebackRange(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelDeleteEventFlag(CpuContext* ctx) { g_eflags.erase(static_cast<int32_t>(ctx->r[4])); ctx->r[2] = 0; }
 void sceKernelClearEventFlag(CpuContext* ctx) { g_eflags[static_cast<int32_t>(ctx->r[4])] &= ctx->r[5]; ctx->r[2] = 0; }
+void sceKernelReferEventFlagStatus(CpuContext* ctx) {
+    auto it = g_eflags.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_eflags.end() && ctx->mem && ctx->r[5] != 0) {
+        // SceKernelEventFlagInfo.currentPattern at offset 44
+        ctx->mem->write_u32(ctx->r[5] + 44, it->second);
+    }
+    ctx->r[2] = 0;
+}
 void sceKernelCreateLwMutex(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelDeleteLwMutex(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelPollSema(CpuContext* ctx) { sceKernelWaitSema(ctx); }
@@ -324,6 +332,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelClearEventFlag", &sceKernelClearEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelSetEventFlag", &sceKernelSetEventFlag, true);
     reg.register_by_name("ThreadManForUser", "sceKernelWaitEventFlag", &sceKernelWaitEventFlag, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReferEventFlagStatus", &sceKernelReferEventFlagStatus, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateMutex", &sceKernelCreateMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelLockMutex", &sceKernelLockMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelUnlockMutex", &sceKernelUnlockMutex, true);

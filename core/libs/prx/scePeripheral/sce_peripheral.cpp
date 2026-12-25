@@ -1,0 +1,93 @@
+#include "libs/prx/prx_registry.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
+
+#include <cstdint>
+
+namespace anypsp::prx {
+namespace {
+
+uint32_t g_usb_state = 0;
+
+// sceHprm (headphone remote)
+void sceHprmIsHeadphoneExist(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceHprmIsRemoteExist(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceHprmIsMicrophoneExist(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceHprmPeekCurrentKey(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], 0);
+    ctx->r[2] = 0;
+}
+void sceHprmReadLatch(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4] + 0, 0);
+        ctx->mem->write_u32(ctx->r[4] + 4, 0);
+        ctx->mem->write_u32(ctx->r[4] + 8, 0);
+        ctx->mem->write_u32(ctx->r[4] + 12, 0);
+    }
+    ctx->r[2] = 0;
+}
+void sceHprmPeekLatch(CpuContext* ctx) { sceHprmReadLatch(ctx); }
+
+// sceWlanDrv
+void sceWlanGetSwitchState(CpuContext* ctx) { ctx->r[2] = 0; } // WLAN switch off
+void sceWlanGetEtherAddr(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        const uint8_t mac[6] = {0x02, 0x00, 0x00, 0x41, 0x50, 0x50}; // locally administered
+        ctx->mem->write_block(ctx->r[4], mac, sizeof(mac));
+    }
+    ctx->r[2] = 0;
+}
+
+// sceUsb
+void sceUsbStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbStop(CpuContext* ctx) { g_usb_state = 0; ctx->r[2] = 0; }
+void sceUsbGetState(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
+void sceUsbActivate(CpuContext* ctx) { g_usb_state = 0x200u; ctx->r[2] = 0; }
+void sceUsbDeactivate(CpuContext* ctx) { g_usb_state = 0; ctx->r[2] = 0; }
+
+// sceOpenPSID (synthetic non-Sony clean-room ID)
+void sceOpenPSIDGetOpenPSID(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        const uint8_t id[16] = {0x41, 0x6E, 0x79, 0x50, 0x53, 0x50, 0, 0,
+                                0, 0, 0, 0, 0, 0, 0, 1};
+        ctx->mem->write_block(ctx->r[4], id, sizeof(id));
+    }
+    ctx->r[2] = 0;
+}
+
+// scePsmf (PlayStation Movie Format)
+void scePsmfInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePsmfTerm(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePsmfSpecifyStream(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePsmfGetVideoInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePsmfGetAudioInfo(CpuContext* ctx) { ctx->r[2] = 0; }
+
+} // namespace
+
+void register_sce_peripheral(nid::NidRegistry& reg) {
+    reg.register_by_name("sceHprm", "sceHprmIsHeadphoneExist", &sceHprmIsHeadphoneExist, true);
+    reg.register_by_name("sceHprm", "sceHprmIsRemoteExist", &sceHprmIsRemoteExist, true);
+    reg.register_by_name("sceHprm", "sceHprmIsMicrophoneExist", &sceHprmIsMicrophoneExist, true);
+    reg.register_by_name("sceHprm", "sceHprmPeekCurrentKey", &sceHprmPeekCurrentKey, true);
+    reg.register_by_name("sceHprm", "sceHprmReadLatch", &sceHprmReadLatch, true);
+    reg.register_by_name("sceHprm", "sceHprmPeekLatch", &sceHprmPeekLatch, true);
+
+    reg.register_by_name("sceWlanDrv", "sceWlanGetSwitchState", &sceWlanGetSwitchState, true);
+    reg.register_by_name("sceWlanDrv", "sceWlanGetEtherAddr", &sceWlanGetEtherAddr, true);
+
+    reg.register_by_name("sceUsb", "sceUsbStart", &sceUsbStart, true);
+    reg.register_by_name("sceUsb", "sceUsbStop", &sceUsbStop, true);
+    reg.register_by_name("sceUsb", "sceUsbGetState", &sceUsbGetState, true);
+    reg.register_by_name("sceUsb", "sceUsbActivate", &sceUsbActivate, true);
+    reg.register_by_name("sceUsb", "sceUsbDeactivate", &sceUsbDeactivate, true);
+
+    reg.register_by_name("sceOpenPSID", "sceOpenPSIDGetOpenPSID", &sceOpenPSIDGetOpenPSID, true);
+
+    reg.register_by_name("scePsmf", "scePsmfInit", &scePsmfInit, true);
+    reg.register_by_name("scePsmf", "scePsmfTerm", &scePsmfTerm, true);
+    reg.register_by_name("scePsmf", "scePsmfSpecifyStream", &scePsmfSpecifyStream, true);
+    reg.register_by_name("scePsmf", "scePsmfGetVideoInfo", &scePsmfGetVideoInfo, true);
+    reg.register_by_name("scePsmf", "scePsmfGetAudioInfo", &scePsmfGetAudioInfo, true);
+}
+
+} // namespace anypsp::prx

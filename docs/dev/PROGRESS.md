@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 227 | 227 | 0 | **100.00%** |
+| **PRX NIDs** | 247 | 247 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 118 | 118 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -24,7 +24,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `ModuleMgrForUser` | 5 | 5 | 0 | 100.0% |
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
 | `SysMemUserForUser` | 6 | 6 | 0 | 100.0% |
-| `ThreadManForUser` | 43 | 43 | 0 | 100.0% |
+| `ThreadManForUser` | 44 | 44 | 0 | 100.0% |
 | `UtilsForUser` | 8 | 8 | 0 | 100.0% |
 | `sceAtrac3plus` | 4 | 4 | 0 | 100.0% |
 | `sceAudio` | 11 | 11 | 0 | 100.0% |
@@ -34,6 +34,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
 | `sceFont` | 4 | 4 | 0 | 100.0% |
 | `sceGe_user` | 10 | 10 | 0 | 100.0% |
+| `sceHprm` | 6 | 6 | 0 | 100.0% |
 | `sceHttp` | 2 | 2 | 0 | 100.0% |
 | `sceImpose` | 2 | 2 | 0 | 100.0% |
 | `sceJpeg` | 2 | 2 | 0 | 100.0% |
@@ -43,11 +44,15 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNetAdhoc` | 2 | 2 | 0 | 100.0% |
 | `sceNetApctl` | 4 | 4 | 0 | 100.0% |
 | `sceNetInet` | 7 | 7 | 0 | 100.0% |
+| `sceOpenPSID` | 1 | 1 | 0 | 100.0% |
 | `scePower` | 8 | 8 | 0 | 100.0% |
+| `scePsmf` | 5 | 5 | 0 | 100.0% |
 | `sceReg` | 5 | 5 | 0 | 100.0% |
 | `sceRtc` | 3 | 3 | 0 | 100.0% |
 | `sceSasCore` | 3 | 3 | 0 | 100.0% |
 | `sceSsl` | 2 | 2 | 0 | 100.0% |
 | `sceSuspendForUser` | 3 | 3 | 0 | 100.0% |
 | `sceUmdUser` | 8 | 8 | 0 | 100.0% |
+| `sceUsb` | 5 | 5 | 0 | 100.0% |
 | `sceUtility` | 19 | 19 | 0 | 100.0% |
+| `sceWlanDrv` | 2 | 2 | 0 | 100.0% |
