@@ -134,7 +134,11 @@ public:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (rate == sample_rate_) return;
+#ifdef _WIN32
             restart = device_active_ || device_handle_ != nullptr;
+#else
+            restart = device_active_;
+#endif
             if (!restart) {
                 sample_rate_ = rate;
                 last_drain_ = std::chrono::steady_clock::now();

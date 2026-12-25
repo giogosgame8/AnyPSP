@@ -11,8 +11,6 @@ void kd_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void kd_id(CpuContext* ctx) { ctx->r[2] = 1; }
 void kd_vram_addr(CpuContext* ctx) { ctx->r[2] = 0x04000000u; }
 void kd_vram_size(CpuContext* ctx) { ctx->r[2] = 0x00200000u; }
-void kd_cpu_clock(CpuContext* ctx) { ctx->r[2] = 333u; }
-void kd_bus_clock(CpuContext* ctx) { ctx->r[2] = 166u; }
 void kd_exit(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 
 } // namespace
