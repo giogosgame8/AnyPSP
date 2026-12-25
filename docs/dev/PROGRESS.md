@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 627 | 627 | 0 | **100.00%** |
+| **PRX NIDs** | 634 | 634 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 126 | 126 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -19,7 +19,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `InterruptManager` | 4 | 4 | 0 | 100.0% |
 | `IoFileMgrForUser` | 28 | 28 | 0 | 100.0% |
 | `KUBridge` | 2 | 2 | 0 | 100.0% |
-| `Kernel_Library` | 5 | 5 | 0 | 100.0% |
+| `Kernel_Library` | 6 | 6 | 0 | 100.0% |
 | `LoadExecForUser` | 3 | 3 | 0 | 100.0% |
 | `ModuleMgrForUser` | 5 | 5 | 0 | 100.0% |
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
@@ -28,11 +28,11 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `UtilsForUser` | 11 | 11 | 0 | 100.0% |
 | `sceAac` | 13 | 13 | 0 | 100.0% |
 | `sceAtrac3plus` | 19 | 19 | 0 | 100.0% |
-| `sceAudio` | 19 | 19 | 0 | 100.0% |
+| `sceAudio` | 20 | 20 | 0 | 100.0% |
 | `sceAudiocodec` | 5 | 5 | 0 | 100.0% |
 | `sceCcc` | 11 | 11 | 0 | 100.0% |
 | `sceChnnlsv` | 6 | 6 | 0 | 100.0% |
-| `sceCtrl` | 10 | 10 | 0 | 100.0% |
+| `sceCtrl` | 11 | 11 | 0 | 100.0% |
 | `sceDeflt` | 12 | 12 | 0 | 100.0% |
 | `sceDisplay` | 14 | 14 | 0 | 100.0% |
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
@@ -68,7 +68,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsb` | 6 | 6 | 0 | 100.0% |
 | `sceUsbCam` | 20 | 20 | 0 | 100.0% |
 | `sceUsbstorBoot` | 5 | 5 | 0 | 100.0% |
-| `sceUtility` | 25 | 25 | 0 | 100.0% |
+| `sceUtility` | 29 | 29 | 0 | 100.0% |
 | `sceVaudio` | 6 | 6 | 0 | 100.0% |
 | `sceWlanDrv` | 3 | 3 | 0 | 100.0% |
 | `sceWlanDrv_lib` | 3 | 3 | 0 | 100.0% |

@@ -6,6 +6,7 @@ namespace {
 
 void sceKernelCpuSuspendIntr(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceKernelCpuResumeIntr(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelCpuResumeIntrWithSync(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelLockLwMutex(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelTryLockLwMutex(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelUnlockLwMutex(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -23,6 +24,7 @@ void kuKernelLoadModule(CpuContext* ctx) { ctx->r[2] = 1; }
 void register_kernel_library(nid::NidRegistry& reg) {
     reg.register_by_name("Kernel_Library", "sceKernelCpuSuspendIntr", &sceKernelCpuSuspendIntr, true);
     reg.register_by_name("Kernel_Library", "sceKernelCpuResumeIntr", &sceKernelCpuResumeIntr, true);
+    reg.register_by_name("Kernel_Library", "sceKernelCpuResumeIntrWithSync", &sceKernelCpuResumeIntrWithSync, true);
     reg.register_by_name("Kernel_Library", "sceKernelLockLwMutex", &sceKernelLockLwMutex, true);
     reg.register_by_name("Kernel_Library", "sceKernelTryLockLwMutex", &sceKernelTryLockLwMutex, true);
     reg.register_by_name("Kernel_Library", "sceKernelUnlockLwMutex", &sceKernelUnlockLwMutex, true);

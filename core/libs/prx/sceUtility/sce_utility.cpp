@@ -74,6 +74,10 @@ void sceUtilityNetconfUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityNetconfGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
 void sceUtilityCheckNetParam(CpuContext* ctx) { ctx->r[2] = 0x80110601u; } // not configured (offline)
 void sceUtilityGetNetParam(CpuContext* ctx) { ctx->r[2] = 0x80110601u; }
+void sceUtilityHtmlViewerInitStart(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityHtmlViewerUpdate(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityHtmlViewerGetStatus(CpuContext* ctx) { ctx->r[2] = 3; } // FINISHED
+void sceUtilityHtmlViewerShutdownStart(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -103,6 +107,10 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityNetconfGetStatus", &sceUtilityNetconfGetStatus, true);
     reg.register_by_name("sceUtility", "sceUtilityCheckNetParam", &sceUtilityCheckNetParam, true);
     reg.register_by_name("sceUtility", "sceUtilityGetNetParam", &sceUtilityGetNetParam, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerInitStart", &sceUtilityHtmlViewerInitStart, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerUpdate", &sceUtilityHtmlViewerUpdate, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerGetStatus", &sceUtilityHtmlViewerGetStatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerShutdownStart", &sceUtilityHtmlViewerShutdownStart, true);
 }
 
 } // namespace anypsp::prx

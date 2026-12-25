@@ -61,6 +61,16 @@ void sceCtrlGetIdleCancelThreshold(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
+void sceCtrlReadLatch(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[4] != 0) {
+        // SceCtrlLatch: uiMake, uiBreak, uiPress, uiRelease
+        ctx->mem->write_u32(ctx->r[4] + 0, 0);
+        ctx->mem->write_u32(ctx->r[4] + 4, 0);
+        ctx->mem->write_u32(ctx->r[4] + 8, g_buttons);
+        ctx->mem->write_u32(ctx->r[4] + 12, 0);
+    }
+    ctx->r[2] = 1;
+}
 
 } // namespace
 
@@ -83,6 +93,7 @@ void register_sce_ctrl(nid::NidRegistry& reg) {
     reg.register_by_name("sceCtrl", "sceCtrlPeekBufferNegative", &sceCtrlReadBufferNegative, true);
     reg.register_by_name("sceCtrl", "sceCtrlSetIdleCancelThreshold", &sceCtrlSetIdleCancelThreshold, true);
     reg.register_by_name("sceCtrl", "sceCtrlGetIdleCancelThreshold", &sceCtrlGetIdleCancelThreshold, true);
+    reg.register_by_name("sceCtrl", "sceCtrlReadLatch", &sceCtrlReadLatch, true);
 }
 
 } // namespace anypsp::prx

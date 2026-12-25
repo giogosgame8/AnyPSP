@@ -23,6 +23,7 @@ void sceAudioSRCTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioInputInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioInput(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioGetInputLength(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioOutput2GetRestSample(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -46,6 +47,7 @@ void register_sce_audio(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudio", "sceAudioInputInit", &sceAudioInputInit, true);
     reg.register_by_name("sceAudio", "sceAudioInput", &sceAudioInput, true);
     reg.register_by_name("sceAudio", "sceAudioGetInputLength", &sceAudioGetInputLength, true);
+    reg.register_by_name("sceAudio", "sceAudioOutput2GetRestSample", &sceAudioOutput2GetRestSample, true);
 }
 
 } // namespace anypsp::prx
