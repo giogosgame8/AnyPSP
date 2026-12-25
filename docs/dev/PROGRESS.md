@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 25870 | 3488 | 3163 | 19219 | **13.48%** |
+| **PRX NIDs** | 25870 | 3538 | 3163 | 19169 | **13.68%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -119,7 +119,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0 | 0.0% |
 | `sceDeflt` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceDisplay` | 25 | 25 | 0 | 0 | 100.0% |
-| `sceDisplay_driver` | 283 | 24 | 9 | 250 | 8.5% |
+| `sceDisplay_driver` | 283 | 42 | 9 | 232 | 14.8% |
 | `sceDmac` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceDmacplus_driver` | 56 | 0 | 53 | 3 | 0.0% |
 | `sceDve_driver` | 208 | 0 | 0 | 208 | 0.0% |
@@ -271,7 +271,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 0 | 100.0% |
-| `scePower_driver` | 398 | 67 | 36 | 295 | 16.8% |
+| `scePower_driver` | 398 | 99 | 36 | 263 | 24.9% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 0 | 100.0% |

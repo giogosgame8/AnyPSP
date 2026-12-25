@@ -298,6 +298,57 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     h = lookup_user_handler(reg, "scePower", "scePowerIsSuspendRequired"); reg.register_handler("scePower_driver", 0x78A1A796u, "scePowerIsSuspendRequired", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerGetForceSuspendCapacity"); reg.register_handler("scePower_driver", 0xE8E4E204u, "scePowerGetForceSuspendCapacity", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryFullCapacity"); reg.register_handler("scePower_driver", 0xFD18A0FFu, "scePowerGetBatteryFullCapacity", h, true);
+    // Resolved from Spenon-dev/PSPLibDoc ePSPVitaLibDoc_3.73.xml (exact matches to real handlers)
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetBrightness"); reg.register_handler("sceDisplay_driver", 0x0043973Fu, "sceDisplayGetBrightness", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplaySetResumeMode"); reg.register_handler("sceDisplay_driver", 0x03F16FD4u, "sceDisplaySetResumeMode", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBusClockFrequencyInt"); reg.register_handler("scePower_driver", 0x04711DFBu, "scePowerGetBusClockFrequencyInt", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerBatteryUpdateInfo"); reg.register_handler("scePower_driver", 0x0DA940D2u, "scePowerBatteryUpdateInfo", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerTick"); reg.register_handler("scePower_driver", 0x0EFEE60Eu, "scePowerTick", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIdleTimerEnable"); reg.register_handler("scePower_driver", 0x1E3B1FAEu, "scePowerIdleTimerEnable", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetFramePerSec"); reg.register_handler("sceDisplay_driver", 0x1EAA0BDCu, "sceDisplayGetFramePerSec", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetVcount"); reg.register_handler("sceDisplay_driver", 0x1FBE8856u, "sceDisplayGetVcount", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBusClockFrequencyFloat"); reg.register_handler("scePower_driver", 0x1FF8DA3Bu, "scePowerGetBusClockFrequencyFloat", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerUnregisterCallback"); reg.register_handler("scePower_driver", 0x315B8CB6u, "scePowerUnregisterCallback", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryLifePercent"); reg.register_handler("scePower_driver", 0x31AEA94Cu, "scePowerGetBatteryLifePercent", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplaySetHoldMode"); reg.register_handler("sceDisplay_driver", 0x3552AB11u, "sceDisplaySetHoldMode", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryTemp"); reg.register_handler("scePower_driver", 0x40870DACu, "scePowerGetBatteryTemp", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryRemainCapacity"); reg.register_handler("scePower_driver", 0x41ADFF48u, "scePowerGetBatteryRemainCapacity", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency"); reg.register_handler("scePower_driver", 0x469989ADu, "scePowerSetClockFrequency", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetResumeMode"); reg.register_handler("sceDisplay_driver", 0x46CC2336u, "sceDisplayGetResumeMode", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerSetCpuClockFrequency"); reg.register_handler("scePower_driver", 0x53808CBBu, "scePowerSetCpuClockFrequency", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIsRequest"); reg.register_handler("scePower_driver", 0x566B8353u, "scePowerIsRequest", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayIsVblank"); reg.register_handler("sceDisplay_driver", 0x572D7804u, "sceDisplayIsVblank", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayWaitVblankCB"); reg.register_handler("sceDisplay_driver", 0x58E8680Eu, "sceDisplayWaitVblankCB", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerVolatileMemUnlock"); reg.register_handler("scePower_driver", 0x5978B1C2u, "scePowerVolatileMemUnlock", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerRequestSuspend"); reg.register_handler("scePower_driver", 0x5C1333B7u, "scePowerRequestSuspend", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryChargingStatus"); reg.register_handler("scePower_driver", 0x67492C52u, "scePowerGetBatteryChargingStatus", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerVolatileMemLock"); reg.register_handler("scePower_driver", 0x70F42744u, "scePowerVolatileMemLock", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayIsVsync"); reg.register_handler("sceDisplay_driver", 0x71695015u, "sceDisplayIsVsync", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerRegisterCallback"); reg.register_handler("scePower_driver", 0x766CD857u, "scePowerRegisterCallback", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIsBatteryCharging"); reg.register_handler("scePower_driver", 0x7A9EA6DEu, "scePowerIsBatteryCharging", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetLowBatteryCapacity"); reg.register_handler("scePower_driver", 0x7B908CAAu, "scePowerGetLowBatteryCapacity", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIsPowerOnline"); reg.register_handler("scePower_driver", 0x872F4ECEu, "scePowerIsPowerOnline", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIsBatteryExist"); reg.register_handler("scePower_driver", 0x8C873AA7u, "scePowerIsBatteryExist", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIdleTimerDisable"); reg.register_handler("scePower_driver", 0x961A06A5u, "scePowerIdleTimerDisable", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryElec"); reg.register_handler("scePower_driver", 0x993B8C4Au, "scePowerGetBatteryElec", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayIsForeground"); reg.register_handler("sceDisplay_driver", 0x99E358F1u, "sceDisplayIsForeground", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerRequestStandby"); reg.register_handler("scePower_driver", 0x9B44CFD9u, "scePowerRequestStandby", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplaySetFrameBuf"); reg.register_handler("sceDisplay_driver", 0xA38B3F89u, "sceDisplaySetFrameBuf", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerVolatileMemTryLock"); reg.register_handler("scePower_driver", 0xA882AEB7u, "scePowerVolatileMemTryLock", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayWaitVblankStart"); reg.register_handler("sceDisplay_driver", 0xB0942511u, "sceDisplayWaitVblankStart", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetResumeCount"); reg.register_handler("scePower_driver", 0xB45C9066u, "scePowerGetResumeCount", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerSetBusClockFrequency"); reg.register_handler("scePower_driver", 0xB71A8B2Fu, "scePowerSetBusClockFrequency", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryLifeTime"); reg.register_handler("scePower_driver", 0xC79F9157u, "scePowerGetBatteryLifeTime", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayAdjustAccumulatedHcount"); reg.register_handler("sceDisplay_driver", 0xD81A8FF9u, "sceDisplayAdjustAccumulatedHcount", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetCpuClockFrequencyFloat"); reg.register_handler("scePower_driver", 0xDC4395E2u, "scePowerGetCpuClockFrequencyFloat", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetIdleTimer"); reg.register_handler("scePower_driver", 0xDF336CDEu, "scePowerGetIdleTimer", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayWaitVblankStartCB"); reg.register_handler("sceDisplay_driver", 0xE38CA615u, "sceDisplayWaitVblankStartCB", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetCurrentHcount"); reg.register_handler("sceDisplay_driver", 0xEC80D435u, "sceDisplayGetCurrentHcount", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerGetBatteryVolt"); reg.register_handler("scePower_driver", 0xF7DE0E81u, "scePowerGetBatteryVolt", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetAccumulatedHcount"); reg.register_handler("sceDisplay_driver", 0xF84D16CCu, "sceDisplayGetAccumulatedHcount", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerIsLowBattery"); reg.register_handler("scePower_driver", 0xFA651CE1u, "scePowerIsLowBattery", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayGetFrameBuf"); reg.register_handler("sceDisplay_driver", 0xFBB369FDu, "sceDisplayGetFrameBuf", h, true);
+    h = lookup_user_handler(reg, "sceDisplay", "sceDisplayWaitVblank"); reg.register_handler("sceDisplay_driver", 0xFE5884EFu, "sceDisplayWaitVblank", h, true);
 }
 
 } // namespace anypsp::prx
