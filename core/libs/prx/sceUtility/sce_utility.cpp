@@ -45,6 +45,7 @@ void sceUtilityLoadModule(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityUnloadModule(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityLoadNetModule(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUtilityUnloadNetModule(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityLoadAvModule(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceUtilityMsgDialogInitStart(CpuContext* ctx) {
     g_msg_status = 3; // FINISHED immediately in headless mode
@@ -76,6 +77,7 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityUnloadModule", &sceUtilityUnloadModule, true);
     reg.register_by_name("sceUtility", "sceUtilityLoadNetModule", &sceUtilityLoadNetModule, true);
     reg.register_by_name("sceUtility", "sceUtilityUnloadNetModule", &sceUtilityUnloadNetModule, true);
+    reg.register_by_name("sceUtility", "sceUtilityLoadAvModule", &sceUtilityLoadAvModule, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogInitStart", &sceUtilityMsgDialogInitStart, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogUpdate", &sceUtilityMsgDialogUpdate, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogGetStatus", &sceUtilityMsgDialogGetStatus, true);

@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 214 | 214 | 0 | **100.00%** |
+| **PRX NIDs** | 227 | 227 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 118 | 118 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -17,15 +17,15 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | Library | Declared | Implemented | Stubbed | Coverage |
 |---------|----------|-------------|---------|----------|
 | `InterruptManager` | 2 | 2 | 0 | 100.0% |
-| `IoFileMgrForUser` | 17 | 17 | 0 | 100.0% |
+| `IoFileMgrForUser` | 21 | 21 | 0 | 100.0% |
 | `KUBridge` | 1 | 1 | 0 | 100.0% |
 | `Kernel_Library` | 4 | 4 | 0 | 100.0% |
 | `LoadExecForUser` | 2 | 2 | 0 | 100.0% |
 | `ModuleMgrForUser` | 5 | 5 | 0 | 100.0% |
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
 | `SysMemUserForUser` | 6 | 6 | 0 | 100.0% |
-| `ThreadManForUser` | 36 | 36 | 0 | 100.0% |
-| `UtilsForUser` | 7 | 7 | 0 | 100.0% |
+| `ThreadManForUser` | 43 | 43 | 0 | 100.0% |
+| `UtilsForUser` | 8 | 8 | 0 | 100.0% |
 | `sceAtrac3plus` | 4 | 4 | 0 | 100.0% |
 | `sceAudio` | 11 | 11 | 0 | 100.0% |
 | `sceAudiocodec` | 5 | 5 | 0 | 100.0% |
@@ -50,4 +50,4 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSsl` | 2 | 2 | 0 | 100.0% |
 | `sceSuspendForUser` | 3 | 3 | 0 | 100.0% |
 | `sceUmdUser` | 8 | 8 | 0 | 100.0% |
-| `sceUtility` | 18 | 18 | 0 | 100.0% |
+| `sceUtility` | 19 | 19 | 0 | 100.0% |

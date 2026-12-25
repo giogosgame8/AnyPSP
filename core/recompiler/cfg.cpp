@@ -15,7 +15,23 @@ std::string make_func_name(uint32_t addr) {
     return oss.str();
 }
 
+constexpr uint32_t SHF_EXECINSTR = 0x4u;
+
 bool is_exec_addr(const loader::LoadedElf& elf, uint32_t addr) {
+    if (!elf.sections.empty()) {
+        bool has_exec_sections = false;
+        for (const auto& s : elf.sections) {
+            if ((s.flags & SHF_EXECINSTR) != 0 && s.size > 0) {
+                has_exec_sections = true;
+                if (addr >= s.addr && addr < s.addr + s.size) {
+                    return true;
+                }
+            }
+        }
+        if (has_exec_sections) {
+            return false;
+        }
+    }
     const auto* seg = elf.find_segment(addr);
     return seg && seg->is_executable();
 }

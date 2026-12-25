@@ -3,9 +3,12 @@
 #include "runtime/guest_memory.hpp"
 #include "runtime/scheduler.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
@@ -221,6 +224,76 @@ void sceKernelWaitThreadEndCB(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelWakeupThread(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelChangeThreadPriority(CpuContext* ctx) { ctx->r[2] = 0; }
 
+// Message Pipes (real in-memory FIFO byte queue)
+int32_t g_next_msgpipe_id = 1;
+std::unordered_map<int32_t, std::vector<uint8_t>> g_msgpipes;
+
+void sceKernelCreateMsgPipe(CpuContext* ctx) {
+    const int32_t id = g_next_msgpipe_id++;
+    g_msgpipes[id] = {};
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+
+void sceKernelDeleteMsgPipe(CpuContext* ctx) {
+    g_msgpipes.erase(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = 0;
+}
+
+void sceKernelSendMsgPipe(CpuContext* ctx) {
+    auto it = g_msgpipes.find(static_cast<int32_t>(ctx->r[4]));
+    if (it == g_msgpipes.end() || !ctx->mem) {
+        ctx->r[2] = 0x8002019Du;
+        return;
+    }
+    const uint32_t buf = ctx->r[5];
+    const uint32_t size = ctx->r[6];
+    if (size > 0 && buf != 0) {
+        const size_t old = it->second.size();
+        it->second.resize(old + size);
+        ctx->mem->read_block(buf, it->second.data() + old, size);
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelTrySendMsgPipe(CpuContext* ctx) { sceKernelSendMsgPipe(ctx); }
+
+void sceKernelReceiveMsgPipe(CpuContext* ctx) {
+    auto it = g_msgpipes.find(static_cast<int32_t>(ctx->r[4]));
+    if (it == g_msgpipes.end() || !ctx->mem) {
+        ctx->r[2] = 0x8002019Du;
+        return;
+    }
+    const uint32_t buf = ctx->r[5];
+    const uint32_t req = ctx->r[6];
+    const size_t avail = std::min<size_t>(req, it->second.size());
+    if (avail > 0 && buf != 0) {
+        ctx->mem->write_block(buf, it->second.data(), avail);
+        it->second.erase(it->second.begin(), it->second.begin() + static_cast<std::ptrdiff_t>(avail));
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelTryReceiveMsgPipe(CpuContext* ctx) { sceKernelReceiveMsgPipe(ctx); }
+
+void sceKernelReferMsgPipeStatus(CpuContext* ctx) {
+    auto it = g_msgpipes.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_msgpipes.end() && ctx->mem && ctx->r[5] != 0) {
+        // SceKernelMppInfo.freeSize at +44
+        ctx->mem->write_u32(ctx->r[5] + 44, static_cast<uint32_t>(it->second.size()));
+    }
+    ctx->r[2] = 0;
+}
+
+void sceKernelLibcTime(CpuContext* ctx) {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    const uint32_t secs = static_cast<uint32_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(now).count());
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4], secs);
+    }
+    ctx->r[2] = secs;
+}
+
 } // namespace
 
 void register_sce_kernel(nid::NidRegistry& reg) {
@@ -257,6 +330,13 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteMutex", &sceKernelDeleteMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateLwMutex", &sceKernelCreateLwMutex, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteLwMutex", &sceKernelDeleteLwMutex, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateMsgPipe", &sceKernelCreateMsgPipe, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteMsgPipe", &sceKernelDeleteMsgPipe, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSendMsgPipe", &sceKernelSendMsgPipe, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelTrySendMsgPipe", &sceKernelTrySendMsgPipe, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReceiveMsgPipe", &sceKernelReceiveMsgPipe, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelTryReceiveMsgPipe", &sceKernelTryReceiveMsgPipe, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReferMsgPipeStatus", &sceKernelReferMsgPipeStatus, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateCallback", &sceKernelCreateCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteCallback", &sceKernelDeleteCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCheckCallback", &sceKernelCheckCallback, true);
@@ -269,6 +349,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelDevkitVersion", &sceKernelDevkitVersion, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
+    reg.register_by_name("UtilsForUser", "sceKernelLibcTime", &sceKernelLibcTime, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackAll", &sceKernelDcacheWritebackAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackInvalidateAll", &sceKernelDcacheWritebackInvalidateAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);

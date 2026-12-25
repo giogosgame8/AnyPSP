@@ -358,6 +358,31 @@ void sceIoLseek32(CpuContext* ctx) {
     ctx->r[2] = static_cast<uint32_t>(static_cast<int32_t>(it->second->stream.tellg()));
 }
 
+// Async I/O backed by immediate synchronous completion
+std::unordered_map<int32_t, int64_t> g_async_results;
+
+void sceIoReadAsync(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    sceIoRead(ctx);
+    g_async_results[fd] = static_cast<int64_t>(static_cast<int32_t>(ctx->r[2]));
+    ctx->r[2] = 0;
+}
+
+void sceIoPollAsync(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t res_addr = ctx->r[5];
+    auto it = g_async_results.find(fd);
+    const int64_t val = (it != g_async_results.end()) ? it->second : 0;
+    if (ctx->mem && res_addr != 0) {
+        ctx->mem->write_u32(res_addr + 0, static_cast<uint32_t>(val & 0xFFFFFFFF));
+        ctx->mem->write_u32(res_addr + 4, static_cast<uint32_t>((val >> 32) & 0xFFFFFFFF));
+    }
+    ctx->r[2] = 0; // Completed
+}
+
+void sceIoWaitAsync(CpuContext* ctx) { sceIoPollAsync(ctx); }
+void sceIoChangeAsyncPriority(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void set_vfs_root(const std::string& host_dir) { g_vfs_root = host_dir; }
@@ -382,6 +407,10 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoChdir", &sceIoChdir, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoAssign", &sceIoAssign, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoUnassign", &sceIoUnassign, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoReadAsync", &sceIoReadAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoPollAsync", &sceIoPollAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoWaitAsync", &sceIoWaitAsync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoChangeAsyncPriority", &sceIoChangeAsyncPriority, true);
 }
 
 } // namespace anypsp::prx

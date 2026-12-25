@@ -482,6 +482,26 @@ void run_runtime_and_gpu_tests() {
     mp3_res->handler(&ctx);
     EXPECT_TRUE(ctx.r[2] >= 1u);
 
+    // Real MsgPipe FIFO send/receive roundtrip
+    const auto* mp_create = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelCreateMsgPipe"));
+    const auto* mp_send = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelSendMsgPipe"));
+    const auto* mp_recv = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelReceiveMsgPipe"));
+    const auto* mp_del = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelDeleteMsgPipe"));
+    EXPECT_TRUE(mp_create && mp_send && mp_recv && mp_del);
+    mp_create->handler(&ctx);
+    const uint32_t mpp_id = ctx.r[2];
+    const char msgpipe_data[] = "PIPE";
+    mem.write_block(0x08907A00u, msgpipe_data, 4);
+    ctx.r[4] = mpp_id;
+    ctx.r[5] = 0x08907A00u;
+    ctx.r[6] = 4u;
+    mp_send->handler(&ctx);
+    ctx.r[5] = 0x08907A10u;
+    ctx.r[6] = 4u;
+    mp_recv->handler(&ctx);
+    EXPECT_EQ(mem.read_cstr(0x08907A10u, 4), std::string("PIPE"));
+    mp_del->handler(&ctx);
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }
