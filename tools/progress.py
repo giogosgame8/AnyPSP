@@ -24,6 +24,9 @@ from typing import Any
 REGISTER_RE = re.compile(
     r'reg\.register_by_name\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*(?:,\s*(true|false))?\s*\)'
 )
+REGISTER_HANDLER_RE = re.compile(
+    r'reg\.register_handler\(\s*"([^"]+)"\s*,\s*0x[0-9A-Fa-f]+u?\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*(?:,\s*(true|false))?\s*\)'
+)
 OP_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*(?:=\s*0)?\s*,", re.MULTILINE)
 OP_CASE_RE = re.compile(r"case\s+mips::Op::([A-Z][A-Za-z0-9_]+)\s*:")
 GE_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*=\s*0x[0-9A-Fa-f]+\s*,", re.MULTILINE)
@@ -39,7 +42,7 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
 
     for cpp in sorted(prx_dir.rglob("*.cpp")):
         text = cpp.read_text(encoding="utf-8")
-        for lib, name, impl_flag in REGISTER_RE.findall(text):
+        for lib, name, impl_flag in REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text):
             is_impl = impl_flag != "false"
             m = modules[lib]
             m["total"] += 1

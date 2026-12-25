@@ -9,13 +9,14 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 1799 | 1799 | 0 | **100.00%** |
+| **PRX NIDs** | 1889 | 1889 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
 
 | Library | Declared | Implemented | Stubbed | Coverage |
 |---------|----------|-------------|---------|----------|
+| `ArkCtrl` | 4 | 4 | 0 | 100.0% |
 | `ExceptionManagerForKernel` | 1 | 1 | 0 | 100.0% |
 | `InitForKernel` | 3 | 3 | 0 | 100.0% |
 | `InterruptManager` | 9 | 9 | 0 | 100.0% |
@@ -33,6 +34,9 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `SysMemForKernel` | 12 | 12 | 0 | 100.0% |
 | `SysMemUserForUser` | 14 | 14 | 0 | 100.0% |
 | `SysclibForKernel` | 19 | 19 | 0 | 100.0% |
+| `SysclibForUser` | 6 | 6 | 0 | 100.0% |
+| `SystemCtrlForKernel` | 34 | 34 | 0 | 100.0% |
+| `SystemCtrlForUser` | 18 | 18 | 0 | 100.0% |
 | `ThreadManForKernel` | 68 | 68 | 0 | 100.0% |
 | `ThreadManForUser` | 150 | 150 | 0 | 100.0% |
 | `UtilsForKernel` | 18 | 18 | 0 | 100.0% |
@@ -88,7 +92,10 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNetInet` | 24 | 24 | 0 | 100.0% |
 | `sceNetResolver` | 11 | 11 | 0 | 100.0% |
 | `sceNet_lib` | 12 | 12 | 0 | 100.0% |
+| `sceNp` | 5 | 5 | 0 | 100.0% |
+| `sceNpAuth` | 2 | 2 | 0 | 100.0% |
 | `sceNpDrm` | 6 | 6 | 0 | 100.0% |
+| `sceNpMatching2` | 21 | 21 | 0 | 100.0% |
 | `sceOpenPSID` | 2 | 2 | 0 | 100.0% |
 | `sceOpenPSID_driver` | 2 | 2 | 0 | 100.0% |
 | `sceP3da` | 3 | 3 | 0 | 100.0% |
