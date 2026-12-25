@@ -48,11 +48,6 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMp3", "sceMp3ReserveMp3Handle", &sceStubUnimplemented, false);
     reg.register_by_name("sceMp3", "sceMp3Decode", &sceStubUnimplemented, false);
 
-    // SAS software synthesizer
-    reg.register_by_name("sceSasCore", "__sceSasInit", &sceStubUnimplemented, false);
-    reg.register_by_name("sceSasCore", "__sceSasCore", &sceStubUnimplemented, false);
-    reg.register_by_name("sceSasCore", "__sceSasSetVoice", &sceStubUnimplemented, false);
-
     // System fonts & JPEG
     reg.register_by_name("sceFont", "sceFontNewLib", &sceStubUnimplemented, false);
     reg.register_by_name("sceFont", "sceFontOpen", &sceStubUnimplemented, false);
@@ -61,15 +56,12 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceJpeg", "sceJpegInitMJpeg", &sceStubUnimplemented, false);
     reg.register_by_name("sceJpeg", "sceJpegDecodeMJpeg", &sceStubUnimplemented, false);
 
-    // Suspend / Impose / Registry
+    // Suspend / Impose
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerLock", &sceSuspendPowerLock, true);
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerUnlock", &sceSuspendPowerUnlock, true);
     reg.register_by_name("sceSuspendForUser", "sceKernelPowerTick", &sceSuspendPowerTick, true);
     reg.register_by_name("sceImpose", "sceImposeGetHomePopup", &sceImposeGetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeSetHomePopup", &sceImposeSetHomePopup, true);
-    reg.register_by_name("sceReg", "sceRegOpenRegistry", &sceStubUnimplemented, false);
-    reg.register_by_name("sceReg", "sceRegOpenCategory", &sceStubUnimplemented, false);
-    reg.register_by_name("sceReg", "sceRegGetKeyValue", &sceStubUnimplemented, false);
 
     // Higher-level networking
     reg.register_by_name("sceSsl", "sceSslInit", &sceStubUnimplemented, false);

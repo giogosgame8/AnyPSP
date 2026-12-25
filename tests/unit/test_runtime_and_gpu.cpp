@@ -379,6 +379,52 @@ void run_runtime_and_gpu_tests() {
     util_int->handler(&ctx);
     EXPECT_EQ(mem.read_u32(0x08907400u), 1u);
 
+    // VFPU unary math ops (vabs, vneg, vrcp, vrsq, vsqrt, vsin, vcos)
+    ctx.vf[0] = 4.0f; // S000
+    anypsp::interpret_one(&ctx, 0xD0160000u, 0x08903010u); // vsqrt.s S000, S000 -> 2.0
+    EXPECT_EQ(ctx.vf[0], 2.0f);
+    anypsp::interpret_one(&ctx, 0xD0100000u, 0x08903014u); // vrcp.s  S000, S000 -> 0.5
+    EXPECT_EQ(ctx.vf[0], 0.5f);
+    anypsp::interpret_one(&ctx, 0xD0020000u, 0x08903018u); // vneg.s  S000, S000 -> -0.5
+    EXPECT_EQ(ctx.vf[0], -0.5f);
+    anypsp::interpret_one(&ctx, 0xD0010000u, 0x0890301Cu); // vabs.s  S000, S000 -> 0.5
+    EXPECT_EQ(ctx.vf[0], 0.5f);
+    ctx.vf[0] = 1.0f;
+    anypsp::interpret_one(&ctx, 0xD0120000u, 0x08903020u); // vsin.s  S000, S000 -> sin(pi/2)=1
+    EXPECT_TRUE(ctx.vf[0] > 0.999f && ctx.vf[0] <= 1.001f);
+    ctx.vf[0] = 0.0f;
+    anypsp::interpret_one(&ctx, 0xD0130000u, 0x08903024u); // vcos.s  S000, S000 -> cos(0)=1
+    EXPECT_TRUE(ctx.vf[0] > 0.999f && ctx.vf[0] <= 1.001f);
+
+    // sceReg open registry/category & read key
+    const auto* reg_open = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegOpenRegistry"));
+    const auto* reg_cat = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegOpenCategory"));
+    const auto* reg_get = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegGetKeyValue"));
+    EXPECT_TRUE(reg_open && reg_cat && reg_get);
+    ctx.r[6] = 0x08907500u;
+    reg_open->handler(&ctx);
+    EXPECT_TRUE(mem.read_u32(0x08907500u) >= 1u);
+    ctx.r[5] = 0;
+    ctx.r[7] = 0x08907504u;
+    reg_cat->handler(&ctx);
+    EXPECT_TRUE(mem.read_u32(0x08907504u) >= 100u);
+    ctx.r[6] = 0x08907508u;
+    ctx.r[7] = 4u;
+    reg_get->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08907508u), 1u);
+
+    // sceSasCore init + voice + core mix
+    const auto* sas_init = nids.lookup("sceSasCore", anypsp::nid::compute_nid("__sceSasInit"));
+    const auto* sas_core = nids.lookup("sceSasCore", anypsp::nid::compute_nid("__sceSasCore"));
+    EXPECT_TRUE(sas_init && sas_core);
+    ctx.r[5] = 64u; // grain
+    ctx.r[7] = 44100u;
+    sas_init->handler(&ctx);
+    mem.write_u32(0x08907600u, 0xDEADBEEFu);
+    ctx.r[5] = 0x08907600u;
+    sas_core->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08907600u), 0u);
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

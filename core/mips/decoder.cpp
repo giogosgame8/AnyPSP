@@ -123,8 +123,15 @@ const char* op_name(Op op) {
     case Op::VfpuMul: return "vmul";
     case Op::VfpuDot: return "vdot";
     case Op::VfpuMov: return "vmov";
+    case Op::VfpuAbs: return "vabs";
+    case Op::VfpuNeg: return "vneg";
     case Op::VfpuZero: return "vzero";
     case Op::VfpuOne: return "vone";
+    case Op::VfpuRcp: return "vrcp";
+    case Op::VfpuRsq: return "vrsq";
+    case Op::VfpuSin: return "vsin";
+    case Op::VfpuCos: return "vcos";
+    case Op::VfpuSqrt: return "vsqrt";
     case Op::VfpuGeneric: return "vfpu.op";
     default: return "unknown";
     }
@@ -291,8 +298,15 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         } else if (d.opcode == 0x34) {
             const uint32_t mask = raw & 0xFFFF0000u;
             if (mask == 0xD0000000u) d.op = Op::VfpuMov;
+            else if (mask == 0xD0010000u) d.op = Op::VfpuAbs;
+            else if (mask == 0xD0020000u) d.op = Op::VfpuNeg;
             else if (mask == 0xD0060000u) d.op = Op::VfpuZero;
             else if (mask == 0xD0070000u) d.op = Op::VfpuOne;
+            else if (mask == 0xD0100000u) d.op = Op::VfpuRcp;
+            else if (mask == 0xD0110000u) d.op = Op::VfpuRsq;
+            else if (mask == 0xD0120000u) d.op = Op::VfpuSin;
+            else if (mask == 0xD0130000u) d.op = Op::VfpuCos;
+            else if (mask == 0xD0160000u) d.op = Op::VfpuSqrt;
             else d.op = Op::VfpuGeneric;
         } else if (d.opcode == 0x37) {
             const uint8_t sub = static_cast<uint8_t>((raw >> 24) & 0x3u);

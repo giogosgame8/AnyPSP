@@ -9,8 +9,8 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 177 | 149 | 28 | **84.18%** |
-| **MIPS / FPU / VFPU Opcodes** | 107 | 107 | 0 | **100.00%** |
+| **PRX NIDs** | 179 | 157 | 22 | **87.71%** |
+| **MIPS / FPU / VFPU Opcodes** | 114 | 114 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
 
@@ -39,9 +39,9 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceNetApctl` | 4 | 4 | 0 | 100.0% |
 | `sceNetInet` | 3 | 3 | 0 | 100.0% |
 | `scePower` | 7 | 7 | 0 | 100.0% |
-| `sceReg` | 3 | 0 | 3 | 0.0% |
+| `sceReg` | 5 | 5 | 0 | 100.0% |
 | `sceRtc` | 3 | 3 | 0 | 100.0% |
-| `sceSasCore` | 3 | 0 | 3 | 0.0% |
+| `sceSasCore` | 3 | 3 | 0 | 100.0% |
 | `sceSsl` | 2 | 0 | 2 | 0.0% |
 | `sceSuspendForUser` | 3 | 3 | 0 | 100.0% |
 | `sceUmdUser` | 8 | 8 | 0 | 100.0% |

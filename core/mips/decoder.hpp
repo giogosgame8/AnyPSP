@@ -123,8 +123,15 @@ enum class Op : uint16_t {
     VfpuMul,
     VfpuDot,
     VfpuMov,
+    VfpuAbs,
+    VfpuNeg,
     VfpuZero,
     VfpuOne,
+    VfpuRcp,
+    VfpuRsq,
+    VfpuSin,
+    VfpuCos,
+    VfpuSqrt,
     VfpuGeneric,
 };
 

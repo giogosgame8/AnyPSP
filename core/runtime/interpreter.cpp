@@ -292,8 +292,15 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::VfpuMul:
     case mips::Op::VfpuDot:
     case mips::Op::VfpuMov:
+    case mips::Op::VfpuAbs:
+    case mips::Op::VfpuNeg:
     case mips::Op::VfpuZero:
-    case mips::Op::VfpuOne: {
+    case mips::Op::VfpuOne:
+    case mips::Op::VfpuRcp:
+    case mips::Op::VfpuRsq:
+    case mips::Op::VfpuSin:
+    case mips::Op::VfpuCos:
+    case mips::Op::VfpuSqrt: {
         // PSP VFPU register layout: 8 matrices x 4 cols x 4 rows (128 floats)
         auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
             const size_t mtx = (reg >> 2) & 0x7u;
@@ -301,6 +308,7 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
             const size_t row = (reg & 0x3u);
             return (mtx * 16u) + (((col + lane) & 0x3u) * 4u) + row;
         };
+        constexpr float kHalfPi = 1.5707963267948966f;
         const uint8_t n = d.vfpu_size ? d.vfpu_size : 1;
         if (d.op == mips::Op::VfpuDot) {
             float acc = 0.0f;
@@ -318,8 +326,15 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
                 case mips::Op::VfpuSub: dst = s - t; break;
                 case mips::Op::VfpuMul: dst = s * t; break;
                 case mips::Op::VfpuMov: dst = s; break;
+                case mips::Op::VfpuAbs: dst = std::fabs(s); break;
+                case mips::Op::VfpuNeg: dst = -s; break;
                 case mips::Op::VfpuZero: dst = 0.0f; break;
                 case mips::Op::VfpuOne: dst = 1.0f; break;
+                case mips::Op::VfpuRcp: dst = 1.0f / s; break;
+                case mips::Op::VfpuRsq: dst = 1.0f / std::sqrt(s); break;
+                case mips::Op::VfpuSin: dst = std::sin(s * kHalfPi); break;
+                case mips::Op::VfpuCos: dst = std::cos(s * kHalfPi); break;
+                case mips::Op::VfpuSqrt: dst = std::sqrt(s); break;
                 default: break;
                 }
             }
