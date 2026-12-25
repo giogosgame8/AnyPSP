@@ -511,6 +511,32 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
             const size_t row = (reg & 0x3u);
             return (mtx * 16u) + (((col + lane) & 0x3u) * 4u) + row;
         };
+        auto apply_src_pfx = [&](uint8_t reg, uint8_t lane, bool active, uint32_t pfx) -> float {
+            if (!active) return ctx->vf[vf_idx(reg, lane)];
+            static constexpr float kConsts[8] = {
+                0.0f, 1.0f, 2.0f, 0.5f, 3.0f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f
+            };
+            const uint32_t swz = (pfx >> (lane * 2u)) & 0x3u;
+            const bool is_abs = ((pfx >> (8u + lane)) & 0x1u) != 0u;
+            const bool is_cst = ((pfx >> (12u + lane)) & 0x1u) != 0u;
+            const bool is_neg = ((pfx >> (16u + lane)) & 0x1u) != 0u;
+            float val = is_cst ? kConsts[swz | (is_abs ? 4u : 0u)]
+                               : ctx->vf[vf_idx(reg, static_cast<uint8_t>(swz))];
+            if (!is_cst && is_abs) val = std::fabs(val);
+            if (is_neg) val = -val;
+            return val;
+        };
+        auto write_dst_pfx = [&](uint8_t reg, uint8_t lane, float val) {
+            if (ctx->vpf.pfxd_active) {
+                const uint32_t pfx = ctx->vpf.pfxd;
+                if (((pfx >> (8u + lane)) & 0x1u) != 0u) return; // write mask
+                const uint32_t sat = (pfx >> (lane * 2u)) & 0x3u;
+                if (sat == 1u) val = std::clamp(val, 0.0f, 1.0f);
+                else if (sat == 3u) val = std::clamp(val, -1.0f, 1.0f);
+            }
+            ctx->vf[vf_idx(reg, lane)] = val;
+        };
+
         constexpr float kHalfPi = 1.5707963267948966f;
         const uint8_t n = d.vfpu_size ? d.vfpu_size : 1;
         if (d.op == mips::Op::VfpuMfv) {
@@ -598,38 +624,46 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
                 }
             }
         } else if (d.op == mips::Op::VfpuScl) {
-            const float scalar = ctx->vf[vf_idx(d.vfpu_vt, 0)];
+            const float scalar = apply_src_pfx(d.vfpu_vt, 0, ctx->vpf.pfxt_active, ctx->vpf.pfxt);
+            float out[4]{};
             for (uint8_t i = 0; i < n; ++i) {
-                ctx->vf[vf_idx(d.vfpu_vd, i)] = ctx->vf[vf_idx(d.vfpu_vs, i)] * scalar;
+                out[i] = apply_src_pfx(d.vfpu_vs, i, ctx->vpf.pfxs_active, ctx->vpf.pfxs) * scalar;
+            }
+            for (uint8_t i = 0; i < n; ++i) {
+                write_dst_pfx(d.vfpu_vd, i, out[i]);
             }
         } else if (d.op == mips::Op::VfpuDot) {
             float acc = 0.0f;
             for (uint8_t i = 0; i < n; ++i) {
-                acc += ctx->vf[vf_idx(d.vfpu_vs, i)] * ctx->vf[vf_idx(d.vfpu_vt, i)];
+                acc += apply_src_pfx(d.vfpu_vs, i, ctx->vpf.pfxs_active, ctx->vpf.pfxs) *
+                       apply_src_pfx(d.vfpu_vt, i, ctx->vpf.pfxt_active, ctx->vpf.pfxt);
             }
-            ctx->vf[vf_idx(d.vfpu_vd, 0)] = acc;
+            write_dst_pfx(d.vfpu_vd, 0, acc);
         } else {
+            float out[4]{};
             for (uint8_t i = 0; i < n; ++i) {
-                const float s = ctx->vf[vf_idx(d.vfpu_vs, i)];
-                const float t = ctx->vf[vf_idx(d.vfpu_vt, i)];
-                float& dst = ctx->vf[vf_idx(d.vfpu_vd, i)];
+                const float s = apply_src_pfx(d.vfpu_vs, i, ctx->vpf.pfxs_active, ctx->vpf.pfxs);
+                const float t = apply_src_pfx(d.vfpu_vt, i, ctx->vpf.pfxt_active, ctx->vpf.pfxt);
                 switch (d.op) {
-                case mips::Op::VfpuAdd: dst = s + t; break;
-                case mips::Op::VfpuSub: dst = s - t; break;
-                case mips::Op::VfpuMul: dst = s * t; break;
-                case mips::Op::VfpuDiv: dst = s / t; break;
-                case mips::Op::VfpuMov: dst = s; break;
-                case mips::Op::VfpuAbs: dst = std::fabs(s); break;
-                case mips::Op::VfpuNeg: dst = -s; break;
-                case mips::Op::VfpuZero: dst = 0.0f; break;
-                case mips::Op::VfpuOne: dst = 1.0f; break;
-                case mips::Op::VfpuRcp: dst = 1.0f / s; break;
-                case mips::Op::VfpuRsq: dst = 1.0f / std::sqrt(s); break;
-                case mips::Op::VfpuSin: dst = std::sin(s * kHalfPi); break;
-                case mips::Op::VfpuCos: dst = std::cos(s * kHalfPi); break;
-                case mips::Op::VfpuSqrt: dst = std::sqrt(s); break;
-                default: break;
+                case mips::Op::VfpuAdd: out[i] = s + t; break;
+                case mips::Op::VfpuSub: out[i] = s - t; break;
+                case mips::Op::VfpuMul: out[i] = s * t; break;
+                case mips::Op::VfpuDiv: out[i] = s / t; break;
+                case mips::Op::VfpuMov: out[i] = s; break;
+                case mips::Op::VfpuAbs: out[i] = std::fabs(s); break;
+                case mips::Op::VfpuNeg: out[i] = -s; break;
+                case mips::Op::VfpuZero: out[i] = 0.0f; break;
+                case mips::Op::VfpuOne: out[i] = 1.0f; break;
+                case mips::Op::VfpuRcp: out[i] = 1.0f / s; break;
+                case mips::Op::VfpuRsq: out[i] = 1.0f / std::sqrt(s); break;
+                case mips::Op::VfpuSin: out[i] = std::sin(s * kHalfPi); break;
+                case mips::Op::VfpuCos: out[i] = std::cos(s * kHalfPi); break;
+                case mips::Op::VfpuSqrt: out[i] = std::sqrt(s); break;
+                default: out[i] = ctx->vf[vf_idx(d.vfpu_vd, i)]; break;
                 }
+            }
+            for (uint8_t i = 0; i < n; ++i) {
+                write_dst_pfx(d.vfpu_vd, i, out[i]);
             }
         }
         ctx->vpf.pfxs_active = false;

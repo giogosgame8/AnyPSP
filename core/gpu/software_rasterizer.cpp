@@ -123,7 +123,17 @@ SoftwareGeBackend::SoftwareGeBackend(uint32_t width, uint32_t height)
       fb_(static_cast<size_t>(width) * height, 0),
       z_buf_(static_cast<size_t>(width) * height, 1.0f),
       scissor_x1_(width > 0 ? static_cast<int32_t>(width - 1) : 0),
-      scissor_y1_(height > 0 ? static_cast<int32_t>(height - 1) : 0) {}
+      scissor_y1_(height > 0 ? static_cast<int32_t>(height - 1) : 0) {
+    world_mtx_ = {1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0};
+    view_mtx_  = {1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0};
+    proj_mtx_  = {1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1};
+    vp_x_scale_ = static_cast<float>(width) * 0.5f;
+    vp_y_scale_ = -static_cast<float>(height) * 0.5f;
+    vp_x_pos_ = 2048.0f;
+    vp_y_pos_ = 2048.0f;
+    offset_x_ = 2048.0f - static_cast<float>(width) * 0.5f;
+    offset_y_ = 2048.0f - static_cast<float>(height) * 0.5f;
+}
 
 void SoftwareGeBackend::set_memory_reader(std::function<uint32_t(uint32_t)> read_u32) {
     read_u32_ = std::move(read_u32);
@@ -146,18 +156,54 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
         break;
     case GeCmd::WorldMatrixData:
         if (world_idx_ < world_mtx_.size()) world_mtx_[world_idx_++] = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
         break;
     case GeCmd::ViewMatrixNum:
         view_idx_ = cmd.data % 12u;
         break;
     case GeCmd::ViewMatrixData:
         if (view_idx_ < view_mtx_.size()) view_mtx_[view_idx_++] = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
         break;
     case GeCmd::ProjMatrixNum:
         proj_idx_ = cmd.data % 16u;
         break;
     case GeCmd::ProjMatrixData:
         if (proj_idx_ < proj_mtx_.size()) proj_mtx_[proj_idx_++] = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::ViewportXScale:
+        vp_x_scale_ = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::ViewportYScale:
+        vp_y_scale_ = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::ViewportZScale:
+        vp_z_scale_ = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::ViewportXPos:
+        vp_x_pos_ = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::ViewportYPos:
+        vp_y_pos_ = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::ViewportZPos:
+        vp_z_pos_ = ge_f24_to_f32(cmd.data);
+        has_3d_transform_ = true;
+        break;
+    case GeCmd::OffsetX:
+        offset_x_ = static_cast<float>(cmd.data & 0xFFFFu) / 16.0f;
+        break;
+    case GeCmd::OffsetY:
+        offset_y_ = static_cast<float>(cmd.data & 0xFFFFu) / 16.0f;
+        break;
+    case GeCmd::TexFunc:
+        tex_func_ = cmd.data;
         break;
     case GeCmd::TextureMapEnable:
         texture_enabled_ = (cmd.data & 1u) != 0;
@@ -482,6 +528,12 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
         verts.push_back(v);
     }
 
+    const bool is_2d = (vertex_type_ & (1u << 23)) != 0u;
+    auto emit_tri = [&](const GeVertex& a, const GeVertex& b, const GeVertex& c) {
+        if (is_2d || !has_3d_transform_) draw_triangle(a, b, c);
+        else transform_and_draw_triangle_3d(a, b, c);
+    };
+
     switch (prim_type) {
     case 0: // GU_POINTS
         for (const auto& v : verts) {
@@ -504,18 +556,18 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
         break;
     case 3: // GU_TRIANGLES
         for (size_t i = 0; i + 2 < verts.size(); i += 3) {
-            draw_triangle(verts[i], verts[i + 1], verts[i + 2]);
+            emit_tri(verts[i], verts[i + 1], verts[i + 2]);
         }
         break;
     case 4: // GU_TRIANGLE_STRIP
         for (size_t i = 0; i + 2 < verts.size(); ++i) {
-            if ((i & 1) == 0) draw_triangle(verts[i], verts[i + 1], verts[i + 2]);
-            else draw_triangle(verts[i + 1], verts[i], verts[i + 2]);
+            if ((i & 1) == 0) emit_tri(verts[i], verts[i + 1], verts[i + 2]);
+            else emit_tri(verts[i + 1], verts[i], verts[i + 2]);
         }
         break;
     case 5: // GU_TRIANGLE_FAN
         for (size_t i = 1; i + 1 < verts.size(); ++i) {
-            draw_triangle(verts[0], verts[i], verts[i + 1]);
+            emit_tri(verts[0], verts[i], verts[i + 1]);
         }
         break;
     case 6: // GU_SPRITES
@@ -645,6 +697,95 @@ void SoftwareGeBackend::draw_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1
     }
 }
 
+void SoftwareGeBackend::transform_and_draw_triangle_3d(
+    const GeVertex& v0, const GeVertex& v1, const GeVertex& v2) {
+    struct ClipVert {
+        float x, y, z, w;
+        float u, v;
+        uint32_t color;
+    };
+    auto mul_3x4 = [](const std::array<float, 12>& m, float x, float y, float z,
+                      float& ox, float& oy, float& oz) {
+        ox = m[0] * x + m[3] * y + m[6] * z + m[9];
+        oy = m[1] * x + m[4] * y + m[7] * z + m[10];
+        oz = m[2] * x + m[5] * y + m[8] * z + m[11];
+    };
+    auto to_clip = [&](const GeVertex& gv) -> ClipVert {
+        float wx, wy, wz, ex, ey, ez;
+        mul_3x4(world_mtx_, gv.x, gv.y, gv.z, wx, wy, wz);
+        mul_3x4(view_mtx_, wx, wy, wz, ex, ey, ez);
+        const auto& p = proj_mtx_;
+        ClipVert c;
+        c.x = p[0] * ex + p[4] * ey + p[8] * ez + p[12];
+        c.y = p[1] * ex + p[5] * ey + p[9] * ez + p[13];
+        c.z = p[2] * ex + p[6] * ey + p[10] * ez + p[14];
+        c.w = p[3] * ex + p[7] * ey + p[11] * ez + p[15];
+        c.u = gv.u;
+        c.v = gv.v;
+        c.color = gv.color;
+        return c;
+    };
+    auto lerp_col = [](uint32_t a, uint32_t b, float t) -> uint32_t {
+        auto ch = [&](uint32_t sh) -> uint32_t {
+            const float ca = static_cast<float>((a >> sh) & 0xFFu);
+            const float cb = static_cast<float>((b >> sh) & 0xFFu);
+            return static_cast<uint32_t>(std::clamp(ca + (cb - ca) * t, 0.0f, 255.0f));
+        };
+        return (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+    };
+
+    // Sutherland-Hodgman clip against near plane w >= kNearW.
+    constexpr float kNearW = 0.05f;
+    ClipVert poly[4] = {to_clip(v0), to_clip(v1), to_clip(v2)};
+    int n_in = 3;
+    ClipVert clipped[6];
+    int n_out = 0;
+    for (int i = 0; i < n_in; ++i) {
+        const ClipVert& a = poly[i];
+        const ClipVert& b = poly[(i + 1) % n_in];
+        const bool a_in = a.w >= kNearW;
+        const bool b_in = b.w >= kNearW;
+        if (a_in && b_in) {
+            clipped[n_out++] = b;
+        } else if (a_in && !b_in) {
+            const float t = (kNearW - a.w) / (b.w - a.w);
+            clipped[n_out++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+                                a.z + (b.z - a.z) * t, kNearW,
+                                a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t,
+                                lerp_col(a.color, b.color, t)};
+        } else if (!a_in && b_in) {
+            const float t = (kNearW - a.w) / (b.w - a.w);
+            clipped[n_out++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+                                a.z + (b.z - a.z) * t, kNearW,
+                                a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t,
+                                lerp_col(a.color, b.color, t)};
+            clipped[n_out++] = b;
+        }
+    }
+    if (n_out < 3) return;
+
+    auto to_screen = [&](const ClipVert& c) -> GeVertex {
+        const float inv_w = 1.0f / c.w;
+        const float nx = c.x * inv_w;
+        const float ny = c.y * inv_w;
+        const float nz = c.z * inv_w;
+        GeVertex sv;
+        sv.x = vp_x_pos_ + nx * vp_x_scale_ - offset_x_;
+        sv.y = vp_y_pos_ + ny * vp_y_scale_ - offset_y_;
+        sv.z = vp_z_pos_ + nz * vp_z_scale_;
+        sv.u = c.u;
+        sv.v = c.v;
+        sv.inv_w = inv_w;
+        sv.color = c.color;
+        return sv;
+    };
+
+    const GeVertex s0 = to_screen(clipped[0]);
+    for (int i = 1; i + 1 < n_out; ++i) {
+        draw_triangle(s0, to_screen(clipped[i]), to_screen(clipped[i + 1]));
+    }
+}
+
 void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2) {
     const int32_t min_x = std::max<int32_t>(std::max<int32_t>(0, scissor_x0_),
                                             static_cast<int32_t>(std::min({v0.x, v1.x, v2.x})));
@@ -695,14 +836,20 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
                                                    : (b0 * v0.v + b1 * v1.v + b2 * v2.v);
                     uint32_t texel = 0;
                     if (sample_texture(u, v, texel)) {
-                        // GE default texture function: modulate vertex color by texture RGBA.
-                        auto mod = [](uint32_t a, uint32_t b) -> uint32_t {
-                            return (a * b) / 255u;
-                        };
-                        col = (mod((col >> 24) & 0xFFu, (texel >> 24) & 0xFFu) << 24) |
-                              (mod((col >> 16) & 0xFFu, (texel >> 16) & 0xFFu) << 16) |
-                              (mod((col >> 8) & 0xFFu, (texel >> 8) & 0xFFu) << 8) |
-                              mod((col >> 0) & 0xFFu, (texel >> 0) & 0xFFu);
+                        const uint32_t tfx = tex_func_ & 0x7u;
+                        const bool rgba_tcc = ((tex_func_ >> 8) & 0x1u) != 0u;
+                        if (tfx == 3u) { // GU_TFX_REPLACE
+                            col = rgba_tcc ? texel : ((col & 0xFF000000u) | (texel & 0x00FFFFFFu));
+                        } else {
+                            // GU_TFX_MODULATE (default)
+                            auto mod = [](uint32_t a, uint32_t b) -> uint32_t {
+                                return (a * b) / 255u;
+                            };
+                            col = (mod((col >> 24) & 0xFFu, (texel >> 24) & 0xFFu) << 24) |
+                                  (mod((col >> 16) & 0xFFu, (texel >> 16) & 0xFFu) << 16) |
+                                  (mod((col >> 8) & 0xFFu, (texel >> 8) & 0xFFu) << 8) |
+                                  mod((col >> 0) & 0xFFu, (texel >> 0) & 0xFFu);
+                        }
                     }
                 }
                 set_pixel_depth(x, y, z, col);

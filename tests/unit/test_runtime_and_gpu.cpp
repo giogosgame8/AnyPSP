@@ -2030,6 +2030,26 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[2], 0x80630005u);
     }
 
+    // VFPU vpfxt constant prefix (1/2, 2, 1)
+    {
+        ctx.vf.fill(0.0f);
+        ctx.vf[0] = 60.0f; // S000
+        // opcode 0x37, sub=1 -> 0xDD000000 | imm24; bit 12=cst[0], bits 0-1=swz[0]
+        anypsp::interpret_one(&ctx, 0xDD001003u, 0x08903040u); // vpfxt 1/2
+        anypsp::interpret_one(&ctx, 0x64000000u, 0x08903044u); // vmul.s S000, S000, S000
+        EXPECT_EQ(ctx.vf[0], 30.0f);
+
+        ctx.vf[0] = 5.0f;
+        anypsp::interpret_one(&ctx, 0xDD001002u, 0x08903048u); // vpfxt 2
+        anypsp::interpret_one(&ctx, 0x64000000u, 0x0890304Cu); // vmul.s S000, S000, S000
+        EXPECT_EQ(ctx.vf[0], 10.0f);
+
+        ctx.vf[0] = 0.0f;
+        anypsp::interpret_one(&ctx, 0xDD001001u, 0x08903050u); // vpfxt 1
+        anypsp::interpret_one(&ctx, 0x60800000u, 0x08903054u); // vsub.s S000, S000, S000
+        EXPECT_EQ(ctx.vf[0], -1.0f);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

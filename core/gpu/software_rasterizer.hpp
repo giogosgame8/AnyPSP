@@ -94,6 +94,7 @@ public:
 
 private:
     bool read_vertex(uint32_t addr, GeVertex& out, uint32_t& stride_bytes) const;
+    void transform_and_draw_triangle_3d(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2);
     uint32_t vertex_stride() const;
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
     bool decode_texture();
@@ -110,6 +111,16 @@ private:
     std::array<float, 12> world_mtx_{};
     std::array<float, 12> view_mtx_{};
     std::array<float, 16> proj_mtx_{};
+    bool has_3d_transform_ = false;
+    float vp_x_scale_ = 240.0f;
+    float vp_y_scale_ = -136.0f;
+    float vp_z_scale_ = 0.5f;
+    float vp_x_pos_ = 2048.0f;
+    float vp_y_pos_ = 2048.0f;
+    float vp_z_pos_ = 0.5f;
+    float offset_x_ = 1808.0f;
+    float offset_y_ = 1912.0f;
+    uint32_t tex_func_ = 0; // 0=modulate, 1=decal, 2=blend, 3=replace, 4=add
     std::function<uint32_t(uint32_t)> read_u32_;
     std::vector<uint32_t> fb_;
     std::vector<float> z_buf_;
