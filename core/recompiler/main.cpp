@@ -35,8 +35,29 @@ int main(int argc, char** argv) {
 
     try {
         auto elf = anypsp::loader::load_elf_from_file(input_path);
+        // Auto-rebase relocatable PSP PRX EBOOTs (ET_PRX / vaddr < 0x08000000) into user RAM
+        // so generated executables map cleanly into GuestMemory without manual flags.
+        const bool needs_rebase = (elf.is_prx || elf.entry_point < 0x08000000u) &&
+                                  !elf.segments.empty() && elf.segments[0].vaddr < 0x08000000u;
+        if (reloc_base == 0 && needs_rebase) {
+            reloc_base = 0x08900000u;
+        }
         if (reloc_base != 0) {
             const size_t applied = elf.apply_relocations(reloc_base);
+            if (needs_rebase) {
+                for (auto& s : elf.segments) s.vaddr += reloc_base;
+                for (auto& sc : elf.sections) {
+                    if (sc.addr != 0 || (sc.flags & 0x2u) != 0) sc.addr += reloc_base;
+                }
+                elf.entry_point += reloc_base;
+                if (elf.module_info.valid) elf.module_info.gp_value += reloc_base;
+                for (auto& imp : elf.imports) {
+                    if (imp.stub_addr != 0) imp.stub_addr += reloc_base;
+                }
+                for (auto& exp : elf.exports) {
+                    if (exp.target_addr != 0) exp.target_addr += reloc_base;
+                }
+            }
             std::cout << "Applied " << applied << " relocations with base 0x"
                       << std::hex << reloc_base << std::dec << "\n";
         }

@@ -535,6 +535,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
              << "    anypsp_register_recompiled_functions(dispatch);\n\n";
 
+    main_cpp << "    try {\n";
+
     // Embed PT_LOAD segments as static byte arrays using a fast hex lookup table.
     static constexpr char kHex[] = "0123456789ABCDEF";
     for (size_t i = 0; i < elf.segments.size(); ++i) {
@@ -542,30 +544,29 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         if (!seg.data.empty()) {
             std::string arr;
             arr.reserve(seg.data.size() * 6 + 64);
-            arr += "    static const uint8_t seg_" + std::to_string(i) + "[] = {";
+            arr += "        static const uint8_t seg_" + std::to_string(i) + "[] = {";
             for (size_t b = 0; b < seg.data.size(); ++b) {
-                if ((b & 15u) == 0) arr += "\n        ";
+                if ((b & 15u) == 0) arr += "\n            ";
                 const uint8_t byte = seg.data[b];
                 arr += "0x";
                 arr.push_back(kHex[(byte >> 4) & 0xFu]);
                 arr.push_back(kHex[byte & 0xFu]);
                 arr += ", ";
             }
-            arr += "\n    };\n";
+            arr += "\n        };\n";
             main_cpp << arr
-                     << "    mem.write_block(" << hex32(seg.vaddr) << ", seg_" << i
+                     << "        mem.write_block(" << hex32(seg.vaddr) << ", seg_" << i
                      << ", sizeof(seg_" << i << "));\n\n";
         }
     }
 
-    main_cpp << "    anypsp::CpuContext ctx;\n"
-             << "    ctx.mem = &mem;\n"
-             << "    ctx.nids = &nids;\n"
-             << "    ctx.dispatch_table = &dispatch;\n"
-             << "    ctx.r[29] = 0x09FFFFC0u; // SP\n"
-             << "    ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
-             << "    ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
-             << "    try {\n"
+    main_cpp << "        anypsp::CpuContext ctx;\n"
+             << "        ctx.mem = &mem;\n"
+             << "        ctx.nids = &nids;\n"
+             << "        ctx.dispatch_table = &dispatch;\n"
+             << "        ctx.r[29] = 0x09FFFFC0u; // SP\n"
+             << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
+             << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
              << "        anypsp::dispatch(&ctx, " << hex32(elf.entry_point) << ");\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
