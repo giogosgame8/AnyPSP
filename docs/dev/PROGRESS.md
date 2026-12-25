@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 518 | 518 | 0 | **100.00%** |
+| **PRX NIDs** | 564 | 564 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 126 | 126 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -24,10 +24,10 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `ModuleMgrForUser` | 5 | 5 | 0 | 100.0% |
 | `StdioForUser` | 3 | 3 | 0 | 100.0% |
 | `SysMemUserForUser` | 6 | 6 | 0 | 100.0% |
-| `ThreadManForUser` | 44 | 44 | 0 | 100.0% |
+| `ThreadManForUser` | 67 | 67 | 0 | 100.0% |
 | `UtilsForUser` | 8 | 8 | 0 | 100.0% |
 | `sceAac` | 13 | 13 | 0 | 100.0% |
-| `sceAtrac3plus` | 4 | 4 | 0 | 100.0% |
+| `sceAtrac3plus` | 15 | 15 | 0 | 100.0% |
 | `sceAudio` | 19 | 19 | 0 | 100.0% |
 | `sceAudiocodec` | 5 | 5 | 0 | 100.0% |
 | `sceCcc` | 11 | 11 | 0 | 100.0% |
@@ -44,7 +44,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceHttp` | 22 | 22 | 0 | 100.0% |
 | `sceImpose` | 7 | 7 | 0 | 100.0% |
 | `sceJpeg` | 2 | 2 | 0 | 100.0% |
-| `sceMp3` | 3 | 3 | 0 | 100.0% |
+| `sceMp3` | 15 | 15 | 0 | 100.0% |
 | `sceMp4` | 12 | 12 | 0 | 100.0% |
 | `sceMpeg` | 26 | 26 | 0 | 100.0% |
 | `sceNet` | 4 | 4 | 0 | 100.0% |

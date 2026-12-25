@@ -302,6 +302,101 @@ void sceKernelLibcTime(CpuContext* ctx) {
     ctx->r[2] = secs;
 }
 
+void sceKernelGetThreadCurrentPriority(CpuContext* ctx) { ctx->r[2] = 0x20u; }
+
+// Fixed-size & Variable-size memory pools (FPL / VPL)
+struct PoolState {
+    uint32_t base = 0;
+    uint32_t block_size = 0;
+    uint32_t total_size = 0;
+    uint32_t cursor = 0;
+};
+int32_t g_next_fpl_id = 1;
+int32_t g_next_vpl_id = 1;
+std::unordered_map<int32_t, PoolState> g_fpls;
+std::unordered_map<int32_t, PoolState> g_vpls;
+
+void sceKernelCreateFpl(CpuContext* ctx) {
+    const uint32_t bsz = ctx->r[7] ? ctx->r[7] : 64u;
+    const uint32_t blocks = (ctx->mem && ctx->r[29]) ? ctx->mem->read_u32(ctx->r[29] + 16) : 16u;
+    const uint64_t total = static_cast<uint64_t>(bsz) * (blocks ? blocks : 1u);
+    if (total == 0 || total > (0x09F00000u - g_heap_cursor)) { ctx->r[2] = 0x800200D9u; return; }
+    const int32_t id = g_next_fpl_id++;
+    g_fpls[id] = PoolState{g_heap_cursor, bsz, static_cast<uint32_t>(total), 0u};
+    g_heap_cursor += static_cast<uint32_t>((total + 15ull) & ~15ull);
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+void sceKernelDeleteFpl(CpuContext* ctx) { g_fpls.erase(static_cast<int32_t>(ctx->r[4])); ctx->r[2] = 0; }
+void sceKernelAllocateFpl(CpuContext* ctx) {
+    auto it = g_fpls.find(static_cast<int32_t>(ctx->r[4]));
+    if (it == g_fpls.end() || it->second.cursor + it->second.block_size > it->second.total_size) {
+        ctx->r[2] = 0x800201C6u; return;
+    }
+    const uint32_t addr = it->second.base + it->second.cursor;
+    it->second.cursor += it->second.block_size;
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], addr);
+    ctx->r[2] = 0;
+}
+void sceKernelFreeFpl(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelReferFplStatus(CpuContext* ctx) { ctx->r[2] = 0; }
+
+void sceKernelCreateVpl(CpuContext* ctx) {
+    const uint64_t size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
+    if (size == 0 || size > (0x09F00000u - g_heap_cursor)) { ctx->r[2] = 0x800200D9u; return; }
+    const int32_t id = g_next_vpl_id++;
+    g_vpls[id] = PoolState{g_heap_cursor, 16u, static_cast<uint32_t>(size), 0u};
+    g_heap_cursor += static_cast<uint32_t>(size);
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+void sceKernelDeleteVpl(CpuContext* ctx) { g_vpls.erase(static_cast<int32_t>(ctx->r[4])); ctx->r[2] = 0; }
+void sceKernelAllocateVpl(CpuContext* ctx) {
+    auto it = g_vpls.find(static_cast<int32_t>(ctx->r[4]));
+    const uint32_t req = (ctx->r[5] + 15u) & ~15u;
+    if (it == g_vpls.end() || it->second.cursor + req > it->second.total_size) {
+        ctx->r[2] = 0x800201C6u; return;
+    }
+    const uint32_t addr = it->second.base + it->second.cursor;
+    it->second.cursor += req;
+    if (ctx->mem && ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], addr);
+    ctx->r[2] = 0;
+}
+void sceKernelFreeVpl(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelReferVplStatus(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Mailboxes (Mbx)
+int32_t g_next_mbx_id = 1;
+std::unordered_map<int32_t, std::vector<uint32_t>> g_mbxs;
+
+void sceKernelCreateMbx(CpuContext* ctx) {
+    const int32_t id = g_next_mbx_id++;
+    g_mbxs[id] = {};
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+void sceKernelDeleteMbx(CpuContext* ctx) { g_mbxs.erase(static_cast<int32_t>(ctx->r[4])); ctx->r[2] = 0; }
+void sceKernelSendMbx(CpuContext* ctx) {
+    g_mbxs[static_cast<int32_t>(ctx->r[4])].push_back(ctx->r[5]);
+    ctx->r[2] = 0;
+}
+void sceKernelReceiveMbx(CpuContext* ctx) {
+    auto it = g_mbxs.find(static_cast<int32_t>(ctx->r[4]));
+    if (it == g_mbxs.end() || it->second.empty()) { ctx->r[2] = 0x800201A4u; return; }
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], it->second.front());
+    it->second.erase(it->second.begin());
+    ctx->r[2] = 0;
+}
+void sceKernelPollMbx(CpuContext* ctx) { sceKernelReceiveMbx(ctx); }
+
+// Virtual Timers & Alarms
+int32_t g_next_vtimer_id = 1;
+int32_t g_next_alarm_id = 1;
+void sceKernelCreateVTimer(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_vtimer_id++); }
+void sceKernelDeleteVTimer(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelStartVTimer(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelStopVTimer(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelGetVTimerTime(CpuContext* ctx) { sceKernelGetSystemTimeWide(ctx); }
+void sceKernelSetAlarm(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_alarm_id++); }
+void sceKernelCancelAlarm(CpuContext* ctx) { ctx->r[2] = 0; }
+
 } // namespace
 
 void register_sce_kernel(nid::NidRegistry& reg) {
@@ -351,6 +446,29 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelCheckCallback", &sceKernelCheckCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeLow", &sceKernelGetSystemTimeLow, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeWide", &sceKernelGetSystemTimeWide, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetThreadCurrentPriority", &sceKernelGetThreadCurrentPriority, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateFpl", &sceKernelCreateFpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteFpl", &sceKernelDeleteFpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelAllocateFpl", &sceKernelAllocateFpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelFreeFpl", &sceKernelFreeFpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReferFplStatus", &sceKernelReferFplStatus, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateVpl", &sceKernelCreateVpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteVpl", &sceKernelDeleteVpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelAllocateVpl", &sceKernelAllocateVpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelFreeVpl", &sceKernelFreeVpl, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReferVplStatus", &sceKernelReferVplStatus, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateMbx", &sceKernelCreateMbx, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteMbx", &sceKernelDeleteMbx, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSendMbx", &sceKernelSendMbx, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelReceiveMbx", &sceKernelReceiveMbx, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelPollMbx", &sceKernelPollMbx, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCreateVTimer", &sceKernelCreateVTimer, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelDeleteVTimer", &sceKernelDeleteVTimer, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelStartVTimer", &sceKernelStartVTimer, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelStopVTimer", &sceKernelStopVTimer, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerTime", &sceKernelGetVTimerTime, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelSetAlarm", &sceKernelSetAlarm, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCancelAlarm", &sceKernelCancelAlarm, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);

@@ -65,6 +65,42 @@ void sceAtracGetSoundInfo(CpuContext* ctx) {
     if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 2u); // stereo
     ctx->r[2] = 0;
 }
+void sceAtracSetHalfwayBufferAndGetID(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_next_atrac_id++); }
+void sceAtracGetMaxSample(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 2048u);
+    ctx->r[2] = 0;
+}
+void sceAtracGetStreamDataInfo(CpuContext* ctx) {
+    if (ctx->mem) {
+        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], 0);
+        if (ctx->r[6]) ctx->mem->write_u32(ctx->r[6], 0);
+        if (ctx->r[7]) ctx->mem->write_u32(ctx->r[7], 0);
+    }
+    ctx->r[2] = 0;
+}
+void sceAtracAddStreamData(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracGetBufferInfoForReseting(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAtracGetRemainFrame(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    ctx->r[2] = 0;
+}
+void sceAtracGetNextDecodePosition(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    ctx->r[2] = 0;
+}
+void sceAtracGetChannel(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 2u);
+    ctx->r[2] = 0;
+}
+void sceAtracGetSamplingRate(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 44100u);
+    ctx->r[2] = 0;
+}
+void sceAtracGetBitrate(CpuContext* ctx) {
+    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 128u);
+    ctx->r[2] = 0;
+}
 
 void sceAudiocodecInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecDecode(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -142,9 +178,20 @@ void register_sce_media(nid::NidRegistry& reg) {
 
     // ATRAC3plus
     reg.register_by_name("sceAtrac3plus", "sceAtracSetDataAndGetID", &sceAtracSetDataAndGetID, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracSetHalfwayBufferAndGetID", &sceAtracSetHalfwayBufferAndGetID, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracReleaseAtracID", &sceAtracReleaseAtracID, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracDecodeData", &sceAtracDecodeData, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracGetSoundInfo", &sceAtracGetSoundInfo, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetMaxSample", &sceAtracGetMaxSample, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetStreamDataInfo", &sceAtracGetStreamDataInfo, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracAddStreamData", &sceAtracAddStreamData, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracResetPlayPosition", &sceAtracResetPlayPosition, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetBufferInfoForReseting", &sceAtracGetBufferInfoForReseting, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetRemainFrame", &sceAtracGetRemainFrame, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetNextDecodePosition", &sceAtracGetNextDecodePosition, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetChannel", &sceAtracGetChannel, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetSamplingRate", &sceAtracGetSamplingRate, true);
+    reg.register_by_name("sceAtrac3plus", "sceAtracGetBitrate", &sceAtracGetBitrate, true);
 
     // Audio codecs
     reg.register_by_name("sceAudiocodec", "sceAudiocodecInit", &sceAudiocodecInit, true);
