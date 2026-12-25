@@ -1743,6 +1743,101 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[2], 1u);
     }
 
+    // Scissor-aware fill_rect, textured GU_SPRITES, GU_VERTEX_8BIT & sceGeListUpdateStallAddr
+    {
+        // 1. Scissor clipping in fill_rect
+        anypsp::gpu::SoftwareGeBackend sr(32, 32);
+        sr.clear(0xFF000000u);
+        sr.set_scissor(4, 4, 11, 11);
+        sr.fill_rect(0, 0, 32, 32, 0xFF00FF00u);
+        EXPECT_EQ(sr.get_pixel(3, 3), 0xFF000000u);
+        EXPECT_EQ(sr.get_pixel(4, 4), 0xFF00FF00u);
+        EXPECT_EQ(sr.get_pixel(11, 11), 0xFF00FF00u);
+        EXPECT_EQ(sr.get_pixel(12, 12), 0xFF000000u);
+
+        // 2. Textured GU_SPRITES with vertex-color modulation (2x2 RGBA8888 texture)
+        const uint32_t tex[4] = {0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u, 0xFFFFFFFFu};
+        mem.write_block(0x0890F400u, tex, sizeof(tex));
+        struct TexSpriteVert { float u, v; uint32_t color; float x, y, z; };
+        const TexSpriteVert sverts[2] = {
+            {0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f},
+            {1.0f, 1.0f, 0xFF808080u, 20.0f, 20.0f, 0.0f},
+        };
+        mem.write_block(0x0890F500u, sverts, sizeof(sverts));
+        const std::vector<uint32_t> sprite_dl = {
+            0x10080000u, // BASE = 0x08000000
+            0x1200019Fu, // VTYPE = f32 UV + 8888 color + f32 pos
+            0xA090F400u, // TEXADDR0
+            0xA8080002u, // TEXBUFWIDTH0 (high nibble 8, width 2)
+            0xB8000101u, // TEXSIZE0 (2x2)
+            0xC3000003u, // TEXFORMAT = RGBA8888
+            0xC7000101u, // TEXWRAP = clamp S & T
+            0x1E000001u, // TEXTUREMAPENABLE = 1
+            0x0190F500u, // VADDR
+            0x04060002u, // PRIM GU_SPRITES, 2 verts
+            0x0F000000u, // FINISH
+            0x0C000000u, // END
+        };
+        mem.write_block(0x0890F600u, sprite_dl.data(), sprite_dl.size() * sizeof(uint32_t));
+        anypsp::gpu::SoftwareGeBackend ts(32, 32);
+        ts.set_memory_reader([&](uint32_t a) { return mem.read_u32(a); });
+        ts.clear(0xFF000000u);
+        anypsp::gpu::parse_ge_display_list(0x0890F600u, 0, [&](uint32_t a) { return mem.read_u32(a); }, ts);
+        EXPECT_EQ(ts.get_pixel(2, 2), 0xFF000080u);   // red * 0x80
+        EXPECT_EQ(ts.get_pixel(18, 2), 0xFF008000u);  // green * 0x80
+        EXPECT_EQ(ts.get_pixel(2, 18), 0xFF800000u);  // blue * 0x80
+        EXPECT_EQ(ts.get_pixel(18, 18), 0xFF808080u); // white * 0x80
+
+        // 3. GU_VERTEX_8BIT (pos_fmt == 1) signed int8 positions
+        struct V8 { uint32_t color; int8_t x, y, z, pad; };
+        const V8 v8 = {0xFF112233u, 5, 7, 0, 0};
+        mem.write_block(0x0890F700u, &v8, sizeof(v8));
+        const std::vector<uint32_t> v8_dl = {
+            0x10080000u,
+            0x1200009Cu, // col=8888 (7<<2=0x1C) | pos=s8 (1<<7=0x80) = 0x9C
+            0x0190F700u,
+            0x04000001u, // GU_POINTS, 1 vert
+            0x0F000000u,
+            0x0C000000u,
+        };
+        mem.write_block(0x0890F740u, v8_dl.data(), v8_dl.size() * sizeof(uint32_t));
+        anypsp::gpu::SoftwareGeBackend b8(16, 16);
+        b8.set_memory_reader([&](uint32_t a) { return mem.read_u32(a); });
+        b8.clear(0xFF000000u);
+        anypsp::gpu::parse_ge_display_list(0x0890F740u, 0, [&](uint32_t a) { return mem.read_u32(a); }, b8);
+        EXPECT_EQ(b8.get_pixel(5, 7), 0xFF112233u);
+
+        // 4. Incremental sceGeListEnQueue(list==stall) + sceGeListUpdateStallAddr
+        auto* ge_enq_inc = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeListEnQueue"));
+        auto* ge_upd = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeListUpdateStallAddr"));
+        auto* disp_fb = nids.lookup("sceDisplay", anypsp::nid::compute_nid("sceDisplaySetFrameBuf"));
+        EXPECT_TRUE(ge_enq_inc && ge_upd && disp_fb);
+        ctx.r[4] = 0x04000000u; ctx.r[5] = 512u; ctx.r[6] = 3u; ctx.r[7] = 0u;
+        disp_fb->handler(&ctx);
+        const uint32_t list_base = 0x0890F800u;
+        ctx.r[4] = list_base; ctx.r[5] = list_base; // list == stall!
+        ge_enq_inc->handler(&ctx);
+        const uint32_t qid = ctx.r[2];
+        EXPECT_TRUE(qid >= 1u);
+        struct ColorPos { uint32_t color; int16_t x, y, z, pad; };
+        const ColorPos rect[2] = {{0xFF445566u, 2, 2, 0, 0}, {0xFF445566u, 10, 10, 0, 0}};
+        mem.write_block(0x0890F880u, rect, sizeof(rect));
+        const std::vector<uint32_t> inc_dl = {
+            0x10080000u,
+            0x1200011Cu, // col=8888 (0x1C) | pos=s16 (2<<7=0x100) = 0x11C
+            0x0190F880u,
+            0x04060002u, // GU_SPRITES, 2 verts
+            0x0F000000u,
+            0x0C000000u,
+        };
+        mem.write_block(list_base, inc_dl.data(), inc_dl.size() * sizeof(uint32_t));
+        ctx.r[4] = qid; ctx.r[5] = list_base + static_cast<uint32_t>(inc_dl.size() * 4u);
+        ge_upd->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        // Must have flushed rendered pixel back to guest VRAM 0x04000000!
+        EXPECT_EQ(mem.read_u32(0x04000000u + (4u * 512u + 4u) * 4u), 0xFF445566u);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }
