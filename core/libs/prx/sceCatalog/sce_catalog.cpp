@@ -389,8 +389,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     // sceAac (2 pending stubs)
     reg.register_by_name("sceAac", "sceAacLowLevelDecode", &unimplemented_stub, false);
     reg.register_by_name("sceAac", "sceAacLowLevelInit", &unimplemented_stub, false);
-    // sceAdler (1 pending stubs)
-    reg.register_by_name("sceAdler", "sceAdler32", &unimplemented_stub, false);
     // sceAmctrl_driver (7 pending stubs)
     reg.register_by_name("sceAmctrl_driver", "sceDrmBBCipherFinal", &unimplemented_stub, false);
     reg.register_by_name("sceAmctrl_driver", "sceDrmBBCipherInit", &unimplemented_stub, false);
@@ -686,11 +684,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceLibFttt", "sceFontPointToPixelV", &unimplemented_stub, false);
     reg.register_by_name("sceLibFttt", "sceFontSetAltCharacterCode", &unimplemented_stub, false);
     reg.register_by_name("sceLibFttt", "sceFontSetResolution", &unimplemented_stub, false);
-    // sceMd5 (4 pending stubs)
-    reg.register_by_name("sceMd5", "sceMd5BlockInit", &unimplemented_stub, false);
-    reg.register_by_name("sceMd5", "sceMd5BlockResult", &unimplemented_stub, false);
-    reg.register_by_name("sceMd5", "sceMd5BlockUpdate", &unimplemented_stub, false);
-    reg.register_by_name("sceMd5", "sceMd5Digest", &unimplemented_stub, false);
     // sceMePower_driver (1 pending stubs)
     reg.register_by_name("sceMePower_driver", "sceMePowerControlAvcPower", &unimplemented_stub, false);
     // sceMp3 (9 pending stubs)
@@ -764,9 +757,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpegbase", "sceMpegBasePESpacketCopy", &unimplemented_stub, false);
     reg.register_by_name("sceMpegbase", "sceMpegBaseYCrCbCopy", &unimplemented_stub, false);
     reg.register_by_name("sceMpegbase", "sceMpegBaseYCrCbCopyVme", &unimplemented_stub, false);
-    // sceMt19937 (2 pending stubs)
-    reg.register_by_name("sceMt19937", "sceMt19937Init", &unimplemented_stub, false);
-    reg.register_by_name("sceMt19937", "sceMt19937UInt", &unimplemented_stub, false);
     // sceNet (1 pending stubs)
     reg.register_by_name("sceNet", "sceNetGetMallocStat", &unimplemented_stub, false);
     // sceNetAdhoc (10 pending stubs)
@@ -1021,15 +1011,6 @@ void register_sce_catalog(nid::NidRegistry& reg) {
     reg.register_by_name("sceSasCore", "__sceSasSetVoicePCM", &unimplemented_stub, false);
     reg.register_by_name("sceSasCore", "__sceSasSetVolume", &unimplemented_stub, false);
     reg.register_by_name("sceSasCore", "__sceSasUnsetATRAC3", &unimplemented_stub, false);
-    // sceSfmt19937 (6 pending stubs)
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937FillArray32", &unimplemented_stub, false);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937FillArray64", &unimplemented_stub, false);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937GenRand32", &unimplemented_stub, false);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937GenRand64", &unimplemented_stub, false);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937InitByArray", &unimplemented_stub, false);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937InitGenRand", &unimplemented_stub, false);
-    // sceSha256 (1 pending stubs)
-    reg.register_by_name("sceSha256", "sceSha256Digest", &unimplemented_stub, false);
     // sceSircs (4 pending stubs)
     reg.register_by_name("sceSircs", "sceSircsEnd", &unimplemented_stub, false);
     reg.register_by_name("sceSircs", "sceSircsInit", &unimplemented_stub, false);

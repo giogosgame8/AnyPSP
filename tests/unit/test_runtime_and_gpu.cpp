@@ -275,6 +275,43 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE((blended & 0xFFu) > 100u && (blended & 0xFFu) < 150u); // R blended
     EXPECT_TRUE(((blended >> 8) & 0xFFu) > 100u && ((blended >> 8) & 0xFFu) < 150u); // G blended
 
+    // Real RFC/FIPS crypto tests: sceAdler32, sceMd5Digest, sceSha256Digest
+    const char abc[] = "abc";
+    mem.write_block(0x08906000u, abc, 3);
+    const auto* adler_fn = nids.lookup("sceAdler", anypsp::nid::compute_nid("sceAdler32"));
+    EXPECT_TRUE(adler_fn != nullptr);
+    const char wiki[] = "Wikipedia";
+    mem.write_block(0x08906010u, wiki, 9);
+    ctx.r[4] = 1u;
+    ctx.r[5] = 0x08906010u;
+    ctx.r[6] = 9u;
+    adler_fn->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x11E60398u); // RFC 1950 vector
+
+    const auto* md5_fn = nids.lookup("sceMd5", anypsp::nid::compute_nid("sceMd5Digest"));
+    EXPECT_TRUE(md5_fn != nullptr);
+    ctx.r[4] = 0x08906000u;
+    ctx.r[5] = 3u;
+    ctx.r[6] = 0x08906100u;
+    md5_fn->handler(&ctx);
+    // MD5("abc") = 900150983cd24fb0d6963f7d28e17f72
+    EXPECT_EQ(mem.read_u8(0x08906100u), 0x90u);
+    EXPECT_EQ(mem.read_u8(0x08906101u), 0x01u);
+    EXPECT_EQ(mem.read_u8(0x08906102u), 0x50u);
+    EXPECT_EQ(mem.read_u8(0x0890610Fu), 0x72u);
+
+    const auto* sha256_fn = nids.lookup("sceSha256", anypsp::nid::compute_nid("sceSha256Digest"));
+    EXPECT_TRUE(sha256_fn != nullptr);
+    ctx.r[4] = 0x08906000u;
+    ctx.r[5] = 3u;
+    ctx.r[6] = 0x08906200u;
+    sha256_fn->handler(&ctx);
+    // SHA-256("abc") = ba7816bf8f01cfea...f20015ad
+    EXPECT_EQ(mem.read_u8(0x08906200u), 0xBAu);
+    EXPECT_EQ(mem.read_u8(0x08906201u), 0x78u);
+    EXPECT_EQ(mem.read_u8(0x08906202u), 0x16u);
+    EXPECT_EQ(mem.read_u8(0x0890621Fu), 0xADu);
+
     // Real PRX relocation application test (R_MIPS_32, R_MIPS_26, R_MIPS_HI16/LO16)
     anypsp::loader::LoadedElf rel_elf;
     anypsp::loader::Segment seg;

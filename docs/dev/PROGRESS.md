@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 1803 | 673 | 1130 | **37.33%** |
+| **PRX NIDs** | 1803 | 687 | 1116 | **38.10%** |
 | **MIPS / FPU / VFPU Opcodes** | 149 | 149 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -39,7 +39,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `UtilsForUser` | 12 | 12 | 0 | 100.0% |
 | `sceATRAC3plus_Library` | 37 | 0 | 37 | 0.0% |
 | `sceAac` | 15 | 13 | 2 | 86.7% |
-| `sceAdler` | 1 | 0 | 1 | 0.0% |
+| `sceAdler` | 1 | 1 | 0 | 100.0% |
 | `sceAmctrl_driver` | 7 | 0 | 7 | 0.0% |
 | `sceAtrac3plus` | 39 | 19 | 20 | 48.7% |
 | `sceAudio` | 38 | 20 | 18 | 52.6% |
@@ -69,13 +69,13 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceJpeg` | 13 | 5 | 8 | 38.5% |
 | `sceLibFont` | 28 | 0 | 28 | 0.0% |
 | `sceLibFttt` | 28 | 0 | 28 | 0.0% |
-| `sceMd5` | 4 | 0 | 4 | 0.0% |
+| `sceMd5` | 4 | 4 | 0 | 100.0% |
 | `sceMePower_driver` | 1 | 0 | 1 | 0.0% |
 | `sceMp3` | 25 | 16 | 9 | 64.0% |
 | `sceMp4` | 37 | 12 | 25 | 32.4% |
 | `sceMpeg` | 55 | 28 | 27 | 50.9% |
 | `sceMpegbase` | 7 | 1 | 6 | 14.3% |
-| `sceMt19937` | 2 | 0 | 2 | 0.0% |
+| `sceMt19937` | 2 | 2 | 0 | 100.0% |
 | `sceNet` | 8 | 7 | 1 | 87.5% |
 | `sceNetAdhoc` | 26 | 16 | 10 | 61.5% |
 | `sceNetAdhocDiscover` | 6 | 0 | 6 | 0.0% |
@@ -102,8 +102,8 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceRtc` | 46 | 18 | 28 | 39.1% |
 | `sceRtc_driver` | 1 | 0 | 1 | 0.0% |
 | `sceSasCore` | 32 | 3 | 29 | 9.4% |
-| `sceSfmt19937` | 6 | 0 | 6 | 0.0% |
-| `sceSha256` | 1 | 0 | 1 | 0.0% |
+| `sceSfmt19937` | 6 | 6 | 0 | 100.0% |
+| `sceSha256` | 1 | 1 | 0 | 100.0% |
 | `sceSircs` | 4 | 0 | 4 | 0.0% |
 | `sceSsl` | 12 | 2 | 10 | 16.7% |
 | `sceSuspendForKernel` | 6 | 0 | 6 | 0.0% |
