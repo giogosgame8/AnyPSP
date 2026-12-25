@@ -96,13 +96,50 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
             enqueue(exp.target_addr);
         }
     }
+    // Seed direct jal targets and split HI16/LO16 code pointers from relocations
+    // (catches callbacks/vtables even when the compiler schedules instructions between HI16 and LO16).
+    std::vector<std::pair<uint8_t, uint16_t>> pending_hi16;
     for (const auto& rel : elf.relocations) {
+        uint32_t raw = 0;
+        if (!elf.read_u32(rel.offset, raw)) continue;
+        const auto insn = mips::decode(raw, rel.offset);
         if (rel.type == loader::R_MIPS_26) {
+            if (insn.op == mips::Op::Jal) {
+                enqueue(insn.branch_target());
+            }
+        } else if (rel.type == loader::R_MIPS_HI16 && insn.op == mips::Op::Lui) {
+            pending_hi16.push_back({insn.rt, insn.imm});
+        } else if (rel.type == loader::R_MIPS_LO16 && !pending_hi16.empty()) {
+            const int32_t lo = (insn.op == mips::Op::Ori) ? static_cast<int32_t>(insn.imm) : insn.simm;
+            for (const auto& hi : pending_hi16) {
+                const uint32_t addr = (insn.op == mips::Op::Ori)
+                    ? ((static_cast<uint32_t>(hi.second) << 16) | static_cast<uint32_t>(insn.imm))
+                    : ((static_cast<uint32_t>(hi.second) << 16) + static_cast<uint32_t>(lo));
+                enqueue(addr);
+            }
+            pending_hi16.clear();
+        }
+    }
+
+    // Seed standard MIPS function prologues (addiu $sp, $sp, -N) following a `jr $ra` + delay slot
+    // (catches functions only reached indirectly via function pointers or vtables).
+    for (const auto& r : exec_ranges) {
+        for (uint32_t pc = r.start; pc + 12u <= r.end; pc += 4u) {
             uint32_t raw = 0;
-            if (elf.read_u32(rel.offset, raw)) {
-                auto insn = mips::decode(raw, rel.offset);
-                if (insn.op == mips::Op::Jal) {
-                    enqueue(insn.branch_target());
+            if (!elf.read_u32(pc, raw)) break;
+            const auto insn = mips::decode(raw, pc);
+            if (!insn.is_return) continue;
+            uint32_t next_pc = pc + 8u; // skip delay slot
+            while (next_pc + 4u <= r.end) {
+                uint32_t nraw = 0;
+                if (!elf.read_u32(next_pc, nraw) || nraw != 0u) break;
+                next_pc += 4u;
+            }
+            uint32_t praw = 0;
+            if (next_pc + 4u <= r.end && elf.read_u32(next_pc, praw)) {
+                const auto p = mips::decode(praw, next_pc);
+                if (p.op == mips::Op::Addiu && p.rs == 29 && p.rt == 29 && p.simm <= -16) {
+                    enqueue(next_pc);
                 }
             }
         }
