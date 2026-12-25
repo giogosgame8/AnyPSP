@@ -136,6 +136,8 @@ const char* op_name(Op op) {
     case Op::VfpuMmov: return "vmmov";
     case Op::VfpuMidt: return "vmidt";
     case Op::VfpuMmul: return "vmmul";
+    case Op::VfpuLvq: return "lv.q";
+    case Op::VfpuSvq: return "sv.q";
     case Op::VfpuGeneric: return "vfpu.op";
     default: return "unknown";
     }
@@ -313,6 +315,10 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             else if (mask == 0xD0130000u) d.op = Op::VfpuCos;
             else if (mask == 0xD0160000u) d.op = Op::VfpuSqrt;
             else d.op = Op::VfpuGeneric;
+        } else if (d.opcode == 0x36) {
+            d.op = Op::VfpuLvq;
+            d.vfpu_vt = static_cast<uint8_t>(((raw >> 16) & 0x1Fu) | ((raw & 0x3u) << 5));
+            d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
         } else if (d.opcode == 0x37) {
             const uint8_t sub = static_cast<uint8_t>((raw >> 24) & 0x3u);
             if (sub == 0) d.op = Op::VfpuPfxs;
@@ -355,6 +361,12 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     case 0x2F: d.op = Op::Cache; break;
     case 0x31: d.op = Op::FpuLwc1; d.is_fpu = true; break;
     case 0x39: d.op = Op::FpuSwc1; d.is_fpu = true; break;
+    case 0x3E: // VFPU sv.q
+        d.is_vfpu = true;
+        d.op = Op::VfpuSvq;
+        d.vfpu_vt = static_cast<uint8_t>(((raw >> 16) & 0x1Fu) | ((raw & 0x3u) << 5));
+        d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
+        break;
     case 0x3C: // VFPU matrix ops (0xF0..0xF3)
         d.is_vfpu = true;
         d.vfpu_vd = static_cast<uint8_t>(raw & 0x7Fu);

@@ -74,6 +74,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/scePeripheral/sce_peripheral.cpp
     core/libs/prx/sceHttp/sce_http.cpp
     core/libs/prx/sceExtra/sce_extra.cpp
+    core/libs/prx/sceExtended/sce_extended.cpp
     core/libs/prx/sceMedia/sce_media.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)

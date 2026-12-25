@@ -24,6 +24,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_peripheral(reg);
     register_sce_http(reg);
     register_sce_extra(reg);
+    register_sce_extended(reg);
     register_sce_media(reg);
 }
 

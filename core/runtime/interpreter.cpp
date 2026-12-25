@@ -275,6 +275,31 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     case mips::Op::FpuAbsS: ctx->f[d.sa] = std::fabs(ctx->f[d.rd]); break;
     case mips::Op::FpuMovS: ctx->f[d.sa] = ctx->f[d.rd]; break;
     case mips::Op::FpuNegS: ctx->f[d.sa] = -ctx->f[d.rd]; break;
+    case mips::Op::VfpuLvq:
+    case mips::Op::VfpuSvq: {
+        auto vf_idx = [](uint8_t reg, uint8_t lane) -> size_t {
+            const size_t mtx = (reg >> 2) & 0x7u;
+            const size_t col = (reg >> 5) & 0x3u;
+            const size_t row = reg & 0x3u;
+            return (mtx * 16u) + (((col + lane) & 0x3u) * 4u) + row;
+        };
+        const uint32_t addr = (ctx->r[d.rs] + d.simm) & ~0xFu;
+        if (d.op == mips::Op::VfpuLvq) {
+            for (uint8_t i = 0; i < 4; ++i) {
+                const uint32_t bits = ctx->mem->read_u32(addr + i * 4u);
+                float f = 0.0f;
+                std::memcpy(&f, &bits, sizeof(f));
+                ctx->vf[vf_idx(d.vfpu_vt, i)] = f;
+            }
+        } else {
+            for (uint8_t i = 0; i < 4; ++i) {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &ctx->vf[vf_idx(d.vfpu_vt, i)], sizeof(bits));
+                ctx->mem->write_u32(addr + i * 4u, bits);
+            }
+        }
+        break;
+    }
     case mips::Op::VfpuPfxs:
         ctx->vpf.pfxs = raw & 0x00FFFFFFu;
         ctx->vpf.pfxs_active = true;
