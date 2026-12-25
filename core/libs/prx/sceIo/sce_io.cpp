@@ -393,6 +393,7 @@ void sceIoCloseAsync(CpuContext* ctx) { sceIoClose(ctx); }
 void sceIoIoctl(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoDevctl(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoSync(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceIoChstat(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -428,6 +429,7 @@ void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoIoctl", &sceIoIoctl, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoDevctl", &sceIoDevctl, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoSync", &sceIoSync, true);
+    reg.register_by_name("IoFileMgrForUser", "sceIoChstat", &sceIoChstat, true);
 }
 
 } // namespace anypsp::prx

@@ -49,6 +49,7 @@ void sceRegGetKeyValue(CpuContext* ctx) {
 }
 
 void sceRegFlushCategory(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegFlushRegistry(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceRegCreateKey(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceRegSetKeyValue(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceRegGetKeyInfo(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -66,6 +67,7 @@ void register_sce_reg(nid::NidRegistry& reg) {
     reg.register_by_name("sceReg", "sceRegOpenCategory", &sceRegOpenCategory, true);
     reg.register_by_name("sceReg", "sceRegCloseCategory", &sceRegCloseCategory, true);
     reg.register_by_name("sceReg", "sceRegFlushCategory", &sceRegFlushCategory, true);
+    reg.register_by_name("sceReg", "sceRegFlushRegistry", &sceRegFlushRegistry, true);
     reg.register_by_name("sceReg", "sceRegCreateKey", &sceRegCreateKey, true);
     reg.register_by_name("sceReg", "sceRegSetKeyValue", &sceRegSetKeyValue, true);
     reg.register_by_name("sceReg", "sceRegGetKeyInfo", &sceRegGetKeyInfo, true);

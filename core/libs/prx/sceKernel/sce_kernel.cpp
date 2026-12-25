@@ -189,6 +189,17 @@ void sceKernelGetSystemTimeWide(CpuContext* ctx) {
     ctx->r[3] = static_cast<uint32_t>((us >> 32) & 0xFFFFFFFFu);
 }
 
+void sceKernelGetSystemTime(CpuContext* ctx) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    const auto us = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+    if (ctx->mem && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4] + 0, static_cast<uint32_t>(us & 0xFFFFFFFFu));
+        ctx->mem->write_u32(ctx->r[4] + 4, static_cast<uint32_t>((us >> 32) & 0xFFFFFFFFu));
+    }
+    ctx->r[2] = 0;
+}
+
 void sceKernelWaitThreadEnd(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelDeleteThread(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelTerminateThread(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -468,6 +479,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelCheckCallback", &sceKernelCheckCallback, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeLow", &sceKernelGetSystemTimeLow, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTimeWide", &sceKernelGetSystemTimeWide, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetSystemTime", &sceKernelGetSystemTime, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetThreadCurrentPriority", &sceKernelGetThreadCurrentPriority, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateFpl", &sceKernelCreateFpl, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteFpl", &sceKernelDeleteFpl, true);

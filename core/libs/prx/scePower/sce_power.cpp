@@ -54,6 +54,8 @@ void scePowerIsSuspendRequired(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerTick(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerUnregisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerLock(CpuContext* ctx) { ctx->r[2] = 0; }
+void scePowerUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -82,6 +84,8 @@ void register_sce_power(nid::NidRegistry& reg) {
     reg.register_by_name("scePower", "scePowerTick", &scePowerTick, true);
     reg.register_by_name("scePower", "scePowerRegisterCallback", &scePowerRegisterCallback, true);
     reg.register_by_name("scePower", "scePowerUnregisterCallback", &scePowerUnregisterCallback, true);
+    reg.register_by_name("scePower", "scePowerLock", &scePowerLock, true);
+    reg.register_by_name("scePower", "scePowerUnlock", &scePowerUnlock, true);
 }
 
 } // namespace anypsp::prx
