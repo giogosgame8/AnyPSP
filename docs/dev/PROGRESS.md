@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 26406 | 2082 | 24324 | **7.88%** |
+| **PRX NIDs** | 26406 | 2165 | 24241 | **8.20%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -17,7 +17,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | Library | Declared | Implemented | Stubbed | Coverage |
 |---------|----------|-------------|---------|----------|
 | `ArkCtrl` | 4 | 4 | 0 | 100.0% |
-| `DmacManForKernel` | 22 | 0 | 22 | 0.0% |
+| `DmacManForKernel` | 22 | 22 | 0 | 100.0% |
 | `ExceptionManagerForKernel` | 21 | 1 | 20 | 4.8% |
 | `InitForKernel` | 44 | 3 | 41 | 6.8% |
 | `InterruptManager` | 9 | 9 | 0 | 100.0% |
@@ -46,7 +46,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `ThreadManForKernel` | 150 | 68 | 82 | 45.3% |
 | `ThreadManForUser` | 154 | 154 | 0 | 100.0% |
 | `Uart4ForKernel` | 10 | 0 | 10 | 0.0% |
-| `UtilsForKernel` | 76 | 18 | 58 | 23.7% |
+| `UtilsForKernel` | 76 | 68 | 8 | 89.5% |
 | `UtilsForUser` | 48 | 48 | 0 | 100.0% |
 | `content_browser` | 2509 | 0 | 2509 | 0.0% |
 | `file_parser_base` | 191 | 0 | 191 | 0.0% |
@@ -108,7 +108,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceCodec_driver` | 62 | 0 | 62 | 0.0% |
 | `sceCodepage_driver` | 76 | 0 | 76 | 0.0% |
 | `sceCtrl` | 22 | 22 | 0 | 100.0% |
-| `sceCtrl_driver` | 76 | 22 | 54 | 28.9% |
+| `sceCtrl_driver` | 76 | 33 | 43 | 43.4% |
 | `sceDNASCore_driver` | 19 | 0 | 19 | 0.0% |
 | `sceDNASCore_lib` | 18 | 0 | 18 | 0.0% |
 | `sceDNAS_lib` | 10 | 0 | 10 | 0.0% |

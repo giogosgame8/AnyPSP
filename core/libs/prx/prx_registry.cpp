@@ -37,6 +37,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_core_extras(reg);
     register_sce_sysclib(reg);
     register_sce_kernel_core_drivers(reg);
+    register_sce_dmac_man(reg);
 }
 
 } // namespace anypsp::prx

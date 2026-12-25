@@ -1474,6 +1474,66 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[2], 0x12345678u);
     }
 
+    // DmacManForKernel, sceCtrl_driver, UtilsForKernel
+    {
+        auto* dma_alloc = nids.lookup("DmacManForKernel", 0x59615199u);
+        auto* dma_memcpy = nids.lookup("DmacManForKernel", 0x3FAD5844u);
+        auto* dma_enq = nids.lookup("DmacManForKernel", 0x3BDEA96Cu);
+        auto* dma_free = nids.lookup("DmacManForKernel", 0x745E19EFu);
+        EXPECT_TRUE(dma_alloc && dma_memcpy && dma_enq && dma_free);
+        const char* dma_msg = "ANYPSP_DMA";
+        mem.write_block(0x0890D000u, dma_msg, 11);
+        dma_alloc->handler(&ctx);
+        const uint32_t op = ctx.r[2];
+        EXPECT_TRUE(op >= 1u);
+        ctx.r[4] = op; ctx.r[5] = 0x0890D100u; ctx.r[6] = 0x0890D000u; ctx.r[7] = 11u;
+        dma_memcpy->handler(&ctx);
+        ctx.r[4] = op;
+        dma_enq->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_cstr(0x0890D100u, 32), "ANYPSP_DMA");
+        ctx.r[4] = op;
+        dma_free->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+
+        auto* ctrl_setk = nids.lookup("sceCtrl_driver", 0xA88E8D22u);
+        auto* ctrl_getk = nids.lookup("sceCtrl_driver", 0xB7CEAED4u);
+        EXPECT_TRUE(ctrl_setk && ctrl_getk);
+        ctx.r[4] = 0x0040u; ctx.r[5] = 0x00FFu;
+        ctrl_setk->handler(&ctx);
+        ctx.r[4] = 0x0890D200u; ctx.r[5] = 0x0890D204u;
+        ctrl_getk->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(0x0890D200u), 0x0040u);
+        EXPECT_EQ(mem.read_u32(0x0890D204u), 0x00FFu);
+
+        auto* gpo_mask = nids.lookup("UtilsForKernel", 0x95035FEFu);
+        auto* gpo_set = nids.lookup("UtilsForKernel", 0x6AD345D7u);
+        auto* gpo_get = nids.lookup("UtilsForKernel", 0xAF3616C0u);
+        EXPECT_TRUE(gpo_mask && gpo_set && gpo_get);
+        ctx.r[4] = 0x0Fu;
+        gpo_mask->handler(&ctx);
+        ctx.r[4] = 0xAAu;
+        gpo_set->handler(&ctx);
+        gpo_get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x0Au);
+
+        auto* sha_init = nids.lookup("UtilsForKernel", 0xF8FCD5BAu);
+        auto* sha_upd = nids.lookup("UtilsForKernel", 0x346F6DA8u);
+        auto* sha_res = nids.lookup("UtilsForKernel", 0x585F1C09u);
+        EXPECT_TRUE(sha_init && sha_upd && sha_res);
+        mem.write_block(0x0890D300u, "abc", 3);
+        ctx.r[4] = 0x0890D340u;
+        sha_init->handler(&ctx);
+        ctx.r[4] = 0x0890D340u; ctx.r[5] = 0x0890D300u; ctx.r[6] = 3u;
+        sha_upd->handler(&ctx);
+        ctx.r[4] = 0x0890D340u; ctx.r[5] = 0x0890D380u;
+        sha_res->handler(&ctx);
+        const auto expected_sha = anypsp::nid::sha1("abc");
+        uint8_t got_sha[20]{};
+        mem.read_block(0x0890D380u, got_sha, 20);
+        for (size_t i = 0; i < 20; ++i) EXPECT_EQ(got_sha[i], expected_sha[i]);
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }

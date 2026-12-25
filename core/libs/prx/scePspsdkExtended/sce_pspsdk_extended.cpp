@@ -299,27 +299,11 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("ThreadManForKernel", 0xFCCFAD26u, "sceKernelCancelWakeupThread", &pspsdk_pending_stub, false);
     reg.register_handler("ThreadManForKernel", 0xFFC36A14u, "sceKernelReferThreadRunStatus", &pspsdk_pending_stub, false);
     // UtilsForKernel (21 pending APIs)
-    reg.register_handler("UtilsForKernel", 0x16641D70u, "sceKernelDcacheReadTag", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x193D4036u, "sceKernelSetGPIMask", &pspsdk_pending_stub, false);
     reg.register_handler("UtilsForKernel", 0x23FFC828u, "sceKernelGzipGetCompressedData", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x346F6DA8u, "sceKernelUtilsSha1BlockUpdate", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x37FB5C42u, "sceKernelGetGPI", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x4FD31C9Du, "sceKernelIcacheProbe", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x585F1C09u, "sceKernelUtilsSha1BlockResult", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x6151A7C3u, "sceKernelReleaseLibcRtcFunc", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x6AD345D7u, "sceKernelSetGPO", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x71EC4271u, "sceKernelLibcGettimeofday", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x7B7ED3FDu, "sceKernelRegisterLibcRtcFunc", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x80001C4Cu, "sceKernelDcacheProbe", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x80FE032Eu, "sceUtilsKernelDcacheWBinvRange", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x864A9D72u, "sceKernelDcacheInvalidateAll", &pspsdk_pending_stub, false);
     reg.register_handler("UtilsForKernel", 0x8C1FBE04u, "sceKernelGzipGetComment", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0x95035FEFu, "sceKernelSetGPOMask", &pspsdk_pending_stub, false);
     reg.register_handler("UtilsForKernel", 0xB0E9C31Fu, "sceKernelGzipGetInfo", &pspsdk_pending_stub, false);
     reg.register_handler("UtilsForKernel", 0xE0CE3E29u, "sceKernelGzipIsValid", &pspsdk_pending_stub, false);
     reg.register_handler("UtilsForKernel", 0xE0E6BA96u, "sceKernelGzipGetName", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0xF8FCD5BAu, "sceKernelUtilsSha1BlockInit", &pspsdk_pending_stub, false);
-    reg.register_handler("UtilsForKernel", 0xFB05FAD0u, "sceKernelIcacheReadTag", &pspsdk_pending_stub, false);
     // UtilsForUser (14 pending APIs)
     // sceAmctrl_driver (2 pending APIs)
     reg.register_handler("sceAmctrl_driver", 0x9227EA79u, "sceAmctrl_driver_9227EA79", &pspsdk_pending_stub, false);
@@ -358,13 +342,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceAudiocodec", 0x59176A0Fu, "sceAudiocodecAlcExtendParameter", &pspsdk_pending_stub, false);
     reg.register_handler("sceAudiocodec", 0x6CD2A861u, "sceAudiocodec_6CD2A861", &pspsdk_pending_stub, false);
     // sceCtrl_driver (7 pending APIs)
-    reg.register_handler("sceCtrl_driver", 0x5C56C779u, "sceCtrlSetSpecialButtonCallback", &pspsdk_pending_stub, false);
-    reg.register_handler("sceCtrl_driver", 0x5E77BC8Au, "sceCtrlGetButtonIntercept", &pspsdk_pending_stub, false);
-    reg.register_handler("sceCtrl_driver", 0xA88E8D22u, "sceCtrlSetIdleCancelKey", &pspsdk_pending_stub, false);
-    reg.register_handler("sceCtrl_driver", 0xB7CEAED4u, "sceCtrlGetIdleCancelKey", &pspsdk_pending_stub, false);
-    reg.register_handler("sceCtrl_driver", 0xC245B57Bu, "sceCtrlResume", &pspsdk_pending_stub, false);
-    reg.register_handler("sceCtrl_driver", 0xC3F607F3u, "sceCtrlSuspend", &pspsdk_pending_stub, false);
-    reg.register_handler("sceCtrl_driver", 0xE03956E9u, "sceCtrlEnd", &pspsdk_pending_stub, false);
     // sceDisplay (1 pending APIs)
     // sceDisplay_driver (8 pending APIs)
     reg.register_handler("sceDisplay_driver", 0x206276C2u, "sceDisplayInit", &pspsdk_pending_stub, false);
