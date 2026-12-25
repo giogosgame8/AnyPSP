@@ -84,6 +84,10 @@ add_library(anypsp_prx STATIC
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
+if(WIN32)
+    # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
+    target_link_libraries(anypsp_prx PUBLIC winmm)
+endif()
 
 add_library(anypsp_recompiler STATIC
     core/recompiler/cfg.cpp

@@ -3,6 +3,7 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceGe/sce_ge.hpp"
@@ -14,8 +15,10 @@
 #include "runtime/interpreter.hpp"
 #include "unit/test_framework.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <thread>
 #include <vector>
 
 void run_runtime_and_gpu_tests() {
@@ -1163,6 +1166,226 @@ void run_runtime_and_gpu_tests() {
     mp_recv->handler(&ctx);
     EXPECT_EQ(mem.read_cstr(0x08907A10u, 4), std::string("PIPE"));
     mp_del->handler(&ctx);
+
+    // sceAudio: channel reservation, ring-buffered stereo PCM output, panning/volume,
+    // blocking pacing via the virtual fallback clock, and safe opt-in waveOut path.
+    {
+        using namespace anypsp::prx;
+        reset_audio_output();
+        set_audio_output_enabled(false);
+        set_audio_pcm_observer(nullptr);
+
+        const auto* a_reserve = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioChReserve"));
+        const auto* a_release = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioChRelease"));
+        const auto* a_out = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioOutput"));
+        const auto* a_out_block = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioOutputBlocking"));
+        const auto* a_pan = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioOutputPanned"));
+        const auto* a_vol = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioChangeChannelVolume"));
+        const auto* a_rest = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioGetChannelRestLen"));
+        const auto* a_rest2 = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioGetChannelRestLength"));
+        const auto* a_setlen = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioSetChannelDataLen"));
+        const auto* a_freq = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioSetFrequency"));
+        EXPECT_TRUE(a_reserve && a_release && a_out && a_out_block && a_pan && a_vol &&
+                    a_rest && a_rest2 && a_setlen && a_freq);
+
+        // Default host state: live output disabled, so playback uses the virtual clock.
+        AudioOutputState ast = get_audio_state();
+        EXPECT_TRUE(!ast.output_enabled && !ast.device_active);
+        EXPECT_EQ(ast.sample_rate, 44100u);
+
+        // Argument validation on reserve.
+        ctx.r[4] = 0u; ctx.r[5] = 100u; ctx.r[6] = 0u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260006u); // unaligned sample count
+        ctx.r[5] = 64u; ctx.r[6] = 0x20u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260007u); // invalid format
+        ctx.r[4] = 9u; ctx.r[5] = 64u; ctx.r[6] = 0u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260003u); // invalid channel
+
+        // Reserve channel 2 (256 stereo frames) and the next free channel (7 -> mono).
+        ctx.r[4] = 2u; ctx.r[5] = 256u; ctx.r[6] = 0u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 2u);
+        ctx.r[4] = 2u; ctx.r[5] = 256u; ctx.r[6] = 0u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260003u); // already reserved
+        ctx.r[4] = static_cast<uint32_t>(-1); ctx.r[5] = 128u; ctx.r[6] = 0x10u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 7u);
+        ast = get_audio_state();
+        EXPECT_TRUE(ast.channels[2].reserved && ast.channels[7].reserved);
+        EXPECT_EQ(ast.channels[2].sample_count, 256u);
+        EXPECT_EQ(ast.channels[2].format, 0u);
+        EXPECT_EQ(ast.channels[7].format, 0x10u);
+        ctx.r[4] = 7u;
+        a_release->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 7u;
+        a_release->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260008u); // not reserved
+
+        // Output on a non-reserved channel fails with CHANNEL_NOT_INIT.
+        ctx.r[4] = 7u; ctx.r[5] = 0x8000u; ctx.r[6] = 0x08908000u;
+        a_out->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260001u);
+
+        // Synthetic stereo PCM: constant (8000, -4000) per frame.
+        std::vector<int16_t> pcm2(256 * 2);
+        for (uint32_t i = 0; i < 256; ++i) {
+            pcm2[i * 2] = 8000;
+            pcm2[i * 2 + 1] = -4000;
+        }
+        mem.write_block(0x08908000u, pcm2.data(), pcm2.size() * sizeof(int16_t));
+
+        std::vector<int16_t> observed;
+        uint64_t observed_frames = 0;
+        set_audio_pcm_observer([&](const int16_t* s, size_t frames) {
+            observed.assign(s, s + frames * 2);
+            observed_frames = frames;
+        });
+
+        // Non-blocking panned output scales left by 0.5 and right by 0.25.
+        ctx.r[4] = 2u; ctx.r[5] = 0x4000u; ctx.r[6] = 0x2000u; ctx.r[7] = 0x08908000u;
+        a_pan->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 256u);
+        EXPECT_EQ(observed_frames, 256u);
+        EXPECT_EQ(observed.size(), 512u);
+        EXPECT_EQ(observed[0], 4000);
+        EXPECT_EQ(observed[1], -1000);
+        EXPECT_EQ(observed[510], 4000);
+        EXPECT_EQ(observed[511], -1000);
+        ast = get_audio_state();
+        EXPECT_TRUE(ast.queued_frames > 0u && ast.queued_frames <= 256u);
+        EXPECT_TRUE(ast.channels[2].rest_frames > 0u && ast.channels[2].rest_frames <= 256u);
+        EXPECT_EQ(ast.frames_queued_total, 256u);
+
+        // A second non-blocking call while the channel is still playing is busy.
+        ctx.r[4] = 2u; ctx.r[5] = 0x8000u; ctx.r[6] = 0x08908000u;
+        a_out->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260002u);
+
+        // Rest-length queries report pending frames without modifying state.
+        ctx.r[4] = 2u;
+        a_rest->handler(&ctx);
+        const uint32_t rest1 = ctx.r[2];
+        EXPECT_TRUE(rest1 > 0u && rest1 <= 256u);
+        a_rest2->handler(&ctx);
+        EXPECT_TRUE(ctx.r[2] > 0u && ctx.r[2] <= rest1);
+
+        // ChangeChannelConfig rejects invalid format and allows valid changes while idle.
+        const auto* a_cfg = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioChangeChannelConfig"));
+        EXPECT_TRUE(a_cfg != nullptr);
+        ctx.r[4] = 2u; ctx.r[5] = 0x20u;
+        a_cfg->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260007u);
+
+        // SetChannelDataLen validation (aligned/nonzero) and length change.
+        ctx.r[4] = 3u; ctx.r[5] = 1024u;
+        a_setlen->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260008u); // channel 3 not reserved
+        ctx.r[4] = 2u; ctx.r[5] = 100u;
+        a_setlen->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80260006u);
+
+        // Blocking output: first buffer queues immediately; the next call blocks until the
+        // previous buffer has played out on the virtual 44.1 kHz clock (~23 ms for 1024 frames).
+        ctx.r[4] = 3u; ctx.r[5] = 1024u; ctx.r[6] = 0u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 3u);
+        std::vector<int16_t> pcm3(1024 * 2);
+        for (uint32_t i = 0; i < 1024; ++i) {
+            pcm3[i * 2] = 8000;
+            pcm3[i * 2 + 1] = -4000;
+        }
+        mem.write_block(0x08908400u, pcm3.data(), pcm3.size() * sizeof(int16_t));
+        ctx.r[4] = 3u; ctx.r[5] = 0x8000u; ctx.r[6] = 0x08908400u;
+        a_out->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1024u);
+
+        // Stored channel volumes: left 0.5, right 0.25; negative output volume leaves them alone.
+        // Set left 0.5 / right 0.25; -1 leaves that side unchanged.
+        ctx.r[4] = 3u; ctx.r[5] = 0x4000u; ctx.r[6] = static_cast<uint32_t>(-1);
+        a_vol->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[5] = static_cast<uint32_t>(-1); ctx.r[6] = 0x2000u;
+        a_vol->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[5] = 0x10000u; ctx.r[6] = 0u;
+        a_vol->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x8026000Bu); // volume out of range
+
+        const auto t0 = std::chrono::steady_clock::now();
+        ctx.r[4] = 3u; ctx.r[5] = static_cast<uint32_t>(-1); ctx.r[6] = 0x08908400u;
+        a_out_block->handler(&ctx);
+        const double elapsed_ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        EXPECT_EQ(ctx.r[2], 1024u);
+        EXPECT_TRUE(elapsed_ms >= 10.0);
+        EXPECT_EQ(observed_frames, 1024u);
+        EXPECT_EQ(observed[0], 4000);
+        EXPECT_EQ(observed[1], -1000);
+        ast = get_audio_state();
+        EXPECT_TRUE(ast.channels[3].rest_frames > 0u);
+
+        // After waiting for the queued buffer, the virtual clock has consumed it.
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        ast = get_audio_state();
+        EXPECT_EQ(ast.channels[3].rest_frames, 0u);
+        EXPECT_TRUE(ast.frames_played_total >= 2048u);
+
+        // SetFrequency validates 44.1/48 kHz and updates the output rate.
+        ctx.r[4] = 12345u;
+        a_freq->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x8026000Au);
+        ctx.r[4] = 48000u;
+        a_freq->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(get_audio_state().sample_rate, 48000u);
+        ctx.r[4] = 44100u;
+        a_freq->handler(&ctx);
+        EXPECT_EQ(get_audio_state().sample_rate, 44100u);
+
+        // Mono channel: one input sample is duplicated to both stereo outputs.
+        ctx.r[4] = 1u; ctx.r[5] = 64u; ctx.r[6] = 0x10u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 1u);
+        std::vector<int16_t> mono(64, 12000);
+        mem.write_block(0x0890A000u, mono.data(), mono.size() * sizeof(int16_t));
+        ctx.r[4] = 1u; ctx.r[5] = 0x8000u; ctx.r[6] = 0x0890A000u;
+        a_out->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 64u);
+        EXPECT_EQ(observed_frames, 64u);
+        EXPECT_EQ(observed[0], 12000);
+        EXPECT_EQ(observed[1], 12000);
+
+        // Opt-in live output: opens waveOut when a device exists, otherwise falls back to
+        // the virtual clock without failing any API call. Playback stays silent here.
+        reset_audio_output();
+        set_audio_output_enabled(true);
+        EXPECT_TRUE(is_audio_output_enabled());
+        ctx.r[4] = 0u; ctx.r[5] = 64u; ctx.r[6] = 0u;
+        a_reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        std::vector<int16_t> silence(64 * 2, 0);
+        mem.write_block(0x0890B000u, silence.data(), silence.size() * sizeof(int16_t));
+        ctx.r[4] = 0u; ctx.r[5] = 0x8000u; ctx.r[6] = 0x0890B000u;
+        a_out->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 64u);
+        ast = get_audio_state();
+        EXPECT_TRUE(ast.output_enabled);
+        // Device may be active (real waveOut) or inactive (safe virtual fallback);
+        // either way the output call above succeeded and teardown must stay safe.
+        EXPECT_EQ(ast.frames_queued_total, 64u);
+        set_audio_output_enabled(false);
+        EXPECT_TRUE(!is_audio_output_enabled());
+        ast = get_audio_state();
+        EXPECT_TRUE(!ast.output_enabled && !ast.device_active);
+
+        set_audio_pcm_observer(nullptr);
+        reset_audio_output();
+    }
 
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
