@@ -19,12 +19,17 @@ enum class GeCmd : uint8_t {
     Base = 0x10,
     VertexType = 0x12,
     OffsetAddr = 0x13,
+    AlphaBlendEnable = 0x21,
+    ZTestEnable = 0x23,
     WorldMatrixNum = 0x3A,
     WorldMatrixData = 0x3B,
     ViewMatrixNum = 0x3C,
     ViewMatrixData = 0x3D,
     ProjMatrixNum = 0x3E,
     ProjMatrixData = 0x3F,
+    ClearMode = 0xD3,
+    DepthFunc = 0xDE,
+    BlendMode = 0xDF,
 };
 
 struct GeCommand {

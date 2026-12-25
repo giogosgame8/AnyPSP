@@ -41,8 +41,13 @@ public:
                  uint32_t iaddr) override;
     void on_finish() override;
 
-    void clear(uint32_t rgba);
+    void clear(uint32_t rgba, float depth = 1.0f);
     void set_pixel(int32_t x, int32_t y, uint32_t rgba);
+    void set_pixel_depth(int32_t x, int32_t y, float z, uint32_t rgba);
+    void set_blend_enabled(bool enabled) { blend_enabled_ = enabled; }
+    void set_z_test_enabled(bool enabled) { z_test_enabled_ = enabled; }
+    bool blend_enabled() const { return blend_enabled_; }
+    bool z_test_enabled() const { return z_test_enabled_; }
     uint32_t get_pixel(int32_t x, int32_t y) const;
     void fill_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
     void draw_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t rgba);
@@ -78,6 +83,9 @@ private:
     std::array<float, 16> proj_mtx_{};
     std::function<uint32_t(uint32_t)> read_u32_;
     std::vector<uint32_t> fb_;
+    std::vector<float> z_buf_;
+    bool blend_enabled_ = false;
+    bool z_test_enabled_ = false;
 };
 
 } // namespace anypsp::gpu

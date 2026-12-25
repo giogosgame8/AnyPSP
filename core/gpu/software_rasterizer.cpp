@@ -70,7 +70,9 @@ std::vector<uint32_t> decode_clut_t8(const uint8_t* indices, uint32_t width, uin
 }
 
 SoftwareGeBackend::SoftwareGeBackend(uint32_t width, uint32_t height)
-    : width_(width), height_(height), fb_(static_cast<size_t>(width) * height, 0) {}
+    : width_(width), height_(height),
+      fb_(static_cast<size_t>(width) * height, 0),
+      z_buf_(static_cast<size_t>(width) * height, 1.0f) {}
 
 void SoftwareGeBackend::set_memory_reader(std::function<uint32_t(uint32_t)> read_u32) {
     read_u32_ = std::move(read_u32);
@@ -80,6 +82,12 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
     switch (static_cast<GeCmd>(cmd.opcode)) {
     case GeCmd::VertexType:
         vertex_type_ = cmd.data;
+        break;
+    case GeCmd::AlphaBlendEnable:
+        blend_enabled_ = (cmd.data & 1u) != 0;
+        break;
+    case GeCmd::ZTestEnable:
+        z_test_enabled_ = (cmd.data & 1u) != 0;
         break;
     case GeCmd::WorldMatrixNum:
         world_idx_ = cmd.data % 12u;
@@ -288,15 +296,43 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
 
 void SoftwareGeBackend::on_finish() { ++frames_finished_; }
 
-void SoftwareGeBackend::clear(uint32_t rgba) { std::fill(fb_.begin(), fb_.end(), rgba); }
+void SoftwareGeBackend::clear(uint32_t rgba, float depth) {
+    std::fill(fb_.begin(), fb_.end(), rgba);
+    std::fill(z_buf_.begin(), z_buf_.end(), depth);
+}
 
 void SoftwareGeBackend::set_pixel(int32_t x, int32_t y, uint32_t rgba) {
     if (x < 0 || y < 0 || static_cast<uint32_t>(x) >= width_ ||
         static_cast<uint32_t>(y) >= height_) {
         return;
     }
-    fb_[static_cast<size_t>(y) * width_ + static_cast<size_t>(x)] = rgba;
+    const size_t idx = static_cast<size_t>(y) * width_ + static_cast<size_t>(x);
+    if (blend_enabled_) {
+        const uint32_t src_a = (rgba >> 24) & 0xFFu;
+        const uint32_t inv_a = 255u - src_a;
+        const uint32_t dst = fb_[idx];
+        const uint32_t r = (((rgba >> 0) & 0xFFu) * src_a + ((dst >> 0) & 0xFFu) * inv_a) / 255u;
+        const uint32_t g = (((rgba >> 8) & 0xFFu) * src_a + ((dst >> 8) & 0xFFu) * inv_a) / 255u;
+        const uint32_t b = (((rgba >> 16) & 0xFFu) * src_a + ((dst >> 16) & 0xFFu) * inv_a) / 255u;
+        const uint32_t a = std::min<uint32_t>(255u, src_a + (((dst >> 24) & 0xFFu) * inv_a) / 255u);
+        fb_[idx] = (a << 24) | (b << 16) | (g << 8) | r;
+    } else {
+        fb_[idx] = rgba;
+    }
     ++pixels_written_;
+}
+
+void SoftwareGeBackend::set_pixel_depth(int32_t x, int32_t y, float z, uint32_t rgba) {
+    if (x < 0 || y < 0 || static_cast<uint32_t>(x) >= width_ ||
+        static_cast<uint32_t>(y) >= height_) {
+        return;
+    }
+    const size_t idx = static_cast<size_t>(y) * width_ + static_cast<size_t>(x);
+    if (z_test_enabled_) {
+        if (z > z_buf_[idx]) return;
+        z_buf_[idx] = z;
+    }
+    set_pixel(x, y, rgba);
 }
 
 uint32_t SoftwareGeBackend::get_pixel(int32_t x, int32_t y) const {
@@ -357,7 +393,20 @@ void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, co
             const bool inside = ccw ? (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f)
                                     : (w0 <= 0.0f && w1 <= 0.0f && w2 <= 0.0f);
             if (inside) {
-                set_pixel(x, y, v0.color);
+                const float inv_area = 1.0f / area;
+                const float b0 = std::clamp(w0 * inv_area, 0.0f, 1.0f);
+                const float b1 = std::clamp(w1 * inv_area, 0.0f, 1.0f);
+                const float b2 = std::clamp(w2 * inv_area, 0.0f, 1.0f);
+                const float z = b0 * v0.z + b1 * v1.z + b2 * v2.z;
+                auto lerp_ch = [&](uint32_t shift) -> uint32_t {
+                    const float c0 = static_cast<float>((v0.color >> shift) & 0xFFu);
+                    const float c1 = static_cast<float>((v1.color >> shift) & 0xFFu);
+                    const float c2 = static_cast<float>((v2.color >> shift) & 0xFFu);
+                    return static_cast<uint32_t>(std::clamp(b0 * c0 + b1 * c1 + b2 * c2, 0.0f, 255.0f));
+                };
+                const uint32_t col = (lerp_ch(24) << 24) | (lerp_ch(16) << 16) |
+                                     (lerp_ch(8) << 8) | lerp_ch(0);
+                set_pixel_depth(x, y, z, col);
             }
         }
     }

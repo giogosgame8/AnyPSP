@@ -257,6 +257,24 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE(rast.save_ppm(ppm_path.string()));
     EXPECT_TRUE(fs::exists(ppm_path));
 
+    // Z-buffer occlusion & RGBA alpha blending tests
+    anypsp::gpu::SoftwareGeBackend zb(16, 16);
+    zb.clear(0xFF000000u, 1.0f);
+    zb.set_z_test_enabled(true);
+    zb.set_pixel_depth(4, 4, 0.5f, 0xFF00FF00u); // green at z=0.5
+    zb.set_pixel_depth(4, 4, 0.8f, 0xFF0000FFu); // occluded red at z=0.8
+    EXPECT_EQ(zb.get_pixel(4, 4), 0xFF00FF00u);
+    zb.set_pixel_depth(4, 4, 0.2f, 0xFFFF0000u); // closer blue at z=0.2
+    EXPECT_EQ(zb.get_pixel(4, 4), 0xFFFF0000u);
+
+    anypsp::gpu::SoftwareGeBackend ab(16, 16);
+    ab.clear(0xFF0000FFu); // opaque red (R=255, G=0, B=0)
+    ab.set_blend_enabled(true);
+    ab.set_pixel(2, 2, 0x8000FF00u); // ~50% alpha green
+    const uint32_t blended = ab.get_pixel(2, 2);
+    EXPECT_TRUE((blended & 0xFFu) > 100u && (blended & 0xFFu) < 150u); // R blended
+    EXPECT_TRUE(((blended >> 8) & 0xFFu) > 100u && ((blended >> 8) & 0xFFu) < 150u); // G blended
+
     // Real PRX relocation application test (R_MIPS_32, R_MIPS_26, R_MIPS_HI16/LO16)
     anypsp::loader::LoadedElf rel_elf;
     anypsp::loader::Segment seg;

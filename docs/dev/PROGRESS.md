@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Working / Implemented | Stubbed / Pending | Coverage |
 |------|-----------------|----------------------|-------------------|----------|
-| **PRX NIDs** | 654 | 654 | 0 | **100.00%** |
+| **PRX NIDs** | 673 | 673 | 0 | **100.00%** |
 | **MIPS / FPU / VFPU Opcodes** | 126 | 126 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -36,7 +36,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceDeflt` | 12 | 12 | 0 | 100.0% |
 | `sceDisplay` | 14 | 14 | 0 | 100.0% |
 | `sceDmac` | 2 | 2 | 0 | 100.0% |
-| `sceFont` | 4 | 4 | 0 | 100.0% |
+| `sceFont` | 23 | 23 | 0 | 100.0% |
 | `sceG729` | 10 | 10 | 0 | 100.0% |
 | `sceGe_user` | 15 | 15 | 0 | 100.0% |
 | `sceHeap` | 10 | 10 | 0 | 100.0% |
