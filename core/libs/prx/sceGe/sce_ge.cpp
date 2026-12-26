@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
@@ -34,12 +35,35 @@ void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
                                 static_cast<uint32_t>(std::max(1, ds.height)));
     const uint32_t stride = static_cast<uint32_t>(std::max(ds.buffer_width, ds.width));
     const auto& fb = g_default_sw_backend.framebuffer();
-    if (ds.pixel_format == 3 && ds.fb_addr >= VRAM_BASE) {
+    if (ds.fb_addr < VRAM_BASE) return;
+    if (ds.pixel_format == 3) {
         for (uint32_t y = 0; y < h; ++y) {
             const uint32_t dst_row = ds.fb_addr + y * stride * 4u;
             if (dst_row + w * 4u > VRAM_BASE + VRAM_SIZE) break;
             ctx->mem->write_block(dst_row, fb.data() + static_cast<size_t>(y) * g_default_sw_backend.width(),
                                   static_cast<size_t>(w) * 4u);
+        }
+    } else if (ds.pixel_format >= 0 && ds.pixel_format <= 2) {
+        std::vector<uint16_t> row16(w);
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint32_t dst_row = ds.fb_addr + y * stride * 2u;
+            if (dst_row + w * 2u > VRAM_BASE + VRAM_SIZE) break;
+            const uint32_t* src = fb.data() + static_cast<size_t>(y) * g_default_sw_backend.width();
+            for (uint32_t x = 0; x < w; ++x) {
+                const uint32_t p = src[x];
+                const uint32_t r = p & 0xFFu;
+                const uint32_t g = (p >> 8) & 0xFFu;
+                const uint32_t b = (p >> 16) & 0xFFu;
+                const uint32_t a = (p >> 24) & 0xFFu;
+                if (ds.pixel_format == 0) { // GU_PSM_5650
+                    row16[x] = static_cast<uint16_t>(((r >> 3) & 0x1Fu) | (((g >> 2) & 0x3Fu) << 5) | (((b >> 3) & 0x1Fu) << 11));
+                } else if (ds.pixel_format == 1) { // GU_PSM_5551
+                    row16[x] = static_cast<uint16_t>(((r >> 3) & 0x1Fu) | (((g >> 3) & 0x1Fu) << 5) | (((b >> 3) & 0x1Fu) << 10) | ((a >= 128u ? 1u : 0u) << 15));
+                } else { // GU_PSM_4444
+                    row16[x] = static_cast<uint16_t>(((r >> 4) & 0xFu) | (((g >> 4) & 0xFu) << 4) | (((b >> 4) & 0xFu) << 8) | (((a >> 4) & 0xFu) << 12));
+                }
+            }
+            ctx->mem->write_block(dst_row, row16.data(), static_cast<size_t>(w) * 2u);
         }
     }
 }
