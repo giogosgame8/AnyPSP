@@ -40,6 +40,7 @@ add_library(anypsp_gpu STATIC
 target_include_directories(anypsp_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 
 add_library(anypsp_runtime STATIC
+    core/audio/music_visualizer.cpp
     core/runtime/guest_memory.cpp
     core/runtime/cpu_context.cpp
     core/runtime/dispatch.cpp

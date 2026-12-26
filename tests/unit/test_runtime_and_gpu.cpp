@@ -1,3 +1,4 @@
+#include "audio/music_visualizer.hpp"
 #include "gpu/ge_parser.hpp"
 #include "gpu/software_rasterizer.hpp"
 #include "libs/nid/nid_registry.hpp"
@@ -17,6 +18,7 @@
 #include "unit/test_framework.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <thread>
@@ -2048,6 +2050,59 @@ void run_runtime_and_gpu_tests() {
         anypsp::interpret_one(&ctx, 0xDD001001u, 0x08903050u); // vpfxt 1
         anypsp::interpret_one(&ctx, 0x60800000u, 0x08903054u); // vsub.s S000, S000, S000
         EXPECT_EQ(ctx.vf[0], -1.0f);
+    }
+
+    // AudioVisualizer FFT & VSH visualizer rendering (WaveRibbon, SpectrumBars, Oscilloscope)
+    {
+        anypsp::audio::AudioVisualizer vis;
+        std::vector<int16_t> tone_lo(256 * 2, 0);
+        // Bin 4 sine wave (low frequency / bass)
+        for (size_t i = 0; i < 256; ++i) {
+            const float sv = std::sin(6.2831853f * 4.0f * static_cast<float>(i) / 256.0f);
+            const int16_t s = static_cast<int16_t>(sv * 28000.0f);
+            tone_lo[i * 2] = s;
+            tone_lo[i * 2 + 1] = s;
+        }
+        vis.push_pcm_stereo_i16(tone_lo.data(), 256);
+        vis.analyze();
+        EXPECT_EQ(vis.peak_bin(), 4u);
+        EXPECT_TRUE(vis.rms_energy() > 0.5f);
+        EXPECT_TRUE(vis.bass_energy() > vis.treble_energy());
+
+        // High-frequency sine wave at bin 48
+        std::vector<int16_t> tone_hi(256 * 2, 0);
+        for (size_t i = 0; i < 256; ++i) {
+            const float sv = std::sin(6.2831853f * 48.0f * static_cast<float>(i) / 256.0f);
+            const int16_t s = static_cast<int16_t>(sv * 28000.0f);
+            tone_hi[i * 2] = s;
+            tone_hi[i * 2 + 1] = s;
+        }
+        vis.push_pcm_stereo_i16(tone_hi.data(), 256);
+        vis.analyze();
+        EXPECT_EQ(vis.peak_bin(), 48u);
+        EXPECT_TRUE(vis.treble_energy() > vis.bass_energy());
+
+        // Spectrum decay when fed silence
+        const auto bands_before = vis.spectrum_bands(16);
+        std::vector<int16_t> silence(256 * 2, 0);
+        vis.push_pcm_stereo_i16(silence.data(), 256);
+        vis.analyze();
+        const auto bands_after = vis.spectrum_bands(16);
+        EXPECT_EQ(bands_after.size(), 16u);
+        EXPECT_TRUE(vis.rms_energy() < 0.001f);
+        EXPECT_TRUE(bands_after[12] < bands_before[12] || bands_before[12] == 0.0f);
+
+        // Render all 3 VSH visualizer modes into 480x272 RGBA8888
+        vis.push_pcm_stereo_i16(tone_lo.data(), 256);
+        vis.analyze();
+        std::vector<uint32_t> fb;
+        anypsp::audio::render_vsh_visualizer(fb, 480, 272, vis, 1.25f, anypsp::audio::VisualizerMode::WaveRibbon);
+        EXPECT_EQ(fb.size(), 480u * 272u);
+        EXPECT_TRUE(fb[272 * 240 + 136] != 0u);
+        anypsp::audio::render_vsh_visualizer(fb, 480, 272, vis, 1.25f, anypsp::audio::VisualizerMode::SpectrumBars);
+        EXPECT_TRUE(fb[272 * 240 + 136] != 0u);
+        anypsp::audio::render_vsh_visualizer(fb, 480, 272, vis, 1.25f, anypsp::audio::VisualizerMode::Oscilloscope);
+        EXPECT_TRUE(fb[272 * 240 + 136] != 0u);
     }
 
     anypsp::prx::reset_vfs_handles();
