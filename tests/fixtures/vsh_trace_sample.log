@@ -1,0 +1,9 @@
+=== AnyPSP VSH Tracer started ===
+[MOD_LOAD] tick=0 uid=0x00000001 name=sample_module ver=1.0 attr=0x0000 text=0x08804000 size=0x00001000 entry=0x08804000
+  [IMPORT_LIB] mod=sample_module lib=sceCtrl ver=0x88000000 flags=0x0001 count=1
+    [NID] sceCtrl::0x1F803938
+  [IMPORT_LIB] mod=sample_module lib=sceCtrl_driver ver=0x88000000 flags=0x0001 count=1
+    [NID] sceCtrl_driver::0xBE30CED0
+  [EXPORT_LIB] mod=sample_module lib=sample_module funcs=1 vars=0
+    [EXP_NID] sample_module::0x12345678
+[SNAP] tick=0 disp=480x272 fmt=3 bufW=512 fb=0x04000000 btns=0x00000000 cpu=333 bus=166 bat=90% chg=0

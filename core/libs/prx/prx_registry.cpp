@@ -49,6 +49,9 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_paf_wave_i(reg);
     register_sce_paf_stdlib(reg);
     register_sce_kernel_aliases(reg);
+    // Must run last: aliases hardware NIDs observed in VSH traces onto handlers
+    // registered by the modules above.
+    register_sce_vsh_trace_catalog(reg);
 }
 
 } // namespace anypsp::prx
