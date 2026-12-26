@@ -1,0 +1,23 @@
+name: Build VSH Tracer PRX
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/psp_vsh_tracer/**"
+      - ".github/workflows/build-vsh-tracer.yml"
+
+jobs:
+  build-prx:
+    runs-on: ubuntu-latest
+    container: pspdev/pspdev:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build vsh_tracer.prx
+        working-directory: tools/psp_vsh_tracer
+        run: make
+      - name: Upload vsh_tracer.prx
+        uses: actions/upload-artifact@v4
+        with:
+          name: vsh_tracer_prx
+          path: tools/psp_vsh_tracer/vsh_tracer.prx
