@@ -2,8 +2,11 @@
  * AnyPSP VSH & Media Tracer (Clean-Room PSPSDK Kernel Plugin)
  *
  * Non-destructive, read-only observer for user-owned PSP hardware.
- * Logs loaded module names, segment layouts, and imported library/NID tables
- * (plus display/audio/power/ctrl state snapshots) to ms0:/seplugins/vsh_trace.log.
+ * Logs loaded module names, segment layouts, and imported/exported library/NID tables
+ * (plus periodic display/audio/power/ctrl state snapshots) to ms0:/seplugins/vsh_trace.log.
+ *
+ * Uses a 4 KiB RAM buffer and delays startup by 4 seconds so it never stalls the
+ * Memory Stick while VSH or the game browser is loading.
  *
  * Does NOT dump, copy, or redistribute Sony firmware binaries or code bytes.
  */
@@ -17,24 +20,49 @@
 #include <stdio.h>
 #include <string.h>
 
-PSP_MODULE_INFO("AnyPSP_VshTracer", 0x1007, 1, 0);
+PSP_MODULE_INFO("AnyPSP_VshTracer", 0x1007, 1, 1);
 PSP_NO_CREATE_MAIN_THREAD();
 
 #define LOG_PATH "ms0:/seplugins/vsh_trace.log"
 #define MAX_SEEN_MODULES 128
 #define MAX_MOD_IDS 128
+#define LOG_BUF_SIZE 4096
 
 static volatile int g_running = 1;
 static SceUID g_thread_id = -1;
 static SceUID g_seen_mods[MAX_SEEN_MODULES];
 static int g_seen_count = 0;
 
-static void log_line(const char *msg) {
+static char g_log_buf[LOG_BUF_SIZE];
+static int g_log_pos = 0;
+
+static void log_flush(void) {
+    if (g_log_pos <= 0) return;
     SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
     if (fd >= 0) {
-        sceIoWrite(fd, msg, strlen(msg));
+        sceIoWrite(fd, g_log_buf, g_log_pos);
         sceIoClose(fd);
     }
+    g_log_pos = 0;
+}
+
+static void log_line(const char *msg) {
+    int len = (int)strlen(msg);
+    if (len <= 0) return;
+    if (len >= LOG_BUF_SIZE) {
+        log_flush();
+        SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+        if (fd >= 0) {
+            sceIoWrite(fd, msg, len);
+            sceIoClose(fd);
+        }
+        return;
+    }
+    if (g_log_pos + len >= LOG_BUF_SIZE) {
+        log_flush();
+    }
+    memcpy(g_log_buf + g_log_pos, msg, len);
+    g_log_pos += len;
 }
 
 static int is_mod_seen(SceUID id) {
@@ -127,10 +155,12 @@ static void scan_modules(u32 tick_idx) {
     if (sceKernelGetModuleIdList(mod_ids, sizeof(mod_ids), &count) < 0) return;
     if (count > MAX_MOD_IDS) count = MAX_MOD_IDS;
 
+    int found_new = 0;
     for (int i = 0; i < count; ++i) {
         SceUID id = mod_ids[i];
         if (is_mod_seen(id)) continue;
         mark_mod_seen(id);
+        found_new = 1;
 
         SceKernelModuleInfo info;
         memset(&info, 0, sizeof(info));
@@ -147,6 +177,10 @@ static void scan_modules(u32 tick_idx) {
 
         log_module_imports(id, &info);
         log_module_exports(id, &info);
+    }
+
+    if (found_new) {
+        log_flush();
     }
 }
 
@@ -178,7 +212,11 @@ static int tracer_thread(SceSize args, void *argp) {
     (void)args;
     (void)argp;
 
-    log_line("\n=== AnyPSP VSH Tracer started ===\n");
+    /* Let VSH, content_browser, and Memory Stick settle before touching ms0:/ */
+    sceKernelDelayThread(4000 * 1000);
+
+    log_line("\n=== AnyPSP VSH Tracer v1.1 started ===\n");
+    log_flush();
 
     u32 tick = 0;
     u32 last_btns = 0xFFFFFFFFu;
@@ -189,16 +227,18 @@ static int tracer_thread(SceSize args, void *argp) {
         memset(&pad, 0, sizeof(pad));
         sceCtrlPeekBufferPositive(&pad, 1);
 
-        if ((tick % 4) == 0 || pad.Buttons != last_btns) {
+        if (tick == 0 || pad.Buttons != last_btns) {
             log_state_snapshot(tick);
+            log_flush();
             last_btns = pad.Buttons;
         }
 
         ++tick;
-        sceKernelDelayThread(500 * 1000); /* 500 ms */
+        sceKernelDelayThread(3000 * 1000); /* 3 seconds — zero Memory Stick contention */
     }
 
-    log_line("=== AnyPSP VSH Tracer stopped ===\n");
+    log_line("=== AnyPSP VSH Tracer v1.1 stopped ===\n");
+    log_flush();
     return 0;
 }
 
@@ -207,7 +247,8 @@ int module_start(SceSize args, void *argp) {
     (void)argp;
 
     g_running = 1;
-    g_thread_id = sceKernelCreateThread("anypsp_vsh_tracer", tracer_thread, 0x30, 0x4000, 0, NULL);
+    /* Low priority (0x38) so VSH UI and game loading always win CPU/IO */
+    g_thread_id = sceKernelCreateThread("anypsp_vsh_tracer", tracer_thread, 0x38, 0x4000, 0, NULL);
     if (g_thread_id >= 0) {
         sceKernelStartThread(g_thread_id, 0, NULL);
     }
