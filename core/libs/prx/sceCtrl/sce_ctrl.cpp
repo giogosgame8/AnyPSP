@@ -1,4 +1,5 @@
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -47,7 +48,10 @@ void sceCtrlGetSamplingMode(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4]) ctx->mem->write_u32(ctx->r[4], g_sampling_mode);
     ctx->r[2] = 0;
 }
-void sceCtrlReadBufferPositive(CpuContext* ctx) { write_ctrl_sample(ctx, g_buttons); }
+void sceCtrlReadBufferPositive(CpuContext* ctx) {
+    write_ctrl_sample(ctx, g_buttons);
+    on_ctrl_poll_tick(ctx);
+}
 void sceCtrlReadBufferNegative(CpuContext* ctx) { write_ctrl_sample(ctx, ~g_buttons); }
 void sceCtrlSetIdleCancelThreshold(CpuContext* ctx) {
     g_idle_cancel_unpress = ctx->r[4];

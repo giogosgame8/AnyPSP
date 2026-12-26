@@ -221,6 +221,25 @@ void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint3
     g_dumped_frame = false;
 }
 
+void on_ctrl_poll_tick(CpuContext* ctx) {
+    if (g_dump_ppm_path.empty() && g_max_vblanks == 0) return;
+    if (g_display.vblank_count > 0) return; // app uses real vblanks
+    static uint32_t g_ctrl_polls = 0;
+    ++g_ctrl_polls;
+    const uint32_t target = (g_max_vblanks > 0) ? g_max_vblanks : g_dump_after_vblanks;
+    if (g_ctrl_polls >= std::max<uint32_t>(16u, target)) {
+        present_current_frame(ctx);
+        if (!g_dump_ppm_path.empty() && !g_dumped_frame) {
+            dump_frame_to_ppm(ctx);
+        }
+        if (g_max_vblanks > 0) {
+            ctx->halted = true;
+            std::fflush(nullptr);
+            std::exit(0);
+        }
+    }
+}
+
 void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplaySetMode", &sceDisplaySetMode, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetMode", &sceDisplayGetMode, true);

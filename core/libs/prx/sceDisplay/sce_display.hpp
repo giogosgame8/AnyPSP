@@ -4,6 +4,7 @@
 
 namespace anypsp {
 class NativeWindow;
+struct CpuContext;
 } // namespace anypsp
 
 namespace anypsp::prx {
@@ -24,5 +25,7 @@ const DisplayState& get_display_state();
 void set_display_window(NativeWindow* window);
 /// Optionally dump the guest VRAM framebuffer as a P6 PPM image after N vblanks (0 = off).
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks = 0);
+/// Fallback tick for homebrew that polls sceCtrlReadBufferPositive without calling sceDisplayWaitVblankStart.
+void on_ctrl_poll_tick(CpuContext* ctx);
 
 } // namespace anypsp::prx
