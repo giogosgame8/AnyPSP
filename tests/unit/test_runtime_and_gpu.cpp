@@ -2105,6 +2105,102 @@ void run_runtime_and_gpu_tests() {
         EXPECT_TRUE(fb[272 * 240 + 136] != 0u);
     }
 
+    // Trace-driven VSH NID catalog: hardware NIDs observed in a real VSH trace
+    // (PSPLibDoc 6.60/6.61) are re-keyed onto existing handlers. Driver libraries
+    // export the same APIs under NIDs that are NOT SHA-1(symbol_name).
+    {
+        // 1. sceCtrl_driver 0xBE30CED0 (sceCtrlReadBufferPositive) aliases the real sceCtrl handler.
+        auto* ctrl_user = nids.lookup("sceCtrl", anypsp::nid::compute_nid("sceCtrlReadBufferPositive"));
+        auto* ctrl_drv = nids.lookup("sceCtrl_driver", 0xBE30CED0u);
+        EXPECT_TRUE(ctrl_user && ctrl_drv);
+        if (ctrl_user && ctrl_drv) {
+            EXPECT_TRUE(ctrl_drv->handler == ctrl_user->handler);
+            EXPECT_TRUE(ctrl_drv->implemented);
+            EXPECT_EQ(ctrl_drv->name, "sceCtrlReadBufferPositive");
+            mem.write_u32(0x0890FC00u + 4u, 0u);
+            ctx.r[4] = 0x0890FC00u; ctx.r[5] = 1u;
+            ctrl_drv->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            EXPECT_EQ(mem.read_u32(0x0890FC00u + 4u), anypsp::prx::get_ctrl_buttons());
+        }
+
+        // 2. sceCtrl_driver sampling-mode set/get keep state through their real hardware NIDs.
+        auto* ctrl_set_mode = nids.lookup("sceCtrl_driver", 0xF6E94EA3u);
+        auto* ctrl_get_mode = nids.lookup("sceCtrl_driver", 0xF8EC18BDu);
+        EXPECT_TRUE(ctrl_set_mode && ctrl_get_mode);
+        if (ctrl_set_mode && ctrl_get_mode) {
+            EXPECT_EQ(ctrl_set_mode->name, "sceCtrlSetSamplingMode");
+            EXPECT_EQ(ctrl_get_mode->name, "sceCtrlGetSamplingMode");
+            ctx.r[4] = 0u; ctrl_set_mode->handler(&ctx); // reset -> previous value returned
+            ctx.r[4] = 3u; ctrl_set_mode->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            mem.write_u32(0x0890FC10u, 0u);
+            ctx.r[4] = 0x0890FC10u;
+            ctrl_get_mode->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            EXPECT_EQ(mem.read_u32(0x0890FC10u), 3u);
+            ctx.r[4] = 0u; ctrl_set_mode->handler(&ctx);
+        }
+
+        // 3. sceAudio_driver / sceGe_driver hardware NIDs alias the stateful user-mode handlers.
+        auto* audio_set_freq_user = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioSetFrequency"));
+        auto* audio_set_freq_drv = nids.lookup("sceAudio_driver", 0x4A0FE97Du);
+        EXPECT_TRUE(audio_set_freq_user && audio_set_freq_drv &&
+                    audio_set_freq_drv->handler == audio_set_freq_user->handler);
+        auto* audio_src_user = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioSRCChReserve"));
+        auto* audio_src_drv = nids.lookup("sceAudio_driver", 0x837701CCu);
+        EXPECT_TRUE(audio_src_user && audio_src_drv && audio_src_drv->handler == audio_src_user->handler);
+        auto* ge_sync_user = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeDrawSync"));
+        auto* ge_sync_drv = nids.lookup("sceGe_driver", 0x1F6B3C34u);
+        EXPECT_TRUE(ge_sync_user && ge_sync_drv && ge_sync_drv->handler == ge_sync_user->handler);
+        auto* ge_list_sync_user = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeListSync"));
+        auto* ge_list_sync_drv = nids.lookup("sceGe_driver", 0x4B9554EBu);
+        EXPECT_TRUE(ge_list_sync_user && ge_list_sync_drv &&
+                    ge_list_sync_drv->handler == ge_list_sync_user->handler);
+
+        // 4. sceUmd state (drive status / error status) works through the trace-observed NIDs.
+        auto* umd_set_status = nids.lookup("sceUmd", 0x982272FEu);
+        auto* umd_get_status = nids.lookup("sceUmd", 0xB7BF4C31u);
+        auto* umd_set_error = nids.lookup("sceUmd", 0x07E98AF8u);
+        auto* umd_get_error = nids.lookup("sceUmd", 0x666580EAu);
+        EXPECT_TRUE(umd_set_status && umd_get_status && umd_set_error && umd_get_error);
+        if (umd_set_status && umd_get_status && umd_set_error && umd_get_error) {
+            ctx.r[4] = 0x12u; umd_set_status->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            umd_get_status->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x12u);
+            ctx.r[4] = 0x1234u; umd_set_error->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            umd_get_error->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x1234u);
+            // Restore defaults for other tests.
+            ctx.r[4] = 0x32u; umd_set_status->handler(&ctx);
+            ctx.r[4] = 0u; umd_set_error->handler(&ctx);
+        }
+
+        // 5. Kernel/driver name->handler aliasing: sceSysregAvcResetEnable real NID -> SHA-1-keyed handler.
+        auto* sysreg_old = nids.lookup("sceSysreg_driver", anypsp::nid::compute_nid("sceSysregAvcResetEnable"));
+        auto* sysreg_real = nids.lookup("sceSysreg_driver", 0x0AE8E549u);
+        EXPECT_TRUE(sysreg_old && sysreg_real && sysreg_real->handler == sysreg_old->handler);
+        EXPECT_TRUE(sysreg_real && sysreg_real->implemented);
+        EXPECT_EQ(sysreg_real ? sysreg_real->name : "", "sceSysregAvcResetEnable");
+
+        // 6. Cataloged-but-pending trace NIDs: registered with libdoc names, honestly not implemented.
+        auto* paf_pending = nids.lookup("scePaf", 0x0085C4A5u);
+        EXPECT_TRUE(paf_pending);
+        if (paf_pending) {
+            EXPECT_TRUE(!paf_pending->implemented);
+            EXPECT_EQ(paf_pending->name, "scePaf_0085C4A5");
+            EXPECT_TRUE(paf_pending->handler != nullptr);
+            ctx.r[2] = 0u;
+            paf_pending->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x8002013Cu);
+        }
+        auto* lc_pending = nids.lookup("LoadCoreForKernel", 0x0295CFCEu);
+        EXPECT_TRUE(lc_pending && !lc_pending->implemented);
+        EXPECT_EQ(lc_pending ? lc_pending->name : "", "sceKernelUnlinkLibraryEntries");
+    }
+
     anypsp::prx::reset_vfs_handles();
     fs::remove_all(tmp_vfs);
 }
