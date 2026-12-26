@@ -9,6 +9,7 @@
 #include <bit>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
@@ -695,8 +696,14 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
 void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
     uint32_t pc = start_pc;
     const uint32_t saved_ra = ctx->r[31];
+    int call_depth = 0;
+    uint32_t ring[16]{};
+    uint32_t ring_i = 0;
 
+    try {
     for (uint64_t step = 0; step < max_steps && !ctx->halted; ++step) {
+        ctx->pc = pc;
+        ring[ring_i++ & 15u] = pc;
         const uint32_t raw = ctx->mem->read_u32(pc);
         const auto d = mips::decode(raw, pc);
 
@@ -766,14 +773,25 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                 interpret_one(ctx, delay_raw, pc + 4);
             }
 
-            if (d.is_return && next_pc == saved_ra) {
-                return;
+            if (d.is_return) {
+                if (call_depth > 0) {
+                    --call_depth;
+                    pc = next_pc;
+                    continue;
+                }
+                if (next_pc == saved_ra) {
+                    return;
+                }
             }
-            if (d.op == mips::Op::Jal && ctx->dispatch_table &&
-                ctx->dispatch_table->lookup(next_pc) != nullptr) {
-                dispatch(ctx, next_pc);
-                pc += 8;
-                continue;
+            if (d.op == mips::Op::Jal) {
+                if (ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr) {
+                    dispatch(ctx, next_pc);
+                    pc += 8;
+                    continue;
+                }
+                ++call_depth;
+            } else if (d.op == mips::Op::Jalr) {
+                ++call_depth;
             }
             pc = next_pc;
             continue;
@@ -785,6 +803,15 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
 
     if (!ctx->halted) {
         throw std::runtime_error("Fallback interpreter exceeded maximum step limit");
+    }
+    } catch (const std::exception&) {
+        std::fprintf(stderr, "[AnyPSP interp trace] last PCs:");
+        for (uint32_t k = 0; k < 16u; ++k) {
+            const uint32_t p = ring[(ring_i + k) & 15u];
+            if (p != 0) std::fprintf(stderr, " 0x%08X", p);
+        }
+        std::fprintf(stderr, "\n");
+        throw;
     }
 }
 
