@@ -103,6 +103,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/scePafStdlib/sce_paf_stdlib.cpp
     core/libs/prx/sceVshHw/sce_vsh_hw.cpp
     core/libs/prx/sceVshTraceCatalog/sce_vsh_trace_catalog.cpp
+    core/libs/prx/sceMusicCommon/sce_music_common.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
@@ -137,6 +138,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_nid_and_loader.cpp
         tests/unit/test_mips_decoder.cpp
         tests/unit/test_runtime_and_gpu.cpp
+        tests/unit/test_music_common.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler

@@ -6,6 +6,7 @@ void register_sce_ge_driver_exports(nid::NidRegistry& reg);
 void register_sce_ctrl_driver_exports(nid::NidRegistry& reg);
 void register_sce_virtual_audio(nid::NidRegistry& reg);
 void register_sce_impose_state(nid::NidRegistry& reg);
+void register_music_common_alarm_accessors(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
@@ -65,6 +66,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_ctrl_driver_exports(reg);
     register_sce_virtual_audio(reg);
     register_sce_impose_state(reg);
+    register_music_common_alarm_accessors(reg);
 }
 
 } // namespace anypsp::prx

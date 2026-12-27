@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28448 | 4193 | 3163 | 21092 | **14.74%** |
+| **PRX NIDs** | 28448 | 4197 | 3163 | 21088 | **14.75%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -66,7 +66,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `mlnusb` | 2 | 0 | 0 | 2 | 0.0% |
 | `mp4msv` | 98 | 0 | 82 | 16 | 0.0% |
 | `music_browser` | 203 | 0 | 0 | 203 | 0.0% |
-| `music_common` | 302 | 0 | 2 | 300 | 0.0% |
+| `music_common` | 302 | 4 | 2 | 296 | 1.3% |
 | `music_parser` | 1089 | 0 | 0 | 1089 | 0.0% |
 | `music_player` | 285 | 0 | 0 | 285 | 0.0% |
 | `onesegCore` | 128 | 0 | 0 | 128 | 0.0% |

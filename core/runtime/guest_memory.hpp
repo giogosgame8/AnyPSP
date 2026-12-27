@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio/music_alarm.hpp"
+
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -48,12 +50,16 @@ public:
 
     std::string read_cstr(uint32_t addr, size_t max_len = 256) const;
 
+    // HLE object state belongs to this guest address space, not a host thread.
+    audio::MusicAlarmTimeStates& music_alarm_times() { return music_alarm_times_; }
+
 private:
     uint8_t* translate(uint32_t addr, size_t size) const;
 
     mutable std::vector<uint8_t> scratchpad_;
     mutable std::vector<uint8_t> vram_;
     mutable std::vector<uint8_t> ram_;
+    audio::MusicAlarmTimeStates music_alarm_times_;
 };
 
 } // namespace anypsp

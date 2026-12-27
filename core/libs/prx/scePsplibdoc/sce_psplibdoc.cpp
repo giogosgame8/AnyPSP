@@ -3934,7 +3934,6 @@ void reg_libdoc_chunk_8(nid::NidRegistry& reg) {
     reg.register_handler("music_common", 0x3B03E04Au, "music_common_3B03E04A", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x3B1DDE2Bu, "music_common_3B1DDE2B", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x3C0BED13u, "music_common_3C0BED13", &libdoc_pending_stub, false);
-    reg.register_handler("music_common", 0x3C362698u, "music_common_3C362698", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x3CE4E2B0u, "music_common_3CE4E2B0", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x3DE8E212u, "music_common_3DE8E212", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x3E2ED53Du, "music_common_3E2ED53D", &libdoc_pending_stub, false);
@@ -3980,7 +3979,6 @@ void reg_libdoc_chunk_8(nid::NidRegistry& reg) {
     reg.register_handler("music_common", 0x5CE1B703u, "music_common_5CE1B703", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x5D8AA16Au, "music_common_5D8AA16A", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x5E9661B6u, "music_common_5E9661B6", &libdoc_pending_stub, false);
-    reg.register_handler("music_common", 0x61BDC636u, "music_common_61BDC636", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x63132FD7u, "music_common_63132FD7", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x6335AB71u, "music_common_6335AB71", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x63670719u, "music_common_63670719", &libdoc_pending_stub, false);
@@ -4050,7 +4048,6 @@ void reg_libdoc_chunk_8(nid::NidRegistry& reg) {
     reg.register_handler("music_common", 0x90D09602u, "music_common_90D09602", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x9133AD14u, "music_common_9133AD14", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x91CA7B35u, "music_common_91CA7B35", &libdoc_pending_stub, false);
-    reg.register_handler("music_common", 0x923A75FFu, "music_common_923A75FF", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x9370D7F7u, "music_common_9370D7F7", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x9382B7D9u, "music_common_9382B7D9", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0x93FA755Cu, "music_common_93FA755C", &libdoc_pending_stub, false);
@@ -4110,7 +4107,6 @@ void reg_libdoc_chunk_8(nid::NidRegistry& reg) {
     reg.register_handler("music_common", 0xC65931C4u, "music_common_C65931C4", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0xC8EB5F17u, "music_common_C8EB5F17", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0xC8F8301Cu, "music_common_C8F8301C", &libdoc_pending_stub, false);
-    reg.register_handler("music_common", 0xC98344EEu, "music_common_C98344EE", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0xCB3E8D44u, "music_common_CB3E8D44", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0xCC127E5Bu, "music_common_CC127E5B", &libdoc_pending_stub, false);
     reg.register_handler("music_common", 0xCC674C55u, "music_common_CC674C55", &libdoc_pending_stub, false);
