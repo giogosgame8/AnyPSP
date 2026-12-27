@@ -222,8 +222,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5BlockResult", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5BlockUpdate", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5Digest", &kd_ok, true);
-    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMt19937Init", &kd_ok, true);
-    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMt19937UInt", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelUtilsSha1Digest", &kd_ok, true);
     // sceAmctrl_driver (7 APIs)
     reg.register_by_name("sceAmctrl_driver", "sceDrmBBCipherFinal", &kd_ok, true);

@@ -144,6 +144,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_sce_mp3.cpp
         tests/unit/test_sce_io.cpp
         tests/unit/test_hash_utils.cpp
+        tests/unit/test_random_utils.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler

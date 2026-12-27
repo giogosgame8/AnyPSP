@@ -7,7 +7,7 @@ void register_sce_ctrl_driver_exports(nid::NidRegistry& reg);
 void register_sce_virtual_audio(nid::NidRegistry& reg);
 void register_sce_impose_state(nid::NidRegistry& reg);
 void register_music_common_alarm_accessors(nid::NidRegistry& reg);
-void register_sce_hash_aliases(nid::NidRegistry& reg);
+void register_sce_utility_aliases(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
@@ -68,8 +68,8 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_virtual_audio(reg);
     register_sce_impose_state(reg);
     register_music_common_alarm_accessors(reg);
-    // Replace legacy success-only hash utility entries after catalog registration.
-    register_sce_hash_aliases(reg);
+    // Replace legacy utility entries after catalog registration.
+    register_sce_utility_aliases(reg);
 }
 
 } // namespace anypsp::prx

@@ -34,6 +34,10 @@
      Their contexts live in guest memory and can be copied between updates.
      The standalone hash modules currently use the same context layout as
      `UtilsForUser`; that compatibility has not been verified on hardware.
+   - MT19937 utility exports keep the index and state in the PSP SDK context
+     layout in guest memory. Unit tests compare successive draws with the
+     standard MT19937 sequence and exercise independent and copied contexts.
+     The standalone module currently shares that layout.
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).

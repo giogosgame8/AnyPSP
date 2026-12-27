@@ -311,11 +311,48 @@ void sceSha256Digest(CpuContext* ctx) {
 }
 
 // ---------- sceMt19937 & sceSfmt19937 ----------
-std::unordered_map<uint32_t, std::mt19937> g_mt_map;
 std::unordered_map<uint32_t, std::mt19937_64> g_sfmt_map;
 
-void sceMt19937Init(CpuContext* ctx) { g_mt_map[ctx->r[4]].seed(ctx->r[5]); ctx->r[2] = 0; }
-void sceMt19937UInt(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_mt_map[ctx->r[4]]()); }
+// PSP utility context: a 32-bit index followed by 624 state words.
+constexpr uint32_t kMtWords = 624;
+constexpr size_t kMtContextSize = (kMtWords + 1) * sizeof(uint32_t);
+
+void sceMt19937Init(CpuContext* ctx) {
+    const uint32_t addr = ctx->r[4];
+    if (!hash_range(ctx->mem, addr, kMtContextSize)) { ctx->r[2] = kHashAddressError; return; }
+    uint32_t value = ctx->r[5];
+    ctx->mem->write_u32(addr + 4, value);
+    for (uint32_t i = 1; i < kMtWords; ++i) {
+        value = 1812433253u * (value ^ (value >> 30)) + i;
+        ctx->mem->write_u32(addr + 4 + i * 4, value);
+    }
+    ctx->mem->write_u32(addr, kMtWords);
+    ctx->r[2] = 0;
+}
+
+void sceMt19937UInt(CpuContext* ctx) {
+    const uint32_t addr = ctx->r[4];
+    if (!hash_range(ctx->mem, addr, kMtContextSize)) { ctx->r[2] = kHashAddressError; return; }
+    uint32_t index = ctx->mem->read_u32(addr);
+    if (index > kMtWords) { ctx->r[2] = kHashStateError; return; }
+    if (index == kMtWords) {
+        std::array<uint32_t, kMtWords> state{};
+        for (uint32_t i = 0; i < kMtWords; ++i) state[i] = ctx->mem->read_u32(addr + 4 + i * 4);
+        for (uint32_t i = 0; i < kMtWords; ++i) {
+            const uint32_t y = (state[i] & 0x80000000u) | (state[(i + 1) % kMtWords] & 0x7fffffffu);
+            state[i] = state[(i + 397) % kMtWords] ^ (y >> 1) ^ ((y & 1u) ? 0x9908b0dfu : 0u);
+        }
+        for (uint32_t i = 0; i < kMtWords; ++i) ctx->mem->write_u32(addr + 4 + i * 4, state[i]);
+        index = 0;
+    }
+    uint32_t value = ctx->mem->read_u32(addr + 4 + index * 4);
+    ctx->mem->write_u32(addr, index + 1);
+    value ^= value >> 11;
+    value ^= (value << 7) & 0x9d2c5680u;
+    value ^= (value << 15) & 0xefc60000u;
+    value ^= value >> 18;
+    ctx->r[2] = value;
+}
 
 void sceSfmt19937InitGenRand(CpuContext* ctx) { g_sfmt_map[ctx->r[4]].seed(ctx->r[5]); ctx->r[2] = 0; }
 void sceSfmt19937InitByArray(CpuContext* ctx) {
@@ -357,7 +394,11 @@ void sceSfmt19937FillArray64(CpuContext* ctx) {
 
 } // namespace
 
-void register_sce_hash_aliases(nid::NidRegistry& reg) {
+void register_sce_utility_aliases(nid::NidRegistry& reg) {
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937Init", &sceMt19937Init, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937UInt", &sceMt19937UInt, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMt19937Init", &sceMt19937Init, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMt19937UInt", &sceMt19937UInt, true);
     reg.register_by_name("sceSha1", "sceSha1BlockInit", &sceSha1BlockInit, true);
     reg.register_by_name("sceSha1", "sceSha1BlockUpdate", &sceSha1BlockUpdate, true);
     reg.register_by_name("sceSha1", "sceSha1BlockResult", &sceSha1BlockResult, true);

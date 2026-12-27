@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <random>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -518,14 +517,6 @@ void sceKernelLoadExec(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 void sceKernelGetThreadStackFreeSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
 void sceKernelWaitSemaCB(CpuContext* ctx) { sceKernelWaitSema(ctx); }
 
-std::mt19937 g_mt19937;
-void sceKernelUtilsMt19937Init(CpuContext* ctx) {
-    g_mt19937.seed(ctx->r[5]);
-    ctx->r[2] = 0;
-}
-void sceKernelUtilsMt19937UInt(CpuContext* ctx) {
-    ctx->r[2] = static_cast<uint32_t>(g_mt19937());
-}
 void sceKernelUtilsMd5Digest(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
@@ -629,8 +620,6 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcTime", &sceKernelLibcTime, true);
     reg.register_by_name("UtilsForUser", "sceKernelLibcClock", &sceKernelLibcClock, true);
-    reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937Init", &sceKernelUtilsMt19937Init, true);
-    reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937UInt", &sceKernelUtilsMt19937UInt, true);
     reg.register_by_name("UtilsForUser", "sceKernelUtilsMd5Digest", &sceKernelUtilsMd5Digest, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackAll", &sceKernelDcacheWritebackAll, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackInvalidateAll", &sceKernelDcacheWritebackInvalidateAll, true);

@@ -7,6 +7,7 @@ void run_music_common_tests();
 void run_sce_mp3_tests();
 void run_sce_io_tests();
 void run_hash_utility_tests();
+void run_random_utility_tests();
 
 int main() {
     run_nid_and_loader_tests();
@@ -16,6 +17,7 @@ int main() {
     run_sce_mp3_tests();
     run_sce_io_tests();
     run_hash_utility_tests();
+    run_random_utility_tests();
 
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
               << anypsp_test::g_failures << " failures.\n";
