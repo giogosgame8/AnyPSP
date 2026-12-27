@@ -45,6 +45,12 @@ void registry_tests(Fixture& f) {
     EXPECT_TRUE(f.call("sceReg_driver", 0x3B6CA1E6u, c, name, 2, 4) != 0);
     m.write_u32(data, 42);
     EXPECT_EQ(f.call("sceReg_driver", 0x49C70163u, c, name, data, 4), 0u);
+    // A rejected integer write must preserve the previous value.
+    m.write_u32(data, 99);
+    EXPECT_TRUE(f.call("sceReg_driver", 0x49C70163u, c, name, data, 3) != 0);
+    EXPECT_TRUE(f.call("sceReg_driver", 0x49C70163u, c, name, data, 5) != 0);
+    EXPECT_EQ(f.call("sceReg_driver", 0x38415B9Fu, c, name, data, 4), 0u);
+    EXPECT_EQ(m.read_u32(data), 42u);
     EXPECT_EQ(f.call("sceReg_driver", 0x9980519Fu, c, name, p + 8, p + 12, p + 16), 0u);
     const auto key = m.read_u32(p + 8);
     EXPECT_EQ(m.read_u32(p + 12), 2u);
