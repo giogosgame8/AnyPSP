@@ -858,6 +858,22 @@ void register_sce_virtual_audio(nid::NidRegistry& reg) {
         reg.register_by_name(lib, "sceVaudioSetEffectType", &sceVaudioSetEffectType, true);
         reg.register_by_name(lib, "sceVaudioSetAlcMode", &sceVaudioSetAlcMode, true);
     }
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("sceAudio_driver", 0x250F4101u, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
+    reg.register_handler("sceAudio_driver", 0x4754D283u, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
+    reg.register_handler("sceAudio_driver", 0x9FC0FD4Fu, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
+    reg.register_handler("sceAudio_driver", 0xA500F7F2u, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
+    reg.register_handler("sceAudio_driver", 0xB90DB3A0u, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
+    reg.register_handler("sceAudio_driver", 0xDF6CBA44u, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
+    reg.register_handler("sceAudio_driver", 0xF4F443A2u, "sceAudioOutput2GetRestSample",
+                         &sceAudioOutput2GetRestSample, true);
 }
 
 void register_sce_audio(nid::NidRegistry& reg) {

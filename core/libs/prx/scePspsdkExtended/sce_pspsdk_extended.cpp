@@ -121,7 +121,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // scePower (3 pending APIs)
     // scePower_driver (64 pending APIs)
     reg.register_handler("scePower_driver", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x2B51FE2Fu, "scePowerGetWlanActivity", &pspsdk_pending_stub, false);
     // sceReg_driver (19 pending APIs)
     // sceRtc_driver (54 pending APIs)
     // sceSysEventForKernel (3 pending APIs)

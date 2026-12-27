@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28452 | 4229 | 3163 | 21060 | **14.86%** |
+| **PRX NIDs** | 28452 | 4646 | 3147 | 20659 | **16.33%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
@@ -39,7 +39,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
 | `StdioForKernel` | 19 | 19 | 0 | 0 | 100.0% |
 | `StdioForUser` | 11 | 11 | 0 | 0 | 100.0% |
-| `SysMemForKernel` | 282 | 206 | 0 | 76 | 73.0% |
+| `SysMemForKernel` | 282 | 216 | 0 | 66 | 76.6% |
 | `SysMemUserForUser` | 31 | 31 | 0 | 0 | 100.0% |
 | `SysTimerForKernel` | 18 | 18 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 44 | 0 | 0 | 100.0% |
@@ -94,7 +94,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceAudio` | 38 | 38 | 0 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 8 | 4 | 0 | 4 | 50.0% |
-| `sceAudio_driver` | 79 | 60 | 0 | 19 | 76.0% |
+| `sceAudio_driver` | 79 | 67 | 0 | 12 | 84.8% |
 | `sceAudioc` | 8 | 0 | 8 | 0 | 0.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceAudiocodec` | 10 | 6 | 3 | 1 | 60.0% |
@@ -117,7 +117,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceCodec_driver` | 62 | 0 | 14 | 48 | 0.0% |
 | `sceCodepage_driver` | 76 | 0 | 0 | 76 | 0.0% |
 | `sceCtrl` | 22 | 22 | 0 | 0 | 100.0% |
-| `sceCtrl_driver` | 106 | 63 | 0 | 43 | 59.4% |
+| `sceCtrl_driver` | 106 | 73 | 0 | 33 | 68.9% |
 | `sceDNASCore_driver` | 19 | 0 | 19 | 0 | 0.0% |
 | `sceDNASCore_lib` | 18 | 0 | 18 | 0 | 0.0% |
 | `sceDNAS_lib` | 10 | 0 | 8 | 2 | 0.0% |
@@ -128,7 +128,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0 | 0.0% |
 | `sceDeflt` | 12 | 10 | 0 | 2 | 83.3% |
 | `sceDisplay` | 25 | 25 | 0 | 0 | 100.0% |
-| `sceDisplay_driver` | 283 | 42 | 9 | 232 | 14.8% |
+| `sceDisplay_driver` | 283 | 152 | 7 | 124 | 53.7% |
 | `sceDmac` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceDmacplus_driver` | 75 | 0 | 53 | 22 | 0.0% |
 | `sceDve_driver` | 208 | 0 | 0 | 208 | 0.0% |
@@ -154,8 +154,8 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceHVWWW_Library` | 177 | 0 | 0 | 177 | 0.0% |
 | `sceHeap` | 10 | 10 | 0 | 0 | 100.0% |
 | `sceHibari_driver` | 231 | 0 | 0 | 231 | 0.0% |
-| `sceHprm` | 13 | 8 | 2 | 3 | 61.5% |
-| `sceHprm_driver` | 220 | 8 | 13 | 199 | 3.6% |
+| `sceHprm` | 13 | 9 | 1 | 3 | 69.2% |
+| `sceHprm_driver` | 220 | 86 | 8 | 126 | 39.1% |
 | `sceHtmlViewerHelper` | 110 | 0 | 0 | 110 | 0.0% |
 | `sceHttp` | 85 | 56 | 26 | 3 | 65.9% |
 | `sceHttpStorage` | 6 | 0 | 6 | 0 | 0.0% |
@@ -164,8 +164,8 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceI2c_driver` | 18 | 7 | 11 | 0 | 38.9% |
 | `sceIdMgr_driver` | 2 | 0 | 1 | 1 | 0.0% |
 | `sceIdStorage_driver` | 20 | 20 | 0 | 0 | 100.0% |
-| `sceImpose` | 23 | 13 | 4 | 6 | 56.5% |
-| `sceImpose_driver` | 152 | 13 | 10 | 129 | 8.6% |
+| `sceImpose` | 23 | 15 | 2 | 6 | 65.2% |
+| `sceImpose_driver` | 152 | 78 | 6 | 68 | 51.3% |
 | `sceInput_driver` | 31 | 0 | 0 | 31 | 0.0% |
 | `sceIoFilemgrDNAS_driver` | 6 | 0 | 5 | 1 | 0.0% |
 | `sceIsofs_driver` | 1 | 0 | 1 | 0 | 0.0% |
@@ -280,7 +280,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 0 | 100.0% |
-| `scePower_driver` | 412 | 113 | 36 | 263 | 27.4% |
+| `scePower_driver` | 412 | 235 | 34 | 143 | 57.0% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 0 | 100.0% |
@@ -295,7 +295,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceResmgr` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceResmgr_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceRtc` | 51 | 46 | 0 | 5 | 90.2% |
-| `sceRtc_driver` | 137 | 75 | 10 | 52 | 54.7% |
+| `sceRtc_driver` | 137 | 87 | 10 | 40 | 63.5% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 32 | 0 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |

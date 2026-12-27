@@ -817,6 +817,27 @@ void register_sce_rtc(nid::NidRegistry& reg) {
                          true);
     reg.register_handler("sceRtc_driver", 0xAAAE90FFu, "sceRtcTickAddYears", &sceRtcTickAddYears,
                          true);
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("sceRtc_driver", 0xC0F36B91u, "sceRtcGetAccumlativeTime",
+                         &sceRtcGetAccumulativeTime, true);
+    reg.register_handler("sceRtc_driver", 0xBB63A22Du, "sceRtcGetTickResolution",
+                         &sceRtcGetTickResolution, true);
+    reg.register_handler("sceRtc_driver", 0xC66D9686u, "sceRtcGetTickResolution",
+                         &sceRtcGetTickResolution, true);
+    reg.register_handler("sceRtc_driver", 0xE7F1DBE3u, "sceRtcGetTickResolution",
+                         &sceRtcGetTickResolution, true);
+    reg.register_handler("sceRtc_driver", 0x43F38ED8u, "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_handler("sceRtc_driver", 0x99037763u, "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_handler("sceRtc_driver", 0xC3143D3Bu, "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_handler("sceRtc_driver", 0xE7B3ABF4u, "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_handler("sceRtc_driver", 0xF68B186Du, "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_handler("sceRtc_driver", 0x89FA4262u, "sceRtcTickAddSeconds",
+                         &sceRtcTickAddSeconds, true);
+    reg.register_handler("sceRtc_driver", 0xC2C55D5Cu, "sceRtcTickAddSeconds",
+                         &sceRtcTickAddSeconds, true);
+    reg.register_handler("sceRtc_driver", 0xF6E4C8A6u, "sceRtcTickAddSeconds",
+                         &sceRtcTickAddSeconds, true);
 }
 
 } // namespace anypsp::prx

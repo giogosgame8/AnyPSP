@@ -6,6 +6,7 @@
 #include "runtime/win32_window.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -15,6 +16,31 @@ namespace anypsp::prx {
 namespace {
 
 DisplayState g_display;
+bool g_display_enabled = true;
+int32_t g_hold_mode = 0;
+uint32_t g_hcount_adjust = 0;
+
+// Interpolate within the virtual frame so polling loops can observe both phases
+// even when the guest never calls WaitVblankStart. Explicit waits still drive Vcount.
+using ScanClock = std::chrono::steady_clock;
+auto g_blank_start = ScanClock::now();
+constexpr uint32_t kLines = 286;
+constexpr uint32_t kVisibleLines = 272;
+uint32_t current_line() {
+    using Lines = std::chrono::duration<int64_t, std::ratio<1001, 60000 * kLines>>;
+    const auto lines = std::chrono::duration_cast<Lines>(ScanClock::now() - g_blank_start);
+    return static_cast<uint32_t>((lines.count() + kVisibleLines) % kLines);
+}
+
+void sceDisplayEnable(CpuContext* ctx) {
+    g_display_enabled = true;
+    ctx->r[2] = 0;
+}
+void sceDisplayDisable(CpuContext* ctx) {
+    g_display_enabled = false;
+    ctx->r[2] = 0;
+}
+
 NativeWindow* g_window = nullptr;
 std::vector<uint32_t> g_present_buf;
 std::string g_dump_ppm_path;
@@ -50,8 +76,7 @@ uint32_t decode_fb_pixel(GuestMemory& mem, uint32_t byte_addr, int32_t fmt) {
     }
 }
 
-void present_current_frame(CpuContext* ctx) {
-    if (!g_window || !g_window->is_open() || !ctx || !ctx->mem) return;
+void draw_frame(CpuContext* ctx) {
     const uint32_t w = static_cast<uint32_t>(std::max(1, g_display.width));
     const uint32_t h = static_cast<uint32_t>(std::max(1, g_display.height));
     const uint32_t stride = static_cast<uint32_t>(std::max(g_display.buffer_width, g_display.width));
@@ -65,6 +90,13 @@ void present_current_frame(CpuContext* ctx) {
         }
     }
     g_window->present_rgba(g_present_buf.data(), w, h);
+}
+
+void present_current_frame(CpuContext* ctx) {
+    if (!g_window || !g_window->is_open() || !ctx || !ctx->mem)
+        return;
+    if (g_display_enabled && !g_hold_mode)
+        draw_frame(ctx);
     if (!g_window->pump_events()) {
         ctx->halted = true;
     } else {
@@ -154,28 +186,31 @@ void sceDisplayWaitVblankStart(CpuContext* ctx) {
         std::fflush(nullptr);
         std::exit(0);
     }
+    g_blank_start = ScanClock::now();
     ctx->r[2] = 0;
 }
 
 void sceDisplayGetCurrentHcount(CpuContext* ctx) {
-    ctx->r[2] = g_display.vblank_count * 286u;
+    ctx->r[2] = current_line();
 }
 
 void sceDisplayGetVcount(CpuContext* ctx) { ctx->r[2] = g_display.vblank_count; }
-void sceDisplayIsVblank(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceDisplayIsVblank(CpuContext* ctx) {
+    ctx->r[2] = current_line() >= kVisibleLines;
+}
 void sceDisplayGetAccumulatedHcount(CpuContext* ctx) {
-    ctx->r[2] = g_display.vblank_count * 286u;
+    ctx->r[2] = g_display.vblank_count * kLines + g_hcount_adjust;
 }
 void sceDisplayGetFramePerSec(CpuContext* ctx) { ctx->f[0] = 59.94f; ctx->r[2] = 0; }
-void sceDisplayIsForeground(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceDisplayIsForeground(CpuContext* ctx) {
+    ctx->r[2] = g_display_enabled;
+}
 
-int32_t g_hcount_adjust = 0;
 int32_t g_brightness_level = 100;
 int32_t g_resume_mode = 0;
-int32_t g_hold_mode = 0;
 
 void sceDisplayAdjustAccumulatedHcount(CpuContext* ctx) {
-    g_hcount_adjust = static_cast<int32_t>(ctx->r[4]);
+    g_hcount_adjust += ctx->r[4];
     ctx->r[2] = 0;
 }
 void sceDisplayGetBrightness(CpuContext* ctx) {
@@ -202,10 +237,13 @@ void sceDisplaySetHoldMode(CpuContext* ctx) {
     g_hold_mode = static_cast<int32_t>(ctx->r[4]);
     ctx->r[2] = 0;
 }
-void sceDisplayIsVsync(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceDisplayIsVsync(CpuContext* ctx) {
+    sceDisplayIsVblank(ctx);
+}
 void sceDisplayWaitVblankStartMulti(CpuContext* ctx) {
     const uint32_t count = ctx->r[4] > 0 ? ctx->r[4] : 1u;
     g_display.vblank_count += count;
+    g_blank_start = ScanClock::now();
     ctx->r[2] = 0;
 }
 void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankStartMulti(ctx); }
@@ -266,6 +304,228 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplayIsVsync", &sceDisplayIsVsync, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartMulti", &sceDisplayWaitVblankStartMulti, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartMultiCB", &sceDisplayWaitVblankStartMultiCB, true);
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("sceDisplay_driver", 0x2F4E7DF1u, "sceDisplayAdjustAccumulatedHcount",
+                         &sceDisplayAdjustAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x575B0CC5u, "sceDisplayAdjustAccumulatedHcount",
+                         &sceDisplayAdjustAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x9DCC52A9u, "sceDisplayAdjustAccumulatedHcount",
+                         &sceDisplayAdjustAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0xAB7A86FFu, "sceDisplayAdjustAccumulatedHcount",
+                         &sceDisplayAdjustAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0xF7774813u, "sceDisplayAdjustAccumulatedHcount",
+                         &sceDisplayAdjustAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x090EA0E9u, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x289E3C95u, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x2A1826A2u, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x33B620AFu, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x492F1836u, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x681EE6A7u, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0xD4EF6579u, "sceDisplayDisable", &sceDisplayDisable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x117C3E2Cu, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x26FAB0BBu, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x432D133Fu, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0xA20A245Eu, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0xA70E2B3Cu, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0xB19B0DC2u, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0xC3B837E6u, "sceDisplayEnable", &sceDisplayEnable,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x2F06E30Bu, "sceDisplayGetAccumulatedHcount",
+                         &sceDisplayGetAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x55ABAE06u, "sceDisplayGetAccumulatedHcount",
+                         &sceDisplayGetAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x7A3E7402u, "sceDisplayGetAccumulatedHcount",
+                         &sceDisplayGetAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0xBBC7D1BEu, "sceDisplayGetAccumulatedHcount",
+                         &sceDisplayGetAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0xD9E92E8Bu, "sceDisplayGetAccumulatedHcount",
+                         &sceDisplayGetAccumulatedHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x1A1A282Fu, "sceDisplayGetBrightness",
+                         &sceDisplayGetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x3A5621E0u, "sceDisplayGetBrightness",
+                         &sceDisplayGetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x43BA0974u, "sceDisplayGetBrightness",
+                         &sceDisplayGetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x8252BD8Au, "sceDisplayGetBrightness",
+                         &sceDisplayGetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x84382BBDu, "sceDisplayGetBrightness",
+                         &sceDisplayGetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x1C6135B2u, "sceDisplayGetCurrentHcount",
+                         &sceDisplayGetCurrentHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x1C93147Au, "sceDisplayGetCurrentHcount",
+                         &sceDisplayGetCurrentHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x7448FC95u, "sceDisplayGetCurrentHcount",
+                         &sceDisplayGetCurrentHcount, true);
+    reg.register_handler("sceDisplay_driver", 0xA87F508Du, "sceDisplayGetCurrentHcount",
+                         &sceDisplayGetCurrentHcount, true);
+    reg.register_handler("sceDisplay_driver", 0xD428C253u, "sceDisplayGetCurrentHcount",
+                         &sceDisplayGetCurrentHcount, true);
+    reg.register_handler("sceDisplay_driver", 0x08A10838u, "sceDisplayGetFrameBuf",
+                         &sceDisplayGetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0x64EE9BF2u, "sceDisplayGetFrameBuf",
+                         &sceDisplayGetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0x77C32A60u, "sceDisplayGetFrameBuf",
+                         &sceDisplayGetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0xA9ABB1F3u, "sceDisplayGetFrameBuf",
+                         &sceDisplayGetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0xD8D2FD35u, "sceDisplayGetFrameBuf",
+                         &sceDisplayGetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0x0D3248C1u, "sceDisplayGetFramePerSec",
+                         &sceDisplayGetFramePerSec, true);
+    reg.register_handler("sceDisplay_driver", 0x6ED9CDA2u, "sceDisplayGetFramePerSec",
+                         &sceDisplayGetFramePerSec, true);
+    reg.register_handler("sceDisplay_driver", 0x834E1E75u, "sceDisplayGetFramePerSec",
+                         &sceDisplayGetFramePerSec, true);
+    reg.register_handler("sceDisplay_driver", 0xD41F8847u, "sceDisplayGetFramePerSec",
+                         &sceDisplayGetFramePerSec, true);
+    reg.register_handler("sceDisplay_driver", 0xF698156Cu, "sceDisplayGetFramePerSec",
+                         &sceDisplayGetFramePerSec, true);
+    reg.register_handler("sceDisplay_driver", 0x29A9BA8Eu, "sceDisplayGetResumeMode",
+                         &sceDisplayGetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0xC7449A61u, "sceDisplayGetResumeMode",
+                         &sceDisplayGetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0xE1B2D7D3u, "sceDisplayGetResumeMode",
+                         &sceDisplayGetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0xFA4AE329u, "sceDisplayGetResumeMode",
+                         &sceDisplayGetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0xFAFF79B3u, "sceDisplayGetResumeMode",
+                         &sceDisplayGetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0x21F912F4u, "sceDisplayGetVcount",
+                         &sceDisplayGetVcount, true);
+    reg.register_handler("sceDisplay_driver", 0x34E00E94u, "sceDisplayGetVcount",
+                         &sceDisplayGetVcount, true);
+    reg.register_handler("sceDisplay_driver", 0x543B7FBCu, "sceDisplayGetVcount",
+                         &sceDisplayGetVcount, true);
+    reg.register_handler("sceDisplay_driver", 0x82DE8125u, "sceDisplayGetVcount",
+                         &sceDisplayGetVcount, true);
+    reg.register_handler("sceDisplay_driver", 0xFE630CDBu, "sceDisplayGetVcount",
+                         &sceDisplayGetVcount, true);
+    reg.register_handler("sceDisplay_driver", 0x181BD8B4u, "sceDisplayIsForeground",
+                         &sceDisplayIsForeground, true);
+    reg.register_handler("sceDisplay_driver", 0x2D859B86u, "sceDisplayIsForeground",
+                         &sceDisplayIsForeground, true);
+    reg.register_handler("sceDisplay_driver", 0x4E57C019u, "sceDisplayIsForeground",
+                         &sceDisplayIsForeground, true);
+    reg.register_handler("sceDisplay_driver", 0xB550528Bu, "sceDisplayIsForeground",
+                         &sceDisplayIsForeground, true);
+    reg.register_handler("sceDisplay_driver", 0xBE113A99u, "sceDisplayIsForeground",
+                         &sceDisplayIsForeground, true);
+    reg.register_handler("sceDisplay_driver", 0x1FE44ED4u, "sceDisplayIsVblank",
+                         &sceDisplayIsVblank, true);
+    reg.register_handler("sceDisplay_driver", 0x59456A3Eu, "sceDisplayIsVblank",
+                         &sceDisplayIsVblank, true);
+    reg.register_handler("sceDisplay_driver", 0xA71B480Au, "sceDisplayIsVblank",
+                         &sceDisplayIsVblank, true);
+    reg.register_handler("sceDisplay_driver", 0xBB8FD5C9u, "sceDisplayIsVblank",
+                         &sceDisplayIsVblank, true);
+    reg.register_handler("sceDisplay_driver", 0xC60BC112u, "sceDisplayIsVblank",
+                         &sceDisplayIsVblank, true);
+    reg.register_handler("sceDisplay_driver", 0x25E5D20Cu, "sceDisplayIsVsync", &sceDisplayIsVsync,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x4E6526A4u, "sceDisplayIsVsync", &sceDisplayIsVsync,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x53B15CE0u, "sceDisplayIsVsync", &sceDisplayIsVsync,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x800E01C6u, "sceDisplayIsVsync", &sceDisplayIsVsync,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0xA1431AE2u, "sceDisplayIsVsync", &sceDisplayIsVsync,
+                         true);
+    reg.register_handler("sceDisplay_driver", 0x3EBB7138u, "sceDisplaySetBrightness",
+                         &sceDisplaySetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x5E55F138u, "sceDisplaySetBrightness",
+                         &sceDisplaySetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x60112E07u, "sceDisplaySetBrightness",
+                         &sceDisplaySetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x89FD2128u, "sceDisplaySetBrightness",
+                         &sceDisplaySetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0xD8C3A433u, "sceDisplaySetBrightness",
+                         &sceDisplaySetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0xFF5A5D52u, "sceDisplaySetBrightness",
+                         &sceDisplaySetBrightness, true);
+    reg.register_handler("sceDisplay_driver", 0x041D4C9Eu, "sceDisplaySetFrameBuf",
+                         &sceDisplaySetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0x37533141u, "sceDisplaySetFrameBuf",
+                         &sceDisplaySetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0xA231DB56u, "sceDisplaySetFrameBuf",
+                         &sceDisplaySetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0xBA0BDA3Du, "sceDisplaySetFrameBuf",
+                         &sceDisplaySetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0xCC3F5ECBu, "sceDisplaySetFrameBuf",
+                         &sceDisplaySetFrameBuf, true);
+    reg.register_handler("sceDisplay_driver", 0x3E6CDD52u, "sceDisplaySetHoldMode",
+                         &sceDisplaySetHoldMode, true);
+    reg.register_handler("sceDisplay_driver", 0x73CA5F45u, "sceDisplaySetHoldMode",
+                         &sceDisplaySetHoldMode, true);
+    reg.register_handler("sceDisplay_driver", 0x92C26DAFu, "sceDisplaySetHoldMode",
+                         &sceDisplaySetHoldMode, true);
+    reg.register_handler("sceDisplay_driver", 0x9998581Au, "sceDisplaySetHoldMode",
+                         &sceDisplaySetHoldMode, true);
+    reg.register_handler("sceDisplay_driver", 0xC7161CF7u, "sceDisplaySetHoldMode",
+                         &sceDisplaySetHoldMode, true);
+    reg.register_handler("sceDisplay_driver", 0x234D3818u, "sceDisplaySetResumeMode",
+                         &sceDisplaySetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0x3DABE438u, "sceDisplaySetResumeMode",
+                         &sceDisplaySetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0x84793E73u, "sceDisplaySetResumeMode",
+                         &sceDisplaySetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0xAAC50D73u, "sceDisplaySetResumeMode",
+                         &sceDisplaySetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0xDAB3B3ADu, "sceDisplaySetResumeMode",
+                         &sceDisplaySetResumeMode, true);
+    reg.register_handler("sceDisplay_driver", 0x072413AEu, "sceDisplayWaitVblank",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x4E279920u, "sceDisplayWaitVblank",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xB6C8FD75u, "sceDisplayWaitVblank",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xECFADEABu, "sceDisplayWaitVblank",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xFBDA7A1Eu, "sceDisplayWaitVblank",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x01BC0BC1u, "sceDisplayWaitVblankCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x0DC95FF8u, "sceDisplayWaitVblankCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x770DF790u, "sceDisplayWaitVblankCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xA10EABE8u, "sceDisplayWaitVblankCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xFE14E0D7u, "sceDisplayWaitVblankCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x2B4FF881u, "sceDisplayWaitVblankStart",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x2C21C28Eu, "sceDisplayWaitVblankStart",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x61CEBA97u, "sceDisplayWaitVblankStart",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x63CA4B93u, "sceDisplayWaitVblankStart",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xC30D327Du, "sceDisplayWaitVblankStart",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x0F82D90Au, "sceDisplayWaitVblankStartCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x19D6669Au, "sceDisplayWaitVblankStartCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0x3E4B1B28u, "sceDisplayWaitVblankStartCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xAEF4D2C8u, "sceDisplayWaitVblankStartCB",
+                         &sceDisplayWaitVblankStart, true);
+    reg.register_handler("sceDisplay_driver", 0xE2D3104Eu, "sceDisplayWaitVblankStartCB",
+                         &sceDisplayWaitVblankStart, true);
 }
 
 } // namespace anypsp::prx

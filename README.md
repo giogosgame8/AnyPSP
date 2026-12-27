@@ -12,6 +12,8 @@
 
 ## Status
 
+[Driver coverage details](docs/dev/driver-exports.md) list 401 previously pending imports across 100 APIs, including display, power, input, audio and kernel memory.
+
 ![AnyPSP Status Map](docs/dev/progress-map.svg)
 
 See [docs/dev/PROGRESS.md](docs/dev/PROGRESS.md) for the full breakdown. Regenerate anytime with `python tools/progress.py --write docs/dev/PROGRESS.md --write-svg docs/dev/progress-map.svg`.

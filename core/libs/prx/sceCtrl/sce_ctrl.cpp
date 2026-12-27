@@ -234,6 +234,28 @@ void register_sce_ctrl_driver_exports(nid::NidRegistry& reg) {
     };
     for (const auto& entry : exports)
         reg.register_handler("sceCtrl_driver", entry.nid, entry.name, entry.handler, true);
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("sceCtrl_driver", 0x4DE537E9u, "sceCtrlPeekBufferNegative2",
+                         &sceCtrlPeekBufferNegative2, true);
+    reg.register_handler("sceCtrl_driver", 0x52404C02u, "sceCtrlPeekBufferNegative2",
+                         &sceCtrlPeekBufferNegative2, true);
+    reg.register_handler("sceCtrl_driver", 0x6E552572u, "sceCtrlPeekBufferNegative2",
+                         &sceCtrlPeekBufferNegative2, true);
+    reg.register_handler("sceCtrl_driver", 0x18654FC0u, "sceCtrlPeekBufferPositive",
+                         &sceCtrlPeekBufferPositive, true);
+    reg.register_handler("sceCtrl_driver", 0x3CA6922Bu, "sceCtrlPeekBufferPositive",
+                         &sceCtrlPeekBufferPositive, true);
+    reg.register_handler("sceCtrl_driver", 0x10BBEABDu, "sceCtrlReadBufferNegative2",
+                         &sceCtrlReadBufferNegative2, true);
+    reg.register_handler("sceCtrl_driver", 0x4870C6AFu, "sceCtrlReadBufferNegative2",
+                         &sceCtrlReadBufferNegative2, true);
+    reg.register_handler("sceCtrl_driver", 0xF8508E92u, "sceCtrlReadBufferNegative2",
+                         &sceCtrlReadBufferNegative2, true);
+    reg.register_handler("sceCtrl_driver", 0x9F3038ACu, "sceCtrlReadBufferPositive",
+                         &sceCtrlReadBufferPositive, true);
+    reg.register_handler("sceCtrl_driver", 0xD073ECA4u, "sceCtrlReadBufferPositive",
+                         &sceCtrlReadBufferPositive, true);
 }
 
 } // namespace anypsp::prx

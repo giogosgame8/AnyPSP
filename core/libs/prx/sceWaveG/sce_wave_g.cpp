@@ -215,9 +215,7 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     // scePower_driver (36 named APIs)
     reg.register_handler("scePower_driver", 0x166922ECu, "scePowerBatteryForbidCharging", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x1BA2FCAEu, "scePowerSetIdleCallback", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x23BB0A60u, "scePowerWlanDeactivate", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x35B7662Eu, "scePowerGetSectionDescriptionEntry", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x6D2CA84Bu, "scePowerWlanActivate", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x79DB9421u, "scePowerRebootStart", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x9CE06934u, "scePowerInit", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xAD5BB433u, "scePowerEnd", &wg_ok, true);

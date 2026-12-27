@@ -1,6 +1,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
@@ -541,6 +542,24 @@ void sceAudiocodecGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 uint32_t g_backlight_off_time = 0;
 uint32_t g_umd_popup = 1;
 uint32_t g_impose_changes = 0;
+uint32_t g_impose_status = 0;
+uint32_t g_special_button_mode = 0;
+
+void sceImposeGetSpecialButtonMode(CpuContext* ctx) {
+    ctx->r[2] = g_special_button_mode;
+}
+void sceImposeSetSpecialButtonMode(CpuContext* ctx) {
+    g_special_button_mode = ctx->r[4];
+    ctx->r[2] = 0;
+}
+void sceImposeGetStatus(CpuContext* ctx) {
+    ctx->r[2] = g_impose_status;
+}
+void sceImposeSetStatus(CpuContext* ctx) {
+    g_impose_status = ctx->r[4];
+    ctx->r[2] = 0;
+}
+
 uint32_t g_impose_volume = 30;
 bool g_impose_mute = false;
 std::unordered_map<uint32_t, uint32_t> g_impose_params;
@@ -590,8 +609,10 @@ void sceImposeSetLanguageMode(CpuContext* ctx) {
 }
 void sceImposeGetBatteryIconStatus(CpuContext* ctx) {
     if (ctx->mem) {
-        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], 0); // not charging
-        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], 3); // full bars
+        if (ctx->r[4])
+            ctx->mem->write_u32(ctx->r[4], battery_charging());
+        if (ctx->r[5])
+            ctx->mem->write_u32(ctx->r[5], std::min(3u, battery_percent() / 25));
     }
     ctx->r[2] = 0;
 }
@@ -668,6 +689,142 @@ void register_sce_impose_state(nid::NidRegistry& reg) {
     for (uint32_t nid : {0xB415FC59u, 0x0F067E16u, 0x0BBCA0BFu})
         reg.register_handler("sceImpose_driver", nid, "sceImposeChanges", &sceImposeChanges, true);
     reg.register_by_name("sceImpose", "sceImposeChanges", &sceImposeChanges, true);
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("sceImpose", 0x7084E72Cu, "sceImposeGetSpecialButtonMode",
+                         &sceImposeGetSpecialButtonMode, true);
+    reg.register_handler("sceImpose", 0x9DBCE0C4u, "sceImposeSetSpecialButtonMode",
+                         &sceImposeSetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x257ECCE2u, "sceImposeChanges", &sceImposeChanges,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x44F17A7Au, "sceImposeChanges", &sceImposeChanges,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x55864BD7u, "sceImposeChanges", &sceImposeChanges,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xB658F454u, "sceImposeGetBacklightOffTime",
+                         &sceImposeGetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0xBB27480Du, "sceImposeGetBacklightOffTime",
+                         &sceImposeGetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0xC54F98F6u, "sceImposeGetBacklightOffTime",
+                         &sceImposeGetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0xE1A76241u, "sceImposeGetBacklightOffTime",
+                         &sceImposeGetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0x2FA77627u, "sceImposeGetBatteryIconStatus",
+                         &sceImposeGetBatteryIconStatus, true);
+    reg.register_handler("sceImpose_driver", 0x4D849B71u, "sceImposeGetBatteryIconStatus",
+                         &sceImposeGetBatteryIconStatus, true);
+    reg.register_handler("sceImpose_driver", 0x5557F4E2u, "sceImposeGetBatteryIconStatus",
+                         &sceImposeGetBatteryIconStatus, true);
+    reg.register_handler("sceImpose_driver", 0xEBC850ACu, "sceImposeGetBatteryIconStatus",
+                         &sceImposeGetBatteryIconStatus, true);
+    reg.register_handler("sceImpose_driver", 0x67544934u, "sceImposeGetHomePopup",
+                         &sceImposeGetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0xD99F01C4u, "sceImposeGetHomePopup",
+                         &sceImposeGetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0xE8004C90u, "sceImposeGetHomePopup",
+                         &sceImposeGetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0xE9A42056u, "sceImposeGetHomePopup",
+                         &sceImposeGetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0x7C972622u, "sceImposeGetLanguageMode",
+                         &sceImposeGetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0x842309DDu, "sceImposeGetLanguageMode",
+                         &sceImposeGetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0xC2D844B3u, "sceImposeGetLanguageMode",
+                         &sceImposeGetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0xD33D92AFu, "sceImposeGetLanguageMode",
+                         &sceImposeGetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0x4C4DF719u, "sceImposeGetParam", &sceImposeGetParam,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xC94AC8E2u, "sceImposeGetParam", &sceImposeGetParam,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xFF62F893u, "sceImposeGetParam", &sceImposeGetParam,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x0D5F811Du, "sceImposeGetSpecialButtonMode",
+                         &sceImposeGetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x6C41D4D6u, "sceImposeGetSpecialButtonMode",
+                         &sceImposeGetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x7084E72Cu, "sceImposeGetSpecialButtonMode",
+                         &sceImposeGetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x90AB6874u, "sceImposeGetSpecialButtonMode",
+                         &sceImposeGetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0xD84F2983u, "sceImposeGetSpecialButtonMode",
+                         &sceImposeGetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x1B6E3400u, "sceImposeGetStatus", &sceImposeGetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x1E4FCC78u, "sceImposeGetStatus", &sceImposeGetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x6886A3B9u, "sceImposeGetStatus", &sceImposeGetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xB3EAE8F0u, "sceImposeGetStatus", &sceImposeGetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xDC6B1382u, "sceImposeGetStatus", &sceImposeGetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x454CB346u, "sceImposeGetUMDPopup",
+                         &sceImposeGetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0xCFA708BDu, "sceImposeGetUMDPopup",
+                         &sceImposeGetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0xEF4D1BC5u, "sceImposeGetUMDPopup",
+                         &sceImposeGetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0xF13EE477u, "sceImposeGetUMDPopup",
+                         &sceImposeGetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0x37F3F1D2u, "sceImposeSetBacklightOffTime",
+                         &sceImposeSetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0x8C6BEAF3u, "sceImposeSetBacklightOffTime",
+                         &sceImposeSetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0x9954A241u, "sceImposeSetBacklightOffTime",
+                         &sceImposeSetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0xB7315A5Du, "sceImposeSetBacklightOffTime",
+                         &sceImposeSetBacklightOffTime, true);
+    reg.register_handler("sceImpose_driver", 0x5D93BBE4u, "sceImposeSetHomePopup",
+                         &sceImposeSetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0x5EF5BAF2u, "sceImposeSetHomePopup",
+                         &sceImposeSetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0xA33B9CB9u, "sceImposeSetHomePopup",
+                         &sceImposeSetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0xC08C41EFu, "sceImposeSetHomePopup",
+                         &sceImposeSetHomePopup, true);
+    reg.register_handler("sceImpose_driver", 0x475FE7CAu, "sceImposeSetLanguageMode",
+                         &sceImposeSetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0xB376EF7Fu, "sceImposeSetLanguageMode",
+                         &sceImposeSetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0xBF34567Bu, "sceImposeSetLanguageMode",
+                         &sceImposeSetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0xEC3F0727u, "sceImposeSetLanguageMode",
+                         &sceImposeSetLanguageMode, true);
+    reg.register_handler("sceImpose_driver", 0x72524BDBu, "sceImposeSetParam", &sceImposeSetParam,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xBC407F63u, "sceImposeSetParam", &sceImposeSetParam,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xC5EA0BACu, "sceImposeSetParam", &sceImposeSetParam,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x013C56B8u, "sceImposeSetSpecialButtonMode",
+                         &sceImposeSetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x08362264u, "sceImposeSetSpecialButtonMode",
+                         &sceImposeSetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x6A35E462u, "sceImposeSetSpecialButtonMode",
+                         &sceImposeSetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x9DBCE0C4u, "sceImposeSetSpecialButtonMode",
+                         &sceImposeSetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0xBCF1D254u, "sceImposeSetSpecialButtonMode",
+                         &sceImposeSetSpecialButtonMode, true);
+    reg.register_handler("sceImpose_driver", 0x01EF0650u, "sceImposeSetStatus", &sceImposeSetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x2462EFE4u, "sceImposeSetStatus", &sceImposeSetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x9C8C6C81u, "sceImposeSetStatus", &sceImposeSetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xBB12F974u, "sceImposeSetStatus", &sceImposeSetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0xE1D3FCFAu, "sceImposeSetStatus", &sceImposeSetStatus,
+                         true);
+    reg.register_handler("sceImpose_driver", 0x08492741u, "sceImposeSetUMDPopup",
+                         &sceImposeSetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0x6513E3B5u, "sceImposeSetUMDPopup",
+                         &sceImposeSetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0x9FF64142u, "sceImposeSetUMDPopup",
+                         &sceImposeSetUMDPopup, true);
+    reg.register_handler("sceImpose_driver", 0xD8CCF6D2u, "sceImposeSetUMDPopup",
+                         &sceImposeSetUMDPopup, true);
 }
 
 void register_sce_media(nid::NidRegistry& reg) {

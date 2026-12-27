@@ -725,6 +725,12 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelSetCompilerVersion", tm_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetUsersystemLibWork", tm_ok, true);
     reg.register_by_name("LoadExecForUser", "sceKernelExitGameWithStatus", le_exit_game_with_status, true);
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("SysMemForKernel", 0x5E8DCA05u, "sceKernelDevkitVersion",
+                         &sceKernelDevkitVersion, true);
+    reg.register_handler("SysMemForKernel", 0xFE9BC18Bu, "sceKernelDevkitVersion",
+                         &sceKernelDevkitVersion, true);
 }
 
 } // namespace anypsp::prx

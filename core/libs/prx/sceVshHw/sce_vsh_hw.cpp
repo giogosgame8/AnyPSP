@@ -340,14 +340,14 @@ void write_guest_string(const CpuContext* ctx, uint32_t addr, const std::string&
 }
 
 void vh_sysmem_alloc_part(CpuContext* ctx) {
-    const uint32_t sz = (ctx->r[7] + 15u) & ~15u;
-    if (sz == 0 || g_mem_cursor + sz > 0x09E00000u) {
+    const uint64_t sz = (uint64_t{ctx->r[7]} + 15u) & ~15ull;
+    if (sz == 0 || sz > kHeapLimit - g_mem_cursor) {
         ctx->r[2] = 0x800200D9u;
         return;
     }
     const int32_t uid = g_next_block_uid++;
-    g_mem_blocks[uid] = MemBlock{g_mem_cursor, sz, ctx->r[4], ctx->r[6]};
-    g_mem_cursor += sz;
+    g_mem_blocks[uid] = MemBlock{g_mem_cursor, static_cast<uint32_t>(sz), ctx->r[4], ctx->r[6]};
+    g_mem_cursor += static_cast<uint32_t>(sz);
     ctx->r[2] = static_cast<uint32_t>(uid);
 }
 
@@ -1363,6 +1363,24 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &vh_umd_get_disc_info, true);
     reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &vh_umd_replace_permit, true);
     reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &vh_umd_replace_prohibit, true);
+
+    // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
+    reg.register_handler("SysMemForKernel", 0x4621A9CCu, "sceKernelAllocPartitionMemory",
+                         &vh_sysmem_alloc_part, true);
+    reg.register_handler("SysMemForKernel", 0xE5E18A99u, "sceKernelAllocPartitionMemory",
+                         &vh_sysmem_alloc_part, true);
+    reg.register_handler("SysMemForKernel", 0x52B54B93u, "sceKernelGetBlockHeadAddr",
+                         &vh_sysmem_get_block_head_addr, true);
+    reg.register_handler("SysMemForKernel", 0xFEB5C72Bu, "sceKernelGetBlockHeadAddr",
+                         &vh_sysmem_get_block_head_addr, true);
+    reg.register_handler("SysMemForKernel", 0xA25BF7A1u, "sceKernelPartitionMaxFreeMemSize",
+                         &vh_sysmem_partition_max_free, true);
+    reg.register_handler("SysMemForKernel", 0xE10F21CFu, "sceKernelPartitionMaxFreeMemSize",
+                         &vh_sysmem_partition_max_free, true);
+    reg.register_handler("SysMemForKernel", 0x35588461u, "sceKernelPartitionTotalFreeMemSize",
+                         &vh_sysmem_total_free, true);
+    reg.register_handler("SysMemForKernel", 0x7BE9653Eu, "sceKernelPartitionTotalFreeMemSize",
+                         &vh_sysmem_total_free, true);
 }
 
 } // namespace anypsp::prx

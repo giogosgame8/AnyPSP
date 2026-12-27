@@ -290,20 +290,14 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     // SysMemForKernel
     reg.register_handler("SysMemForKernel", 0x00E9A04Au, "SysMemForKernel_00E9A04A", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x31DFE03Fu, "SysMemForKernel_31DFE03F", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x35588461u, "SysMemForKernel_35588461", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x458A70B5u, "SysMemForKernel_458A70B5", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x4621A9CCu, "SysMemForKernel_4621A9CC", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x52B54B93u, "SysMemForKernel_52B54B93", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x5E8DCA05u, "SysMemForKernel_5E8DCA05", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x6D161EE2u, "SysMemForKernel_6D161EE2", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x7BE9653Eu, "SysMemForKernel_7BE9653E", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x864EBFD7u, "SysMemForKernel_864EBFD7", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x957A966Du, "SysMemForKernel_957A966D", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x96BFE779u, "SysMemForKernel_96BFE779", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x9BAA857Eu, "SysMemForKernel_9BAA857E", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x9F154FA1u, "SysMemForKernel_9F154FA1", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xA03CB480u, "SysMemForKernel_A03CB480", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xA25BF7A1u, "SysMemForKernel_A25BF7A1", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xAF85EB1Bu, "SysMemForKernel_AF85EB1B", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xB00D1EC2u, "SysMemForKernel_B00D1EC2", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xC2A8C491u, "SysMemForKernel_C2A8C491", &vt_pending_stub, false);
@@ -311,14 +305,10 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xD9A4D69Eu, "SysMemForKernel_D9A4D69E", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xDB836ADBu, "SysMemForKernel_DB836ADB", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xE057A674u, "SysMemForKernel_E057A674", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xE10F21CFu, "SysMemForKernel_E10F21CF", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xE5E18A99u, "SysMemForKernel_E5E18A99", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF3BDB718u, "SysMemForKernel_F3BDB718", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF5E82409u, "SysMemForKernel_F5E82409", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF9475C1Au, "SysMemForKernel_F9475C1A", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xFE3CF2BCu, "sceKernelGetUsersystemLibWork", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xFE9BC18Bu, "SysMemForKernel_FE9BC18B", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xFEB5C72Bu, "SysMemForKernel_FEB5C72B", &vt_pending_stub, false);
     // SystemCtrlForKernel
     reg.register_handler("SystemCtrlForKernel", 0x577AF198u, "SystemCtrlForKernel_577AF198", &vt_pending_stub, false);
     reg.register_handler("SystemCtrlForKernel", 0x745286D1u, "SystemCtrlForKernel_745286D1", &vt_pending_stub, false);
@@ -2099,7 +2089,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceRtc_driver", 0x530A903Eu, "sceRtc_driver_530A903E", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x7C6E9610u, "sceRtc_driver_7C6E9610", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x852255B8u, "sceRtc_driver_852255B8", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xC0F36B91u, "sceRtc_driver_C0F36B91", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xCF76CFE5u, "sceRtc_driver_CF76CFE5", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xE98FEC46u, "sceRtc_driver_E98FEC46", &vt_pending_stub, false);
     // sceSyscon_driver

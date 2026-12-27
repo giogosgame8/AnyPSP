@@ -119,7 +119,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("sceMpeg", 0xE49EB257u, "sceMpegAvcCscInfoInit", &ce_ok, true);
     // scePower (8 APIs)
     reg.register_handler("scePower", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &ce_ok, true);
-    reg.register_handler("scePower", 0x2B51FE2Fu, "scePowerGetWlanActivity", &ce_ok, true);
     reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &ce_ok, true);
     reg.register_handler("scePower", 0x469989ADu, "scePower_469989AD", &ce_ok, true);
     reg.register_handler("scePower", 0x545A7F3Cu, "scePowerSetClockFrequency300", &ce_ok, true);
