@@ -187,5 +187,10 @@ if(ANYPSP_BUILD_TESTS)
                 --markdown ${CMAKE_CURRENT_BINARY_DIR}/vsh_trace_sample_report.md
                 --quiet
         )
+        add_test(
+            NAME anypsp_music_browser_report
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/test_music_browser_report.py
+        )
     endif()
 endif()

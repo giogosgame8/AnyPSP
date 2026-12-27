@@ -1679,6 +1679,52 @@ void run_runtime_and_gpu_tests() {
         set_audio_pcm_observer(nullptr);
     }
 
+    // Impose parameters share state with display and audio, and changes clear on read.
+    {
+        using namespace anypsp::prx;
+        const auto* get = nids.lookup("sceImpose_driver", 0x531C9778u);
+        const auto* set = nids.lookup("sceImpose_driver", 0x810FB7FBu);
+        const auto* changes = nids.lookup("sceImpose_driver", 0xB415FC59u);
+        const auto* reserve = nids.lookup("sceVaudio", anypsp::nid::compute_nid("sceVaudioChReserve"));
+        const auto* output = nids.lookup("sceVaudio", anypsp::nid::compute_nid("sceVaudioOutputBlocking"));
+        EXPECT_TRUE(get && set && changes && reserve && output);
+        changes->handler(&ctx);
+        ctx.r[4] = 1; ctx.r[5] = 31;
+        set->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x800001FEu);
+        ctx.r[4] = 3;
+        get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80000107u);
+        ctx.r[4] = 2; ctx.r[5] = 2;
+        set->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(get_display_brightness(), 50);
+        ctx.r[4] = 2;
+        get->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 2u);
+        changes->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 2u);
+        changes->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 1; ctx.r[5] = 15;
+        set->handler(&ctx);
+        reset_audio_output();
+        ctx.r[4] = 256; ctx.r[5] = 44100; ctx.r[6] = 2;
+        reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        std::vector<int16_t> pcm(512, 8000), observed;
+        mem.write_block(0x0890D000u, pcm.data(), pcm.size() * sizeof(int16_t));
+        set_audio_pcm_observer([&](const int16_t* p, size_t frames) { observed.assign(p, p + frames * 2); });
+        ctx.r[4] = 0x8000; ctx.r[5] = 0x0890D000u;
+        output->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(observed[0], 4000);
+        reset_audio_output();
+        set_audio_pcm_observer(nullptr);
+        ctx.r[4] = 1; ctx.r[5] = 30; set->handler(&ctx);
+        ctx.r[4] = 2; ctx.r[5] = 4; set->handler(&ctx);
+    }
+
     // SysTimerForKernel, sceAudioRouting_driver, sceGe_driver
     {
         auto* st_alloc = nids.lookup("SysTimerForKernel", 0xC99073E3u);

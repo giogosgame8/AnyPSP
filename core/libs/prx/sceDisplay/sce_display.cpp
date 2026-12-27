@@ -185,7 +185,7 @@ void sceDisplayGetBrightness(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceDisplaySetBrightness(CpuContext* ctx) {
-    g_brightness_level = static_cast<int32_t>(ctx->r[4]);
+    set_display_brightness(static_cast<int32_t>(ctx->r[4]));
     ctx->r[2] = 0;
 }
 void sceDisplayGetResumeMode(CpuContext* ctx) {
@@ -213,6 +213,8 @@ void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankSta
 } // namespace
 
 const DisplayState& get_display_state() { return g_display; }
+int32_t get_display_brightness() { return g_brightness_level; }
+void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(percent, 0, 100); }
 void set_display_window(NativeWindow* window) { g_window = window; }
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks) {
     g_dump_ppm_path = ppm_path ? ppm_path : "";

@@ -21,6 +21,8 @@ struct DisplayState {
 };
 
 const DisplayState& get_display_state();
+int32_t get_display_brightness();
+void set_display_brightness(int32_t percent);
 /// Optionally attach a live NativeWindow for automatic presentation & input polling on vblank.
 void set_display_window(NativeWindow* window);
 /// Optionally dump the guest VRAM framebuffer as a P6 PPM image after N vblanks (0 = off).

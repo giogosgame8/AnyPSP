@@ -54,6 +54,7 @@ constexpr uint32_t kSlotFrames = 512;   // ~11.6 ms per waveOut buffer at 44.1 k
 using Ownership = std::vector<std::pair<uint8_t, uint32_t>>; // (channel, frames)
 
 uint32_t g_audio_freq = 44100;
+std::atomic<uint32_t> g_master_gain{30};
 int32_t g_audio_vol_offset = 0;
 int32_t g_audio_routing_mode = 0;
 int32_t g_audio_routing_vol_mode = 0;
@@ -183,7 +184,8 @@ public:
                 for (uint32_t side = 0; side < 2; ++side) {
                     const int64_t value = static_cast<int64_t>(input[a * 2 + side]) * (sample_rate_ - fraction)
                         + static_cast<int64_t>(input[b * 2 + side]) * fraction;
-                    pcm[i * 2 + side] = static_cast<int16_t>((value / sample_rate_) * volume / 0x8000);
+                    pcm[i * 2 + side] = static_cast<int16_t>((value / sample_rate_) * volume / 0x8000
+                        * g_master_gain.load() / 30);
                 }
             }
             if (!push_ring_locked(kVirtualChannel, pcm.data(), frames)) return kErrBusy;
@@ -386,8 +388,9 @@ public:
             // A negative volume means "leave that side unchanged".
             if (left_vol >= 0) channels_[channel].volume_left = left_vol;
             if (right_vol >= 0) channels_[channel].volume_right = right_vol;
-            const int32_t eff_left = channels_[channel].volume_left;
-            const int32_t eff_right = channels_[channel].volume_right;
+            const uint32_t master = g_master_gain.load();
+            const int32_t eff_left = channels_[channel].volume_left * static_cast<int32_t>(master) / 30;
+            const int32_t eff_right = channels_[channel].volume_right * static_cast<int32_t>(master) / 30;
 
             // Convert to interleaved stereo int16 with per-channel volume scaling.
             stereo.resize(static_cast<size_t>(frames) * 2u);
@@ -830,6 +833,9 @@ AudioOutputState get_audio_state() { return audio().state(); }
 void set_audio_output_enabled(bool enabled) { audio().set_enabled(enabled); }
 bool is_audio_output_enabled() { return audio().enabled(); }
 void set_audio_pcm_observer(AudioPcmObserver observer) { audio().set_observer(std::move(observer)); }
+void set_audio_master_volume(uint32_t volume, bool muted) {
+    g_master_gain.store(muted ? 0u : std::min(volume, 30u));
+}
 void reset_audio_output() { audio().reset(); }
 
 // Run after the generic driver catalogs so both import libraries reach the same channel.

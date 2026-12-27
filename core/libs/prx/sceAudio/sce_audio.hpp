@@ -44,6 +44,8 @@ bool is_audio_output_enabled();
 
 /// Install/clear the PCM observer (see AudioPcmObserver).
 void set_audio_pcm_observer(AudioPcmObserver observer);
+/// Set the emulated system volume (0..30) and mute state.
+void set_audio_master_volume(uint32_t volume, bool muted);
 
 /// Stop host playback, drop queued samples and release every reserved channel.
 /// The host enable flag and PCM observer are kept.

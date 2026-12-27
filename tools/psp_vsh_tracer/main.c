@@ -20,7 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
-PSP_MODULE_INFO("AnyPSP_VshTracer", 0x1007, 1, 1);
+PSP_MODULE_INFO("AnyPSP_VshTracer", 0x1007, 1, 2);
 PSP_NO_CREATE_MAIN_THREAD();
 
 #define LOG_PATH "ms0:/seplugins/vsh_trace.log"
@@ -136,10 +136,20 @@ static void log_module_exports(SceUID modid, const SceKernelModuleInfo *info) {
 
         if (ent->entrytable && total > 0 && total <= 4096) {
             const u32 *nids = (const u32 *)ent->entrytable;
+            const u32 *targets = nids + total;
             for (u32 i = 0; i < ent->stubcount; ++i) {
                 snprintf(buf, sizeof(buf), "    [EXP_NID] %s::0x%08X\n",
                          libname, (unsigned)nids[i]);
                 log_line(buf);
+                /* Text-relative locations help compare exports within one firmware build. */
+                u32 target = targets[i];
+                u32 base = (u32)info->text_addr;
+                if (target >= base && target - base < (u32)info->text_size) {
+                    snprintf(buf, sizeof(buf),
+                             "    [EXP_OFFSET] mod=%s lib=%s nid=0x%08X offset=0x%08X\n",
+                             info->name, libname, (unsigned)nids[i], (unsigned)(target - base));
+                    log_line(buf);
+                }
             }
         }
 

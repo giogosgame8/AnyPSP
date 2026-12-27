@@ -1,4 +1,6 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceAudio/sce_audio.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
@@ -538,8 +540,14 @@ void sceAudiocodecGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 
 uint32_t g_backlight_off_time = 0;
 uint32_t g_umd_popup = 1;
+uint32_t g_impose_changes = 0;
+uint32_t g_impose_volume = 30;
+bool g_impose_mute = false;
+std::unordered_map<uint32_t, uint32_t> g_impose_params;
 void sceImposeGetBacklightOffTime(CpuContext* ctx) { ctx->r[2] = g_backlight_off_time; }
-void sceImposeSetBacklightOffTime(CpuContext* ctx) { g_backlight_off_time = ctx->r[4]; ctx->r[2] = 0; }
+void sceImposeSetBacklightOffTime(CpuContext* ctx) {
+    g_backlight_off_time = ctx->r[4]; g_impose_changes |= 0x200; ctx->r[2] = 0;
+}
 void sceImposeGetUMDPopup(CpuContext* ctx) { ctx->r[2] = g_umd_popup; }
 void sceImposeSetUMDPopup(CpuContext* ctx) { g_umd_popup = ctx->r[4]; ctx->r[2] = 0; }
 void sceImposeHomeButton(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -577,6 +585,7 @@ void sceImposeGetLanguageMode(CpuContext* ctx) {
 void sceImposeSetLanguageMode(CpuContext* ctx) {
     g_impose_lang = static_cast<int32_t>(ctx->r[4]);
     g_impose_btn = static_cast<int32_t>(ctx->r[5]);
+    g_impose_changes |= 0x80;
     ctx->r[2] = 0;
 }
 void sceImposeGetBatteryIconStatus(CpuContext* ctx) {
@@ -586,13 +595,80 @@ void sceImposeGetBatteryIconStatus(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
-void sceImposeGetParam(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceImposeSetParam(CpuContext* ctx) { ctx->r[2] = 0; }
+constexpr uint32_t kImposeInvalidMode = 0x80000107u;
+constexpr uint32_t kImposeInvalidValue = 0x800001FEu;
+
+bool impose_known_param(uint32_t param) {
+    switch (param) {
+    case 1: case 2: case 4: case 8: case 0x10: case 0x20: case 0x40:
+    case 0x80: case 0x100: case 0x200: case 0x400:
+    case 0x20000000: case 0x40000000: case 0x80000001u: case 0x80000002u:
+    case 0x80000003u: case 0x80000004u: case 0x80000005u: case 0x80000006u:
+    case 0x80000007u: case 0x80000008u: case 0x80000009u: case 0x8000000Au:
+    case 0x8000000Bu: return true;
+    default: return false;
+    }
+}
+
+void sceImposeGetParam(CpuContext* ctx) {
+    const uint32_t param = ctx->r[4];
+    if (!impose_known_param(param)) { ctx->r[2] = kImposeInvalidMode; return; }
+    switch (param) {
+    case 1: ctx->r[2] = g_impose_volume; break;
+    case 2: ctx->r[2] = static_cast<uint32_t>((get_display_brightness() + 12) / 25); break;
+    case 8: ctx->r[2] = g_impose_mute ? 1u : 0u; break;
+    case 0x80: ctx->r[2] = static_cast<uint32_t>(g_impose_lang); break;
+    case 0x200: ctx->r[2] = g_backlight_off_time; break;
+    default: {
+        const auto it = g_impose_params.find(param);
+        ctx->r[2] = it == g_impose_params.end() ? 0u : it->second;
+        break;
+    }
+    }
+}
+
+void sceImposeSetParam(CpuContext* ctx) {
+    const uint32_t param = ctx->r[4], value = ctx->r[5];
+    if (!impose_known_param(param)) { ctx->r[2] = kImposeInvalidMode; return; }
+    if ((param == 1 && value > 30) || (param == 2 && value > 4) ||
+        ((param == 8 || param == 0x10 || param == 0x100 || param == 0x80000004u || param == 0x80000006u) && value > 1) ||
+        (param == 0x80 && value >= 12)) {
+        ctx->r[2] = kImposeInvalidValue; return;
+    }
+    switch (param) {
+    case 1: g_impose_volume = value; set_audio_master_volume(value, g_impose_mute); break;
+    case 2: set_display_brightness(static_cast<int32_t>(value * 25)); break;
+    case 8: g_impose_mute = value != 0; set_audio_master_volume(g_impose_volume, g_impose_mute); break;
+    case 0x80: g_impose_lang = static_cast<int32_t>(value); break;
+    case 0x200: g_backlight_off_time = value; break;
+    default: g_impose_params[param] = value; break;
+    }
+    if (param != 0x80000006u && param != 0x80000007u) {
+        g_impose_changes |= param;
+        if (param == 8 || param == 0x10) g_impose_changes |= 1;
+    }
+    ctx->r[2] = 0;
+}
+
+void sceImposeChanges(CpuContext* ctx) {
+    ctx->r[2] = g_impose_changes;
+    g_impose_changes = 0;
+}
 
 void sceNetAdhocInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetAdhocTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
+
+void register_sce_impose_state(nid::NidRegistry& reg) {
+    for (uint32_t nid : {0x531C9778u, 0xDC3BECFFu, 0x4B02F047u})
+        reg.register_handler("sceImpose_driver", nid, "sceImposeGetParam", &sceImposeGetParam, true);
+    for (uint32_t nid : {0x810FB7FBu, 0x3C318569u, 0xD1E9019Fu})
+        reg.register_handler("sceImpose_driver", nid, "sceImposeSetParam", &sceImposeSetParam, true);
+    for (uint32_t nid : {0xB415FC59u, 0x0F067E16u, 0x0BBCA0BFu})
+        reg.register_handler("sceImpose_driver", nid, "sceImposeChanges", &sceImposeChanges, true);
+    reg.register_by_name("sceImpose", "sceImposeChanges", &sceImposeChanges, true);
+}
 
 void register_sce_media(nid::NidRegistry& reg) {
     // Video / MPEG
