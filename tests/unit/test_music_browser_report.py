@@ -1,12 +1,35 @@
 import sys
+import json
 from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 from music_browser_report import analyze, markdown
+from music_browser_nid_lookup import DATA, lookup
+from import_music_browser_nids import build_map, catalog_lines
 
 
 class MusicBrowserReportTest(unittest.TestCase):
+    def test_firmware_lookup_and_catalog(self):
+        data = json.loads(DATA.read_text(encoding='utf-8'))
+        self.assertEqual(lookup(data, '0x03816c9f', '6.60')['candidate_nid'], 'DD16C14D')
+        with self.assertRaises(ValueError):
+            lookup(data, '03816C9F', '6.61')
+        with self.assertRaises(ValueError):
+            lookup(data, 'not-a-nid')
+        catalog = (DATA.parents[2] / 'core/libs/prx/scePsplibdoc/sce_psplibdoc.cpp').read_text(encoding='utf-8')
+        for line in catalog_lines(data).splitlines()[1:]:
+            self.assertIn(line.strip(), catalog)
+        self.assertEqual(len(data['families']), 25)
+        self.assertEqual(sum('6.60' in f['versions'] for f in data['families']), 23)
+
+    def test_importer_rejects_ambiguous_pairs(self):
+        events = [['music_browser.prx', 'music_browser', '1.00', '2.00', 'OLD', '11111111'],
+                  ['music_browser.prx', 'music_browser', '1.00', '2.00', 'OLD', '22222222']]
+        pairs = [['music_browser_11111111', 'music_browser_22222222']]
+        with self.assertRaises(ValueError):
+            build_map(events, pairs)
+
     def test_links_only_matching_library_and_nid(self):
         rows = analyze('''
 [MOD_LOAD] name=music_browser
@@ -35,6 +58,12 @@ class MusicBrowserReportTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['exporters'], [])
         self.assertEqual(rows[0]['text_offsets'], {})
+
+    def test_browser_module_name_in_capture(self):
+        rows = analyze(['[MOD_LOAD] name=music_browser_module',
+                        '[IMPORT_LIB] mod=music_browser_module lib=sceAudio',
+                        '[NID] sceAudio::0x12345678'])
+        self.assertEqual(rows[0]['importers'], ['music_browser_module'])
 
 
 if __name__ == '__main__':

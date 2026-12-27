@@ -19,7 +19,7 @@ MODULE = re.compile(r'^\[MOD_LOAD\].*?\bname=(\S+)')
 
 
 def browser_module(name):
-    return name.lower().removesuffix('.prx') == 'music_browser'
+    return name.lower().removesuffix('.prx').removesuffix('_module') == 'music_browser'
 
 
 def analyze(lines):
