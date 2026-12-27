@@ -70,6 +70,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/sce_font.cpp
     core/libs/prx/sceMp3/sce_mp3.cpp
+    core/libs/prx/sceMp3/minimp3_impl.cpp
     core/libs/prx/sceDmac/sce_dmac.cpp
     core/libs/prx/StdioForUser/stdio_for_user.cpp
     core/libs/prx/KernelLibrary/kernel_library.cpp
@@ -106,6 +107,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceMusicCommon/sce_music_common.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/minimp3)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
@@ -139,6 +141,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_mips_decoder.cpp
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
+        tests/unit/test_sce_mp3.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler

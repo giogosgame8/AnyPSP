@@ -19,3 +19,13 @@ The capture plugin can record interface metadata and, with an opt-in file,
 browser executable text for local analysis. Keep firmware captures and
 disassembly out of the repository. The static analyzer reports export offsets
 and possible control flow, which still require ABI and behavior verification.
+
+## MP3 playback
+
+`sceMp3` uses the CC0 [minimp3](https://github.com/lieff/minimp3) decoder
+for streaming and low-level MP3 decoding. The HLE maps the guest input ring
+and writes stereo signed 16-bit PCM into the supplied output buffer. It
+reports stream offsets and tracks decoded samples. Frame counts are estimated
+from the initial bitrate, and frame seeking currently supports previously
+decoded positions. Seeking may need earlier frames to restore the MP3 bit
+reservoir. Hardware timing and exact PSP error behavior remain unverified.
