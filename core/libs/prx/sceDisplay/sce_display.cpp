@@ -594,7 +594,8 @@ void register_sce_display(nid::NidRegistry& reg) {
                           {0x2E6AA0ABu, 0x906281D5u, 0xB0D487B3u});
     reg.register_variants(
         "sceDisplay_driver", "sceDisplaySetPseudoVsync", &sceDisplaySetPseudoVsync,
-        {0x10B1710Bu, 0x2960A167u, 0x3A0E2277u, 0xA44B9FFCu, 0xAE0E8972u, 0xCB034E7Du});
+        {0x10B1710Bu, 0x2960A167u, 0x3A0E2277u, 0xA44B9FFCu, 0xAE0E8972u, 0xCB034E7Du,
+         0xE97E9718u});
     reg.register_variants("sceDisplay_driver", "sceDisplaySetResumeMode", &sceDisplaySetResumeMode,
                           {0x9555B7DAu, 0xE1AEC441u, 0xE4AB9AB5u});
     reg.register_variants("sceVshBridge", "vshDisplayIsPseudoField", &sceDisplayIsPseudoField,

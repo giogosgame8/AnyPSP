@@ -8306,12 +8306,11 @@ void reg_libdoc_chunk_17(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay_driver", 0xE407E049u, "sceDisplay_driver_E407E049", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xE4A61BA0u, "sceDisplay_driver_E4A61BA0", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xE4E4C018u, "sceDisplay_driver_E4E4C018", &libdoc_pending_stub, false);
-    // 2026-12-28 verdict: sceDisplaySetPseudoVsync is implemented in
-    // sce_display.cpp (six other driver NIDs), but this public psplibdoc NID
-    // is not among them. Promotion = add 0xE97E9718 to that variants list +
-    // drop this line (psplibdoc registers later, later-wins). Left pending;
-    // firmware import observed in registry.tsv.
-    reg.register_handler("sceDisplay_driver", 0xE97E9718u, "sceDisplaySetPseudoVsync", &libdoc_pending_stub, false);
+    // 2026-12-28: 0xE97E9718 (sceDisplaySetPseudoVsync) promoted to the real
+    // handler — firmware import name observed in registry.tsv; the NID is now
+    // registered as a variant in sce_display.cpp. The pending stub that used
+    // to sit here was removed because psplibdoc registers after sce_display
+    // (later-wins) and would have clobbered the real binding.
     reg.register_handler("sceDisplay_driver", 0xEB304FB3u, "sceDisplay_driver_EB304FB3", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xF338AAE0u, "sceDisplay_driver_F338AAE0", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xF455917Fu, "sceDisplay_driver_F455917F", &libdoc_pending_stub, false);
