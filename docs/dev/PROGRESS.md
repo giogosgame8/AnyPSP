@@ -12,7 +12,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | **PRX NIDs** | 28452 | 4201 | 3163 | 21088 | **14.77%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
-Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937 and SFMT19937, including independent and copied MT contexts. Coverage counts reflect source registrations and do not certify hardware compatibility.
+Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
 ## PRX Library Breakdown
 

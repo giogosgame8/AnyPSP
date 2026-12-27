@@ -1009,6 +1009,7 @@ void run_runtime_and_gpu_tests() {
     ctx.r[4] = 0x08906510u;
     ctx.r[5] = 0x08906500u;
     ctx.r[6] = 5u;
+    ctx.r[7] = 0u; // High word of the 64-bit seconds argument.
     rtc_add_s->handler(&ctx);
     EXPECT_EQ(mem.read_u32(0x08906510u), 5000000u);
     ctx.r[4] = 0x08906520u;

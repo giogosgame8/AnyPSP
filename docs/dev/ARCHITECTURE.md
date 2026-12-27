@@ -44,6 +44,10 @@
      initialization, state refresh and array generation. The adapter assumes
      the reference layout of 624 words followed by the index. The PSP's exact
      layout and error codes still need hardware verification.
+   - RTC RFC formatting accepts a UTC tick and a minute offset. The RFC3339
+     parser handles numeric offsets and fractional seconds. DateTime parsing
+     also accepts common RFC2822 dates. Unit tests cover date rollover and
+     invalid dates.
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).

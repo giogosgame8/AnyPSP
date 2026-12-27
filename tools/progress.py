@@ -257,7 +257,7 @@ def render_svg(data: dict[str, Any]) -> str:
 
     parts.append(
         f'<text x="20" y="{cur_y + 5:.0f}" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" '
-        'font-size="11">Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937 and SFMT19937.</text>'
+        'font-size="11">Unit tests cover hash utilities, random generators and RTC date formatting.</text>'
     )
     H = int(cur_y + 16)
     header = (
@@ -285,7 +285,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"| **PRX NIDs** | {nids['total_declared']} | {nids['total_implemented']} | {nids['total_offline']} | {nids['total_stubbed']} | **{nids['percent_implemented']:.2f}%** |",
         f"| **MIPS / FPU / VFPU Opcodes** | {ops['total_decoded']} | {ops['total_executed']} | 0 | {ops['total_decoded'] - ops['total_executed']} | **{ops['percent_executed']:.2f}%** |",
         "",
-        "Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937 and SFMT19937, including independent and copied MT contexts. Coverage counts reflect source registrations and do not certify hardware compatibility.",
+        "Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.",
         "",
         "## PRX Library Breakdown",
         "",
