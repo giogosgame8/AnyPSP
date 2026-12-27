@@ -459,14 +459,14 @@ void run_runtime_and_gpu_tests() {
     ctx.r[4] = 0x08904300u;
     ctx.r[5] = 0x0202u;
     io_open->handler(&ctx);
-    EXPECT_EQ(ctx.r[2], 0x8002032Du);
+    EXPECT_EQ(ctx.r[2], 0x8001000Du);
 
     const char sib_path[] = "ms0:/../ms0_evil/pwn.txt";
     mem.write_block(0x08904340u, sib_path, sizeof(sib_path));
     ctx.r[4] = 0x08904340u;
     ctx.r[5] = 0x0202u;
     io_open->handler(&ctx);
-    EXPECT_EQ(ctx.r[2], 0x8002032Du);
+    EXPECT_EQ(ctx.r[2], 0x8001000Du);
 
     // Regression: sceKernelAllocPartitionMemory integer overflow guard
     ctx.r[7] = 0xFFFFFFF8u;

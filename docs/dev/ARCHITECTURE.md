@@ -29,6 +29,7 @@
 
 6. **`core/libs/prx`**
    - Native HLE modules registered by NID: `sceKernel`, `sceIo`, `sceDisplay`, `sceGe`, `sceCtrl`, `sceAudio`, `sceMedia`.
+   - [Filesystem HLE](FILESYSTEM.md) describes the virtual devices and supported operations.
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).

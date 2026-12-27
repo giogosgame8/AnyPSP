@@ -142,6 +142,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp
+        tests/unit/test_sce_io.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler
