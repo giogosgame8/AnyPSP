@@ -52,6 +52,37 @@ struct SysconHwState {
     uint32_t battery_temp = 28;            // degrees C
     uint32_t battery_limit_time = 180;     // minutes
     uint32_t battery_volt = 4020;          // mV
+    bool bt_switch = false;
+    bool power_switch = false;
+    uint32_t hdd_power_ctrl = 0;
+    uint32_t dve_power_ctrl = 0;
+    uint32_t lcd_power_ctrl = 1;
+    uint32_t tachyon_vme_power_ctrl = 0;
+    uint32_t tachyon_aw_power_ctrl = 0;
+    uint32_t usb_power_ctrl = 0;
+    uint32_t wlan_led_ctrl = 0;
+    uint32_t power_ctrl = 0;
+    uint32_t video_cable = 0;
+    uint32_t power_error = 0;
+    uint32_t wakeup_factor = 0;
+    bool hr_wakeup = false;
+    uint32_t charge_time = 0;
+    bool falling = false;
+    uint32_t falling_detect_time = 0;
+    uint32_t tachyon_wdt_status = 0;
+    uint32_t analog_xy_polling = 0;
+    uint32_t baryon_timestamp = 0x00012345u; // synthetic syscon timestamp
+    uint32_t battery_serial = 1;
+    uint32_t battery_status = 1;              // synthetic "present" status
+    uint32_t battery_volt_ad = 3290;
+    uint32_t battery_elec_ad = 3240;
+    uint32_t battery_temp_ad = 308;
+    uint32_t battery_ifc = 0;
+    uint32_t battery_total_elec = 1620;
+    bool gsensor_enabled = false;
+    uint32_t gsensor_version = 0x00010000u;
+    uint32_t gsensor_carib = 0;
+    uint32_t gsensor_reg = 0;
     std::unordered_map<uint32_t, uint32_t> callbacks;
 };
 
@@ -66,6 +97,12 @@ enum SysconCallback : uint32_t {
     kCbPowerSwitch = 6,
     kCbWlanSwitch = 7,
     kCbHrPower = 8,
+    kCbHrWakeup = 9,
+    kCbGSensor = 10,
+    kCbBtPower = 11,
+    kCbBtSwitch = 12,
+    kCbWlanPower = 13,
+    kCbUmdSwitch = 14,
 };
 
 void vh_store(CpuContext* ctx, uint32_t& slot) {
@@ -138,12 +175,83 @@ void vh_syscon_get_hr_status(CpuContext* ctx) { vh_bool(ctx, g_syscon.hr_power);
 void vh_syscon_ctrl_voltage(CpuContext* ctx) { vh_store(ctx, g_syscon.voltage_ctrl); }
 void vh_syscon_get_baryon_version(CpuContext* ctx) { ctx->r[2] = g_syscon.baryon_version; }
 
+// Second syscon wave: power rails, switches, battery AD channels and callbacks
+// are scalar getters/setters. Pointer-out register APIs stay safe stubs.
+void vh_syscon_get_hp_connect(CpuContext* ctx) { vh_bool(ctx, g_syscon.hp_connect); }
+void vh_syscon_get_bt_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.bt_power_ctrl; }
+void vh_syscon_ctrl_bt_power(CpuContext* ctx) {
+    g_syscon.bt_power_ctrl = ctx->r[4];
+    g_syscon.bt_power = (ctx->r[4] != 0);
+    ctx->r[2] = 0;
+}
+void vh_syscon_get_bt_switch(CpuContext* ctx) { vh_bool(ctx, g_syscon.bt_switch); }
+void vh_syscon_get_power_switch(CpuContext* ctx) { vh_bool(ctx, g_syscon.power_switch); }
+void vh_syscon_get_hdd_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.hdd_power_ctrl; }
+void vh_syscon_ctrl_hdd_power(CpuContext* ctx) { vh_store(ctx, g_syscon.hdd_power_ctrl); }
+void vh_syscon_get_dve_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.dve_power_ctrl; }
+void vh_syscon_ctrl_dve_power(CpuContext* ctx) { vh_store(ctx, g_syscon.dve_power_ctrl); }
+void vh_syscon_get_lcd_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.lcd_power_ctrl; }
+void vh_syscon_ctrl_lcd_power(CpuContext* ctx) { vh_store(ctx, g_syscon.lcd_power_ctrl); }
+void vh_syscon_get_tachyon_avc_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.tachyon_avc_power; }
+void vh_syscon_get_tachyon_vme_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.tachyon_vme_power_ctrl; }
+void vh_syscon_ctrl_tachyon_vme_power(CpuContext* ctx) { vh_store(ctx, g_syscon.tachyon_vme_power_ctrl); }
+void vh_syscon_get_tachyon_aw_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.tachyon_aw_power_ctrl; }
+void vh_syscon_ctrl_tachyon_aw_power(CpuContext* ctx) { vh_store(ctx, g_syscon.tachyon_aw_power_ctrl); }
+void vh_syscon_get_usb_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.usb_power_ctrl; }
+void vh_syscon_ctrl_usb_power(CpuContext* ctx) { vh_store(ctx, g_syscon.usb_power_ctrl); }
+void vh_syscon_get_wlan_led_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.wlan_led_ctrl; }
+void vh_syscon_ctrl_power(CpuContext* ctx) { vh_store(ctx, g_syscon.power_ctrl); }
+void vh_syscon_get_video_cable(CpuContext* ctx) { ctx->r[2] = g_syscon.video_cable; }
+void vh_syscon_get_power_error(CpuContext* ctx) { ctx->r[2] = g_syscon.power_error; }
+void vh_syscon_get_g_value(CpuContext* ctx) { ctx->r[2] = g_syscon.gsensor_carib; }
+void vh_syscon_get_wakeup_factor(CpuContext* ctx) { ctx->r[2] = g_syscon.wakeup_factor; }
+void vh_syscon_get_hr_power_ctrl(CpuContext* ctx) { ctx->r[2] = g_syscon.hr_power_ctrl; }
+void vh_syscon_get_hr_wakeup_status(CpuContext* ctx) { vh_bool(ctx, g_syscon.hr_wakeup); }
+void vh_syscon_cb_hr_wakeup(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbHrWakeup); }
+void vh_syscon_set_hr_wakeup(CpuContext* ctx) { g_syscon.hr_wakeup = (ctx->r[4] != 0); ctx->r[2] = 0; }
+void vh_syscon_battery_cap(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_percent; }
+void vh_syscon_battery_status(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_status; }
+void vh_syscon_battery_volt_ad(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_volt_ad; }
+void vh_syscon_battery_elec_ad(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_elec_ad; }
+void vh_syscon_battery_temp_ad(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_temp_ad; }
+void vh_syscon_battery_serial(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_serial; }
+void vh_syscon_battery_ifc(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_ifc; }
+void vh_syscon_battery_rcap(CpuContext* ctx) {
+    ctx->r[2] = g_syscon.battery_full_cap * g_syscon.battery_percent / 100u;
+}
+void vh_syscon_battery_charge_time(CpuContext* ctx) { ctx->r[2] = g_syscon.charge_time; }
+void vh_syscon_battery_total_elec(CpuContext* ctx) { ctx->r[2] = g_syscon.battery_total_elec; }
+void vh_syscon_battery_nop(CpuContext* ctx) { ctx->r[2] = 0; }
+void vh_syscon_ctrl_charge(CpuContext* ctx) {
+    g_syscon.charge_enabled = (ctx->r[4] != 0);
+    ctx->r[2] = 0;
+}
+void vh_syscon_is_falling(CpuContext* ctx) { vh_bool(ctx, g_syscon.falling); }
+void vh_syscon_get_falling_time(CpuContext* ctx) { ctx->r[2] = g_syscon.falling_detect_time; }
+void vh_syscon_get_tachyon_wdt(CpuContext* ctx) { ctx->r[2] = g_syscon.tachyon_wdt_status; }
+void vh_syscon_ctrl_analog_xy(CpuContext* ctx) { vh_store(ctx, g_syscon.analog_xy_polling); }
+void vh_syscon_get_baryon_timestamp(CpuContext* ctx) { ctx->r[2] = g_syscon.baryon_timestamp; }
+void vh_syscon_get_gsensor_version(CpuContext* ctx) { ctx->r[2] = g_syscon.gsensor_version; }
+void vh_syscon_get_gsensor_carib(CpuContext* ctx) { ctx->r[2] = g_syscon.gsensor_carib; }
+void vh_syscon_ctrl_gsensor(CpuContext* ctx) {
+    g_syscon.gsensor_enabled = (ctx->r[4] != 0);
+    ctx->r[2] = 0;
+}
+void vh_syscon_read_gsensor_reg(CpuContext* ctx) { ctx->r[2] = g_syscon.gsensor_reg; }
+void vh_syscon_write_gsensor_reg(CpuContext* ctx) { g_syscon.gsensor_reg = ctx->r[4]; ctx->r[2] = 0; }
+void vh_syscon_cb_gsensor(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbGSensor); }
+void vh_syscon_cb_bt_power(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbBtPower); }
+void vh_syscon_cb_bt_switch(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbBtSwitch); }
+void vh_syscon_cb_wlan_power(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbWlanPower); }
+void vh_syscon_cb_umd_switch(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbUmdSwitch); }
+
 // ---------------------------------------------------------------------------
 // SysMemForKernel: UID objects, UID types, partition heap, system status.
 // ---------------------------------------------------------------------------
 struct UidObject {
     std::string name;
     int32_t type = 0;
+    uint32_t hold_count = 1;
 };
 
 struct MemBlock {
@@ -166,8 +274,10 @@ uint32_t g_allow_replace_umd = 0;
 bool g_reboot_kernel = false;
 uint32_t g_ddr_protection = 0;
 uint32_t g_rng_state = 0x13579BDFu;
+uint32_t g_compiler_version = 0x00010000u;
 
 constexpr uint32_t kErrNotFound = 0x800200D8u;
+constexpr uint32_t kErrBusy = 0x800200D4u;
 
 std::string read_guest_string(const CpuContext* ctx, uint32_t addr, size_t max_len = 64) {
     if (ctx->mem == nullptr || addr == 0) return {};
@@ -290,6 +400,191 @@ void vh_sysmem_get_initial_random(CpuContext* ctx) {
 
 void vh_sysmem_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 
+// Second SysMemForKernel wave: UID type lookup/removal, hold reference
+// counting, lookup by name, compiler version and free-size totals. All of the
+// names below appear in the trace as module exports rather than imports.
+void vh_sysmem_get_uid_type(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    if (auto it = g_uid_objects.find(uid); it != g_uid_objects.end()) {
+        ctx->r[2] = static_cast<uint32_t>(it->second.type);
+    } else if (g_uid_type_names.count(uid) != 0) {
+        ctx->r[2] = static_cast<uint32_t>(uid);
+    } else {
+        ctx->r[2] = kErrNotFound;
+    }
+}
+
+void vh_sysmem_delete_uid_type(CpuContext* ctx) {
+    const int32_t id = static_cast<int32_t>(ctx->r[4]);
+    const bool erased = g_uid_type_names.erase(id) != 0;
+    g_uid_type_parent.erase(id);
+    for (auto& entry : g_uid_type_parent) {
+        if (entry.second == id) entry.second = 0;
+    }
+    ctx->r[2] = erased ? 0u : kErrNotFound;
+}
+
+void vh_sysmem_hold_uid(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_uid_objects.find(uid);
+    if (it == g_uid_objects.end()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    ++it->second.hold_count;
+    ctx->r[2] = it->second.hold_count;
+}
+
+void vh_sysmem_release_uid(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_uid_objects.find(uid);
+    if (it == g_uid_objects.end()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    if (it->second.hold_count <= 1) {
+        ctx->r[2] = kErrBusy; // last reference belongs to the owner
+        return;
+    }
+    --it->second.hold_count;
+    ctx->r[2] = it->second.hold_count;
+}
+
+void vh_sysmem_is_hold(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_uid_objects.find(uid);
+    ctx->r[2] = (it != g_uid_objects.end() && it->second.hold_count > 1) ? 1u : 0u;
+}
+
+void vh_sysmem_search_uid_by_name(CpuContext* ctx) {
+    const std::string wanted = read_guest_string(ctx, ctx->r[4]);
+    if (wanted.empty()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    for (const auto& entry : g_uid_objects) {
+        if (entry.second.name == wanted) {
+            ctx->r[2] = static_cast<uint32_t>(entry.first);
+            return;
+        }
+    }
+    for (const auto& entry : g_uid_type_names) {
+        if (entry.second == wanted) {
+            ctx->r[2] = static_cast<uint32_t>(entry.first);
+            return;
+        }
+    }
+    ctx->r[2] = kErrNotFound;
+}
+
+void vh_sysmem_total_free(CpuContext* ctx) { ctx->r[2] = 0x09E00000u - g_mem_cursor; }
+void vh_sysmem_get_compiler_version(CpuContext* ctx) { ctx->r[2] = g_compiler_version; }
+void vh_sysmem_set_compiler_version(CpuContext* ctx) { vh_store(ctx, g_compiler_version); }
+void vh_sysmem_get_awe_dram_size(CpuContext* ctx) { ctx->r[2] = 0; }
+void vh_sysmem_reboot_kernel(CpuContext* ctx) { g_reboot_kernel = true; ctx->r[2] = 0; }
+
+// ---------------------------------------------------------------------------
+// InterruptManagerForKernel: interrupt nesting level, logging flags and the
+// user-mode handler/stack knobs observed in the trace.
+// ---------------------------------------------------------------------------
+uint32_t g_intr_level = 0;
+bool g_intr_logging = false;
+bool g_usermode_intr_acceptable = true;
+uint32_t g_syscall_table = 0;
+constexpr uint32_t kSyntheticUserIntrStack = 0x08F00000u;
+
+void vh_intr_set_level(CpuContext* ctx) {
+    g_intr_level = ctx->r[4];
+    ctx->r[2] = 0;
+}
+void vh_intr_set_usermode_acceptable(CpuContext* ctx) {
+    g_usermode_intr_acceptable = (ctx->r[4] != 0);
+    ctx->r[2] = 0;
+}
+void vh_intr_get_user_stack(CpuContext* ctx) { ctx->r[2] = kSyntheticUserIntrStack; }
+void vh_intr_register_syscall_table(CpuContext* ctx) { vh_store(ctx, g_syscall_table); }
+void vh_intr_set_logging(CpuContext* ctx) {
+    g_intr_logging = (ctx->r[4] != 0);
+    ctx->r[2] = 0;
+}
+void vh_intr_clear_logging(CpuContext* ctx) { g_intr_logging = false; ctx->r[2] = 0; }
+void vh_intr_is_occurred(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// ---------------------------------------------------------------------------
+// sceDdr_driver, sceI2c_driver, sceMeMemory_driver / sceMeCore_driver, sceUmd.
+// ---------------------------------------------------------------------------
+uint32_t g_ddr_power_down_counter = 0;
+uint32_t g_ddr_pll_clock = 0;
+
+void vh_ddr_get_power_down_counter(CpuContext* ctx) { ctx->r[2] = g_ddr_power_down_counter; }
+void vh_ddr_set_power_down_counter(CpuContext* ctx) { vh_store(ctx, g_ddr_power_down_counter); }
+void vh_ddr_change_pll_clock(CpuContext* ctx) { vh_store(ctx, g_ddr_pll_clock); }
+
+uint32_t g_i2c_clock = 0;
+uint32_t g_i2c_polling_mode = 0;
+uint32_t g_i2c_debug_handler = 0;
+uint32_t g_i2c_last_tx_len = 0;
+
+void vh_i2c_set_clock(CpuContext* ctx) { vh_store(ctx, g_i2c_clock); }
+void vh_i2c_master_transmit(CpuContext* ctx) {
+    g_i2c_last_tx_len = ctx->r[5];
+    ctx->r[2] = 0;
+}
+void vh_i2c_master_transmit_receive(CpuContext* ctx) {
+    g_i2c_last_tx_len = ctx->r[5];
+    ctx->r[2] = 0;
+}
+void vh_i2c_master_receive(CpuContext* ctx) { ctx->r[2] = 0; }
+void vh_i2c_set_polling_mode(CpuContext* ctx) { vh_store(ctx, g_i2c_polling_mode); }
+void vh_i2c_reset(CpuContext* ctx) {
+    g_i2c_clock = 0;
+    g_i2c_last_tx_len = 0;
+    ctx->r[2] = 0;
+}
+void vh_i2c_set_debug_handlers(CpuContext* ctx) { vh_store(ctx, g_i2c_debug_handler); }
+
+uint32_t g_me_heap_cursor = 0x09F00000u; // upper 1 MiB of user RAM, reserved for synthetic ME allocations
+constexpr uint32_t kMeHeapLimit = 0x0A000000u;
+bool g_me_booted = false;
+
+void vh_me_malloc(CpuContext* ctx) {
+    const uint32_t size = (ctx->r[4] + 15u) & ~15u;
+    if (size == 0 || g_me_heap_cursor + size > kMeHeapLimit) {
+        ctx->r[2] = 0;
+        return;
+    }
+    ctx->r[2] = g_me_heap_cursor;
+    g_me_heap_cursor += size;
+}
+
+void vh_me_calloc(CpuContext* ctx) {
+    const uint32_t count = ctx->r[4];
+    const uint32_t elem = ctx->r[5];
+    if (count != 0 && elem > 0xFFFFFFFFu / count) {
+        ctx->r[2] = 0;
+        return;
+    }
+    const uint32_t size = (count * elem + 15u) & ~15u;
+    if (size == 0 || g_me_heap_cursor + size > kMeHeapLimit) {
+        ctx->r[2] = 0;
+        return;
+    }
+    if (ctx->mem != nullptr) {
+        ctx->mem->write_block(g_me_heap_cursor, std::string(size, '\0').data(), size);
+    }
+    ctx->r[2] = g_me_heap_cursor;
+    g_me_heap_cursor += size;
+}
+
+void vh_me_free(CpuContext* ctx) { ctx->r[2] = 0; }
+void vh_me_boot_start(CpuContext* ctx) { g_me_booted = true; ctx->r[2] = 0; }
+
+uint32_t g_umd_drive_status = 0;
+constexpr uint32_t kUmdDetectCallbackId = 0x00000100u;
+
+void vh_umd_clear_drive_status(CpuContext* ctx) { g_umd_drive_status = 0; ctx->r[2] = 0; }
+void vh_umd_get_detect_cb_id(CpuContext* ctx) { ctx->r[2] = kUmdDetectCallbackId; }
+
 } // namespace
 
 void register_sce_vsh_hw(nid::NidRegistry& reg) {
@@ -363,6 +658,109 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xD3CA555Cu, "sceKernelGetMEeDramSaveSize", &vh_sysmem_zero, true);
     reg.register_handler("SysMemForKernel", 0xFDC97D28u, "sceKernelGetMEeDramSaveAddr", &vh_sysmem_zero, true);
     reg.register_handler("SysMemForKernel", 0xE0EB8CBEu, "sceKernelGetAWeDramSaveAddr", &vh_sysmem_zero, true);
+
+    // sceSyscon_driver - wave 2 (53 stateful handlers)
+    reg.register_handler("sceSyscon_driver", 0x2D6F2728u, "sceSysconGetHPConnect", &vh_syscon_get_hp_connect, true);
+    reg.register_handler("sceSyscon_driver", 0x3032943Au, "sceSysconGetBtPowerCtrl", &vh_syscon_get_bt_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x011AC062u, "sceSysconBatteryGetElecAD", &vh_syscon_battery_elec_ad, true);
+    reg.register_handler("sceSyscon_driver", 0x031CCDD7u, "sceSysconBatteryGetSerial", &vh_syscon_battery_serial, true);
+    reg.register_handler("sceSyscon_driver", 0x05734D21u, "sceSysconIsFalling", &vh_syscon_is_falling, true);
+    reg.register_handler("sceSyscon_driver", 0x0E5FA7EAu, "sceSysconGetFallingDetectTime", &vh_syscon_get_falling_time, true);
+    reg.register_handler("sceSyscon_driver", 0x1083C71Du, "sceSysconGetWlanLedCtrl", &vh_syscon_get_wlan_led_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x1C5D4229u, "sceSysconCtrlTachyonVmePower", &vh_syscon_ctrl_tachyon_vme_power, true);
+    reg.register_handler("sceSyscon_driver", 0x294A7ED9u, "sceSysconGetGSensorCarib", &vh_syscon_get_gsensor_carib, true);
+    reg.register_handler("sceSyscon_driver", 0x2B6BA4ABu, "sceSysconBatteryGetVoltAD", &vh_syscon_battery_volt_ad, true);
+    reg.register_handler("sceSyscon_driver", 0x327A82F2u, "sceSysconCtrlAnalogXYPolling", &vh_syscon_ctrl_analog_xy, true);
+    reg.register_handler("sceSyscon_driver", 0x38CBE06Eu, "sceSysconGetTachyonWDTStatus", &vh_syscon_get_tachyon_wdt, true);
+    reg.register_handler("sceSyscon_driver", 0x3932315Du, "sceSysconGetTachyonAvcPowerCtrl", &vh_syscon_get_tachyon_avc_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x39456DE1u, "sceSysconSetHRWakeupCallback", &vh_syscon_cb_hr_wakeup, true);
+    reg.register_handler("sceSyscon_driver", 0x3E0C521Bu, "sceSysconSetGSensorCallback", &vh_syscon_cb_gsensor, true);
+    reg.register_handler("sceSyscon_driver", 0x3E16A759u, "sceSysconBatteryGetCap", &vh_syscon_battery_cap, true);
+    reg.register_handler("sceSyscon_driver", 0x3FA9F842u, "sceSysconBatteryGetStatus", &vh_syscon_battery_status, true);
+    reg.register_handler("sceSyscon_driver", 0x457D8D7Cu, "sceSysconCtrlLcdPower", &vh_syscon_ctrl_lcd_power, true);
+    reg.register_handler("sceSyscon_driver", 0x47C04A04u, "sceSysconGetPowerSwitch", &vh_syscon_get_power_switch, true);
+    reg.register_handler("sceSyscon_driver", 0x579A30EAu, "sceSysconGetBtSwitch", &vh_syscon_get_bt_switch, true);
+    reg.register_handler("sceSyscon_driver", 0x5C4C1130u, "sceSysconSetBtPowerCallback", &vh_syscon_cb_bt_power, true);
+    reg.register_handler("sceSyscon_driver", 0x64257B5Cu, "sceSysconGetHddPowerCtrl", &vh_syscon_get_hdd_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x7E3A82AFu, "sceSysconCtrlBtPower", &vh_syscon_ctrl_bt_power, true);
+    reg.register_handler("sceSyscon_driver", 0x833017E5u, "sceSysconGetDvePowerCtrl", &vh_syscon_get_dve_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x862A93DEu, "_sceSysconGetBaryonTimeStamp", &vh_syscon_get_baryon_timestamp, true);
+    reg.register_handler("sceSyscon_driver", 0x88EAAB07u, "sceSysconCtrlDvePower", &vh_syscon_ctrl_dve_power, true);
+    reg.register_handler("sceSyscon_driver", 0x89A2024Du, "sceSysconCtrlCharge", &vh_syscon_ctrl_charge, true);
+    reg.register_handler("sceSyscon_driver", 0x8DD190A1u, "sceSysconBatteryGetIFC", &vh_syscon_battery_ifc, true);
+    reg.register_handler("sceSyscon_driver", 0x8E54A128u, "sceSysconBatteryGetRCap", &vh_syscon_battery_rcap, true);
+    reg.register_handler("sceSyscon_driver", 0x8F4AD2CAu, "sceSysconBatteryNop", &vh_syscon_battery_nop, true);
+    reg.register_handler("sceSyscon_driver", 0x9497E906u, "sceSysconGetLcdPowerCtrl", &vh_syscon_get_lcd_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x9E82A08Cu, "sceSysconGetTachyonVmePowerCtrl", &vh_syscon_get_tachyon_vme_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0x9F39BDC8u, "sceSysconCtrlTachyonAwPower", &vh_syscon_ctrl_tachyon_aw_power, true);
+    reg.register_handler("sceSyscon_driver", 0x9FB6B045u, "sceSysconGetVideoCable", &vh_syscon_get_video_cable, true);
+    reg.register_handler("sceSyscon_driver", 0xA0FA8CF7u, "sceSysconCtrlHddPower", &vh_syscon_ctrl_hdd_power, true);
+    reg.register_handler("sceSyscon_driver", 0xA2DAACB4u, "sceSysconWriteGSensorReg", &vh_syscon_write_gsensor_reg, true);
+    reg.register_handler("sceSyscon_driver", 0xB5FA7580u, "sceSysconGetGSensorVersion", &vh_syscon_get_gsensor_version, true);
+    reg.register_handler("sceSyscon_driver", 0xC56D0B5Au, "sceSysconCtrlGSensor", &vh_syscon_ctrl_gsensor, true);
+    reg.register_handler("sceSyscon_driver", 0xD06FA2C6u, "sceSysconBatteryGetTempAD", &vh_syscon_battery_temp_ad, true);
+    reg.register_handler("sceSyscon_driver", 0xD1216838u, "sceSysconReadGSensorReg", &vh_syscon_read_gsensor_reg, true);
+    reg.register_handler("sceSyscon_driver", 0xD2C053E7u, "sceSysconSetWlanPowerCallback", &vh_syscon_cb_wlan_power, true);
+    reg.register_handler("sceSyscon_driver", 0xD38A3708u, "sceSysconGetHRPowerCtrl", &vh_syscon_get_hr_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0xD6C2FD5Fu, "sceSysconSetUmdSwitchCallback", &vh_syscon_cb_umd_switch, true);
+    reg.register_handler("sceSyscon_driver", 0xDEB91FF2u, "sceSysconGetTachyonAwPowerCtrl", &vh_syscon_get_tachyon_aw_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0xE19BC2DFu, "sceSysconSetBtSwitchCallback", &vh_syscon_cb_bt_switch, true);
+    reg.register_handler("sceSyscon_driver", 0xE8C20DB5u, "sceSysconGetGValue", &vh_syscon_get_g_value, true);
+    reg.register_handler("sceSyscon_driver", 0xEB11E9DEu, "sceSysconGetUsbPowerCtrl", &vh_syscon_get_usb_power_ctrl, true);
+    reg.register_handler("sceSyscon_driver", 0xEDD3AB8Bu, "sceSysconCtrlPower", &vh_syscon_ctrl_power, true);
+    reg.register_handler("sceSyscon_driver", 0xEF31EF4Eu, "sceSysconGetHRWakeupStatus", &vh_syscon_get_hr_wakeup_status, true);
+    reg.register_handler("sceSyscon_driver", 0xF0D1443Fu, "sceSysconGetPowerError", &vh_syscon_get_power_error, true);
+    reg.register_handler("sceSyscon_driver", 0xF33E1B14u, "sceSysconGetWakeUpFactor", &vh_syscon_get_wakeup_factor, true);
+    reg.register_handler("sceSyscon_driver", 0xF87A1D11u, "sceSysconBatteryGetChargeTime", &vh_syscon_battery_charge_time, true);
+    reg.register_handler("sceSyscon_driver", 0xF8F6E1F4u, "sceSysconBatteryGetTotalElec", &vh_syscon_battery_total_elec, true);
+
+    // SysMemForKernel - wave 2 (11 stateful handlers)
+    reg.register_handler("SysMemForKernel", 0x1ECAB5C4u, "sceKernelDeleteUIDtype", &vh_sysmem_delete_uid_type, true);
+    reg.register_handler("SysMemForKernel", 0x9F205D3Eu, "sceKernelGetUIDtype", &vh_sysmem_get_uid_type, true);
+    reg.register_handler("SysMemForKernel", 0x7DDA0E01u, "sceKernelHoldUID", &vh_sysmem_hold_uid, true);
+    reg.register_handler("SysMemForKernel", 0xB0CA8A4Eu, "sceKernelReleaseUID", &vh_sysmem_release_uid, true);
+    reg.register_handler("SysMemForKernel", 0xE13DDC87u, "sceKernelIsHold", &vh_sysmem_is_hold, true);
+    reg.register_handler("SysMemForKernel", 0xE3F9C38Eu, "sceKernelSearchUIDbyName", &vh_sysmem_search_uid_by_name, true);
+    reg.register_handler("SysMemForKernel", 0x45332D44u, "sceKernelSysMemTotalFreeMemSize", &vh_sysmem_total_free, true);
+    reg.register_handler("SysMemForKernel", 0x6E4F9F62u, "sceKernelGetCompilerVersion", &vh_sysmem_get_compiler_version, true);
+    reg.register_handler("SysMemForKernel", 0x476F687Au, "sceKernelSetCompilerVersion", &vh_sysmem_set_compiler_version, true);
+    reg.register_handler("SysMemForKernel", 0xC4D3A378u, "sceKernelGetAWeDramSaveSize", &vh_sysmem_get_awe_dram_size, true);
+    reg.register_handler("SysMemForKernel", 0xE73FBC0Bu, "sceKernelRebootKernel", &vh_sysmem_reboot_kernel, true);
+
+    // InterruptManagerForKernel - wave 2 (7 stateful handlers)
+    reg.register_handler("InterruptManagerForKernel", 0xB941600Eu, "sceKernelSetIntrLevel", &vh_intr_set_level, true);
+    reg.register_handler("InterruptManagerForKernel", 0xCD36EB65u, "sceKernelGetUserIntrStack", &vh_intr_get_user_stack, true);
+    reg.register_handler("InterruptManagerForKernel", 0x14D4C61Au, "sceKernelRegisterSystemCallTable", &vh_intr_register_syscall_table, true);
+    reg.register_handler("InterruptManagerForKernel", 0xA1B88367u, "sceKernelSetUserModeIntrHanlerAcceptable", &vh_intr_set_usermode_acceptable, true);
+    reg.register_handler("InterruptManagerForKernel", 0xAB1FC793u, "sceKernelSetIntrLogging", &vh_intr_set_logging, true);
+    reg.register_handler("InterruptManagerForKernel", 0xA4C1C627u, "sceKernelClearIntrLogging", &vh_intr_clear_logging, true);
+    reg.register_handler("InterruptManagerForKernel", 0xF2F1E983u, "sceKernelIsInterruptOccurred", &vh_intr_is_occurred, true);
+
+    // sceDdr_driver - wave 2 (3 stateful handlers)
+    reg.register_handler("sceDdr_driver", 0x00E36648u, "sceDdrGetPowerDownCounter", &vh_ddr_get_power_down_counter, true);
+    reg.register_handler("sceDdr_driver", 0xE0A39D3Eu, "sceDdrSetPowerDownCounter", &vh_ddr_set_power_down_counter, true);
+    reg.register_handler("sceDdr_driver", 0xCF07B9E2u, "sceDdrChangePllClock", &vh_ddr_change_pll_clock, true);
+
+    // sceI2c_driver - wave 2 (7 stateful handlers)
+    reg.register_handler("sceI2c_driver", 0x62C7E1E4u, "sceI2cSetClock", &vh_i2c_set_clock, true);
+    reg.register_handler("sceI2c_driver", 0x8CBD8CCFu, "sceI2cMasterTransmit", &vh_i2c_master_transmit, true);
+    reg.register_handler("sceI2c_driver", 0x47BDEAAAu, "sceI2cMasterTransmitReceive", &vh_i2c_master_transmit_receive, true);
+    reg.register_handler("sceI2c_driver", 0x4020DC7Eu, "sceI2cSetPollingMode", &vh_i2c_set_polling_mode, true);
+    reg.register_handler("sceI2c_driver", 0x49B159DEu, "sceI2cMasterReceive", &vh_i2c_master_receive, true);
+    reg.register_handler("sceI2c_driver", 0xD35FC17Du, "sceI2cReset", &vh_i2c_reset, true);
+    reg.register_handler("sceI2c_driver", 0xDBE12CEDu, "sceI2cSetDebugHandlers", &vh_i2c_set_debug_handlers, true);
+
+    // sceMeMemory_driver - wave 2 (3 stateful handlers)
+    reg.register_handler("sceMeMemory_driver", 0x92D3BAA1u, "sceMeMalloc", &vh_me_malloc, true);
+    reg.register_handler("sceMeMemory_driver", 0xC4EDA9F4u, "sceMeCalloc", &vh_me_calloc, true);
+    reg.register_handler("sceMeMemory_driver", 0x6ED69327u, "sceMeFree", &vh_me_free, true);
+
+    // sceMeCore_driver - wave 2 (1 stateful handlers)
+    reg.register_handler("sceMeCore_driver", 0x5DFF5C50u, "sceMeBootStart", &vh_me_boot_start, true);
+
+    // sceUmd - wave 2 (2 stateful handlers)
+    reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", &vh_umd_clear_drive_status, true);
+    reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", &vh_umd_get_detect_cb_id, true);
 }
 
 } // namespace anypsp::prx

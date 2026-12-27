@@ -33,23 +33,19 @@ nid::NidHandler vt_alias(const nid::NidRegistry& reg, const char* library, uint3
 
 void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     nid::NidHandler h = nullptr;
-    // Hardware NIDs aliased to existing handlers (248 entries: 
-    // 170 non-trivial handlers, 78 safe/offline stubs).
+    // Hardware NIDs aliased to existing handlers (230 entries: 
+    // 170 non-trivial handlers, 60 safe/offline stubs).
     // ExceptionManagerForKernel
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x1AA6CFFAu); reg.register_handler("ExceptionManagerForKernel", 0x54B0CAD2u, "sceKernelReleaseExceptionHandler", h, true);
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x5A837AD4u); reg.register_handler("ExceptionManagerForKernel", 0x7C11759Du, "sceKernelRegisterPriorityExceptionHandler", h, true);
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x3FB264FCu); reg.register_handler("ExceptionManagerForKernel", 0xFBC2353Au, "sceKernelRegisterExceptionHandler", h, true);
     // InterruptManagerForKernel
     h = vt_alias(reg, "InterruptManagerForKernel", 0xCDC86B64u); reg.register_handler("InterruptManagerForKernel", 0x0C5F7AE3u, "sceKernelCallSubIntrHandler", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0xF4D443F3u); reg.register_handler("InterruptManagerForKernel", 0x14D4C61Au, "sceKernelRegisterSystemCallTable", h, true);
     h = vt_alias(reg, "InterruptManager", 0x8A389411u); reg.register_handler("InterruptManagerForKernel", 0x4023E1A7u, "sceKernelDisableSubIntr", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x0FC68A56u); reg.register_handler("InterruptManagerForKernel", 0x55D18836u, "sceKernelSetPrimarySyscallHandler", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x85F7766Du); reg.register_handler("InterruptManagerForKernel", 0x6042AEE0u, "SaveThreadContext", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0xDD55A192u); reg.register_handler("InterruptManagerForKernel", 0xA0F88036u, "sceKernelGetSyscallRA", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0x15894D0Bu); reg.register_handler("InterruptManagerForKernel", 0xA1B88367u, "sceKernelSetUserModeIntrHanlerAcceptable", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0xF4454E44u); reg.register_handler("InterruptManagerForKernel", 0xAF799F96u, "sceKernelCallUserIntrHandler", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0xB5A15B30u); reg.register_handler("InterruptManagerForKernel", 0xB941600Eu, "sceKernelSetIntrLevel", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0xD6878EB6u); reg.register_handler("InterruptManagerForKernel", 0xCD36EB65u, "sceKernelGetUserIntrStack", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x8B61808Bu); reg.register_handler("InterruptManagerForKernel", 0xF153B371u, "sceKernelQuerySystemCall", h, true);
     h = vt_alias(reg, "InterruptManager", 0xCA04A2B9u); reg.register_handler("InterruptManagerForKernel", 0xFFA8B183u, "sceKernelRegisterSubIntrHandler", h, true);
     // IoFileMgrForKernel
@@ -173,10 +169,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceCtrl", 0x1F4011E6u); reg.register_handler("sceCtrl_driver", 0xF6E94EA3u, "sceCtrlSetSamplingMode", h, true);
     h = vt_alias(reg, "sceCtrl", 0x7CA723DCu); reg.register_handler("sceCtrl_driver", 0xF8346777u, "sceCtrlSetButtonIntercept", h, true);
     h = vt_alias(reg, "sceCtrl", 0xDA6B76A1u); reg.register_handler("sceCtrl_driver", 0xF8EC18BDu, "sceCtrlGetSamplingMode", h, true);
-    // sceDdr_driver
-    h = vt_alias(reg, "sceDdr_driver", 0x0DC43DE4u); reg.register_handler("sceDdr_driver", 0x00E36648u, "sceDdrGetPowerDownCounter", h, true);
-    h = vt_alias(reg, "sceDdr_driver", 0x4CE55E76u); reg.register_handler("sceDdr_driver", 0xCF07B9E2u, "sceDdrChangePllClock", h, true);
-    h = vt_alias(reg, "sceDdr_driver", 0x286E1372u); reg.register_handler("sceDdr_driver", 0xE0A39D3Eu, "sceDdrSetPowerDownCounter", h, true);
     // sceGe_driver
     h = vt_alias(reg, "sceGe_user", 0xB287BD61u); reg.register_handler("sceGe_driver", 0x1F6B3C34u, "sceGeDrawSync", h, true);
     h = vt_alias(reg, "sceGe_driver", 0x114E1745u); reg.register_handler("sceGe_driver", 0x2539D845u, "sceGeEdramSetRefreshParam", h, true);
@@ -191,16 +183,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceGpio_driver", 0x31F34AE6u); reg.register_handler("sceGpio_driver", 0x1BB49B65u, "sceGpioQueryIntr", h, true);
     h = vt_alias(reg, "sceGpio_driver", 0xCA8BE2EAu); reg.register_handler("sceGpio_driver", 0x2B280C43u, "sceGpioGetPortMode", h, true);
     h = vt_alias(reg, "sceGpio_driver", 0x37C8DADCu); reg.register_handler("sceGpio_driver", 0xFBC85E74u, "sceGpioSetIntrMode", h, true);
-    // sceI2c_driver
-    h = vt_alias(reg, "sceI2c_driver", 0x6536B1B6u); reg.register_handler("sceI2c_driver", 0x47BDEAAAu, "sceI2cMasterTransmitReceive", h, true);
-    h = vt_alias(reg, "sceI2c_driver", 0xD6E9836Au); reg.register_handler("sceI2c_driver", 0x62C7E1E4u, "sceI2cSetClock", h, true);
-    h = vt_alias(reg, "sceI2c_driver", 0xE9463B99u); reg.register_handler("sceI2c_driver", 0x8CBD8CCFu, "sceI2cMasterTransmit", h, true);
-    // sceMeCore_driver
-    h = vt_alias(reg, "sceMeCore_driver", 0x3A2E60BBu); reg.register_handler("sceMeCore_driver", 0x5DFF5C50u, "sceMeBootStart", h, true);
-    // sceMeMemory_driver
-    h = vt_alias(reg, "sceMeMemory_driver", 0xAAA5CFDBu); reg.register_handler("sceMeMemory_driver", 0x6ED69327u, "sceMeFree", h, true);
-    h = vt_alias(reg, "sceMeMemory_driver", 0x90F1F5C1u); reg.register_handler("sceMeMemory_driver", 0x92D3BAA1u, "sceMeMalloc", h, true);
-    h = vt_alias(reg, "sceMeMemory_driver", 0x5331B4E8u); reg.register_handler("sceMeMemory_driver", 0xC4EDA9F4u, "sceMeCalloc", h, true);
     // sceMePower_driver
     h = vt_alias(reg, "sceMePower_driver", 0x05B2C420u); reg.register_handler("sceMePower_driver", 0xB37562AAu, "sceMePowerControlAvcPower", h, true);
     // scePower_driver
@@ -208,8 +190,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "scePower", 0x78A1A796u); reg.register_handler("scePower_driver", 0x88C79735u, "scePowerIsSuspendRequired", h, true);
     // sceSyscon_driver
     h = vt_alias(reg, "sceSyscon_driver", 0x32CFD20Fu); reg.register_handler("sceSyscon_driver", 0x1605847Fu, "sceSysconIsLowBattery", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xE0DDFE18u); reg.register_handler("sceSyscon_driver", 0x2D6F2728u, "sceSysconGetHPConnect", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x8EDF1AD7u); reg.register_handler("sceSyscon_driver", 0x3032943Au, "sceSysconGetBtPowerCtrl", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0xC7634A7Au); reg.register_handler("sceSyscon_driver", 0x3FB3FD08u, "sceSysconWriteClock", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0x6C911742u); reg.register_handler("sceSyscon_driver", 0x80711575u, "sceSysconWriteAlarm", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0x7A805EE4u); reg.register_handler("sceSyscon_driver", 0xF2AE6D5Eu, "sceSysconReadAlarm", h, true);
@@ -295,14 +275,12 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceUmd", 0x7850F057u); reg.register_handler("sceUmd", 0x48EF868Cu, "sceUmdRegisterGetUMDInfoCallBack", h, true);
     h = vt_alias(reg, "sceUmd", 0xF8352373u); reg.register_handler("sceUmd", 0x63517CBAu, "sceUmdRegisterMediaPresentCallBack", h, true);
     h = vt_alias(reg, "sceUmd", 0x71F81482u); reg.register_handler("sceUmd", 0x666580EAu, "sceUmdGetErrorStatus", h, true);
-    h = vt_alias(reg, "sceUmd", 0xAE53DC2Du); reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", h, true);
     h = vt_alias(reg, "sceUmd", 0x319ED97Cu); reg.register_handler("sceUmd", 0x72B1C5B5u, "sceUmdUnRegisterActivateCallBack", h, true);
     h = vt_alias(reg, "sceUmd", 0x4C952ACFu); reg.register_handler("sceUmd", 0x816E656Bu, "sceUmdSetSuspendResumeMode", h, true);
     h = vt_alias(reg, "sceUmd", 0x6A41ED25u); reg.register_handler("sceUmd", 0x899B5C41u, "sceUmdGetSuspendResumeMode", h, true);
     h = vt_alias(reg, "sceUmd", 0x230666E3u); reg.register_handler("sceUmd", 0x982272FEu, "sceUmdSetDriveStatus", h, true);
     h = vt_alias(reg, "sceUmd", 0x086DDC0Du); reg.register_handler("sceUmd", 0x9B0F59CEu, "sceUmdRegisterActivateCallBack", h, true);
     h = vt_alias(reg, "sceUmd", 0x27A764A1u); reg.register_handler("sceUmd", 0xA0E8E513u, "sceUmdUnRegisterGetUMDInfoCallBack", h, true);
-    h = vt_alias(reg, "sceUmd", 0xEB56097Eu); reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", h, true);
     h = vt_alias(reg, "sceUmd", 0xD45D1FE6u); reg.register_handler("sceUmd", 0xB7BF4C31u, "sceUmdGetDriveStatus", h, true);
     h = vt_alias(reg, "sceUmd", 0x2D81508Du); reg.register_handler("sceUmd", 0xD1C80E51u, "sceUmdRegisterDeactivateCallBack", h, true);
 
@@ -1000,8 +978,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("vsh", 0xFAB1C740u, "vsh_FAB1C740", &vt_pending_stub, false);
     reg.register_handler("vsh", 0xFC5BB3A0u, "vsh_FC5BB3A0", &vt_pending_stub, false);
 
-    // Trace-observed exports aliased to existing handlers (346 entries: 
-    // 218 non-trivial handlers, 128 safe/offline stubs).
+    // Trace-observed exports aliased to existing handlers (277 entries: 
+    // 220 non-trivial handlers, 57 safe/offline stubs).
     // (syslib)
     h = vt_alias(reg, "syslib", 0x2F064FA6u); reg.register_handler("(syslib)", 0x2F064FA6u, "module_reboot_before", h, true);
     h = vt_alias(reg, "syslib", 0xADF12745u); reg.register_handler("(syslib)", 0xADF12745u, "module_reboot_phase", h, true);
@@ -1023,14 +1001,11 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "InterruptManagerForKernel", 0x36B1EF81u); reg.register_handler("InterruptManagerForKernel", 0x68B5CA51u, "sceKernelQueryIntrHandlerInfo", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x00B6B0F3u); reg.register_handler("InterruptManagerForKernel", 0x6DDA4D7Bu, "QueryInterruptManCB", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x27BC9A45u); reg.register_handler("InterruptManagerForKernel", 0x8357E7FAu, "UnSupportIntr", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0x07E138EEu); reg.register_handler("InterruptManagerForKernel", 0xA4C1C627u, "sceKernelClearIntrLogging", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0x43A7BBDCu); reg.register_handler("InterruptManagerForKernel", 0xAB1FC793u, "sceKernelSetIntrLogging", h, true);
     h = vt_alias(reg, "InterruptManager", 0x5CB5A78Bu); reg.register_handler("InterruptManagerForKernel", 0xC495F536u, "sceKernelSuspendSubIntr", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x494D6D2Bu); reg.register_handler("InterruptManagerForKernel", 0xDB14CBE0u, "sceKernelResumeIntr", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x55242A8Bu); reg.register_handler("InterruptManagerForKernel", 0xDB9A5496u, "ReleaseContextHooks", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x7A05D976u); reg.register_handler("InterruptManagerForKernel", 0xDBD52A5Du, "RegisterSubIntrruptMonitor", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x2DC9709Bu); reg.register_handler("InterruptManagerForKernel", 0xE6FB16E3u, "_sceKernelGetCpuClockCounterLow", h, true);
-    h = vt_alias(reg, "InterruptManagerForKernel", 0x02475AAFu); reg.register_handler("InterruptManagerForKernel", 0xF2F1E983u, "sceKernelIsInterruptOccurred", h, true);
     h = vt_alias(reg, "InterruptManagerForKernel", 0x35634A64u); reg.register_handler("InterruptManagerForKernel", 0xF9E06DF1u, "sceKernelGetCpuClockCounterWide", h, true);
     // IoFileMgrForKernel
     h = vt_alias(reg, "IoFileMgrForKernel", 0x73B7671Fu); reg.register_handler("IoFileMgrForKernel", 0x18881E58u, "sceIoGetFdDebugInfo", h, true);
@@ -1093,36 +1068,25 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "SysMemForKernel", 0x03072750u); reg.register_handler("SysMemForKernel", 0x00154B6Du, "sceKernelSysMemMaxFreeMemSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x4852F8DDu); reg.register_handler("SysMemForKernel", 0x1A726C89u, "sceKernelSetGprofFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x7B3E7441u); reg.register_handler("SysMemForKernel", 0x1E6BB8E8u, "sceKernelMemoryExtendSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xD1BAB054u); reg.register_handler("SysMemForKernel", 0x1ECAB5C4u, "sceKernelDeleteUIDtype", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x6CD838ECu); reg.register_handler("SysMemForKernel", 0x21487E5Bu, "sceKernelLookupUIDFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x419DB8F4u); reg.register_handler("SysMemForKernel", 0x310802A9u, "sceKernelRegisterGetIdFunc", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x719792F1u); reg.register_handler("SysMemForKernel", 0x35170484u, "sceKernelMemoryOpenSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xFC207849u); reg.register_handler("SysMemForKernel", 0x3E384043u, "sceKernelPrintUidListAll", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x1C221A08u); reg.register_handler("SysMemForKernel", 0x3EC451EBu, "sceKernelGetUIDname", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x811BED79u); reg.register_handler("SysMemForKernel", 0x45332D44u, "sceKernelSysMemTotalFreeMemSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x03808C51u); reg.register_handler("SysMemForKernel", 0x476B244Fu, "sceKernelQueryLowheapInfo", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xF77D77CBu); reg.register_handler("SysMemForKernel", 0x476F687Au, "sceKernelSetCompilerVersion", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xF6C10E27u); reg.register_handler("SysMemForKernel", 0x57FA5AF4u, "sceKernelGetSysMemoryInfo", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xD2E3A399u); reg.register_handler("SysMemForKernel", 0x5FE712E9u, "sceKernelCallGcovFunction", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xDEC0A0D8u); reg.register_handler("SysMemForKernel", 0x6E4F9F62u, "sceKernelGetCompilerVersion", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x6C1DCD41u); reg.register_handler("SysMemForKernel", 0x757EAC7Du, "sceKernelCallUIDFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x002BA296u); reg.register_handler("SysMemForKernel", 0x79BD1975u, "sceKernelQueryHeapInfo", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xE0058030u); reg.register_handler("SysMemForKernel", 0x7A7CD7BCu, "sceKernelMemoryShrinkSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x7BE95FA0u); reg.register_handler("SysMemForKernel", 0x7DDA0E01u, "sceKernelHoldUID", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x049CC735u); reg.register_handler("SysMemForKernel", 0x845310CFu, "sceKernelApiEvaluationReport", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xEE867074u); reg.register_handler("SysMemForKernel", 0x8E742787u, "sceKernelSizeLockMemoryBlock", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x9C304ED7u); reg.register_handler("SysMemForKernel", 0x982A4779u, "sceKernelSetDNAS", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x39357F07u); reg.register_handler("SysMemForKernel", 0x9F205D3Eu, "sceKernelGetUIDtype", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x536AD5E1u); reg.register_handler("SysMemForKernel", 0xAC12F678u, "sceKernelGetUidmanCB", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xFE8DEBE0u); reg.register_handler("SysMemForKernel", 0xB0CA8A4Eu, "sceKernelReleaseUID", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x97B18FA8u); reg.register_handler("SysMemForKernel", 0xB9B7281Au, "sceKernelCopyGameInfo", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x7ECBDBD9u); reg.register_handler("SysMemForKernel", 0xBFD53FB7u, "sceKernelGetDNAS", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x9452B542u); reg.register_handler("SysMemForKernel", 0xC4D3A378u, "sceKernelGetAWeDramSaveSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x071D9804u); reg.register_handler("SysMemForKernel", 0xC5EC364Cu, "sceKernelApiEvaluationInit", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xDFAEBD5Bu); reg.register_handler("SysMemForKernel", 0xE13DDC87u, "sceKernelIsHold", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x55BFD686u); reg.register_handler("SysMemForKernel", 0xE3F9C38Eu, "sceKernelSearchUIDbyName", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x101C3E59u); reg.register_handler("SysMemForKernel", 0xE5FB2EE5u, "sceKernelMemoryCloseSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xF4390489u); reg.register_handler("SysMemForKernel", 0xE73FBC0Bu, "sceKernelRebootKernel", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x4EC43DC4u); reg.register_handler("SysMemForKernel", 0xE7A3F4D5u, "sceKernelCallGprofFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xA2A65F0Eu); reg.register_handler("SysMemForKernel", 0xEA1CABF1u, "sceKernelFillFreeBlock", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x02786087u); reg.register_handler("SysMemForKernel", 0xF5153060u, "sceKernelRegisterApiEvaluation", h, true);
@@ -1229,21 +1193,16 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceGpio_driver", 0x6B38B826u); reg.register_handler("sceGpio_driver", 0x9C4CFE04u, "sceGpioSetCapturePort", h, true);
     h = vt_alias(reg, "sceGpio_driver", 0xF856CE46u); reg.register_handler("sceGpio_driver", 0xA21E44CBu, "sceGpioGetIntrMode", h, true);
     h = vt_alias(reg, "sceGpio_driver", 0x785206CDu); reg.register_handler("sceGpio_driver", 0xEF1F40F5u, "sceGpioEnableIntr", h, true);
-    // sceI2c_driver
-    h = vt_alias(reg, "sceI2c_driver", 0x0397408Bu); reg.register_handler("sceI2c_driver", 0x4020DC7Eu, "sceI2cSetPollingMode", h, true);
-    h = vt_alias(reg, "sceI2c_driver", 0xF87D1ED6u); reg.register_handler("sceI2c_driver", 0x49B159DEu, "sceI2cMasterReceive", h, true);
-    h = vt_alias(reg, "sceI2c_driver", 0x17B0DA59u); reg.register_handler("sceI2c_driver", 0xD35FC17Du, "sceI2cReset", h, true);
-    h = vt_alias(reg, "sceI2c_driver", 0xDB6C4F9Bu); reg.register_handler("sceI2c_driver", 0xDBE12CEDu, "sceI2cSetDebugHandlers", h, true);
     // sceMePower_driver
     h = vt_alias(reg, "sceMePower_driver", 0xB7F19C03u); reg.register_handler("sceMePower_driver", 0x0DEFA6A5u, "sceMePowerSelectAvcClock", h, true);
     // sceMeWrapper_driver
     h = vt_alias(reg, "sceMePower_driver", 0xB7F19C03u); reg.register_handler("sceMeWrapper_driver", 0x0DEFA6A5u, "sceMePowerSelectAvcClock", h, true);
     h = vt_alias(reg, "sceMeWrapper_driver", 0x1F5F6D21u); reg.register_handler("sceMeWrapper_driver", 0x24317CD0u, "sceMeWrapperInit", h, true);
     h = vt_alias(reg, "sceMeWrapper_driver", 0xCDC39A3Eu); reg.register_handler("sceMeWrapper_driver", 0x5F6BF6DFu, "sceMeWrapperEnd", h, true);
-    h = vt_alias(reg, "sceMeMemory_driver", 0xAAA5CFDBu); reg.register_handler("sceMeWrapper_driver", 0x6ED69327u, "sceMeFree", h, true);
-    h = vt_alias(reg, "sceMeMemory_driver", 0x90F1F5C1u); reg.register_handler("sceMeWrapper_driver", 0x92D3BAA1u, "sceMeMalloc", h, true);
+    h = vt_alias(reg, "sceMeMemory_driver", 0x6ED69327u); reg.register_handler("sceMeWrapper_driver", 0x6ED69327u, "sceMeFree", h, true);
+    h = vt_alias(reg, "sceMeMemory_driver", 0x92D3BAA1u); reg.register_handler("sceMeWrapper_driver", 0x92D3BAA1u, "sceMeMalloc", h, true);
     h = vt_alias(reg, "sceMePower_driver", 0x05B2C420u); reg.register_handler("sceMeWrapper_driver", 0xB37562AAu, "sceMePowerControlAvcPower", h, true);
-    h = vt_alias(reg, "sceMeMemory_driver", 0x5331B4E8u); reg.register_handler("sceMeWrapper_driver", 0xC4EDA9F4u, "sceMeCalloc", h, true);
+    h = vt_alias(reg, "sceMeMemory_driver", 0xC4EDA9F4u); reg.register_handler("sceMeWrapper_driver", 0xC4EDA9F4u, "sceMeCalloc", h, true);
     // scePower_driver
     h = vt_alias(reg, "scePower", 0xFD18A0FFu); reg.register_handler("scePower_driver", 0x003B1E03u, "scePowerGetBatteryFullCapacity", h, true);
     h = vt_alias(reg, "scePower", 0xBAFA3DF0u); reg.register_handler("scePower_driver", 0x17EEA285u, "scePowerGetCallbackMode", h, true);
@@ -1258,61 +1217,10 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "scePower", 0x23436A4Au); reg.register_handler("scePower_driver", 0xC730F432u, "scePowerGetInnerTemp", h, true);
     h = vt_alias(reg, "scePower", 0x165CE085u); reg.register_handler("scePower_driver", 0xE11CDFFAu, "scePowerGetPowerSwMode", h, true);
     // sceSyscon_driver
-    h = vt_alias(reg, "sceSyscon_driver", 0x75D22BF8u); reg.register_handler("sceSyscon_driver", 0x011AC062u, "sceSysconBatteryGetElecAD", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xD5340103u); reg.register_handler("sceSyscon_driver", 0x031CCDD7u, "sceSysconBatteryGetSerial", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x3357EE5Cu); reg.register_handler("sceSyscon_driver", 0x05734D21u, "sceSysconIsFalling", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x565EF519u); reg.register_handler("sceSyscon_driver", 0x0E5FA7EAu, "sceSysconGetFallingDetectTime", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xCC04A978u); reg.register_handler("sceSyscon_driver", 0x1083C71Du, "sceSysconGetWlanLedCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x3C6DB1C5u); reg.register_handler("sceSyscon_driver", 0x1C5D4229u, "sceSysconCtrlTachyonVmePower", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0x09721F7Fu); reg.register_handler("sceSyscon_driver", 0x28363C97u, "sceSysconGetPowerStatus", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x05727A0Bu); reg.register_handler("sceSyscon_driver", 0x294A7ED9u, "sceSysconGetGSensorCarib", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x87671B18u); reg.register_handler("sceSyscon_driver", 0x2B6BA4ABu, "sceSysconBatteryGetVoltAD", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x00E7B6C2u); reg.register_handler("sceSyscon_driver", 0x327A82F2u, "sceSysconCtrlAnalogXYPolling", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x882F0AABu); reg.register_handler("sceSyscon_driver", 0x38CBE06Eu, "sceSysconGetTachyonWDTStatus", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x1B17D3E3u); reg.register_handler("sceSyscon_driver", 0x3932315Du, "sceSysconGetTachyonAvcPowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xA8E34316u); reg.register_handler("sceSyscon_driver", 0x39456DE1u, "sceSysconSetHRWakeupCallback", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x58531E69u); reg.register_handler("sceSyscon_driver", 0x3E0C521Bu, "sceSysconSetGSensorCallback", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x876CA580u); reg.register_handler("sceSyscon_driver", 0x3E16A759u, "sceSysconBatteryGetCap", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0x34C36FF9u); reg.register_handler("sceSyscon_driver", 0x3E4BD909u, "sceSysconGetDigitalKey", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x75025299u); reg.register_handler("sceSyscon_driver", 0x3FA9F842u, "sceSysconBatteryGetStatus", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x9478F399u); reg.register_handler("sceSyscon_driver", 0x457D8D7Cu, "sceSysconCtrlLcdPower", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0x3987FEA3u); reg.register_handler("sceSyscon_driver", 0x47378317u, "sceSysconCtrlUsbPower", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xEC0DE439u); reg.register_handler("sceSyscon_driver", 0x47C04A04u, "sceSysconGetPowerSwitch", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xA6776FB4u); reg.register_handler("sceSyscon_driver", 0x579A30EAu, "sceSysconGetBtSwitch", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xBAAECDF8u); reg.register_handler("sceSyscon_driver", 0x5C4C1130u, "sceSysconSetBtPowerCallback", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x051186F3u); reg.register_handler("sceSyscon_driver", 0x64257B5Cu, "sceSysconGetHddPowerCtrl", h, true);
     h = vt_alias(reg, "sceSyscon_driver", 0xFA4C4518u); reg.register_handler("sceSyscon_driver", 0x7686E7A7u, "sceSysconBatteryGetInfo", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x9C4266FCu); reg.register_handler("sceSyscon_driver", 0x7E3A82AFu, "sceSysconCtrlBtPower", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xCE76F93Eu); reg.register_handler("sceSyscon_driver", 0x833017E5u, "sceSysconGetDvePowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xC8D97773u); reg.register_handler("sceSyscon_driver", 0x862A93DEu, "_sceSysconGetBaryonTimeStamp", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x1A08CD66u); reg.register_handler("sceSyscon_driver", 0x88EAAB07u, "sceSysconCtrlDvePower", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x19D5A97Au); reg.register_handler("sceSyscon_driver", 0x89A2024Du, "sceSysconCtrlCharge", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x7CBD4522u); reg.register_handler("sceSyscon_driver", 0x8DD190A1u, "sceSysconBatteryGetIFC", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x82861DE2u); reg.register_handler("sceSyscon_driver", 0x8E54A128u, "sceSysconBatteryGetRCap", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xE448FD3Fu); reg.register_handler("sceSyscon_driver", 0x8F4AD2CAu, "sceSysconBatteryNop", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x5F19C00Fu); reg.register_handler("sceSyscon_driver", 0x9497E906u, "sceSysconGetLcdPowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x8DDA4CA6u); reg.register_handler("sceSyscon_driver", 0x9E82A08Cu, "sceSysconGetTachyonVmePowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xB2558E37u); reg.register_handler("sceSyscon_driver", 0x9F39BDC8u, "sceSysconCtrlTachyonAwPower", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x25F47F96u); reg.register_handler("sceSyscon_driver", 0x9FB6B045u, "sceSysconGetVideoCable", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xA975F224u); reg.register_handler("sceSyscon_driver", 0xA0FA8CF7u, "sceSysconCtrlHddPower", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x07A0C260u); reg.register_handler("sceSyscon_driver", 0xA2DAACB4u, "sceSysconWriteGSensorReg", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x72EDA9AFu); reg.register_handler("sceSyscon_driver", 0xB5FA7580u, "sceSysconGetGSensorVersion", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xC68F1573u); reg.register_handler("sceSyscon_driver", 0xC56D0B5Au, "sceSysconCtrlGSensor", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xB71B98A8u); reg.register_handler("sceSyscon_driver", 0xD06FA2C6u, "sceSysconBatteryGetTempAD", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x3AB3AEEFu); reg.register_handler("sceSyscon_driver", 0xD1216838u, "sceSysconReadGSensorReg", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xF9193EC3u); reg.register_handler("sceSyscon_driver", 0xD2C053E7u, "sceSysconSetWlanPowerCallback", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x3C739F57u); reg.register_handler("sceSyscon_driver", 0xD38A3708u, "sceSysconGetHRPowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x6848D817u); reg.register_handler("sceSyscon_driver", 0xD6C2FD5Fu, "sceSysconSetUmdSwitchCallback", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x52B74B6Cu); reg.register_handler("sceSyscon_driver", 0xDEB91FF2u, "sceSysconGetTachyonAwPowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x88FDB279u); reg.register_handler("sceSyscon_driver", 0xE19BC2DFu, "sceSysconSetBtSwitchCallback", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x59CD0449u); reg.register_handler("sceSyscon_driver", 0xE8C20DB5u, "sceSysconGetGValue", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xEE81C5B1u); reg.register_handler("sceSyscon_driver", 0xEB11E9DEu, "sceSysconGetUsbPowerCtrl", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xBE27FE66u); reg.register_handler("sceSyscon_driver", 0xEDD3AB8Bu, "sceSysconCtrlPower", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xF953EF93u); reg.register_handler("sceSyscon_driver", 0xEF31EF4Eu, "sceSysconGetHRWakeupStatus", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x2B9E6A06u); reg.register_handler("sceSyscon_driver", 0xF0D1443Fu, "sceSysconGetPowerError", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0xF775BC34u); reg.register_handler("sceSyscon_driver", 0xF33E1B14u, "sceSysconGetWakeUpFactor", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x4C0EE2FAu); reg.register_handler("sceSyscon_driver", 0xF87A1D11u, "sceSysconBatteryGetChargeTime", h, true);
-    h = vt_alias(reg, "sceSyscon_driver", 0x4C539345u); reg.register_handler("sceSyscon_driver", 0xF8F6E1F4u, "sceSysconBatteryGetTotalElec", h, true);
     // sceSysreg_driver
     h = vt_alias(reg, "sceSysreg_driver", 0x9FC87ED4u); reg.register_handler("sceSysreg_driver", 0x0143E8A8u, "sceSysregSemaTryLock", h, true);
     h = vt_alias(reg, "sceSysreg_driver", 0x0E441BEBu); reg.register_handler("sceSysreg_driver", 0x018F913Au, "sceSysregAtahddClkEnable", h, true);

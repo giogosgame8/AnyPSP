@@ -2346,6 +2346,159 @@ void run_runtime_and_gpu_tests() {
             EXPECT_TRUE(r1 != 0u && r2 != 0u && r1 != r2);
         }
 
+        // Wave 2: Syscon power rails, AD channels, callbacks through export NIDs.
+        {
+            auto* hp = nids.lookup("sceSyscon_driver", 0x2D6F2728u);      // sceSysconGetHPConnect
+            auto* bt_ctrl = nids.lookup("sceSyscon_driver", 0x3032943Au); // sceSysconGetBtPowerCtrl
+            auto* bt_set = nids.lookup("sceSyscon_driver", 0x7E3A82AFu);  // sceSysconCtrlBtPower (export)
+            auto* pwr_sw = nids.lookup("sceSyscon_driver", 0x47C04A04u);  // sceSysconGetPowerSwitch (export)
+            auto* cap = nids.lookup("sceSyscon_driver", 0x3E16A759u);     // sceSysconBatteryGetCap (export)
+            auto* v_ad = nids.lookup("sceSyscon_driver", 0x2B6BA4ABu);    // sceSysconBatteryGetVoltAD (export)
+            auto* ts = nids.lookup("sceSyscon_driver", 0x862A93DEu);      // _sceSysconGetBaryonTimeStamp
+            auto* gs_w = nids.lookup("sceSyscon_driver", 0xA2DAACB4u);    // sceSysconWriteGSensorReg
+            auto* gs_r = nids.lookup("sceSyscon_driver", 0xD1216838u);    // sceSysconReadGSensorReg
+            EXPECT_TRUE(hp && bt_ctrl && bt_set && pwr_sw && cap && v_ad && ts && gs_w && gs_r);
+            if (hp && bt_ctrl && bt_set && pwr_sw && cap && v_ad && ts && gs_w && gs_r) {
+                hp->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; bt_set->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                bt_ctrl->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                pwr_sw->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                cap->handler(&ctx); EXPECT_EQ(ctx.r[2], 90u);
+                v_ad->handler(&ctx); EXPECT_EQ(ctx.r[2], 3290u);
+                ts->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00012345u);
+                ctx.r[4] = 0x42u; gs_w->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                gs_r->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x42u);
+                ctx.r[4] = 0u; bt_set->handler(&ctx);
+            }
+        }
+
+        // Wave 2: SysMemForKernel UID hold/refcount, type lookup and name search.
+        {
+            auto* create_type = nids.lookup("SysMemForKernel", 0x034129FBu);
+            auto* create_uid = nids.lookup("SysMemForKernel", 0x0A34C078u);
+            auto* get_type = nids.lookup("SysMemForKernel", 0x9F205D3Eu);   // export
+            auto* del_type = nids.lookup("SysMemForKernel", 0x1ECAB5C4u);   // export
+            auto* hold_uid = nids.lookup("SysMemForKernel", 0x7DDA0E01u);   // export
+            auto* release = nids.lookup("SysMemForKernel", 0xB0CA8A4Eu);    // export
+            auto* is_hold = nids.lookup("SysMemForKernel", 0xE13DDC87u);    // export
+            auto* find = nids.lookup("SysMemForKernel", 0xE3F9C38Eu);       // export
+            auto* total = nids.lookup("SysMemForKernel", 0x45332D44u);      // export
+            auto* set_ver = nids.lookup("SysMemForKernel", 0x476F687Au);    // export
+            auto* get_ver = nids.lookup("SysMemForKernel", 0x6E4F9F62u);    // export
+            auto* reboot = nids.lookup("SysMemForKernel", 0xE73FBC0Bu);     // export
+            EXPECT_TRUE(create_type && create_uid && get_type && del_type && hold_uid && release &&
+                        is_hold && find && total && set_ver && get_ver && reboot);
+            if (create_type && create_uid && get_type && del_type && hold_uid && release &&
+                is_hold && find && total && set_ver && get_ver && reboot) {
+                mem.write_block(0x08920000u, "holdtype", 9);
+                ctx.r[4] = 0u; ctx.r[5] = 0u;
+                create_type->handler(&ctx);
+                const uint32_t type_id = ctx.r[2];
+                mem.write_block(0x08920020u, "holdobj", 8);
+                ctx.r[4] = type_id; ctx.r[5] = 0x08920020u;
+                create_uid->handler(&ctx);
+                const uint32_t uid = ctx.r[2];
+                EXPECT_TRUE(type_id != 0u && uid >= 100u);
+
+                ctx.r[4] = uid;
+                get_type->handler(&ctx); EXPECT_EQ(ctx.r[2], type_id);
+                ctx.r[4] = 0x08920020u;
+                find->handler(&ctx); EXPECT_EQ(ctx.r[2], uid);
+                ctx.r[4] = uid;
+                is_hold->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                hold_uid->handler(&ctx); EXPECT_EQ(ctx.r[2], 2u);
+                is_hold->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                release->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                is_hold->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                release->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x800200D4u); // owner ref
+
+                total->handler(&ctx);
+                const uint32_t free_total = ctx.r[2];
+                EXPECT_TRUE(free_total > 0u);
+                ctx.r[4] = 0x00020000u; set_ver->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                get_ver->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00020000u);
+                ctx.r[4] = 0x00010000u; set_ver->handler(&ctx);
+                reboot->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+
+                ctx.r[4] = type_id;
+                del_type->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                del_type->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x800200D8u);
+                get_type->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x800200D8u);
+            }
+        }
+
+        // Wave 2: InterruptManagerForKernel, DDR, I2C, ME memory and UMD state.
+        {
+            auto* intr_lvl = nids.lookup("InterruptManagerForKernel", 0xB941600Eu);
+            auto* intr_stack = nids.lookup("InterruptManagerForKernel", 0xCD36EB65u);
+            auto* intr_tbl = nids.lookup("InterruptManagerForKernel", 0x14D4C61Au);
+            auto* intr_um = nids.lookup("InterruptManagerForKernel", 0xA1B88367u);
+            auto* intr_log = nids.lookup("InterruptManagerForKernel", 0xAB1FC793u);
+            auto* intr_clr = nids.lookup("InterruptManagerForKernel", 0xA4C1C627u);
+            auto* intr_occ = nids.lookup("InterruptManagerForKernel", 0xF2F1E983u);
+            EXPECT_TRUE(intr_lvl && intr_stack && intr_tbl && intr_um && intr_log && intr_clr && intr_occ);
+            if (intr_lvl && intr_stack && intr_tbl && intr_um && intr_log && intr_clr && intr_occ) {
+                ctx.r[4] = 3u; intr_lvl->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                intr_stack->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x08F00000u);
+                ctx.r[4] = 0x08921000u; intr_tbl->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0u; intr_um->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; intr_log->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                intr_clr->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                intr_occ->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; intr_um->handler(&ctx);
+            }
+
+            auto* ddr_g = nids.lookup("sceDdr_driver", 0x00E36648u);
+            auto* ddr_s = nids.lookup("sceDdr_driver", 0xE0A39D3Eu);
+            auto* ddr_p = nids.lookup("sceDdr_driver", 0xCF07B9E2u);
+            EXPECT_TRUE(ddr_g && ddr_s && ddr_p);
+            if (ddr_g && ddr_s && ddr_p) {
+                ctx.r[4] = 7u; ddr_s->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ddr_g->handler(&ctx); EXPECT_EQ(ctx.r[2], 7u);
+                ctx.r[4] = 2u; ddr_p->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            }
+
+            auto* i2c_clk = nids.lookup("sceI2c_driver", 0x62C7E1E4u);
+            auto* i2c_tx = nids.lookup("sceI2c_driver", 0x8CBD8CCFu);
+            auto* i2c_rx = nids.lookup("sceI2c_driver", 0x47BDEAAAu);
+            auto* i2c_rst = nids.lookup("sceI2c_driver", 0xD35FC17Du);
+            auto* i2c_poll = nids.lookup("sceI2c_driver", 0x4020DC7Eu);
+            EXPECT_TRUE(i2c_clk && i2c_tx && i2c_rx && i2c_rst && i2c_poll);
+            if (i2c_clk && i2c_tx && i2c_rx && i2c_rst && i2c_poll) {
+                ctx.r[4] = 100u; i2c_clk->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0x31u; ctx.r[5] = 4u; i2c_tx->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0x31u; ctx.r[5] = 2u; i2c_rx->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; i2c_poll->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                i2c_rst->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            }
+
+            auto* me_malloc = nids.lookup("sceMeMemory_driver", 0x92D3BAA1u);
+            auto* me_calloc = nids.lookup("sceMeMemory_driver", 0xC4EDA9F4u);
+            auto* me_free = nids.lookup("sceMeMemory_driver", 0x6ED69327u);
+            auto* me_boot = nids.lookup("sceMeCore_driver", 0x5DFF5C50u);
+            EXPECT_TRUE(me_malloc && me_calloc && me_free && me_boot);
+            if (me_malloc && me_calloc && me_free && me_boot) {
+                ctx.r[4] = 0x100u; me_malloc->handler(&ctx);
+                const uint32_t a1 = ctx.r[2];
+                EXPECT_TRUE(a1 != 0u);
+                ctx.r[4] = 2u; ctx.r[5] = 0x20u; me_calloc->handler(&ctx);
+                const uint32_t a2 = ctx.r[2];
+                EXPECT_TRUE(a2 != 0u && a2 != a1);
+                EXPECT_EQ(mem.read_u32(a2), 0u);
+                me_free->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                me_boot->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            }
+
+            auto* umd_clr = nids.lookup("sceUmd", 0x6EDF57F1u);
+            auto* umd_cb = nids.lookup("sceUmd", 0xA55109DDu);
+            EXPECT_TRUE(umd_clr && umd_cb);
+            if (umd_clr && umd_cb) {
+                umd_clr->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                umd_cb->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00000100u);
+            }
+        }
+
         // Export NIDs from the trace are aliased/cataloged as well.
         auto* exp_ctrl = nids.lookup("sceCtrl_driver", 0x121097D5u); // export sceCtrlInit
         auto* src_ctrl = nids.lookup("sceCtrl", 0x3E65A0EAu);
