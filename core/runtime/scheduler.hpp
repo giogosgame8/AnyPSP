@@ -51,6 +51,8 @@ private:
 
 #ifdef _WIN32
     static void __stdcall fiber_trampoline(void* param);
+#elif defined(__unix__) || defined(__APPLE__)
+    static void fiber_trampoline();
 #endif
 
     int32_t next_uid_ = 1;

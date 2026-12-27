@@ -646,6 +646,9 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     // Additional ThreadManForUser
     auto tm_ok = [](CpuContext* ctx) { ctx->r[2] = 0; };
     auto tm_id = [](CpuContext* ctx) { ctx->r[2] = 1; };
+    auto tm_check_stack = [](CpuContext* ctx) { ctx->r[2] = 0x10000u; };
+    auto tm_vtimer_wide_zero = [](CpuContext* ctx) { ctx->r[2] = 0; ctx->r[3] = 0; };
+    auto le_exit_game_with_status = [](CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; };
     reg.register_by_name("ThreadManForUser", "_sceKernelAllocateTlspl", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "_sceKernelExitThread", &sceKernelExitThread, true);
     reg.register_by_name("ThreadManForUser", "_sceKernelLockLwMutex", tm_ok, true);
@@ -666,7 +669,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelCancelVTimerHandler", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCancelVpl", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCancelWakeupThread", tm_ok, true);
-    reg.register_by_name("ThreadManForUser", "sceKernelCheckThreadStack", [](CpuContext* ctx) { ctx->r[2] = 0x10000u; }, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCheckThreadStack", tm_check_stack, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCreateTlspl", tm_id, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDcacheWritebackAll", &sceKernelDcacheWritebackAll, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDcacheWritebackInvalidateAll", &sceKernelDcacheWritebackInvalidateAll, true);
@@ -680,8 +683,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelGetThreadExitStatus", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetThreadmanIdType", tm_id, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerBase", tm_ok, true);
-    reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerBaseWide", [](CpuContext* ctx) { ctx->r[2] = 0; ctx->r[3] = 0; }, true);
-    reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerTimeWide", [](CpuContext* ctx) { ctx->r[2] = 0; ctx->r[3] = 0; }, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerBaseWide", tm_vtimer_wide_zero, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerTimeWide", tm_vtimer_wide_zero, true);
     reg.register_by_name("ThreadManForUser", "sceKernelLibcClock", &sceKernelLibcClock, true);
     reg.register_by_name("ThreadManForUser", "sceKernelLibcGettimeofday", &sceKernelLibcGettimeofday, true);
     reg.register_by_name("ThreadManForUser", "sceKernelLockMutexCB", &sceKernelLockMutex, true);
@@ -732,7 +735,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelQueryMemoryInfo", tm_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetCompilerVersion", tm_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetUsersystemLibWork", tm_ok, true);
-    reg.register_by_name("LoadExecForUser", "sceKernelExitGameWithStatus", [](CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }, true);
+    reg.register_by_name("LoadExecForUser", "sceKernelExitGameWithStatus", le_exit_game_with_status, true);
 }
 
 } // namespace anypsp::prx

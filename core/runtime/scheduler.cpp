@@ -2,9 +2,34 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#include <ucontext.h>
+
+#include <vector>
 #endif
 
 namespace anypsp {
+namespace {
+
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))
+// POSIX cooperative fibers backed by ucontext (getcontext/makecontext/swapcontext).
+struct PosixFiber {
+    ucontext_t ctx{};
+    std::vector<char> stack;
+    int32_t uid = 0;
+    Scheduler* owner = nullptr;
+    std::function<void()> fn;
+    bool finished = false;
+};
+
+struct PosixMain {
+    ucontext_t ctx{};
+};
+
+thread_local PosixFiber* t_posix_current = nullptr;
+#endif
+
+} // namespace
 
 Scheduler::~Scheduler() {
     reset_fibers();
@@ -44,6 +69,20 @@ void __stdcall Scheduler::fiber_trampoline(void* param) {
         }
     }
 }
+#elif defined(__unix__) || defined(__APPLE__)
+void Scheduler::fiber_trampoline() {
+    PosixFiber* fiber = t_posix_current;
+    if (fiber == nullptr) return;
+    if (fiber->fn) {
+        fiber->fn();
+    }
+    fiber->finished = true;
+    t_posix_current = nullptr;
+    auto* main = static_cast<PosixMain*>(fiber->owner->main_fiber_);
+    if (main != nullptr) {
+        swapcontext(&fiber->ctx, &main->ctx);
+    }
+}
 #endif
 
 int32_t Scheduler::spawn_fiber(const std::string& name, std::function<void()> fn) {
@@ -60,6 +99,12 @@ void Scheduler::yield_current() {
 #ifdef _WIN32
     if (main_fiber_) {
         SwitchToFiber(main_fiber_);
+    }
+#elif defined(__unix__) || defined(__APPLE__)
+    PosixFiber* fiber = t_posix_current;
+    if (fiber != nullptr && fiber->owner != nullptr && fiber->owner->main_fiber_ != nullptr) {
+        auto* main = static_cast<PosixMain*>(fiber->owner->main_fiber_);
+        swapcontext(&fiber->ctx, &main->ctx);
     }
 #endif
 }
@@ -97,6 +142,46 @@ void Scheduler::run_all_fibers() {
     }
     current_uid_ = 0;
     (void)converted;
+#elif defined(__unix__) || defined(__APPLE__)
+    if (main_fiber_ == nullptr) {
+        main_fiber_ = new PosixMain();
+    }
+    auto* main = static_cast<PosixMain*>(main_fiber_);
+
+    // Create POSIX fibers lazily; each has its own stack and ucontext.
+    for (auto& task : fiber_tasks_) {
+        if (!task.handle && !task.finished) {
+            auto* fiber = new PosixFiber();
+            fiber->uid = task.uid;
+            fiber->owner = this;
+            fiber->fn = task.fn;
+            constexpr size_t kFiberStackSize = 128 * 1024;
+            fiber->stack.resize(kFiberStackSize);
+            getcontext(&fiber->ctx);
+            fiber->ctx.uc_stack.ss_sp = fiber->stack.data();
+            fiber->ctx.uc_stack.ss_size = fiber->stack.size();
+            fiber->ctx.uc_link = &main->ctx;
+            makecontext(&fiber->ctx, &Scheduler::fiber_trampoline, 0);
+            task.handle = fiber;
+        }
+    }
+
+    bool any_active = true;
+    while (any_active) {
+        any_active = false;
+        for (size_t i = 0; i < fiber_tasks_.size(); ++i) {
+            if (fiber_tasks_[i].finished || !fiber_tasks_[i].handle) continue;
+            any_active = true;
+            auto* fiber = static_cast<PosixFiber*>(fiber_tasks_[i].handle);
+            current_fiber_index_ = i;
+            current_uid_ = fiber_tasks_[i].uid;
+            t_posix_current = fiber;
+            swapcontext(&main->ctx, &fiber->ctx);
+            t_posix_current = nullptr;
+            if (i < fiber_tasks_.size()) fiber_tasks_[i].finished = fiber->finished;
+        }
+    }
+    current_uid_ = 0;
 #else
     for (auto& task : fiber_tasks_) {
         if (!task.finished && task.fn) {
@@ -116,6 +201,17 @@ void Scheduler::reset_fibers() {
             DeleteFiber(task.handle);
             task.handle = nullptr;
         }
+    }
+#elif defined(__unix__) || defined(__APPLE__)
+    for (auto& task : fiber_tasks_) {
+        if (task.handle) {
+            delete static_cast<PosixFiber*>(task.handle);
+            task.handle = nullptr;
+        }
+    }
+    if (main_fiber_) {
+        delete static_cast<PosixMain*>(main_fiber_);
+        main_fiber_ = nullptr;
     }
 #endif
     fiber_tasks_.clear();
