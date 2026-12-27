@@ -110,9 +110,7 @@ void sc_digital_key(CpuContext* ctx) { if (ctx->mem && ctx->r[4]) ctx->mem->writ
 
 void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     // SysMemForKernel (103 named APIs)
-    reg.register_handler("SysMemForKernel", 0x03072750u, "sceKernelSysMemMaxFreeMemSize", &sm_max_free, true);
     reg.register_handler("SysMemForKernel", 0x1890BE9Cu, "sceKernelSysMemMemSize", &sm_mem_size, true);
-    reg.register_handler("SysMemForKernel", 0x1C221A08u, "sceKernelGetUIDname", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x1C4B1713u, "sceKernelMemmove", &sm_memmove, true);
     reg.register_handler("SysMemForKernel", 0x237DBD4Fu, "sceKernelAllocPartitionMemory", &sm_alloc_part, true);
     reg.register_handler("SysMemForKernel", 0x26F96157u, "sceKernelSysMemDump", &wc_ok, true);
@@ -150,7 +148,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0x9D9A5BA1u, "sceKernelGetBlockHeadAddr", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xA089ECA4u, "sceKernelMemset", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xA1ACEA31u, "sceKernelGetId", &wc_ok, true);
-    reg.register_handler("SysMemForKernel", 0xA291F107u, "sceKernelMaxFreeMemSize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xA2A65F0Eu, "sceKernelFillFreeBlock", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xA823047Eu, "sceKernelHeapTotalFreeSize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xAD09C397u, "sceKernelCreateUIDtypeInherit", &wc_ok, true);

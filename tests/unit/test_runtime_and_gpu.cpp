@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -1681,7 +1682,7 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(mem.read_u32(0x0890E900u), 0xFFFFFFFFu);
     }
 
-    // Cooperative Win32 fiber scheduler (inline fallback on non-Windows)
+    // Cooperative fiber scheduler: Win32 fibers, POSIX ucontext (inline fallback elsewhere)
     {
         anypsp::Scheduler sched;
         std::vector<int> trace;
@@ -1697,8 +1698,9 @@ void run_runtime_and_gpu_tests() {
         });
         sched.run_all_fibers();
         EXPECT_EQ(trace.size(), static_cast<size_t>(4));
-#ifdef _WIN32
-        // Win32 CreateFiber/SwitchToFiber must truly interleave A -> B -> A -> B
+#if defined(_WIN32) || defined(__unix__) || defined(__APPLE__)
+        // Win32 CreateFiber/SwitchToFiber and POSIX ucontext swapcontext must truly
+        // interleave A -> B -> A -> B; the inline fallback runs A to completion first.
         EXPECT_EQ(trace[0], 1);
         EXPECT_EQ(trace[1], 2);
         EXPECT_EQ(trace[2], 3);
@@ -2199,6 +2201,159 @@ void run_runtime_and_gpu_tests() {
         auto* lc_pending = nids.lookup("LoadCoreForKernel", 0x0295CFCEu);
         EXPECT_TRUE(lc_pending && !lc_pending->implemented);
         EXPECT_EQ(lc_pending ? lc_pending->name : "", "sceKernelUnlinkLibraryEntries");
+    }
+
+    // Stateful VSH hardware / kernel driver layer (sceSyscon_driver + SysMemForKernel)
+    // reached through the hardware NIDs from the trace catalog.
+    {
+        auto* volt = nids.lookup("sceSyscon_driver", 0xA7DB34BBu); // sceSysconBatteryGetVolt
+        auto* elec = nids.lookup("sceSyscon_driver", 0x483088B0u); // sceSysconBatteryGetElec
+        auto* full = nids.lookup("sceSyscon_driver", 0x4C871BEAu); // sceSysconBatteryGetFullCap
+        auto* temp = nids.lookup("sceSyscon_driver", 0xCE8B6633u); // sceSysconBatteryGetTemp
+        auto* ac = nids.lookup("sceSyscon_driver", 0xA3406117u);   // sceSysconIsAcSupplied
+        auto* supply = nids.lookup("sceSyscon_driver", 0x22240B41u); // sceSysconGetPowerSupplyStatus
+        auto* hold = nids.lookup("sceSyscon_driver", 0x01792223u); // sceSysconGetHoldSwitch
+        EXPECT_TRUE(volt && elec && full && temp && ac && supply && hold);
+        if (volt && elec && full && temp && ac && supply && hold) {
+            EXPECT_EQ(volt->name, "sceSysconBatteryGetVolt");
+            EXPECT_TRUE(volt->implemented);
+            volt->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 4020u);
+            elec->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1620u); // 90% of 1800 mAh
+            full->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1800u);
+            temp->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 28u);
+            ac->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            supply->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x80u);
+            hold->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+        }
+        // WLAN power control and alarm callback are stateful through hardware NIDs.
+        auto* wlan_ctrl = nids.lookup("sceSyscon_driver", 0x48448373u); // sceSysconCtrlWlanPower
+        auto* wlan_status = nids.lookup("sceSyscon_driver", 0x7216917Fu); // sceSysconGetWlanPowerStatus
+        auto* wlan_get_ctrl = nids.lookup("sceSyscon_driver", 0xB5B06B81u); // sceSysconGetWlanPowerCtrl
+        auto* alarm_cb = nids.lookup("sceSyscon_driver", 0x2B7A0D32u); // sceSysconSetAlarmCallback
+        auto* alarmed = nids.lookup("sceSyscon_driver", 0xC8DB7B74u); // sceSysconIsAlarmed
+        EXPECT_TRUE(wlan_ctrl && wlan_status && wlan_get_ctrl && alarm_cb && alarmed);
+        if (wlan_ctrl && wlan_status && wlan_get_ctrl && alarm_cb && alarmed) {
+            ctx.r[4] = 1u;
+            wlan_ctrl->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            wlan_status->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            wlan_get_ctrl->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            alarmed->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = 0x0890FD00u;
+            alarm_cb->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            alarmed->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            ctx.r[4] = 0u;
+            wlan_ctrl->handler(&ctx);
+        }
+
+        // SysMemForKernel UID objects, types, and partition heap state through
+        // the hardware NIDs observed in the VSH trace.
+        auto* create_type = nids.lookup("SysMemForKernel", 0x034129FBu); // sceKernelCreateUIDtype
+        auto* create_uid = nids.lookup("SysMemForKernel", 0x0A34C078u);  // sceKernelCreateUID
+        auto* get_name = nids.lookup("SysMemForKernel", anypsp::nid::compute_nid("sceKernelGetUIDname"));
+        auto* rename_uid = nids.lookup("SysMemForKernel", 0xA7622297u);  // sceKernelRenameUID
+        auto* is_kind = nids.lookup("SysMemForKernel", 0xFFC63884u);     // sceKernelIsKindOf
+        auto* delete_uid = nids.lookup("SysMemForKernel", 0x361F0F88u);  // sceKernelDeleteUID
+        EXPECT_TRUE(create_type && create_uid && get_name && rename_uid && is_kind && delete_uid);
+        if (create_type && create_uid && get_name && rename_uid && is_kind && delete_uid) {
+            ctx.r[4] = 0u; // unnamed UID type
+            create_type->handler(&ctx);
+            const uint32_t type_id = ctx.r[2];
+            EXPECT_TRUE(type_id != 0u);
+
+            mem.write_block(0x0890FE00u, "vshobj", 7);
+            ctx.r[4] = type_id;
+            ctx.r[5] = 0x0890FE00u;
+            create_uid->handler(&ctx);
+            const uint32_t uid = ctx.r[2];
+            EXPECT_TRUE(uid >= 100u);
+
+            // Query the object name.
+            ctx.r[4] = uid;
+            ctx.r[5] = 0x0890FE40u;
+            ctx.r[6] = 32u;
+            get_name->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            EXPECT_EQ(mem.read_cstr(0x0890FE40u, 32), std::string("vshobj"));
+
+            // Rename and re-query.
+            mem.write_block(0x0890FE80u, "renamed", 8);
+            ctx.r[4] = uid;
+            ctx.r[5] = 0x0890FE80u;
+            rename_uid->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = uid;
+            ctx.r[5] = 0x0890FE40u;
+            ctx.r[6] = 32u;
+            get_name->handler(&ctx);
+            EXPECT_EQ(mem.read_cstr(0x0890FE40u, 32), std::string("renamed"));
+
+            // Type check and deletion.
+            ctx.r[4] = uid;
+            ctx.r[5] = type_id;
+            is_kind->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            ctx.r[5] = 0x7777u;
+            is_kind->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = uid;
+            delete_uid->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            delete_uid->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x800200D8u);
+        }
+
+        auto* alloc = nids.lookup("SysMemForKernel", 0x7158CE7Eu);       // sceKernelAllocPartitionMemory
+        auto* max_free = nids.lookup("SysMemForKernel", anypsp::nid::compute_nid("sceKernelMaxFreeMemSize"));
+        auto* set_status = nids.lookup("SysMemForKernel", 0x521AC5A4u);  // sceKernelSetSystemStatus
+        auto* get_status = nids.lookup("SysMemForKernel", 0x36C503A9u);  // sceKernelGetSystemStatus
+        auto* rng = nids.lookup("SysMemForKernel", 0x4A325AA0u); // sceKernelGetInitialRandomValue
+        EXPECT_TRUE(alloc && max_free && set_status && get_status && rng);
+        if (alloc && max_free && set_status && get_status && rng) {
+            max_free->handler(&ctx);
+            const uint32_t before = ctx.r[2];
+            ctx.r[4] = 1u; ctx.r[5] = 0x0890FF00u; ctx.r[6] = 0u; ctx.r[7] = 0x1000u;
+            alloc->handler(&ctx);
+            const uint32_t block_uid = ctx.r[2];
+            EXPECT_TRUE(block_uid >= 0x1000u);
+            max_free->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], before - 0x1000u);
+
+            ctx.r[4] = 0x00030003u;
+            set_status->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            get_status->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x00030003u);
+            ctx.r[4] = 0x00020001u;
+            set_status->handler(&ctx);
+
+            rng->handler(&ctx);
+            const uint32_t r1 = ctx.r[2];
+            rng->handler(&ctx);
+            const uint32_t r2 = ctx.r[2];
+            EXPECT_TRUE(r1 != 0u && r2 != 0u && r1 != r2);
+        }
+
+        // Export NIDs from the trace are aliased/cataloged as well.
+        auto* exp_ctrl = nids.lookup("sceCtrl_driver", 0x121097D5u); // export sceCtrlInit
+        auto* src_ctrl = nids.lookup("sceCtrl", 0x3E65A0EAu);
+        EXPECT_TRUE(exp_ctrl && src_ctrl && exp_ctrl->handler == src_ctrl->handler);
+        EXPECT_EQ(exp_ctrl ? exp_ctrl->name : "", "sceCtrlInit");
+        auto* exp_pending = nids.lookup("scePaf", 0x0054E918u);
+        EXPECT_TRUE(exp_pending && !exp_pending->implemented);
+        EXPECT_EQ(exp_pending ? exp_pending->name : "", "scePaf_0054E918");
     }
 
     anypsp::prx::reset_vfs_handles();

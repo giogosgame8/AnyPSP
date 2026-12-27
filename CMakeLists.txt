@@ -100,6 +100,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceWaveH/sce_wave_h.cpp
     core/libs/prx/scePafWaveI/sce_paf_wave_i.cpp
     core/libs/prx/scePafStdlib/sce_paf_stdlib.cpp
+    core/libs/prx/sceVshHw/sce_vsh_hw.cpp
     core/libs/prx/sceVshTraceCatalog/sce_vsh_trace_catalog.cpp
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
