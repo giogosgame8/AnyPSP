@@ -2,6 +2,12 @@
 
 ## State at handoff
 
+> **Update (2026-12-28):** the community-fork merge was completed and pushed —
+> `origin/main` is at `1e02893` (CI green on Ubuntu and Windows), and the working
+> tree was clean when this update was written. The post-merge audit re-run, the
+> baseline-lock test, and the decision to defer the 28 cross-library gap wirings
+> are recorded in the **Tenth milestone** section at the end of this document.
+
 The last pushed baseline before the current commit was `91d81cb`. This checkpoint accompanies the `sceDeflt` GetInfo completion, the `sceKernelIsSubInterruptOccured` promotion, the promotion of the five remaining named pending trace-catalog entries, the runtime registry audit that found and fixed four broken `scePower_driver` aliases, the LoadCoreForKernel `*_ok` alias audit with three handler upgrades, the SysMemForKernel `sceKernelMemmoveWithFill` promotion (the first of the 14 stub-targeted SysMem aliases with a complete uofw definition), the bounded audit of all remaining stub-target alias groups (Seventh milestone: all evidence-blocked, verdicts recorded at registration sites), the PSPSDK export audit with three SHA-1-verified safe-stub promotions (Eighth milestone: 0/3,156 imports missing, 79 pending), and the name↔NID cross-reference audit (Ninth milestone: five 4-byte SHA-1 prefix-collision groups identified and resolved against firmware-trace evidence, all 55 Check-C SHA-1 mismatches provenance-verified via `registry.tsv`, one `scePaf` fread/fputc label fix). Inspect `git log -1`, `git status` and `git diff` for the exact checkout state before continuing.
 
 The current uncommitted work implements `sceGzipGetInfo` and `sceZlibGetInfo` in `core/libs/prx/sceCrypto/sce_deflt.cpp`, replacing their `nullptr, false` pending registrations. Signatures were verified from public sources before implementation:
@@ -199,3 +205,84 @@ The regenerated report (`py tools/progress.py --write docs/dev/PROGRESS.md --wri
 5. Revisit media gaps such as MPEG demultiplexing and ATRAC only when a reliable implementation path is available.
 
 Keep firmware, keys, commercial assets, raw captures and disassembly out of commits. Preserve user changes. The overnight prompt leaves commits and pushes for review.
+
+## Tenth milestone (2026-12-28): post-merge audit re-run and baseline lock; gap wiring deferred to handoff
+
+**Context.** The community-fork merge (`3be3815`, Milestones 1–9) was merged as
+`1e02893`, rebuilt, re-tested, and pushed to `origin/main`; CI passed on Ubuntu and
+Windows. This milestone re-ran the stub-detection audit against the merged registry,
+locked the post-merge baseline in unit tests, and — per direction — deferred the 28
+identified cross-library wiring gaps to a handoff report (`HARD_TASKS_HANDOFF.md`,
+kept outside the repository) instead of forcing them in-tree.
+
+**Audit re-run** (`kd_audit_crossref.py`, with stub detection fixed to classify a
+handler as a stub by address multiplicity — threshold 100 — instead of hardcoded
+addresses):
+
+- 2,186 trivial-handler registrations across five files (`sce_core_extras.cpp` 92,
+  `sce_kernel_drivers.cpp` 300, `sce_kernel_wave_c.cpp` 293, `sce_wave_g.cpp` 237,
+  `sce_wave_h.cpp` 1,264); 30,177 dump entries; 983 distinct handler addresses;
+  three shared stub addresses (20,470 / 5,272 / 102 entries — the linker ICF folds
+  identical stub bodies).
+- Verdicts over the audited names: **28 REAL_ELSEWHERE_GAP** (17 kernel-side +
+  11 user-side), **350 COVERED**, **1,804 STUB_ONLY**, **4 NO_FIRMWARE_NID** (the
+  `sceMpeg` subtitle/`YCrCbToRgba` quartet stays a documented stub — no firmware
+  NID evidence exists for it).
+- Every one of the 28 gaps has a real handler registered elsewhere in the merged
+  registry. The complete verified wiring map (source pair → target pair, including
+  the registration-order constraints that force the Me*/sysmem wires into the trace
+  catalog) is recorded in the handoff report; nothing in this commit invents a NID,
+  signature, or return value.
+
+**Line-344 finding.** `sce_kernel_aliases.cpp:344` wires `sceDisplay_driver`
+`0x0043973F` via `lookup_user_handler(reg, "sceDisplay", "sceDisplayGetBrightness")`,
+which resolves through the SHA-1 NID to the `ce_ok` safe stub at
+`(sceDisplay, 0x31C4BAA8)` (`sce_core_extras.cpp:94`) — a stub-to-stub alias. The
+real handler lives at `(sceDisplay_driver, 0x1A1A282F)` (`sce_display.cpp:376`,
+`implemented=1` in the dump). The fix belongs to the deferred wiring pass.
+
+**Baseline-lock test.** `tests/unit/test_runtime_and_gpu.cpp` gains a table-driven
+block asserting 25 firmware-observed `(library, NID)` pairs re-verified against
+`anypsp-nid-dump.exe` output (all `implemented=1`, exact names: display
+`0x1A1A282F/0x3A5621E0/0x43BA0974`, `Kernel_Library` memcpy/memset, SysMem
+`0x8AE776AF`, UtilsForKernel PTRIG pair, four `sceFont` NIDs, the Me* family
+`0xB37562AA/0x0DEFA6A5/0xC4EDA9F4/0x92D3BAA1`, SysMem `0x13F4A0DE/0xFAF29F34/
+0x476F687A`, Ge `0xE47E40E4` in both `sceGe_driver` and `sceGe_user`) plus 7
+cross-library handler-sharing groups. These are the real bindings adjacent to the
+28 gaps; locking them guards the merge result while the gaps themselves stay open.
+
+**Commands / results.**
+
+- Pre-change baseline: `build/Release/anypsp_unit_tests.exe` → 2,523 checks, 0
+  failures (post-merge state).
+- `cmake --build build --config Release --parallel 4` succeeded.
+- `build/Release/anypsp_unit_tests.exe` → **2,637 checks, 0 failures** (+114:
+  25 locked pairs × 4 assertions + 7 sharing groups × 2 assertions).
+- `ctest --test-dir build -C Release --output-on-failure` → **7/7 passed**
+  (130.9 s).
+- `build/Release/anypsp-nid-dump.exe` → 30,177 entries (unchanged; this milestone
+  touches no registration).
+- `py tools/progress.py --write docs/dev/PROGRESS.md --write-svg
+  docs/dev/progress-map.svg` → no diff; coverage counts unchanged, so the generated
+  files were not committed.
+
+**Changed files.** `tests/unit/test_runtime_and_gpu.cpp` (baseline-lock block),
+`docs/dev/OVERNIGHT_STATUS.md` (this section + handoff pointer).
+
+**Limitations.** The 28 gaps remain open by decision, not by inability: each needs
+the guarded `wire_pair`-style registration pass described in the handoff report,
+with registration-order care (sources registered in `sce_vsh_hw.cpp` must be wired
+from the trace catalog, which runs after it; the Me*/sysmem sources are exactly
+that case). The 1,804 STUB_ONLY names have no real handler anywhere and stay out of
+scope. No PSP behavior changed in this milestone — the test block only locks
+existing, dump-verified bindings.
+
+**Next tasks.**
+
+1. Execute the deferred wiring pass exactly as specified in `HARD_TASKS_HANDOFF.md`
+   (28 target pairs; re-run the audit afterwards and confirm every REAL_ELSEWHERE_GAP
+   closes with no regression in stub multiplicity or COVERED counts).
+2. Keep the 4 NO_FIRMWARE_NID `sceMpeg` stubs documented until firmware NID evidence
+   arrives; do not invent NIDs.
+3. The STUB_ONLY backlog (1,804 names) and the `music_browser` (0/203) / MPEG /
+   ATRAC research items from the Ninth-milestone list remain unchanged.

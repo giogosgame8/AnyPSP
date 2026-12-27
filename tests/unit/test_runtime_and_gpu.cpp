@@ -3335,6 +3335,82 @@ void run_runtime_and_gpu_tests() {
             EXPECT_TRUE(paf_fread && paf_fread->implemented);
         }
 
+        // 2026-12-28 post-merge baseline lock (docs/dev/OVERNIGHT_STATUS.md,
+        // "Tenth milestone"): firmware-observed (library, NID) pairs whose real
+        // handlers were re-verified against anypsp-nid-dump.exe after the
+        // community-fork merge (1e02893). The Tenth-milestone cross-library
+        // audit flags stub-bound duplicates of these pairs as
+        // REAL_ELSEWHERE_GAP candidates; the wiring itself is deferred to the
+        // handoff report, so lock the real bindings here to guard the merge
+        // result. Every row was confirmed implemented=1 with the exact name in
+        // the 30,177-entry registry dump.
+        {
+            struct {
+                const char* lib;
+                uint32_t nid;
+                const char* name;
+            } locked_real[] = {
+                {"sceDisplay_driver", 0x1A1A282Fu, "sceDisplayGetBrightness"},
+                {"sceDisplay_driver", 0x3A5621E0u, "sceDisplayGetBrightness"},
+                {"sceDisplay_driver", 0x43BA0974u, "sceDisplayGetBrightness"},
+                {"Kernel_Library", 0x1839852Au, "sceKernelMemcpy"},
+                {"Kernel_Library", 0xA089ECA4u, "sceKernelMemset"},
+                {"SysMemForKernel", 0x8AE776AFu, "sceKernelMemset"},
+                {"UtilsForKernel", 0x39F49610u, "sceKernelGetPTRIG"},
+                {"UtilsForKernel", 0x6231A71Du, "sceKernelSetPTRIG"},
+                {"sceFont", 0xCA1E6945u, "sceFontGetCharGlyphImage_Clip"},
+                {"sceFont", 0xAA3DE7B5u, "sceFontGetShadowInfo"},
+                {"sceFont", 0x57FCB733u, "sceFontOpenUserFile"},
+                {"sceFont", 0xBB8E7FE6u, "sceFontOpenUserMemory"},
+                {"sceMePower_driver", 0xB37562AAu, "sceMePowerControlAvcPower"},
+                {"sceMeWrapper_driver", 0xB37562AAu, "sceMePowerControlAvcPower"},
+                {"sceMePower_driver", 0x0DEFA6A5u, "sceMePowerSelectAvcClock"},
+                {"sceMeWrapper_driver", 0x0DEFA6A5u, "sceMePowerSelectAvcClock"},
+                {"sceMeMemory_driver", 0xC4EDA9F4u, "sceMeCalloc"},
+                {"sceMeWrapper_driver", 0xC4EDA9F4u, "sceMeCalloc"},
+                {"sceMeMemory_driver", 0x92D3BAA1u, "sceMeMalloc"},
+                {"sceMeWrapper_driver", 0x92D3BAA1u, "sceMeMalloc"},
+                {"SysMemForKernel", 0x13F4A0DEu, "sceKernelPartitionMaxFreeMemSize"},
+                {"SysMemForKernel", 0xFAF29F34u, "sceKernelQueryMemoryInfo"},
+                {"SysMemForKernel", 0x476F687Au, "sceKernelSetCompilerVersion"},
+                {"sceGe_driver", 0xE47E40E4u, "sceGeEdramGetAddr"},
+                {"sceGe_user", 0xE47E40E4u, "sceGeEdramGetAddr"},
+            };
+            for (const auto& c : locked_real) {
+                auto* e = nids.lookup(c.lib, c.nid);
+                EXPECT_TRUE(e != nullptr);
+                if (e) {
+                    EXPECT_EQ(e->name, c.name);
+                    EXPECT_TRUE(e->implemented);
+                    EXPECT_TRUE(e->handler != nullptr);
+                }
+            }
+            // Cross-library duplicates of the same API share one real handler
+            // (verified by identical handler addresses in the audit dump).
+            struct {
+                const char* lib_a;
+                uint32_t nid_a;
+                const char* lib_b;
+                uint32_t nid_b;
+            } shared_real[] = {
+                {"sceDisplay_driver", 0x3A5621E0u, "sceDisplay_driver", 0x1A1A282Fu},
+                {"sceDisplay_driver", 0x43BA0974u, "sceDisplay_driver", 0x1A1A282Fu},
+                {"sceGe_user", 0xE47E40E4u, "sceGe_driver", 0xE47E40E4u},
+                {"sceMeWrapper_driver", 0xB37562AAu, "sceMePower_driver", 0xB37562AAu},
+                {"sceMeWrapper_driver", 0x0DEFA6A5u, "sceMePower_driver", 0x0DEFA6A5u},
+                {"sceMeWrapper_driver", 0xC4EDA9F4u, "sceMeMemory_driver", 0xC4EDA9F4u},
+                {"sceMeWrapper_driver", 0x92D3BAA1u, "sceMeMemory_driver", 0x92D3BAA1u},
+            };
+            for (const auto& c : shared_real) {
+                auto* a = nids.lookup(c.lib_a, c.nid_a);
+                auto* b = nids.lookup(c.lib_b, c.nid_b);
+                EXPECT_TRUE(a != nullptr && b != nullptr);
+                if (a && b) {
+                    EXPECT_EQ(a->handler, b->handler);
+                }
+            }
+        }
+
         // Export NIDs from the trace are aliased/cataloged as well.
         auto* exp_ctrl = nids.lookup("sceCtrl_driver", 0x121097D5u); // export sceCtrlInit
         auto* src_ctrl = nids.lookup("sceCtrl", 0x3E65A0EAu);
