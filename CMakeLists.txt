@@ -192,5 +192,10 @@ if(ANYPSP_BUILD_TESTS)
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/test_music_browser_report.py
         )
+        add_test(
+            NAME anypsp_music_browser_text_analyze
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/test_music_browser_text_analyze.py
+        )
     endif()
 endif()
