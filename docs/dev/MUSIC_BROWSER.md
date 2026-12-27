@@ -26,6 +26,8 @@ and possible control flow, which still require ABI and behavior verification.
 for streaming and low-level MP3 decoding. The HLE maps the guest input ring
 and writes stereo signed 16-bit PCM into the supplied output buffer. It
 reports stream offsets and tracks decoded samples. Frame counts are estimated
-from the initial bitrate, and frame seeking currently supports previously
-decoded positions. Seeking may need earlier frames to restore the MP3 bit
-reservoir. Hardware timing and exact PSP error behavior remain unverified.
+from the initial bitrate. Frame seeking supports previously decoded positions.
+The decoder keeps sparse state snapshots and up to 64 MiB of compressed data
+per handle to restore the bit reservoir. Beyond that cache, seeking can
+request an earlier checkpoint and decode forward. Hardware timing and exact
+PSP error behavior remain unverified.

@@ -22,6 +22,15 @@ constexpr uint32_t kBadFrame = 0x80671501u;
 constexpr uint32_t kInvalidData = 0x807F00FDu;
 constexpr size_t kReadWindow = 8192;
 constexpr size_t kMaxSamples = MINIMP3_MAX_SAMPLES_PER_FRAME;
+constexpr uint32_t kCheckpointInterval = 32;
+constexpr size_t kMaxCheckpoints = 4096;
+constexpr size_t kMaxSeekBytes = 64 * 1024 * 1024;
+
+struct DecoderCheckpoint {
+    uint64_t offset = 0;
+    mp3dec_t decoder{};
+    std::vector<uint8_t> compressed;
+};
 
 struct Mp3Handle {
     GuestMemory* owner = nullptr;
@@ -29,11 +38,16 @@ struct Mp3Handle {
     uint32_t input = 0, input_size = 0, pcm = 0, pcm_size = 0;
     uint32_t read = 0, write = 0, buffered = 0, offered = 0;
     uint32_t frame = 0, samples = 0, total_frames = 0;
+    uint32_t discard_until = 0;
     uint32_t sample_rate = 0, bitrate = 0, channels = 0, frame_samples = 0;
     int32_t version = -1, loops = 0;
     bool initialized = false, low_level = false;
     mp3dec_t decoder{};
     std::vector<uint64_t> frame_offsets{0};
+    std::vector<DecoderCheckpoint> checkpoints;
+    uint32_t cached_frames = 0;
+    size_t cached_bytes = 0;
+    bool seek_cache_full = false;
 };
 
 bool g_resource = false;
@@ -75,6 +89,7 @@ void rewind_to(Mp3Handle& h, uint32_t frame, uint64_t offset) {
     h.next = h.start + offset;
     h.consumed = offset;
     h.frame = frame;
+    h.discard_until = frame;
     h.samples = frame * h.frame_samples;
     h.decoder = {};
     mp3dec_init(&h.decoder);
@@ -203,8 +218,8 @@ void decode(CpuContext* ctx) {
     if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
     if (!h->initialized) { ctx->r[2] = kNotInitialized; return; }
     if (!valid(ctx->mem, ctx->r[5], 4)) { ctx->r[2] = kBadAddress; return; }
-    // At most a few skipped frames are processed per call.
-    for (unsigned attempt = 0; attempt < 16 && h->buffered >= 5; ++attempt) {
+    // Replayed frames rebuild the bit reservoir after a seek.
+    for (unsigned attempt = 0; attempt < 128 && h->buffered >= 5; ++attempt) {
         auto data = peek(*h);
         std::array<int16_t, kMaxSamples> raw{}, stereo{};
         mp3dec_frame_info_t info{};
@@ -226,11 +241,33 @@ void decode(CpuContext* ctx) {
             ctx->r[2] = kBadAddress; return;
         }
         const uint64_t frame_offset = h->consumed + static_cast<unsigned>(info.frame_offset);
+        // Keep compressed data between sparse decoder snapshots. This lets a
+        // seek restore the exact decoder state while requesting the target
+        // frame's source offset from the guest.
+        if (!h->seek_cache_full && h->frame == h->cached_frames) {
+            if (h->checkpoints.empty() ||
+                (h->frame % kCheckpointInterval == 0 && h->checkpoints.size() == h->frame / kCheckpointInterval)) {
+                if (h->checkpoints.size() == kMaxCheckpoints) h->seek_cache_full = true;
+                else h->checkpoints.push_back({h->consumed, h->decoder, {}});
+            }
+            const size_t count = static_cast<size_t>(info.frame_bytes);
+            if (count > kMaxSeekBytes - h->cached_bytes) h->seek_cache_full = true;
+            if (!h->seek_cache_full) {
+                auto& compressed = h->checkpoints.back().compressed;
+                compressed.insert(compressed.end(), data.begin(), data.begin() + count);
+                h->cached_bytes += count;
+                if (samples > 0) ++h->cached_frames;
+            }
+        }
         h->decoder = next_decoder;
         consume(*h, static_cast<uint32_t>(info.frame_bytes));
         if (!bytes) continue; // A frame may need earlier bit-reservoir data.
         if (h->frame_offsets.size() <= h->frame && h->frame < 1000000)
             h->frame_offsets.push_back(frame_offset);
+        if (h->frame < h->discard_until) {
+            ++h->frame;
+            continue;
+        }
         write_pcm(ctx->mem, h->pcm, stereo, bytes);
         ctx->mem->write_u32(ctx->r[5], h->pcm);
         ++h->frame;
@@ -262,8 +299,36 @@ void reset_frame(CpuContext* ctx) {
     if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
     if (!h->initialized) { ctx->r[2] = kNotInitialized; return; }
     const uint32_t frame = ctx->r[5];
-    if (frame >= h->frame_offsets.size()) { ctx->r[2] = kBadFrame; return; }
-    rewind_to(*h, frame, h->frame_offsets[frame]);
+    if (frame >= h->frame_offsets.size() || h->checkpoints.empty()) { ctx->r[2] = kBadFrame; return; }
+    if (frame < h->cached_frames) {
+        const size_t index = frame / kCheckpointInterval;
+        const auto& checkpoint = h->checkpoints[index];
+        mp3dec_t decoder = checkpoint.decoder;
+        size_t cursor = 0;
+        uint32_t current = static_cast<uint32_t>(index) * kCheckpointInterval;
+        std::array<int16_t, kMaxSamples> scratch{};
+        while (current < frame && cursor < checkpoint.compressed.size()) {
+            mp3dec_frame_info_t info{};
+            const int samples = mp3dec_decode_frame(&decoder, checkpoint.compressed.data() + cursor,
+                static_cast<int>(checkpoint.compressed.size() - cursor), scratch.data(), &info);
+            if (info.frame_bytes <= 0 || static_cast<size_t>(info.frame_bytes) > checkpoint.compressed.size() - cursor)
+                break;
+            cursor += static_cast<size_t>(info.frame_bytes);
+            if (samples > 0) ++current;
+        }
+        if (current == frame) {
+            rewind_to(*h, frame, h->frame_offsets[frame]);
+            h->decoder = decoder;
+            ctx->r[2] = 0;
+            return;
+        }
+    }
+    const size_t index = std::min<size_t>(frame / kCheckpointInterval, h->checkpoints.size() - 1);
+    const auto& checkpoint = h->checkpoints[index];
+    rewind_to(*h, static_cast<uint32_t>(index) * kCheckpointInterval, checkpoint.offset);
+    h->decoder = checkpoint.decoder;
+    h->discard_until = frame;
+    h->samples = frame * h->frame_samples;
     ctx->r[2] = 0;
 }
 

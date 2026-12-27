@@ -22,6 +22,9 @@ void run_sce_mp3_tests() {
     std::vector<uint8_t> stream = tone;
     stream.insert(stream.end(), tone.begin(), tone.end());
     stream.insert(stream.end(), tone.begin(), tone.end());
+    stream.insert(stream.end(), tone.begin(), tone.end());
+    stream.insert(stream.end(), tone.begin(), tone.end());
+    stream.insert(stream.end(), tone.begin(), tone.end());
 
     nid::NidRegistry nids;
     prx::register_all_prx_modules(nids);
@@ -77,6 +80,7 @@ void run_sce_mp3_tests() {
     EXPECT_EQ(ctx.r[2], 128u);
     bool nonzero = false;
     unsigned frames = 0;
+    std::vector<std::vector<uint8_t>> reference_pcm;
     for (unsigned i = 0; i < 100; ++i) {
         if (fed < stream.size()) feed(1536);
         ctx.r[4] = handle; ctx.r[5] = out + 12;
@@ -88,6 +92,8 @@ void run_sce_mp3_tests() {
         EXPECT_EQ(ctx.r[2], 4608u);
         EXPECT_EQ(mem.read_u32(out + 12), pcm);
         for (unsigned j = 0; j < 4608; ++j) nonzero |= mem.read_u8(pcm + j) != 0;
+        reference_pcm.emplace_back(4608);
+        mem.read_block(pcm, reference_pcm.back().data(), 4608);
         ++frames;
     }
     EXPECT_TRUE(frames > 20);
@@ -95,6 +101,32 @@ void run_sce_mp3_tests() {
     ctx.r[4] = handle;
     call("sceMp3GetSumDecodedSample", ctx);
     EXPECT_EQ(ctx.r[2], frames * 1152u);
+    // Seek between checkpoints and compare decoded PCM with uninterrupted playback.
+    EXPECT_TRUE(reference_pcm.size() > 35);
+    for (const unsigned target : {1u, 31u, 32u, 35u}) {
+        if (reference_pcm.size() <= target) continue;
+        ctx.r[4] = handle; ctx.r[5] = target;
+        call("sceMp3ResetPlayPositionByFrame", ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = handle; ctx.r[5] = out; ctx.r[6] = out + 4; ctx.r[7] = out + 8;
+        call("sceMp3GetInfoToAddStreamData", ctx);
+        fed = mem.read_u32(out + 8) - 1234u;
+        bool decoded = false;
+        for (unsigned i = 0; i < 100 && !decoded; ++i) {
+            if (fed < stream.size()) feed(1536);
+            ctx.r[4] = handle; ctx.r[5] = out + 12;
+            call("sceMp3Decode", ctx);
+            if (ctx.r[2] == 4608u) {
+                std::vector<uint8_t> actual(4608);
+                mem.read_block(pcm, actual.data(), actual.size());
+                EXPECT_TRUE(actual == reference_pcm[target]);
+                decoded = true;
+            } else {
+                EXPECT_EQ(ctx.r[2], 0u);
+            }
+        }
+        EXPECT_TRUE(decoded);
+    }
     ctx.r[4] = handle; ctx.r[5] = 1;
     call("sceMp3ResetPlayPositionByFrame", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
