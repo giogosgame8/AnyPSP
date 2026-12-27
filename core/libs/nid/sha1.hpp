@@ -7,6 +7,9 @@
 
 namespace anypsp::nid {
 
+/// Compress one SHA-1 block into an existing five-word state.
+void sha1_compress(const uint8_t block[64], uint32_t state[5]);
+
 /// Computes the 20-byte SHA-1 digest of the given byte span.
 std::array<uint8_t, 20> sha1(std::span<const uint8_t> data);
 

@@ -1,7 +1,9 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/nid/sha1.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -86,15 +88,25 @@ void md5_compress(Md5State& st, const uint8_t block[64]) {
     st.h[0] += a; st.h[1] += b; st.h[2] += c; st.h[3] += d;
 }
 
-void md5_update(Md5State& st, const uint8_t* data, size_t len) {
+template <typename State, typename Compress>
+void hash_update(State& st, const uint8_t* data, size_t len, Compress compress) {
     st.total_len += len;
-    st.buf.insert(st.buf.end(), data, data + len);
-    size_t off = 0;
-    while (st.buf.size() - off >= 64) {
-        md5_compress(st, st.buf.data() + off);
-        off += 64;
+    if (!len) return;
+    if (!st.buf.empty()) {
+        const size_t n = std::min(len, 64 - st.buf.size());
+        st.buf.insert(st.buf.end(), data, data + n);
+        data += n; len -= n;
+        if (st.buf.size() == 64) { compress(st, st.buf.data()); st.buf.clear(); }
     }
-    if (off > 0) st.buf.erase(st.buf.begin(), st.buf.begin() + static_cast<std::ptrdiff_t>(off));
+    while (len >= 64) {
+        compress(st, data);
+        data += 64; len -= 64;
+    }
+    if (len) st.buf.insert(st.buf.end(), data, data + len);
+}
+
+void md5_update(Md5State& st, const uint8_t* data, size_t len) {
+    hash_update(st, data, len, md5_compress);
 }
 
 std::array<uint8_t, 16> md5_final(Md5State& st) {
@@ -113,40 +125,117 @@ std::array<uint8_t, 16> md5_final(Md5State& st) {
     return digest;
 }
 
-std::unordered_map<uint32_t, Md5State> g_md5_ctx;
+// Both PSP hash contexts place the remaining-byte count at offset 20,
+// the computed flag at 22, the total byte count at 24 and the buffer at 32.
+struct Sha1State {
+    uint32_t h[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
+    uint64_t total_len = 0;
+    std::vector<uint8_t> buf;
+};
 
-void sceMd5BlockInit(CpuContext* ctx) { g_md5_ctx[ctx->r[4]] = Md5State{}; ctx->r[2] = 0; }
-void sceMd5BlockUpdate(CpuContext* ctx) {
-    auto& st = g_md5_ctx[ctx->r[4]];
-    if (ctx->mem && ctx->r[5] != 0 && ctx->r[6] > 0) {
-        std::vector<uint8_t> tmp(ctx->r[6]);
-        ctx->mem->read_block(ctx->r[5], tmp.data(), ctx->r[6]);
-        md5_update(st, tmp.data(), tmp.size());
-    }
+void sha1_compress(Sha1State& st, const uint8_t* block) {
+    nid::sha1_compress(block, st.h);
+}
+std::array<uint8_t, 20> sha1_final(Sha1State& st) {
+    const uint64_t bits = st.total_len * 8;
+    st.buf.push_back(0x80);
+    while (st.buf.size() % 64 != 56) st.buf.push_back(0);
+    for (int i = 7; i >= 0; --i) st.buf.push_back(static_cast<uint8_t>(bits >> (i * 8)));
+    for (size_t i = 0; i < st.buf.size(); i += 64) sha1_compress(st, st.buf.data() + i);
+    std::array<uint8_t, 20> out{};
+    for (size_t i = 0; i < 20; ++i) out[i] = static_cast<uint8_t>(st.h[i / 4] >> (24 - (i % 4) * 8));
+    return out;
+}
+
+constexpr uint32_t kHashAddressError = 0x8001000Eu;
+constexpr uint32_t kHashStateError = 0x80010016u;
+bool hash_range(GuestMemory* mem, uint32_t addr, size_t size) {
+    if (!mem || !addr) return false;
+    try { mem->host_ptr(addr, size); return true; }
+    catch (const MemoryAccessError&) { return false; }
+}
+
+template <size_t N, typename State>
+void store_hash(GuestMemory* mem, uint32_t addr, const State& st, bool computed = false) {
+    std::array<uint8_t, 96> bytes{};
+    auto put = [&](size_t p, uint64_t value, size_t n) {
+        for (size_t i = 0; i < n; ++i) bytes[p + i] = static_cast<uint8_t>(value >> (8 * i));
+    };
+    for (size_t i = 0; i < N; ++i) put(i * 4, st.h[i], 4);
+    put(20, st.buf.size(), 2);
+    put(22, computed ? 1 : 0, 2);
+    put(24, st.total_len, 8);
+    std::copy(st.buf.begin(), st.buf.end(), bytes.begin() + 32);
+    mem->write_block(addr, bytes.data(), bytes.size());
+}
+
+template <size_t N, typename State>
+bool load_hash(GuestMemory* mem, uint32_t addr, State& st) {
+    const uint16_t remains = mem->read_u16(addr + 20);
+    const uint16_t computed = mem->read_u16(addr + 22);
+    const uint64_t total = uint64_t(mem->read_u32(addr + 24)) | (uint64_t(mem->read_u32(addr + 28)) << 32);
+    if (remains >= 64 || computed || total % 64 != remains) return false;
+    for (size_t i = 0; i < N; ++i) st.h[i] = mem->read_u32(addr + static_cast<uint32_t>(4 * i));
+    st.total_len = total;
+    st.buf.resize(remains);
+    if (remains) mem->read_block(addr + 32, st.buf.data(), remains);
+    return true;
+}
+
+template <size_t N, typename State>
+void hash_init(CpuContext* ctx) {
+    if (!hash_range(ctx->mem, ctx->r[4], 96)) { ctx->r[2] = kHashAddressError; return; }
+    store_hash<N>(ctx->mem, ctx->r[4], State{});
     ctx->r[2] = 0;
 }
-void sceMd5BlockResult(CpuContext* ctx) {
-    auto it = g_md5_ctx.find(ctx->r[4]);
-    if (it != g_md5_ctx.end() && ctx->mem && ctx->r[5] != 0) {
-        const auto dig = md5_final(it->second);
-        ctx->mem->write_block(ctx->r[5], dig.data(), dig.size());
-        g_md5_ctx.erase(it);
+
+template <size_t N, typename State, typename Compress>
+void hash_block_update(CpuContext* ctx, Compress compress) {
+    const uint32_t len = ctx->r[6];
+    if (!hash_range(ctx->mem, ctx->r[4], 96) || (len && !hash_range(ctx->mem, ctx->r[5], len))) {
+        ctx->r[2] = kHashAddressError; return;
     }
+    State st;
+    if (!load_hash<N>(ctx->mem, ctx->r[4], st)) { ctx->r[2] = kHashStateError; return; }
+    if (len) hash_update(st, ctx->mem->host_ptr(ctx->r[5], len), len, compress);
+    store_hash<N>(ctx->mem, ctx->r[4], st);
     ctx->r[2] = 0;
 }
-void sceMd5Digest(CpuContext* ctx) {
-    Md5State st;
-    if (ctx->mem && ctx->r[4] != 0 && ctx->r[5] > 0) {
-        std::vector<uint8_t> tmp(ctx->r[5]);
-        ctx->mem->read_block(ctx->r[4], tmp.data(), ctx->r[5]);
-        md5_update(st, tmp.data(), tmp.size());
+
+template <size_t N, typename State, typename Final>
+void hash_block_result(CpuContext* ctx, Final final) {
+    if (!hash_range(ctx->mem, ctx->r[4], 96) || !hash_range(ctx->mem, ctx->r[5], N * 4)) {
+        ctx->r[2] = kHashAddressError; return;
     }
-    if (ctx->mem && ctx->r[6] != 0) {
-        const auto dig = md5_final(st);
-        ctx->mem->write_block(ctx->r[6], dig.data(), dig.size());
-    }
+    State st;
+    if (!load_hash<N>(ctx->mem, ctx->r[4], st)) { ctx->r[2] = kHashStateError; return; }
+    const auto digest = final(st);
+    ctx->mem->write_block(ctx->r[5], digest.data(), digest.size());
+    ctx->mem->write_u16(ctx->r[4] + 22, 1);
     ctx->r[2] = 0;
 }
+
+template <typename State, typename Compress, typename Final>
+void hash_digest(CpuContext* ctx, Compress compress, Final final, size_t size) {
+    const uint32_t len = ctx->r[5];
+    if (!hash_range(ctx->mem, ctx->r[6], size) || (len && !hash_range(ctx->mem, ctx->r[4], len))) {
+        ctx->r[2] = kHashAddressError; return;
+    }
+    State st;
+    if (len) hash_update(st, ctx->mem->host_ptr(ctx->r[4], len), len, compress);
+    const auto digest = final(st);
+    ctx->mem->write_block(ctx->r[6], digest.data(), digest.size());
+    ctx->r[2] = 0;
+}
+
+void sceMd5BlockInit(CpuContext* ctx) { hash_init<4, Md5State>(ctx); }
+void sceMd5BlockUpdate(CpuContext* ctx) { hash_block_update<4, Md5State>(ctx, md5_compress); }
+void sceMd5BlockResult(CpuContext* ctx) { hash_block_result<4, Md5State>(ctx, md5_final); }
+void sceMd5Digest(CpuContext* ctx) { hash_digest<Md5State>(ctx, md5_compress, md5_final, 16); }
+void sceSha1BlockInit(CpuContext* ctx) { hash_init<5, Sha1State>(ctx); }
+void sceSha1BlockUpdate(CpuContext* ctx) { hash_block_update<5, Sha1State>(ctx, sha1_compress); }
+void sceSha1BlockResult(CpuContext* ctx) { hash_block_result<5, Sha1State>(ctx, sha1_final); }
+void sceSha1Digest(CpuContext* ctx) { hash_digest<Sha1State>(ctx, sha1_compress, sha1_final, 20); }
 
 // ---------- SHA-256 (FIPS 180-4) ----------
 inline uint32_t rotr32(uint32_t x, uint32_t n) { return (x >> n) | (x << (32u - n)); }
@@ -267,6 +356,23 @@ void sceSfmt19937FillArray64(CpuContext* ctx) {
 }
 
 } // namespace
+
+void register_sce_hash_aliases(nid::NidRegistry& reg) {
+    reg.register_by_name("sceSha1", "sceSha1BlockInit", &sceSha1BlockInit, true);
+    reg.register_by_name("sceSha1", "sceSha1BlockUpdate", &sceSha1BlockUpdate, true);
+    reg.register_by_name("sceSha1", "sceSha1BlockResult", &sceSha1BlockResult, true);
+    reg.register_by_name("sceSha1", "sceSha1Digest", &sceSha1Digest, true);
+    for (const char* library : {"UtilsForUser", "UtilsForKernel"}) {
+        reg.register_by_name(library, "sceKernelUtilsMd5BlockInit", &sceMd5BlockInit, true);
+        reg.register_by_name(library, "sceKernelUtilsMd5BlockUpdate", &sceMd5BlockUpdate, true);
+        reg.register_by_name(library, "sceKernelUtilsMd5BlockResult", &sceMd5BlockResult, true);
+        reg.register_by_name(library, "sceKernelUtilsMd5Digest", &sceMd5Digest, true);
+        reg.register_by_name(library, "sceKernelUtilsSha1BlockInit", &sceSha1BlockInit, true);
+        reg.register_by_name(library, "sceKernelUtilsSha1BlockUpdate", &sceSha1BlockUpdate, true);
+        reg.register_by_name(library, "sceKernelUtilsSha1BlockResult", &sceSha1BlockResult, true);
+        reg.register_by_name(library, "sceKernelUtilsSha1Digest", &sceSha1Digest, true);
+    }
+}
 
 void register_sce_crypto(nid::NidRegistry& reg) {
     reg.register_by_name("sceAdler", "sceAdler32", &sceAdler32, true);

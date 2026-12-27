@@ -30,6 +30,10 @@
 6. **`core/libs/prx`**
    - Native HLE modules registered by NID: `sceKernel`, `sceIo`, `sceDisplay`, `sceGe`, `sceCtrl`, `sceAudio`, `sceMedia`.
    - [Filesystem HLE](FILESYSTEM.md) describes the virtual devices and supported operations.
+   - MD5 and SHA-1 utility exports support one-shot and incremental hashing.
+     Their contexts live in guest memory and can be copied between updates.
+     The standalone hash modules currently use the same context layout as
+     `UtilsForUser`; that compatibility has not been verified on hardware.
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).

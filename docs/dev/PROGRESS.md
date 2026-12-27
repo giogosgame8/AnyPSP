@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28448 | 4197 | 3163 | 21088 | **14.75%** |
+| **PRX NIDs** | 28452 | 4201 | 3163 | 21088 | **14.77%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -299,6 +299,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceSemawm` | 50 | 0 | 0 | 50 | 0.0% |
 | `sceSfmt19937` | 6 | 6 | 0 | 0 | 100.0% |
+| `sceSha1` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceSha256` | 1 | 1 | 0 | 0 | 100.0% |
 | `sceSircs` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceSircs_driver` | 4 | 4 | 0 | 0 | 100.0% |

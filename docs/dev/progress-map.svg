@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="980" height="6440" viewBox="0 0 980 6440"><rect width="980" height="6440" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
 <text x="20" y="34" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="700">Status</text>
-<g transform="translate(20,48)"><rect width="48" height="24" rx="3" fill="#30363d"/><rect x="48" width="107" height="24" rx="3" fill="#2ea043"/><rect x="48" width="4" height="24" fill="#2ea043"/><text x="24.0" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Real</text><text x="101.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">4197 (14.75%)</text></g>
+<g transform="translate(20,48)"><rect width="48" height="24" rx="3" fill="#30363d"/><rect x="48" width="107" height="24" rx="3" fill="#2ea043"/><rect x="48" width="4" height="24" fill="#2ea043"/><text x="24.0" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Real</text><text x="101.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">4201 (14.77%)</text></g>
 <g transform="translate(183,48)"><rect width="93" height="24" rx="3" fill="#30363d"/><rect x="93" width="44" height="24" rx="3" fill="#d29922"/><rect x="93" width="4" height="24" fill="#d29922"/><text x="46.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Named stubs</text><text x="115.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">3163</text></g>
 <g transform="translate(328,48)"><rect width="65" height="24" rx="3" fill="#30363d"/><rect x="65" width="51" height="24" rx="3" fill="#6e7681"/><rect x="65" width="4" height="24" fill="#6e7681"/><text x="32.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Raw NID</text><text x="90.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">21088</text></g>
 <g transform="translate(452,48)"><rect width="65" height="24" rx="3" fill="#30363d"/><rect x="65" width="65" height="24" rx="3" fill="#2ea043"/><rect x="65" width="4" height="24" fill="#2ea043"/><text x="32.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Opcodes</text><text x="97.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">162/162</text></g>
 <g transform="translate(590,48)"><rect width="65" height="24" rx="3" fill="#30363d"/><rect x="65" width="51" height="24" rx="3" fill="#2ea043"/><rect x="65" width="4" height="24" fill="#2ea043"/><text x="32.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">GE cmds</text><text x="90.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">48/48</text></g>
 <rect x="20" y="84" width="10" height="10" rx="2" fill="#3fb950"/><text x="35" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Real / stateful</text><rect x="130" y="84" width="10" height="10" rx="2" fill="#d29922"/><text x="145" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Safe / offline stub (Waves E–I)</text><rect x="330" y="84" width="10" height="10" rx="2" fill="#484f58"/><text x="345" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Undocumented raw-hex pending</text>
-<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">Real implementations: 14.75% (4197/28448) · Safe/offline stubs: 3163 · Pending: 21088 across 362 libraries</text>
+<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">Real implementations: 14.77% (4201/28452) · Safe/offline stubs: 3163 · Pending: 21088 across 363 libraries</text>
 <text x="20" y="138" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Large system libraries (20+ NIDs): 13.53% real (3660/27046, +2749 offline stubs)</text>
 <rect x="20.0" y="148.0" width="313.3" height="68.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.3" y="168.3" width="1.6" height="1.5" rx="0.8" fill="#3fb950"/>
@@ -28824,7 +28824,7 @@
 <rect x="121.9" y="5330.6" width="31.2" height="26.8" rx="0.8" fill="#d29922"/>
 <rect x="154.3" y="5330.6" width="31.2" height="26.8" rx="0.8" fill="#d29922"/>
 <text x="26.0" y="5324.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">syslib</text><text x="249.0" y="5324.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/5 (0%)</text>
-<text x="20" y="5386" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Small system libraries (1–4 NIDs): 26.23% real (48/183, +80 offline stubs)</text>
+<text x="20" y="5386" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Small system libraries (1–4 NIDs): 27.81% real (52/187, +80 offline stubs)</text>
 <rect x="20.0" y="5396.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="5416.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="57.0" y="5416.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
@@ -28890,296 +28890,302 @@
 <rect x="527.0" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="559.5" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="591.9" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="496.0" y="5502.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSircs</text><text x="719.0" y="5502.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">4/4 (100%)</text>
+<text x="496.0" y="5502.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSha1</text><text x="719.0" y="5502.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">4/4 (100%)</text>
 <rect x="725.0" y="5488.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="762.0" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="794.5" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="826.9" y="5508.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="731.0" y="5502.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSircs_driver</text><text x="954.0" y="5502.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">4/4 (100%)</text>
+<text x="731.0" y="5502.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSircs</text><text x="954.0" y="5502.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">4/4 (100%)</text>
 <rect x="20.0" y="5534.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="57.0" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="89.5" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="121.9" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">semaphore</text><text x="249.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/4 (50%)</text>
+<rect x="89.5" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="121.9" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="26.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSircs_driver</text><text x="249.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">4/4 (100%)</text>
 <rect x="255.0" y="5534.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="297.4" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="335.3" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">libinfinityKernel</text><text x="484.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<rect x="259.6" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="292.0" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="324.5" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="356.9" y="5554.6" width="31.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="261.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">semaphore</text><text x="484.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/4 (50%)</text>
 <rect x="490.0" y="5534.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="532.4" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="570.3" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">libinfinityUser</text><text x="719.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<text x="496.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">libinfinityKernel</text><text x="719.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="725.0" y="5534.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="767.4" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="805.3" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">pspvmc</text><text x="954.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<rect x="729.6" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="767.4" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="805.3" y="5554.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="731.0" y="5548.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">libinfinityUser</text><text x="954.0" y="5548.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="20.0" y="5580.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="62.4" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="100.3" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAudioc2</text><text x="249.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<text x="26.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">pspvmc</text><text x="249.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="255.0" y="5580.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="297.4" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="335.3" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAudiocodec2</text><text x="484.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<text x="261.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAudioc2</text><text x="484.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="490.0" y="5580.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="532.4" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="570.3" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceHVAuth</text><text x="719.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<text x="496.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAudiocodec2</text><text x="719.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="725.0" y="5580.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="767.4" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="805.3" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="731.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitMemory_d…</text><text x="954.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<rect x="767.4" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="805.3" y="5600.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="731.0" y="5594.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceHVAuth</text><text x="954.0" y="5594.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="20.0" y="5626.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="62.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="100.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceNetApctl_inter…</text><text x="249.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<rect x="62.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="100.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="26.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitMemory_d…</text><text x="249.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="255.0" y="5626.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="297.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="335.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceOpenPSID</text><text x="484.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/3 (67%)</text>
+<rect x="259.6" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="297.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="335.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="261.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceNetApctl_inter…</text><text x="484.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="490.0" y="5626.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="532.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="570.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceP3da_driver</text><text x="719.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/3 (67%)</text>
+<text x="496.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceOpenPSID</text><text x="719.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/3 (67%)</text>
 <rect x="725.0" y="5626.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="767.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="805.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePEQ</text><text x="954.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
+<rect x="729.6" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="767.4" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="805.3" y="5646.6" width="36.6" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="731.0" y="5640.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceP3da_driver</text><text x="954.0" y="5640.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/3 (67%)</text>
 <rect x="20.0" y="5672.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="62.4" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="100.3" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="26.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceWlanDrv</text><text x="249.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">3/3 (100%)</text>
+<rect x="24.6" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="62.4" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="100.3" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="26.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePEQ</text><text x="249.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/3 (0%)</text>
 <rect x="255.0" y="5672.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="5692.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="305.0" y="5692.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">SystemCtrlPrivate</text><text x="484.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="259.6" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="297.4" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="335.3" y="5692.6" width="36.6" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="261.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceWlanDrv</text><text x="484.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">3/3 (100%)</text>
 <rect x="490.0" y="5672.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="5692.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="540.0" y="5692.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">mlnusb</text><text x="719.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="496.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">SystemCtrlPrivate</text><text x="719.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5672.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5692.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="775.0" y="5692.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="731.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">pspUsbDevice_driv…</text><text x="954.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="731.0" y="5686.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">mlnusb</text><text x="954.0" y="5686.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="20.0" y="5718.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="70.0" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAvc_driver</text><text x="249.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="24.6" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="70.0" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="26.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">pspUsbDevice_driv…</text><text x="249.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="255.0" y="5718.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="305.0" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAvcodec_driver</text><text x="484.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="261.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAvc_driver</text><text x="484.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="5718.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="540.0" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceCertLoader_dri…</text><text x="719.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="496.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAvcodec_driver</text><text x="719.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5718.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="775.0" y="5738.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDbman_driver</text><text x="954.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="731.0" y="5732.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceCertLoader_dri…</text><text x="954.0" y="5732.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="20.0" y="5764.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="70.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="26.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDmac</text><text x="249.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
+<rect x="24.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="70.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="26.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDbman_driver</text><text x="249.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="255.0" y="5764.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="305.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceIdMgr_driver</text><text x="484.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="259.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="305.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="261.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDmac</text><text x="484.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
 <rect x="490.0" y="5764.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="540.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMSstor_driver</text><text x="719.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="540.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="496.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceIdMgr_driver</text><text x="719.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5764.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="775.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="731.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMesgd_driver</text><text x="954.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="729.6" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="775.0" y="5784.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="731.0" y="5778.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMSstor_driver</text><text x="954.0" y="5778.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="20.0" y="5810.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="70.0" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMlnBridge_msap…</text><text x="249.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="26.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMesgd_driver</text><text x="249.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="255.0" y="5810.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="305.0" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMlnpsnl_driver</text><text x="484.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="259.6" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="305.0" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="261.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMlnBridge_msap…</text><text x="484.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="5810.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="540.0" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="496.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMt19937</text><text x="719.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
+<rect x="494.6" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="540.0" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="496.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMlnpsnl_driver</text><text x="719.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5810.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="775.0" y="5830.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="731.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceNetIfhandle</text><text x="954.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
+<text x="731.0" y="5824.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMt19937</text><text x="954.0" y="5824.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
 <rect x="20.0" y="5856.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="70.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePafHeaparea</text><text x="249.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="24.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="70.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="26.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceNetIfhandle</text><text x="249.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
 <rect x="255.0" y="5856.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="305.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="261.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceParseHttp</text><text x="484.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
+<rect x="259.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="305.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="261.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePafHeaparea</text><text x="484.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="5856.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="540.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePauth</text><text x="719.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="494.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="540.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="496.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceParseHttp</text><text x="719.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
 <rect x="725.0" y="5856.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="775.0" y="5876.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="731.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePauth_driver</text><text x="954.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="731.0" y="5870.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePauth</text><text x="954.0" y="5870.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="20.0" y="5902.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="70.0" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePcact_driver</text><text x="249.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="24.6" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="70.0" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="26.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePauth_driver</text><text x="249.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="255.0" y="5902.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="305.0" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceResmap_driver</text><text x="484.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="261.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePcact_driver</text><text x="484.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="5902.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="540.0" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceResmgr</text><text x="719.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="494.6" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="540.0" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="496.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceResmap_driver</text><text x="719.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5902.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="775.0" y="5922.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="731.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceResmgr_driver</text><text x="954.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="731.0" y="5916.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceResmgr</text><text x="954.0" y="5916.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="20.0" y="5948.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="70.0" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSasCore_driver</text><text x="249.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="24.6" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="70.0" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="26.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceResmgr_driver</text><text x="249.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="255.0" y="5948.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="305.0" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUmdCacheUser</text><text x="484.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="261.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSasCore_driver</text><text x="484.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="5948.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<rect x="540.0" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="496.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbAcc</text><text x="719.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
+<rect x="494.6" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="540.0" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="496.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUmdCacheUser</text><text x="719.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5948.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
 <rect x="775.0" y="5968.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="731.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbAcc_driver</text><text x="954.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
+<text x="731.0" y="5962.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbAcc</text><text x="954.0" y="5962.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
 <rect x="20.0" y="5994.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<rect x="70.0" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbHost</text><text x="249.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="24.6" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<rect x="70.0" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="26.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbAcc_driver</text><text x="249.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">2/2 (100%)</text>
 <rect x="255.0" y="5994.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<rect x="305.0" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUtility_driver</text><text x="484.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<rect x="259.6" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<rect x="305.0" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="261.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbHost</text><text x="484.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="5994.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="540.0" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVideocodec_dri…</text><text x="719.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="496.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUtility_driver</text><text x="719.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="5994.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="775.0" y="6014.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVshBridge_driv…</text><text x="954.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="731.0" y="6008.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVideocodec_dri…</text><text x="954.0" y="6008.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="20.0" y="6040.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="6060.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="70.0" y="6060.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVshBridge_msap…</text><text x="249.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="26.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVshBridge_driv…</text><text x="249.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="255.0" y="6040.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="6060.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
 <rect x="305.0" y="6060.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceWmd_driver</text><text x="484.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
+<text x="261.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVshBridge_msap…</text><text x="484.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="490.0" y="6040.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="6060.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">LflashFatfmt</text><text x="719.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="494.6" y="6060.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<rect x="540.0" y="6060.6" width="44.2" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="496.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceWmd_driver</text><text x="719.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/2 (0%)</text>
 <rect x="725.0" y="6040.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="6060.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">RebootForKernel</text><text x="954.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="731.0" y="6054.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">LflashFatfmt</text><text x="954.0" y="6054.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="20.0" y="6086.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">VersionSpoofer</text><text x="249.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="24.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="26.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">RebootForKernel</text><text x="249.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="255.0" y="6086.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">mlnapp_proxy_hwd</text><text x="484.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="261.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">VersionSpoofer</text><text x="484.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="490.0" y="6086.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="496.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAdler</text><text x="719.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
+<rect x="494.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="496.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">mlnapp_proxy_hwd</text><text x="719.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="725.0" y="6086.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAudiocodec_dri…</text><text x="954.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="729.6" y="6106.6" width="55.5" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="731.0" y="6100.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAdler</text><text x="954.0" y="6100.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
 <rect x="20.0" y="6132.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="6152.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="26.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceCertLoader</text><text x="249.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="26.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceAudiocodec_dri…</text><text x="249.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="255.0" y="6132.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="6152.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDbsvr_driver</text><text x="484.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="261.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceCertLoader</text><text x="484.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="490.0" y="6132.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="6152.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDdrdb</text><text x="719.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="494.6" y="6152.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="496.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDbsvr_driver</text><text x="719.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="725.0" y="6132.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="6152.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceFatMS_driver</text><text x="954.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="729.6" y="6152.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="731.0" y="6146.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceDdrdb</text><text x="954.0" y="6146.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="20.0" y="6178.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="6198.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceFlashMapper_dr…</text><text x="249.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="24.6" y="6198.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="26.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceFatMS_driver</text><text x="249.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="255.0" y="6178.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="6198.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceGe_lazy</text><text x="484.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="261.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceFlashMapper_dr…</text><text x="484.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="490.0" y="6178.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="6198.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceHVFlash_Module</text><text x="719.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="496.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceGe_lazy</text><text x="719.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="725.0" y="6178.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="6198.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceIsofs_driver</text><text x="954.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="729.6" y="6198.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="731.0" y="6192.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceHVFlash_Module</text><text x="954.0" y="6192.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="20.0" y="6224.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="6244.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitFlashfs_…</text><text x="249.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="24.6" y="6244.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="26.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceIsofs_driver</text><text x="249.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="255.0" y="6224.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="6244.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitHostfs_d…</text><text x="484.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="261.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitFlashfs_…</text><text x="484.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="490.0" y="6224.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="494.6" y="6244.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitTTY_driv…</text><text x="719.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="496.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitHostfs_d…</text><text x="719.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="725.0" y="6224.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="729.6" y="6244.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="731.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceLoadCoreForUser</text><text x="954.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="729.6" y="6244.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="731.0" y="6238.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceKermitTTY_driv…</text><text x="954.0" y="6238.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="20.0" y="6270.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="24.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMe4VSH_driver</text><text x="249.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="24.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="26.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceLoadCoreForUser</text><text x="249.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="255.0" y="6270.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="261.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMeBooter_driver</text><text x="484.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="259.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="261.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMe4VSH_driver</text><text x="484.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="490.0" y="6270.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="496.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMgMemoryStick_…</text><text x="719.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="494.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="496.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMeBooter_driver</text><text x="719.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="725.0" y="6270.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="6290.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="731.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMsVideo</text><text x="954.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="731.0" y="6284.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMgMemoryStick_…</text><text x="954.0" y="6284.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="20.0" y="6316.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="6336.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceNwman_driver</text><text x="249.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="26.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceMsVideo</text><text x="249.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="255.0" y="6316.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="259.6" y="6336.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePspNpDrmVideoK…</text><text x="484.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<text x="261.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceNwman_driver</text><text x="484.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="490.0" y="6316.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="6336.6" width="55.5" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="496.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSha256</text><text x="719.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
+<rect x="494.6" y="6336.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="496.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">scePspNpDrmVideoK…</text><text x="719.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 <rect x="725.0" y="6316.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="6336.6" width="55.5" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="731.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbstor</text><text x="954.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
+<text x="731.0" y="6330.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceSha256</text><text x="954.0" y="6330.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
 <rect x="20.0" y="6362.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="6382.6" width="55.5" height="20.8" rx="0.8" fill="#3fb950"/>
-<text x="26.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbstor_driver</text><text x="249.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
+<text x="26.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbstor</text><text x="249.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
 <rect x="255.0" y="6362.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="259.6" y="6382.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
-<text x="261.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVideo</text><text x="484.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="259.6" y="6382.6" width="55.5" height="20.8" rx="0.8" fill="#3fb950"/>
+<text x="261.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUsbstor_driver</text><text x="484.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">1/1 (100%)</text>
 <rect x="490.0" y="6362.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
-<rect x="494.6" y="6382.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVideoc_driver</text><text x="719.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="494.6" y="6382.6" width="55.5" height="20.8" rx="0.8" fill="#484f58"/>
+<text x="496.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVideo</text><text x="719.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
+<rect x="725.0" y="6362.0" width="235.0" height="46.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
+<rect x="729.6" y="6382.6" width="55.5" height="20.8" rx="0.8" fill="#d29922"/>
+<text x="731.0" y="6376.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceVideoc_driver</text><text x="954.0" y="6376.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/1 (0%)</text>
 </svg>

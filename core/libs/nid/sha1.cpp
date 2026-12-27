@@ -60,6 +60,10 @@ void process_block(const uint8_t block[64], uint32_t h[5]) {
 
 } // namespace
 
+void sha1_compress(const uint8_t block[64], uint32_t state[5]) {
+    process_block(block, state);
+}
+
 std::array<uint8_t, 20> sha1(std::span<const uint8_t> data) {
     uint32_t h[5] = {
         0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u,
