@@ -8306,6 +8306,11 @@ void reg_libdoc_chunk_17(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay_driver", 0xE407E049u, "sceDisplay_driver_E407E049", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xE4A61BA0u, "sceDisplay_driver_E4A61BA0", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xE4E4C018u, "sceDisplay_driver_E4E4C018", &libdoc_pending_stub, false);
+    // 2026-12-28 verdict: sceDisplaySetPseudoVsync is implemented in
+    // sce_display.cpp (six other driver NIDs), but this public psplibdoc NID
+    // is not among them. Promotion = add 0xE97E9718 to that variants list +
+    // drop this line (psplibdoc registers later, later-wins). Left pending;
+    // firmware import observed in registry.tsv.
     reg.register_handler("sceDisplay_driver", 0xE97E9718u, "sceDisplaySetPseudoVsync", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xEB304FB3u, "sceDisplay_driver_EB304FB3", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xF338AAE0u, "sceDisplay_driver_F338AAE0", &libdoc_pending_stub, false);
@@ -11699,6 +11704,10 @@ void reg_libdoc_chunk_26(nid::NidRegistry& reg) {
     reg.register_handler("sceNetStun", 0xEBF3C24Du, "sceNetStun_EBF3C24D", &libdoc_pending_stub, false);
     reg.register_handler("sceNetStun", 0xFBF60C6Bu, "sceNetStun_FBF60C6B", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0x1038E77Au, "sceNetUpnp_1038E77A", &libdoc_pending_stub, false);
+    // 2026-12-28 verdict: the five named sceNetUpnp entries (Init E24220B5,
+    // Start 3432B2E5, Stop 3E32ED9E, Term 540491EF, GetNatInfo 27045362) stay
+    // pending: UPnP needs a real network stack (SSDP/IGD/NAT) AnyPSP lacks;
+    // psplibdoc gives names/NIDs only, no behavioral evidence.
     reg.register_handler("sceNetUpnp", 0x27045362u, "sceNetUpnpGetNatInfo", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0x3432B2E5u, "sceNetUpnpStart", &libdoc_pending_stub, false);
     reg.register_handler("sceNetUpnp", 0x3E32ED9Eu, "sceNetUpnpStop", &libdoc_pending_stub, false);
@@ -15074,6 +15083,9 @@ void reg_libdoc_chunk_34(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x13FC1A60u, "scePower_driver_13FC1A60", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x147D2596u, "scePower_driver_147D2596", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x15063904u, "scePower_driver_15063904", &libdoc_pending_stub, false);
+    // 2026-12-28 verdict: stays pending. Public psplibdoc NID (not in niddb);
+    // SHA-1 twin 0x79DB9421 is a wg_ok stub in sce_wave_g.cpp. Reboot needs a
+    // device lifecycle model; returning success would invent behavior.
     reg.register_handler("scePower_driver", 0x1EC2D4E4u, "scePowerRebootStart", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x207119B3u, "scePower_driver_207119B3", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0x23BDDD8Bu, "scePower_driver_23BDDD8B", &libdoc_pending_stub, false);
@@ -15134,6 +15146,11 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xA7308D7Au, "scePower_driver_A7308D7A", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xA95F20F3u, "scePower_driver_A95F20F3", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xAF7642DFu, "scePower_driver_AF7642DF", &libdoc_pending_stub, false);
+    // 2026-12-28 verdict: the four named scePower_driver entries below
+    // (LimitPllClock B7000C75, SetWakeupCondition BA566CD0, GetLedOffTiming
+    // C463E7F2, LimitScCpuClock DF904CDE) stay pending. Public psplibdoc NIDs
+    // (not in niddb); SHA-1 twins are wg_ok stubs. PLL/wakeup/LED-off need
+    // hardware-register evidence; a recording setter would invent behavior.
     reg.register_handler("scePower_driver", 0xB7000C75u, "scePowerLimitPllClock", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xB84F2A2Fu, "scePower_driver_B84F2A2F", &libdoc_pending_stub, false);
     reg.register_handler("scePower_driver", 0xB962501Eu, "scePower_driver_B962501E", &libdoc_pending_stub, false);

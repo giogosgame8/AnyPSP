@@ -887,6 +887,12 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegFinish", &sceMpegFinish, true);
     reg.register_by_name("sceMpeg", "sceMpegCreate", &sceMpegCreate, true);
     reg.register_by_name("sceMpeg", "sceMpegCreateRingbuffer", &sceMpegCreateRingbuffer, true);
+    // 2026-12-28 verdict: the five implemented=false sceMpeg entries below
+    // (AvcDecode 0E3C2E9D, GetAvcAu FE246728, GetAtracAu E1CE83A7,
+    // AtracDecode 800C44DF, GetAvcNalAu 11F95CF1; NIDs in niddb) stay
+    // pending: handlers return documented kMpegAvcDecodeFatal/kMpegNoData;
+    // a real solve needs an MPEG-PS demux + AVC/ATRAC3plus decode that does
+    // not exist yet. Do not flip implemented without a decoder.
     reg.register_by_name("sceMpeg", "sceMpegAvcDecode", &sceMpegAvcDecode, false);
     reg.register_by_name("sceMpeg", "sceMpegQueryStreamOffset", &sceMpegQueryStreamOffset, true);
     reg.register_by_name("sceMpeg", "sceMpegQueryStreamSize", &sceMpegQueryStreamSize, true);

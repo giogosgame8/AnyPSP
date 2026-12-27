@@ -213,6 +213,10 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     reg.register_handler("sceAta_driver", 0xFCF939D9u, "sceAtaGetAtaCallBack", &wg_ok, true);
     reg.register_handler("sceAta_driver", 0xFDDF4C74u, "sceAtaExecPSPResetCmd", &wg_ok, true);
     // scePower_driver (36 named APIs)
+    // 2026-12-28 verdict: five of these (RebootStart 79DB9421, LimitScCpuClock
+    // D24E6BEB, GetLedOffTiming E8685403, SetWakeupCondition F535D928,
+    // LimitPllClock F9B4DEA1) are SHA-1 twins of pending psplibdoc entries;
+    // they stay wg_ok stubs until firmware behavioral evidence exists.
     reg.register_handler("scePower_driver", 0x1BA2FCAEu, "scePowerSetIdleCallback", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x35B7662Eu, "scePowerGetSectionDescriptionEntry", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x79DB9421u, "scePowerRebootStart", &wg_ok, true);
