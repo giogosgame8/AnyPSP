@@ -33,8 +33,8 @@ nid::NidHandler vt_alias(const nid::NidRegistry& reg, const char* library, uint3
 
 void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     nid::NidHandler h = nullptr;
-    // Hardware NIDs aliased to existing handlers (230 entries: 
-    // 170 non-trivial handlers, 60 safe/offline stubs).
+    // Hardware NIDs aliased to existing handlers (221 entries: 
+    // 170 non-trivial handlers, 51 safe/offline stubs).
     // ExceptionManagerForKernel
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x1AA6CFFAu); reg.register_handler("ExceptionManagerForKernel", 0x54B0CAD2u, "sceKernelReleaseExceptionHandler", h, true);
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x5A837AD4u); reg.register_handler("ExceptionManagerForKernel", 0x7C11759Du, "sceKernelRegisterPriorityExceptionHandler", h, true);
@@ -49,10 +49,7 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "InterruptManagerForKernel", 0x8B61808Bu); reg.register_handler("InterruptManagerForKernel", 0xF153B371u, "sceKernelQuerySystemCall", h, true);
     h = vt_alias(reg, "InterruptManager", 0xCA04A2B9u); reg.register_handler("InterruptManagerForKernel", 0xFFA8B183u, "sceKernelRegisterSubIntrHandler", h, true);
     // IoFileMgrForKernel
-    h = vt_alias(reg, "IoFileMgrForKernel", 0x42F954D4u); reg.register_handler("IoFileMgrForKernel", 0x22F15793u, "sceIoAddHook", h, true);
-    h = vt_alias(reg, "IoFileMgrForKernel", 0x30E8ABB3u); reg.register_handler("IoFileMgrForKernel", 0x2B6A9B21u, "sceIoValidateFd", h, true);
     h = vt_alias(reg, "IoFileMgrForKernel", 0xBD17474Fu); reg.register_handler("IoFileMgrForKernel", 0x49356C12u, "sceIoGetIobUserLevel", h, true);
-    h = vt_alias(reg, "IoFileMgrForKernel", 0x5216CE3Fu); reg.register_handler("IoFileMgrForKernel", 0x76DA16E3u, "sceIoTerminateFd", h, true);
     // KDebugForKernel
     h = vt_alias(reg, "KDebugForKernel", 0x5CE9838Bu); reg.register_handler("KDebugForKernel", 0x2214799Bu, "sceKernelDebugWrite", h, true);
     h = vt_alias(reg, "KDebugForKernel", 0x72E6B3B8u); reg.register_handler("KDebugForKernel", 0x27B23800u, "sceKernelIsUMDMode", h, true);
@@ -115,7 +112,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "SysMemUserForUser", 0x9697CD32u); reg.register_handler("SysMemForKernel", 0x0115B0F8u, "sceKernelPartitionTotalFreeMemSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x6373995Du); reg.register_handler("SysMemForKernel", 0x07C586A1u, "sceKernelGetModel", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xE6581468u); reg.register_handler("SysMemForKernel", 0x13F4A0DEu, "sceKernelPartitionMaxFreeMemSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x5EBE73DEu); reg.register_handler("SysMemForKernel", 0x1AB50974u, "sceKernelJointMemoryBlock", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x2F808748u); reg.register_handler("SysMemForKernel", 0x22A114DCu, "sceKernelMemset32", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xCE05CCB7u); reg.register_handler("SysMemForKernel", 0x235C2646u, "sceKernelCallUIDObjCommonFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x636C953Bu); reg.register_handler("SysMemForKernel", 0x23D81675u, "sceKernelAllocHeapMemory", h, true);
@@ -131,18 +127,13 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "SysMemForKernel", 0x55E4719Cu); reg.register_handler("SysMemForKernel", 0x9E5B1ACBu, "sceKernelSetQTGP2", h, true);
     h = vt_alias(reg, "SysMemUserForUser", 0xFC114573u); reg.register_handler("SysMemForKernel", 0xB4F00CB5u, "sceKernelGetCompiledSdkVersion", h, true);
     h = vt_alias(reg, "SysMemUserForUser", 0xB6D61D02u); reg.register_handler("SysMemForKernel", 0xC1A26C6Fu, "sceKernelFreePartitionMemory", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x55A40B2Cu); reg.register_handler("SysMemForKernel", 0xC4EEAF20u, "sceKernelQueryMemoryPartitionInfo", h, true);
     h = vt_alias(reg, "SysMemUserForUser", 0x3FC9AE6Au); reg.register_handler("SysMemForKernel", 0xC886B169u, "sceKernelDevkitVersion", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xCF4DE78Cu); reg.register_handler("SysMemForKernel", 0xC90B0992u, "sceKernelGetUIDcontrolBlock", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xA1ACEA31u); reg.register_handler("SysMemForKernel", 0xD0C1460Du, "sceKernelGetId", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xC9805775u); reg.register_handler("SysMemForKernel", 0xDD6512D0u, "sceKernelDeleteHeap", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x82CCA14Fu); reg.register_handler("SysMemForKernel", 0xE860BE8Fu, "sceKernelQueryMemoryBlockInfo", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xCD617A94u); reg.register_handler("SysMemForKernel", 0xEF29061Cu, "sceKernelGetGameInfo", h, true);
     h = vt_alias(reg, "SysMemUserForUser", 0x9D9A5BA1u); reg.register_handler("SysMemForKernel", 0xF12A62F7u, "sceKernelGetBlockHeadAddr", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xEB7A74DBu); reg.register_handler("SysMemForKernel", 0xF2284ECCu, "sceKernelAllocHeapMemoryWithOption", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x915EF4ACu); reg.register_handler("SysMemForKernel", 0xF7E78B33u, "sceKernelSeparateMemoryBlock", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x2A3E5280u); reg.register_handler("SysMemForKernel", 0xFAF29F34u, "sceKernelQueryMemoryInfo", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xCE5544F4u); reg.register_handler("SysMemForKernel", 0xFB5BEB66u, "sceKernelResizeMemoryBlock", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xC7E57B9Cu); reg.register_handler("SysMemForKernel", 0xFC639A2Bu, "sceKernelSetQTGP3", h, true);
     // SysTimerForKernel
     h = vt_alias(reg, "SysTimerForKernel", 0xA95143E2u); reg.register_handler("SysTimerForKernel", 0x4BC8C61Cu, "sceSTimerStartCount", h, true);
@@ -978,8 +969,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("vsh", 0xFAB1C740u, "vsh_FAB1C740", &vt_pending_stub, false);
     reg.register_handler("vsh", 0xFC5BB3A0u, "vsh_FC5BB3A0", &vt_pending_stub, false);
 
-    // Trace-observed exports aliased to existing handlers (277 entries: 
-    // 220 non-trivial handlers, 57 safe/offline stubs).
+    // Trace-observed exports aliased to existing handlers (262 entries: 
+    // 220 non-trivial handlers, 42 safe/offline stubs).
     // (syslib)
     h = vt_alias(reg, "syslib", 0x2F064FA6u); reg.register_handler("(syslib)", 0x2F064FA6u, "module_reboot_before", h, true);
     h = vt_alias(reg, "syslib", 0xADF12745u); reg.register_handler("(syslib)", 0xADF12745u, "module_reboot_phase", h, true);
@@ -1066,33 +1057,20 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "ModuleMgrForUser", 0xCC1D3699u); reg.register_handler("ModuleMgrForUser", 0x8F2DF740u, "sceKernelStopUnloadSelfModule", h, true);
     // SysMemForKernel
     h = vt_alias(reg, "SysMemForKernel", 0x03072750u); reg.register_handler("SysMemForKernel", 0x00154B6Du, "sceKernelSysMemMaxFreeMemSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x4852F8DDu); reg.register_handler("SysMemForKernel", 0x1A726C89u, "sceKernelSetGprofFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x7B3E7441u); reg.register_handler("SysMemForKernel", 0x1E6BB8E8u, "sceKernelMemoryExtendSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x6CD838ECu); reg.register_handler("SysMemForKernel", 0x21487E5Bu, "sceKernelLookupUIDFunction", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x419DB8F4u); reg.register_handler("SysMemForKernel", 0x310802A9u, "sceKernelRegisterGetIdFunc", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x719792F1u); reg.register_handler("SysMemForKernel", 0x35170484u, "sceKernelMemoryOpenSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xFC207849u); reg.register_handler("SysMemForKernel", 0x3E384043u, "sceKernelPrintUidListAll", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x1C221A08u); reg.register_handler("SysMemForKernel", 0x3EC451EBu, "sceKernelGetUIDname", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x03808C51u); reg.register_handler("SysMemForKernel", 0x476B244Fu, "sceKernelQueryLowheapInfo", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xF6C10E27u); reg.register_handler("SysMemForKernel", 0x57FA5AF4u, "sceKernelGetSysMemoryInfo", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xD2E3A399u); reg.register_handler("SysMemForKernel", 0x5FE712E9u, "sceKernelCallGcovFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x6C1DCD41u); reg.register_handler("SysMemForKernel", 0x757EAC7Du, "sceKernelCallUIDFunction", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x002BA296u); reg.register_handler("SysMemForKernel", 0x79BD1975u, "sceKernelQueryHeapInfo", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xE0058030u); reg.register_handler("SysMemForKernel", 0x7A7CD7BCu, "sceKernelMemoryShrinkSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x049CC735u); reg.register_handler("SysMemForKernel", 0x845310CFu, "sceKernelApiEvaluationReport", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0xEE867074u); reg.register_handler("SysMemForKernel", 0x8E742787u, "sceKernelSizeLockMemoryBlock", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x9C304ED7u); reg.register_handler("SysMemForKernel", 0x982A4779u, "sceKernelSetDNAS", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x536AD5E1u); reg.register_handler("SysMemForKernel", 0xAC12F678u, "sceKernelGetUidmanCB", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x97B18FA8u); reg.register_handler("SysMemForKernel", 0xB9B7281Au, "sceKernelCopyGameInfo", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x7ECBDBD9u); reg.register_handler("SysMemForKernel", 0xBFD53FB7u, "sceKernelGetDNAS", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x071D9804u); reg.register_handler("SysMemForKernel", 0xC5EC364Cu, "sceKernelApiEvaluationInit", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x101C3E59u); reg.register_handler("SysMemForKernel", 0xE5FB2EE5u, "sceKernelMemoryCloseSize", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x4EC43DC4u); reg.register_handler("SysMemForKernel", 0xE7A3F4D5u, "sceKernelCallGprofFunction", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xA2A65F0Eu); reg.register_handler("SysMemForKernel", 0xEA1CABF1u, "sceKernelFillFreeBlock", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x02786087u); reg.register_handler("SysMemForKernel", 0xF5153060u, "sceKernelRegisterApiEvaluation", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0xE0645895u); reg.register_handler("SysMemForKernel", 0xF5228C40u, "sceKernelGetSysmemIdList", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x1F7F7F40u); reg.register_handler("SysMemForKernel", 0xF8F54A95u, "sceKernelApiEvaliationAddData", h, true);
-    h = vt_alias(reg, "SysMemForKernel", 0x39351245u); reg.register_handler("SysMemForKernel", 0xFD15D334u, "sceKernelSetGcovFunction", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x1890BE9Cu); reg.register_handler("SysMemForKernel", 0xFDBDEB5Cu, "sceKernelSysMemMemSize", h, true);
     // SysTimerForKernel
     h = vt_alias(reg, "SysTimerForKernel", 0x54BB5DB4u); reg.register_handler("SysTimerForKernel", 0x6AC97B04u, "sceSTimerResetCount", h, true);
@@ -1266,7 +1244,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceSysreg_driver", 0xEE6B9411u); reg.register_handler("sceSysreg_driver", 0xF1924607u, "sceSysregEmcddrBusClockDisable", h, true);
     h = vt_alias(reg, "sceSysreg_driver", 0xB50B1767u); reg.register_handler("sceSysreg_driver", 0xF4A3C03Au, "sceSysregAtahddIoDisable", h, true);
     // sceUmd
-    h = vt_alias(reg, "sceUmd", 0x075F1E0Bu); reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", h, true);
     h = vt_alias(reg, "sceUmdUser", 0xCBE9F02Au); reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", h, true);
     h = vt_alias(reg, "sceUmdUser", 0x6AF9B50Au); reg.register_handler("sceUmd", 0x18E225C8u, "sceUmdCancelWaitDriveStat", h, true);
     h = vt_alias(reg, "sceUmd", 0xD01B2DC6u); reg.register_handler("sceUmd", 0x4A908DDEu, "sceUmdGetAssignedFlag", h, true);
@@ -1279,7 +1256,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceUmdUser", 0x46EBB729u); reg.register_handler("sceUmd", 0xA9B5B972u, "sceUmdCheckMedium", h, true);
     h = vt_alias(reg, "sceUmdUser", 0x340B7686u); reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", h, true);
     h = vt_alias(reg, "sceUmd", 0x3925CBD8u); reg.register_handler("sceUmd", 0xCB297D67u, "sceUmdSetAssignedFlag", h, true);
-    h = vt_alias(reg, "sceUmd", 0x3D0DECD5u); reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", h, true);
 
     // Trace-observed exports cataloged as pending (1148 entries).
     // InterruptManagerForKernel

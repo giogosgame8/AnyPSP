@@ -462,6 +462,18 @@ void reset_vfs_handles() {
     g_next_dfd = 1;
 }
 
+bool vfs_is_valid_fd(int32_t fd) {
+    if (fd >= 0 && fd <= 2) return true;
+    return g_files.find(fd) != g_files.end();
+}
+
+bool vfs_close_fd(int32_t fd) {
+    auto it = g_files.find(fd);
+    if (it == g_files.end()) return false;
+    g_files.erase(it);
+    return true;
+}
+
 void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoOpen", &sceIoOpen, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoClose", &sceIoClose, true);

@@ -2375,8 +2375,8 @@ void run_runtime_and_gpu_tests() {
 
         // Wave 2: SysMemForKernel UID hold/refcount, type lookup and name search.
         {
-            auto* create_type = nids.lookup("SysMemForKernel", 0x034129FBu);
-            auto* create_uid = nids.lookup("SysMemForKernel", 0x0A34C078u);
+            auto* create_type2 = nids.lookup("SysMemForKernel", 0x034129FBu);
+            auto* create_uid2 = nids.lookup("SysMemForKernel", 0x0A34C078u);
             auto* get_type = nids.lookup("SysMemForKernel", 0x9F205D3Eu);   // export
             auto* del_type = nids.lookup("SysMemForKernel", 0x1ECAB5C4u);   // export
             auto* hold_uid = nids.lookup("SysMemForKernel", 0x7DDA0E01u);   // export
@@ -2387,17 +2387,17 @@ void run_runtime_and_gpu_tests() {
             auto* set_ver = nids.lookup("SysMemForKernel", 0x476F687Au);    // export
             auto* get_ver = nids.lookup("SysMemForKernel", 0x6E4F9F62u);    // export
             auto* reboot = nids.lookup("SysMemForKernel", 0xE73FBC0Bu);     // export
-            EXPECT_TRUE(create_type && create_uid && get_type && del_type && hold_uid && release &&
+            EXPECT_TRUE(create_type2 && create_uid2 && get_type && del_type && hold_uid && release &&
                         is_hold && find && total && set_ver && get_ver && reboot);
-            if (create_type && create_uid && get_type && del_type && hold_uid && release &&
+            if (create_type2 && create_uid2 && get_type && del_type && hold_uid && release &&
                 is_hold && find && total && set_ver && get_ver && reboot) {
                 mem.write_block(0x08920000u, "holdtype", 9);
                 ctx.r[4] = 0u; ctx.r[5] = 0u;
-                create_type->handler(&ctx);
+                create_type2->handler(&ctx);
                 const uint32_t type_id = ctx.r[2];
                 mem.write_block(0x08920020u, "holdobj", 8);
                 ctx.r[4] = type_id; ctx.r[5] = 0x08920020u;
-                create_uid->handler(&ctx);
+                create_uid2->handler(&ctx);
                 const uint32_t uid = ctx.r[2];
                 EXPECT_TRUE(type_id != 0u && uid >= 100u);
 
@@ -2496,6 +2496,109 @@ void run_runtime_and_gpu_tests() {
             if (umd_clr && umd_cb) {
                 umd_clr->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 umd_cb->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00000100u);
+            }
+        }
+
+        // Wave 3: SysMemForKernel block query/resize/separate/joint, heap info,
+        // ID list, DNAS, plus IoFileMgrForKernel VFS fd checks and UMD callbacks.
+        {
+            auto* alloc3 = nids.lookup("SysMemForKernel", 0x7158CE7Eu);
+            auto* qinfo = nids.lookup("SysMemForKernel", 0xE860BE8Fu);   // sceKernelQueryMemoryBlockInfo
+            auto* qpart = nids.lookup("SysMemForKernel", 0xC4EEAF20u);   // sceKernelQueryMemoryPartitionInfo
+            auto* resize = nids.lookup("SysMemForKernel", 0xFB5BEB66u);  // sceKernelResizeMemoryBlock
+            auto* sep = nids.lookup("SysMemForKernel", 0xF7E78B33u);     // sceKernelSeparateMemoryBlock
+            auto* joint = nids.lookup("SysMemForKernel", 0x1AB50974u);   // sceKernelJointMemoryBlock
+            auto* sysinfo = nids.lookup("SysMemForKernel", 0x57FA5AF4u); // export
+            auto* heapinfo = nids.lookup("SysMemForKernel", 0x79BD1975u);// export
+            auto* idlist = nids.lookup("SysMemForKernel", 0xF5228C40u);  // export
+            auto* setdnas = nids.lookup("SysMemForKernel", 0x982A4779u); // export
+            auto* getdnas = nids.lookup("SysMemForKernel", 0xBFD53FB7u); // export
+            EXPECT_TRUE(alloc3 && qinfo && qpart && resize && sep && joint && sysinfo && heapinfo &&
+                        idlist && setdnas && getdnas);
+            if (alloc3 && qinfo && qpart && resize && sep && joint && sysinfo && heapinfo &&
+                idlist && setdnas && getdnas) {
+                ctx.r[4] = 1u; ctx.r[5] = 0u; ctx.r[6] = 0u; ctx.r[7] = 0x400u;
+                alloc3->handler(&ctx);
+                const uint32_t blk = ctx.r[2];
+                EXPECT_TRUE(blk >= 0x1000u);
+
+                ctx.r[4] = blk; ctx.r[5] = 0x08922200u;
+                qinfo->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                const uint32_t base_addr = mem.read_u32(0x08922200u);
+                EXPECT_EQ(mem.read_u32(0x08922204u), 0x400u);
+                EXPECT_EQ(mem.read_u32(0x08922208u), 1u);
+                EXPECT_EQ(mem.read_u32(0x0892220Cu), 0u);
+                EXPECT_TRUE(base_addr != 0u);
+
+                ctx.r[4] = blk; ctx.r[5] = 0x800u; resize->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
+                EXPECT_EQ(mem.read_u32(0x08922204u), 0x800u);
+
+                ctx.r[4] = blk; ctx.r[5] = 0x300u; sep->handler(&ctx);
+                const uint32_t tail = ctx.r[2];
+                EXPECT_TRUE(tail != 0u && tail != blk);
+                ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
+                EXPECT_EQ(mem.read_u32(0x08922204u), 0x300u);
+                ctx.r[4] = tail; ctx.r[5] = 0x08922210u; qinfo->handler(&ctx);
+                EXPECT_EQ(mem.read_u32(0x08922210u), base_addr + 0x300u);
+                EXPECT_EQ(mem.read_u32(0x08922214u), 0x500u);
+
+                ctx.r[4] = blk; ctx.r[5] = tail; joint->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], blk);
+                ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
+                EXPECT_EQ(mem.read_u32(0x08922204u), 0x800u);
+                ctx.r[4] = blk; ctx.r[5] = 0x600u; resize->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+
+                ctx.r[4] = 1u; ctx.r[5] = 0x08922300u; qpart->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_u32(0x08922300u), 0x00D00000u); // synthetic heap span
+                EXPECT_TRUE(mem.read_u32(0x08922308u) >= 0x600u);
+
+                ctx.r[4] = 0x08922320u; sysinfo->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_u32(0x08922320u), 0x02000000u);
+                ctx.r[4] = 0x08922340u; heapinfo->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_TRUE(mem.read_u32(0x08922340u) > 0u);
+
+                ctx.r[4] = 0x08922400u; ctx.r[5] = 16u; idlist->handler(&ctx);
+                const uint32_t id_count = ctx.r[2];
+                EXPECT_TRUE(id_count >= 1u && id_count <= 16u);
+                bool found_blk = false;
+                for (uint32_t i = 0; i < id_count; ++i) {
+                    if (mem.read_u32(0x08922400u + i * 4u) == blk) found_blk = true;
+                }
+                EXPECT_TRUE(found_blk);
+
+                ctx.r[4] = 0x1234u; setdnas->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                getdnas->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x1234u);
+                ctx.r[4] = 0u; setdnas->handler(&ctx);
+            }
+
+            auto* io_hook = nids.lookup("IoFileMgrForKernel", 0x22F15793u);
+            auto* io_valid = nids.lookup("IoFileMgrForKernel", 0x2B6A9B21u);
+            auto* io_term = nids.lookup("IoFileMgrForKernel", 0x76DA16E3u);
+            EXPECT_TRUE(io_hook && io_valid && io_term);
+            if (io_hook && io_valid && io_term) {
+                ctx.r[4] = 0x08923000u; io_hook->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; io_valid->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0xFFFFu; io_valid->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x80020323u);
+                ctx.r[4] = 0xFFFFu; io_term->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x80020323u);
+                ctx.r[4] = 1u; io_term->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            }
+
+            auto* umd_cb_set = nids.lookup("sceUmd", 0x060E934Du);
+            auto* umd_cb_get = nids.lookup("sceUmd", 0xA55109DDu);
+            auto* umd_event = nids.lookup("sceUmd", 0xD2214D75u);
+            EXPECT_TRUE(umd_cb_set && umd_cb_get && umd_event);
+            if (umd_cb_set && umd_cb_get && umd_event) {
+                ctx.r[4] = 0x180u; umd_cb_set->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                umd_cb_get->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x180u);
+                umd_event->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00000200u);
+                ctx.r[4] = 0x100u; umd_cb_set->handler(&ctx);
             }
         }
 

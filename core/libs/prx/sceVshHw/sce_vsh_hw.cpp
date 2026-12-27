@@ -1,10 +1,13 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
@@ -278,6 +281,10 @@ uint32_t g_compiler_version = 0x00010000u;
 
 constexpr uint32_t kErrNotFound = 0x800200D8u;
 constexpr uint32_t kErrBusy = 0x800200D4u;
+constexpr uint32_t kErrInvalidSize = 0x800200D9u;
+constexpr uint32_t kErrBadFd = 0x80020323u;
+constexpr uint32_t kHeapBase = 0x09100000u;
+constexpr uint32_t kHeapLimit = 0x09E00000u;
 
 std::string read_guest_string(const CpuContext* ctx, uint32_t addr, size_t max_len = 64) {
     if (ctx->mem == nullptr || addr == 0) return {};
@@ -581,9 +588,188 @@ void vh_me_boot_start(CpuContext* ctx) { g_me_booted = true; ctx->r[2] = 0; }
 
 uint32_t g_umd_drive_status = 0;
 constexpr uint32_t kUmdDetectCallbackId = 0x00000100u;
+uint32_t g_umd_detect_cb_id = kUmdDetectCallbackId;
 
 void vh_umd_clear_drive_status(CpuContext* ctx) { g_umd_drive_status = 0; ctx->r[2] = 0; }
-void vh_umd_get_detect_cb_id(CpuContext* ctx) { ctx->r[2] = kUmdDetectCallbackId; }
+void vh_umd_get_detect_cb_id(CpuContext* ctx) { ctx->r[2] = g_umd_detect_cb_id; }
+void vh_umd_set_detect_cb_id(CpuContext* ctx) { vh_store(ctx, g_umd_detect_cb_id); }
+void vh_umd_get_event_flag_id(CpuContext* ctx) { ctx->r[2] = 0x00000200u; }
+
+// Third SysMemForKernel wave: memory-block management on the synthetic
+// partition heap. Query structs use a documented synthetic layout:
+//   block info:     u32 addr, u32 size, u32 partition, u32 type
+//   partition info: u32 total, u32 free, u32 used
+//   heap info:      u32 free, u32 total
+//   system info:    u32 total_ram, u32 free_heap, u32 used_heap
+uint32_t g_dnas_value = 0;
+uint32_t g_gprof_fn = 0;
+uint32_t g_gcov_fn = 0;
+uint32_t g_get_id_fn = 0;
+
+void vh_sysmem_query_block_info(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_mem_blocks.find(uid);
+    if (it == g_mem_blocks.end()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    if (ctx->mem != nullptr && ctx->r[5] != 0) {
+        const uint32_t out = ctx->r[5];
+        ctx->mem->write_u32(out + 0, it->second.addr);
+        ctx->mem->write_u32(out + 4, it->second.size);
+        ctx->mem->write_u32(out + 8, it->second.partition);
+        ctx->mem->write_u32(out + 12, it->second.type);
+    }
+    ctx->r[2] = 0;
+}
+
+void vh_sysmem_query_partition_info(CpuContext* ctx) {
+    if (ctx->mem != nullptr && ctx->r[5] != 0) {
+        const uint32_t out = ctx->r[5];
+        const uint32_t used = g_mem_cursor - kHeapBase;
+        ctx->mem->write_u32(out + 0, kHeapLimit - kHeapBase);
+        ctx->mem->write_u32(out + 4, kHeapLimit - g_mem_cursor);
+        ctx->mem->write_u32(out + 8, used);
+    }
+    ctx->r[2] = 0;
+}
+
+void vh_sysmem_resize_block(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_mem_blocks.find(uid);
+    if (it == g_mem_blocks.end()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    const uint32_t new_size = (ctx->r[5] + 15u) & ~15u;
+    if (new_size == 0) {
+        ctx->r[2] = kErrInvalidSize;
+        return;
+    }
+    MemBlock& blk = it->second;
+    if (new_size <= blk.size) {
+        blk.size = new_size;
+        ctx->r[2] = 0;
+        return;
+    }
+    const uint32_t delta = new_size - blk.size;
+    if (blk.addr + blk.size != g_mem_cursor || g_mem_cursor + delta > kHeapLimit) {
+        ctx->r[2] = kErrBusy; // only the top block can grow in the synthetic heap
+        return;
+    }
+    blk.size = new_size;
+    g_mem_cursor += delta;
+    ctx->r[2] = 0;
+}
+
+void vh_sysmem_separate_block(CpuContext* ctx) {
+    const int32_t uid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_mem_blocks.find(uid);
+    if (it == g_mem_blocks.end()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    const uint32_t first = (ctx->r[5] + 15u) & ~15u;
+    if (first == 0 || first >= it->second.size) {
+        ctx->r[2] = kErrInvalidSize;
+        return;
+    }
+    const int32_t new_uid = g_next_block_uid++;
+    MemBlock tail = it->second;
+    tail.addr += first;
+    tail.size -= first;
+    it->second.size = first;
+    g_mem_blocks[new_uid] = tail;
+    ctx->r[2] = static_cast<uint32_t>(new_uid);
+}
+
+void vh_sysmem_joint_block(CpuContext* ctx) {
+    const int32_t uid1 = static_cast<int32_t>(ctx->r[4]);
+    const int32_t uid2 = static_cast<int32_t>(ctx->r[5]);
+    auto it1 = g_mem_blocks.find(uid1);
+    auto it2 = g_mem_blocks.find(uid2);
+    if (it1 == g_mem_blocks.end() || it2 == g_mem_blocks.end() || uid1 == uid2) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    auto first = it1;
+    auto second = it2;
+    if (first->second.addr > second->second.addr) std::swap(first, second);
+    if (first->second.addr + first->second.size != second->second.addr) {
+        ctx->r[2] = kErrInvalidSize; // blocks are not adjacent
+        return;
+    }
+    const int32_t merged_uid = first->first;
+    first->second.size += second->second.size;
+    g_mem_blocks.erase(second);
+    ctx->r[2] = static_cast<uint32_t>(merged_uid);
+}
+
+void vh_sysmem_get_sysmem_id_list(CpuContext* ctx) {
+    std::vector<int32_t> ids;
+    ids.reserve(g_mem_blocks.size());
+    for (const auto& entry : g_mem_blocks) ids.push_back(entry.first);
+    std::sort(ids.begin(), ids.end());
+    const uint32_t max_count = ctx->r[5];
+    uint32_t written = 0;
+    if (ctx->mem != nullptr && ctx->r[4] != 0) {
+        for (int32_t id : ids) {
+            if (written >= max_count) break;
+            ctx->mem->write_u32(ctx->r[4] + written * 4u, static_cast<uint32_t>(id));
+            ++written;
+        }
+    }
+    ctx->r[2] = written;
+}
+
+void vh_sysmem_get_sys_memory_info(CpuContext* ctx) {
+    if (ctx->mem != nullptr && ctx->r[4] != 0) {
+        const uint32_t out = ctx->r[4];
+        ctx->mem->write_u32(out + 0, 0x02000000u);
+        ctx->mem->write_u32(out + 4, kHeapLimit - g_mem_cursor);
+        ctx->mem->write_u32(out + 8, g_mem_cursor - kHeapBase);
+    }
+    ctx->r[2] = 0;
+}
+
+void vh_sysmem_query_heap_info(CpuContext* ctx) {
+    if (ctx->mem != nullptr && ctx->r[4] != 0) {
+        ctx->mem->write_u32(ctx->r[4] + 0, kHeapLimit - g_mem_cursor);
+        ctx->mem->write_u32(ctx->r[4] + 4, kHeapLimit - kHeapBase);
+    }
+    ctx->r[2] = 0;
+}
+
+void vh_sysmem_set_dnas(CpuContext* ctx) { vh_store(ctx, g_dnas_value); }
+void vh_sysmem_get_dnas(CpuContext* ctx) { ctx->r[2] = g_dnas_value; }
+void vh_sysmem_set_gprof_fn(CpuContext* ctx) { vh_store(ctx, g_gprof_fn); }
+void vh_sysmem_set_gcov_fn(CpuContext* ctx) { vh_store(ctx, g_gcov_fn); }
+void vh_sysmem_register_get_id_fn(CpuContext* ctx) { vh_store(ctx, g_get_id_fn); }
+void vh_sysmem_noop_ok(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Third wave for IoFileMgrForKernel: validate/terminate descriptors against
+// the real VFS handle table so kernel-side callers see the same state as
+// user-side sceIo calls.
+std::vector<uint32_t> g_io_hooks;
+
+void vh_io_add_hook(CpuContext* ctx) {
+    g_io_hooks.push_back(ctx->r[4]);
+    ctx->r[2] = 0;
+}
+
+void vh_io_validate_fd(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = vfs_is_valid_fd(fd) ? 0u : kErrBadFd;
+}
+
+void vh_io_terminate_fd(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    if (fd >= 0 && fd <= 2) {
+        ctx->r[2] = 0;
+        return;
+    }
+    ctx->r[2] = vfs_close_fd(fd) ? 0u : kErrBadFd;
+}
 
 } // namespace
 
@@ -761,6 +947,36 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     // sceUmd - wave 2 (2 stateful handlers)
     reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", &vh_umd_clear_drive_status, true);
     reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", &vh_umd_get_detect_cb_id, true);
+
+    // SysMemForKernel - wave 3 (19 stateful handlers)
+    reg.register_handler("SysMemForKernel", 0xE860BE8Fu, "sceKernelQueryMemoryBlockInfo", &vh_sysmem_query_block_info, true);
+    reg.register_handler("SysMemForKernel", 0xFAF29F34u, "sceKernelQueryMemoryInfo", &vh_sysmem_query_block_info, true);
+    reg.register_handler("SysMemForKernel", 0xC4EEAF20u, "sceKernelQueryMemoryPartitionInfo", &vh_sysmem_query_partition_info, true);
+    reg.register_handler("SysMemForKernel", 0xFB5BEB66u, "sceKernelResizeMemoryBlock", &vh_sysmem_resize_block, true);
+    reg.register_handler("SysMemForKernel", 0xF7E78B33u, "sceKernelSeparateMemoryBlock", &vh_sysmem_separate_block, true);
+    reg.register_handler("SysMemForKernel", 0x1AB50974u, "sceKernelJointMemoryBlock", &vh_sysmem_joint_block, true);
+    reg.register_handler("SysMemForKernel", 0x57FA5AF4u, "sceKernelGetSysMemoryInfo", &vh_sysmem_get_sys_memory_info, true);
+    reg.register_handler("SysMemForKernel", 0x79BD1975u, "sceKernelQueryHeapInfo", &vh_sysmem_query_heap_info, true);
+    reg.register_handler("SysMemForKernel", 0x476B244Fu, "sceKernelQueryLowheapInfo", &vh_sysmem_query_heap_info, true);
+    reg.register_handler("SysMemForKernel", 0xF5228C40u, "sceKernelGetSysmemIdList", &vh_sysmem_get_sysmem_id_list, true);
+    reg.register_handler("SysMemForKernel", 0x982A4779u, "sceKernelSetDNAS", &vh_sysmem_set_dnas, true);
+    reg.register_handler("SysMemForKernel", 0xBFD53FB7u, "sceKernelGetDNAS", &vh_sysmem_get_dnas, true);
+    reg.register_handler("SysMemForKernel", 0x3E384043u, "sceKernelPrintUidListAll", &vh_sysmem_noop_ok, true);
+    reg.register_handler("SysMemForKernel", 0xEA1CABF1u, "sceKernelFillFreeBlock", &vh_sysmem_noop_ok, true);
+    reg.register_handler("SysMemForKernel", 0x1A726C89u, "sceKernelSetGprofFunction", &vh_sysmem_set_gprof_fn, true);
+    reg.register_handler("SysMemForKernel", 0xE7A3F4D5u, "sceKernelCallGprofFunction", &vh_sysmem_noop_ok, true);
+    reg.register_handler("SysMemForKernel", 0xFD15D334u, "sceKernelSetGcovFunction", &vh_sysmem_set_gcov_fn, true);
+    reg.register_handler("SysMemForKernel", 0x5FE712E9u, "sceKernelCallGcovFunction", &vh_sysmem_noop_ok, true);
+    reg.register_handler("SysMemForKernel", 0x310802A9u, "sceKernelRegisterGetIdFunc", &vh_sysmem_register_get_id_fn, true);
+
+    // IoFileMgrForKernel - wave 3 (3 stateful handlers)
+    reg.register_handler("IoFileMgrForKernel", 0x22F15793u, "sceIoAddHook", &vh_io_add_hook, true);
+    reg.register_handler("IoFileMgrForKernel", 0x2B6A9B21u, "sceIoValidateFd", &vh_io_validate_fd, true);
+    reg.register_handler("IoFileMgrForKernel", 0x76DA16E3u, "sceIoTerminateFd", &vh_io_terminate_fd, true);
+
+    // sceUmd - wave 3 (2 stateful handlers)
+    reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", &vh_umd_set_detect_cb_id, true);
+    reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", &vh_umd_get_event_flag_id, true);
 }
 
 } // namespace anypsp::prx
