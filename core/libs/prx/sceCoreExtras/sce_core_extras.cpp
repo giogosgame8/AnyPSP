@@ -10,7 +10,6 @@ void ce_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void ce_one(CpuContext* ctx) { ctx->r[2] = 1; }
 void ce_total_ram(CpuContext* ctx) { ctx->r[2] = 0x02000000u; } // 32 MB PSP user RAM
 void ce_free_ram(CpuContext* ctx) { ctx->r[2] = 0x01800000u; }
-void ce_vblank_rest(CpuContext* ctx) { ctx->r[2] = 16000u; }
 
 } // namespace
 
@@ -93,7 +92,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("sceAtrac3plus", 0xD5C28CC0u, "sceAtracEndEntry", &ce_ok, true);
     // sceDisplay (2 APIs)
     reg.register_handler("sceDisplay", 0x31C4BAA8u, "sceDisplay_31C4BAA8", &ce_ok, true);
-    reg.register_handler("sceDisplay", 0x69B53541u, "sceDisplayGetVblankRest", &ce_vblank_rest, true);
     // sceGe_user (1 APIs)
     reg.register_handler("sceGe_user", 0x5BAA5439u, "sceGeEdramSetSize", &ce_ok, true);
     // sceJpeg (1 APIs)
@@ -119,7 +117,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("sceMpeg", 0xE49EB257u, "sceMpegAvcCscInfoInit", &ce_ok, true);
     // scePower (8 APIs)
     reg.register_handler("scePower", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &ce_ok, true);
-    reg.register_handler("scePower", 0x2B51FE2Fu, "scePowerGetWlanActivity", &ce_ok, true);
     reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &ce_ok, true);
     reg.register_handler("scePower", 0x469989ADu, "scePower_469989AD", &ce_ok, true);
     reg.register_handler("scePower", 0x545A7F3Cu, "scePowerSetClockFrequency300", &ce_ok, true);

@@ -20,11 +20,9 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     // fread NID is 0x503BA324, wired in sce_kernel_aliases.cpp.
     reg.register_handler("scePaf", 0x07A5F495u, "sce_paf_private_fputc", &paf_ok, true);
     reg.register_handler("scePaf", 0x10B901E7u, "sce_paf_private_qsort", &paf_ok, true);
-    reg.register_handler("scePaf", 0x11EF5210u, "sce_paf_private_logf", &paf_ok, true);
     reg.register_handler("scePaf", 0x132148FDu, "InputDevice_PspHprm_Get", &paf_ok, true);
     reg.register_handler("scePaf", 0x1A1F232Fu, "png_set_sig_bytes", &paf_ok, true);
     reg.register_handler("scePaf", 0x1BDFF258u, "png_set_read_fn", &paf_ok, true);
-    reg.register_handler("scePaf", 0x1D5D9A68u, "sce_paf_private_toupper", &paf_ok, true);
     reg.register_handler("scePaf", 0x211A764Au, "png_destroy_read_struct", &paf_ok, true);
     reg.register_handler("scePaf", 0x26DE971Cu, "sce_paf_private_mtrim", &paf_ok, true);
     reg.register_handler("scePaf", 0x27760582u, "File_AllocLoad", &paf_ok, true);
@@ -35,9 +33,7 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x3DD2A27Bu, "sce_paf_private_bsearch", &paf_ok, true);
     reg.register_handler("scePaf", 0x3E203AEBu, "Heap_Alloc", &paf_ok, true);
     reg.register_handler("scePaf", 0x40C95283u, "sce_paf_private_check_leak", &paf_ok, true);
-    reg.register_handler("scePaf", 0x44A0BCE4u, "sce_paf_private_tanf", &paf_ok, true);
     reg.register_handler("scePaf", 0x49A81B18u, "sce_paf_private_swprintf", &paf_ok, true);
-    reg.register_handler("scePaf", 0x4B1A374Cu, "sce_paf_private_tolower", &paf_ok, true);
     reg.register_handler("scePaf", 0x5822F12Au, "InputDevice_PspPad_EnableAnalog", &paf_ok, true);
     reg.register_handler("scePaf", 0x58C69BDAu, "PAF_Resource_ResolveRefWString", &paf_ok, true);
     reg.register_handler("scePaf", 0x602EB0CEu, "PAF_Resource_GetPageNodeByID", &paf_ok, true);
@@ -69,7 +65,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x95960A88u, "PAF_Resource_ResolveRefString", &paf_ok, true);
     reg.register_handler("scePaf", 0x9870A25Bu, "sce_paf_private_fgetc", &paf_ok, true);
     reg.register_handler("scePaf", 0x9948CDB3u, "Heap_Free", &paf_ok, true);
-    reg.register_handler("scePaf", 0x99A5CD38u, "sce_paf_private_bzero", &paf_ok, true);
     reg.register_handler("scePaf", 0x9F10613Fu, "sce_paf_private_longjmp", &paf_ok, true);
     reg.register_handler("scePaf", 0xA044BFC0u, "InputDevice_PspHprm_Lock", &paf_ok, true);
     reg.register_handler("scePaf", 0xA08B0F31u, "__cxa_pure_virtual", &paf_ok, true);
@@ -96,7 +91,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xD9392CCBu, "sceCccStrlenSJIS", &paf_ok, true);
     reg.register_handler("scePaf", 0xDAA609BBu, "PAF_Resource_DOMGetNodeID", &paf_ok, true);
     reg.register_handler("scePaf", 0xDB1549DFu, "png_start_read_image", &paf_ok, true);
-    reg.register_handler("scePaf", 0xDC38941Bu, "sce_paf_private_strtok_r", &paf_ok, true);
     reg.register_handler("scePaf", 0xDDD91620u, "png_read_image", &paf_ok, true);
     reg.register_handler("scePaf", 0xE327C974u, "png_read_info", &paf_ok, true);
     reg.register_handler("scePaf", 0xE32B3558u, "PAF_Resource_DOMGetNodeData", &paf_ok, true);
@@ -105,7 +99,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xE69C3B1Bu, "InputDevice_PspPad_SetAnalogHandler", &paf_ok, true);
     reg.register_handler("scePaf", 0xEA39A7C1u, "InputDevice_PspPad_GetKeyAssign", &paf_ok, true);
     reg.register_handler("scePaf", 0xF1552447u, "sce_paf_private_fwrite", &paf_ok, true);
-    reg.register_handler("scePaf", 0xF1B52E86u, "sce_paf_private_powf", &paf_ok, true);
     reg.register_handler("scePaf", 0xF1B73D12u, "sceCccUTF16toSJIS", &paf_ok, true);
     reg.register_handler("scePaf", 0xF1CF9579u, "InputDevice_PspHprm_Unlock", &paf_ok, true);
     reg.register_handler("scePaf", 0xF84A99C8u, "Heap_CheckMemoryBounds", &paf_ok, true);
@@ -183,7 +176,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x1AD33D73u, "_ZN3paf9PhHandler18HandleKeycodeEventEPNS_7PhEventE", &paf_ok, true);
     reg.register_handler("scePaf", 0x1B043852u, "_ZN3paf4CondD1Ev", &paf_ok, true);
     reg.register_handler("scePaf", 0x1C286704u, "_ZN3paf8PhWidget8SetStyleEif", &paf_ok, true);
-    reg.register_handler("scePaf", 0x1E088F41u, "sce_paf_private_strpbrk", &paf_ok, true);
     reg.register_handler("scePaf", 0x1F0B8678u, "_ZN3paf8PhWidget11SetDispatchEv", &paf_ok, true);
     reg.register_handler("scePaf", 0x1F0E9712u, "_ZN3paf9PhSRender8SetStyleEif", &paf_ok, true);
     reg.register_handler("scePaf", 0x1F43B8A2u, "_ZNK3paf5Image17GetOriginalExtentEv", &paf_ok, true);
@@ -201,7 +193,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x224C33F0u, "_ZNK3paf7PhMicon9GetRepeatEv", &paf_ok, true);
     reg.register_handler("scePaf", 0x22B0D7D8u, "_ZN3paf7PhModel15SetTextureImageERKNS_12SurfaceRCPtrINS_7SurfaceEEEi", &paf_ok, true);
     reg.register_handler("scePaf", 0x2313DDCAu, "_ZN3paf7PhEventC1Ev", &paf_ok, true);
-    reg.register_handler("scePaf", 0x2394D451u, "sce_paf_private_strtoul", &paf_ok, true);
     reg.register_handler("scePaf", 0x252F37A3u, "_ZN3paf9PhNumSpin15SetShadowRenderEPNS_9PhSRenderE", &paf_ok, true);
     reg.register_handler("scePaf", 0x25391E36u, "_ZN3paf8PhWidget12ReleaseFocusEb", &paf_ok, true);
     reg.register_handler("scePaf", 0x256218C2u, "_ZN3paf7PhScene10WidgetTypeEv", &paf_ok, true);
@@ -239,7 +230,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x2F3C4ED2u, "_ZN3paf7Surface10SetFeatureENS0_7FeatureEb", &paf_ok, true);
     reg.register_handler("scePaf", 0x2FF0A287u, "_ZN3paf12PhDispatcher14SetEventIgnoreEifb", &paf_ok, true);
     reg.register_handler("scePaf", 0x3013F566u, "_ZN3paf9Framework15LockDisplayModeEv", &paf_ok, true);
-    reg.register_handler("scePaf", 0x302F609Du, "sce_paf_private_ceilf", &paf_ok, true);
     reg.register_handler("scePaf", 0x3067FC77u, "_ZN3paf4View11ForEachPageEPFbPS0_PvS2_ES2_", &paf_ok, true);
     reg.register_handler("scePaf", 0x30F5E7DFu, "_ZN3paf7PhXmBar8ShowFadeEff", &paf_ok, true);
     reg.register_handler("scePaf", 0x3291BDDDu, "_ZN3paf8PhXmItem10WidgetTypeEv", &paf_ok, true);
@@ -453,7 +443,6 @@ void reg_wave_i_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x71096C1Du, "sceGuPatchPrim", &paf_ok, true);
     reg.register_handler("scePaf", 0x7116224Cu, "_ZN3paf11PhLabelText21SetPrivateSurfacePoolEPNS_11SurfacePoolE", &paf_ok, true);
     reg.register_handler("scePaf", 0x715E8DABu, "_ZN3paf8PhWidgetD2Ev", &paf_ok, true);
-    reg.register_handler("scePaf", 0x71B4AC50u, "sce_paf_private_memchr", &paf_ok, true);
     reg.register_handler("scePaf", 0x71EDAD83u, "_ZNK3paf7PhSPrim8GetStyleEiR4vec4", &paf_ok, true);
     reg.register_handler("scePaf", 0x72129CFBu, "_ZN3paf4View12SetInterfaceEiPv", &paf_ok, true);
     reg.register_handler("scePaf", 0x72514A05u, "_ZN3paf8PhWidget9FindChildEPKci", &paf_ok, true);
@@ -474,7 +463,6 @@ void reg_wave_i_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x77277BABu, "PAF_Resource_GetScript", &paf_ok, true);
     reg.register_handler("scePaf", 0x7771BC86u, "_ZN3paf7PhXmBar7SetFadeEfff", &paf_ok, true);
     reg.register_handler("scePaf", 0x777635B9u, "_ZN3paf6PhText12SetFontStyleERKNS_11PhFontStyleE", &paf_ok, true);
-    reg.register_handler("scePaf", 0x77EB25F5u, "sce_paf_private_bcopy", &paf_ok, true);
     reg.register_handler("scePaf", 0x78054045u, "_ZN3paf8PhIPAddr8GetValueEPhi", &paf_ok, true);
     reg.register_handler("scePaf", 0x78192717u, "_ZN3paf7PhXmBar7CloseUpEiibff", &paf_ok, true);
     reg.register_handler("scePaf", 0x78219D10u, "_ZN3paf6Module11SetLoadFuncEPFiPKciPK17SceKernelLMOptionE", &paf_ok, true);
@@ -558,7 +546,6 @@ void reg_wave_i_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x8F2316E1u, "sceGuClearStencil", &paf_ok, true);
     reg.register_handler("scePaf", 0x8F68EEF4u, "sceGumPerspective", &paf_ok, true);
     reg.register_handler("scePaf", 0x8F6B771Eu, "_ZN3paf7PhClock9GetFormatERiS1_", &paf_ok, true);
-    reg.register_handler("scePaf", 0x8FC65EB0u, "sce_paf_private_realloc", &paf_ok, true);
     reg.register_handler("scePaf", 0x8FE88010u, "_ZN3paf5Image4OpenEPKcPvNS_11ImageFormatEjj", &paf_ok, true);
     reg.register_handler("scePaf", 0x905347E9u, "_ZN3paf9PhHandler16HandleStateEventEPNS_7PhEventE", &paf_ok, true);
     reg.register_handler("scePaf", 0x905CF2A7u, "_ZN3paf6PhText9ShowCaretEb", &paf_ok, true);
@@ -663,7 +650,6 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xB3D2C3BBu, "_ZdaPv", &paf_ok, true);
     reg.register_handler("scePaf", 0xB42D784Eu, "_ZN3paf8PhWidget8SetStyleEiii", &paf_ok, true);
     reg.register_handler("scePaf", 0xB49A7697u, "strncpy", &paf_ok, true);
-    reg.register_handler("scePaf", 0xB4E3A16Cu, "sce_paf_private_abs", &paf_ok, true);
     reg.register_handler("scePaf", 0xB52E43FBu, "_Z33PSJS_RecycleValue_TemporaryObjectRK11PSJSContextR9PSJSValue", &paf_ok, true);
     reg.register_handler("scePaf", 0xB5874F5Au, "sceGumDrawSpline", &paf_ok, true);
     reg.register_handler("scePaf", 0xB5EC42B5u, "_ZN3paf8PhXmList13ItemLineParamEiRK4vec4", &paf_ok, true);
@@ -754,7 +740,6 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xD0AD10FFu, "_ZN3paf13PhApplication14FinishDispListEv", &paf_ok, true);
     reg.register_handler("scePaf", 0xD0B27B06u, "_ZN3paf8PhIPAddr8SetRangeEPcS1_", &paf_ok, true);
     reg.register_handler("scePaf", 0xD1159069u, "_ZN3paf9PhNumSpinC1EPNS_8PhWidgetEPNS_8PhAppearE", &paf_ok, true);
-    reg.register_handler("scePaf", 0xD121F409u, "sce_paf_private_wcsrchr", &paf_ok, true);
     reg.register_handler("scePaf", 0xD153385Eu, "_ZN3paf7PhMicon10SetBGColorERK4vec4", &paf_ok, true);
     reg.register_handler("scePaf", 0xD16E5935u, "_ZN3paf7PhXmBar9ShowLabelEiff", &paf_ok, true);
     reg.register_handler("scePaf", 0xD180ACBAu, "_ZN3paf7PhModelC1EPNS_8PhWidgetEPNS_8PhAppearE", &paf_ok, true);
@@ -811,7 +796,6 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xDDA68BE8u, "_ZN3paf9PhHandler10SetTimerCBEiffiPFvPNS_8PhWidgetEPNS_7PhTimerEiPvES5_", &paf_ok, true);
     reg.register_handler("scePaf", 0xDDAF43ECu, "_ZN3paf10PhMenuListC2EPNS_8PhWidgetEPNS_8PhAppearE", &paf_ok, true);
     reg.register_handler("scePaf", 0xDE75C2BAu, "_ZNK3paf7PhMicon7GetLoopEv", &paf_ok, true);
-    reg.register_handler("scePaf", 0xDEB2D1C9u, "sce_paf_private_strncasecmp", &paf_ok, true);
     reg.register_handler("scePaf", 0xDEF9EBE7u, "_ZNK3paf7PhMicon8GetMovieERNS_10MiconRCPtrINS_13MovieResourceEEE", &paf_ok, true);
     reg.register_handler("scePaf", 0xDF58706Cu, "_ZN11PSJSContextD1Ev", &paf_ok, true);
     reg.register_handler("scePaf", 0xDF642973u, "_ZN3paf8PhAppear18SetShadowBlendModeEi", &paf_ok, true);
@@ -892,7 +876,6 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xF60816FEu, "_ZN3paf10PhMenuListC1EPNS_8PhWidgetEPNS_8PhAppearE", &paf_ok, true);
     reg.register_handler("scePaf", 0xF609FA81u, "_ZN3paf4View8PageOpenEPKcii", &paf_ok, true);
     reg.register_handler("scePaf", 0xF639E5E1u, "_ZN3paf6PhText21SetPrivateSurfacePoolEPNS_11SurfacePoolE", &paf_ok, true);
-    reg.register_handler("scePaf", 0xF65BF85Bu, "sce_paf_private_wcspbrk", &paf_ok, true);
     reg.register_handler("scePaf", 0xF6AB6655u, "_ZN3paf7PhClock13SetDateFormatEi", &paf_ok, true);
     reg.register_handler("scePaf", 0xF6F3E99Eu, "_ZN3paf17PhAppearBtnShadowC1EPKNS_8PhWidgetE", &paf_ok, true);
     reg.register_handler("scePaf", 0xF7FB133Eu, "_ZN3paf8PhScroll10WidgetTypeEv", &paf_ok, true);
@@ -916,7 +899,6 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xFCD816FAu, "_ZN15psjsstring_impl6DecRefEv", &paf_ok, true);
     reg.register_handler("scePaf", 0xFCDD55E3u, "_ZN3paf7PhXmBar10ScrollLeftEfPNS_7PhEventE", &paf_ok, true);
     reg.register_handler("scePaf", 0xFCF42D6Du, "_ZN3paf8PhWidget8GetStyleEiiRi", &paf_ok, true);
-    reg.register_handler("scePaf", 0xFCFAA39Fu, "sce_paf_private_wcscasecmp", &paf_ok, true);
     reg.register_handler("scePaf", 0xFD205FAAu, "_ZN3paf9Framework20GetVideoOutCableTypeEv", &paf_ok, true);
     reg.register_handler("scePaf", 0xFDB39519u, "_ZN3paf8PhXmList13GetItemWidgetEi", &paf_ok, true);
     reg.register_handler("scePaf", 0xFDB98CACu, "_ZN3paf7PhSPrimC1ERNS_9PhSRenderE", &paf_ok, true);

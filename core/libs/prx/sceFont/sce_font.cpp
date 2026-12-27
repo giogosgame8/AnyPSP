@@ -263,6 +263,70 @@ void register_sce_font(nid::NidRegistry& reg) {
     reg.register_by_name("sceFont", "sceFontPixelToPointV", &sceFontPixelToPointV, true);
     reg.register_by_name("sceFont", "sceFontPointToPixelH", &sceFontPointToPixelH, true);
     reg.register_by_name("sceFont", "sceFontPointToPixelV", &sceFontPointToPixelV, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceLibFont_ARIB", "sceFontClose", &sceFontClose, {0x3AEA8CB6u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontDoneLib", &sceFontDoneLib, {0x574B6FBCu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontFindFont", &sceFontFindFont, {0x681E61A7u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontFindOptimumFont", &sceFontFindOptimumFont,
+                          {0x099EF33Cu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontFlush", &sceFontFlush, {0x02D7F94Bu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontGetCharGlyphImage", &sceFontGetCharGlyphImage,
+                          {0x980F4895u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontGetCharImageRect", &sceFontGetCharImageRect,
+                          {0x5C3E4A9Eu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontGetCharInfo", &sceFontGetCharInfo,
+                          {0xDCC80C2Fu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontGetFontInfo", &sceFontGetFontInfo,
+                          {0x0DA7535Eu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontGetFontList", &sceFontGetFontList,
+                          {0xBC75D85Bu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontGetNumFontList", &sceFontGetNumFontList,
+                          {0x27F6E642u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontNewLib", &sceFontNewLib, {0x67F17ED7u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontOpen", &sceFontOpen, {0xA834319Du});
+    reg.register_variants("sceLibFont_ARIB", "sceFontPixelToPointH", &sceFontPixelToPointH,
+                          {0x74B21701u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontPixelToPointV", &sceFontPixelToPointV,
+                          {0xF8F0752Eu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontPointToPixelH", &sceFontPointToPixelH,
+                          {0x472694CDu});
+    reg.register_variants("sceLibFont_ARIB", "sceFontPointToPixelV", &sceFontPointToPixelV,
+                          {0x3C4B7E82u});
+    reg.register_variants("sceLibFont_ARIB", "sceFontSetResolution", &sceFontSetResolution,
+                          {0x48293280u});
+    reg.register_variants("sceLibFont_HV", "sceFontClose", &sceFontClose, {0x3AEA8CB6u});
+    reg.register_variants("sceLibFont_HV", "sceFontDoneLib", &sceFontDoneLib, {0x574B6FBCu});
+    reg.register_variants("sceLibFont_HV", "sceFontFindFont", &sceFontFindFont, {0x681E61A7u});
+    reg.register_variants("sceLibFont_HV", "sceFontFindOptimumFont", &sceFontFindOptimumFont,
+                          {0x099EF33Cu});
+    reg.register_variants("sceLibFont_HV", "sceFontFlush", &sceFontFlush, {0x02D7F94Bu});
+    reg.register_variants("sceLibFont_HV", "sceFontGetCharGlyphImage", &sceFontGetCharGlyphImage,
+                          {0x980F4895u});
+    reg.register_variants("sceLibFont_HV", "sceFontGetCharImageRect", &sceFontGetCharImageRect,
+                          {0x5C3E4A9Eu});
+    reg.register_variants("sceLibFont_HV", "sceFontGetCharInfo", &sceFontGetCharInfo,
+                          {0xDCC80C2Fu});
+    reg.register_variants("sceLibFont_HV", "sceFontGetFontInfo", &sceFontGetFontInfo,
+                          {0x0DA7535Eu});
+    reg.register_variants("sceLibFont_HV", "sceFontGetFontList", &sceFontGetFontList,
+                          {0xBC75D85Bu});
+    reg.register_variants("sceLibFont_HV", "sceFontGetNumFontList", &sceFontGetNumFontList,
+                          {0x27F6E642u});
+    reg.register_variants("sceLibFont_HV", "sceFontNewLib", &sceFontNewLib, {0x67F17ED7u});
+    reg.register_variants("sceLibFont_HV", "sceFontOpen", &sceFontOpen, {0xA834319Du});
+    reg.register_variants("sceLibFont_HV", "sceFontPixelToPointH", &sceFontPixelToPointH,
+                          {0x74B21701u});
+    reg.register_variants("sceLibFont_HV", "sceFontPixelToPointV", &sceFontPixelToPointV,
+                          {0xF8F0752Eu});
+    reg.register_variants("sceLibFont_HV", "sceFontPointToPixelH", &sceFontPointToPixelH,
+                          {0x472694CDu});
+    reg.register_variants("sceLibFont_HV", "sceFontPointToPixelV", &sceFontPointToPixelV,
+                          {0x3C4B7E82u});
+    reg.register_variants("sceLibFont_HV", "sceFontSetResolution", &sceFontSetResolution,
+                          {0x48293280u});
 }
 
 } // namespace anypsp::prx

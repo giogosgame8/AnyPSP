@@ -9,6 +9,8 @@ void run_sce_io_tests();
 void run_hash_utility_tests();
 void run_random_utility_tests();
 void run_rtc_format_tests();
+void run_driver_export_tests();
+void run_firmware_export_tests();
 void run_deflt_tests();
 
 int main() {
@@ -22,6 +24,8 @@ int main() {
     run_random_utility_tests();
     run_rtc_format_tests();
     run_deflt_tests();
+    run_driver_export_tests();
+    run_firmware_export_tests();
 
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
               << anypsp_test::g_failures << " failures.\n";

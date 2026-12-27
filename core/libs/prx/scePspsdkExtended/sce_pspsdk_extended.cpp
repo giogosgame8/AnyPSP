@@ -125,7 +125,8 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // 0x2875994B/0x2B51FE2F moved to sce_kernel_aliases.cpp on 2026-12-27
     // (docs/dev/OVERNIGHT_STATUS.md, "Eighth milestone"): SHA-1-verified user-
     // mode names, PSPSDK imports the same NIDs from both scePower and
-    // scePower_driver; wired to the existing ce_ok safe stubs.
+    // scePower_driver; wired to the existing ce_ok safe stubs. The fork's named
+    // pending registration for 0x2875994B is superseded by the alias wiring.
     // sceReg_driver (19 pending APIs)
     // sceRtc_driver (54 pending APIs)
     // sceSysEventForKernel (3 pending APIs)

@@ -165,6 +165,8 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_hash_utils.cpp
         tests/unit/test_random_utils.cpp
         tests/unit/test_sce_rtc.cpp
+        tests/unit/test_driver_exports.cpp
+        tests/unit/test_firmware_exports.cpp
         tests/unit/test_sce_deflt.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE

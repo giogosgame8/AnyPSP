@@ -1,8 +1,10 @@
 #pragma once
 
 #include "audio/music_alarm.hpp"
+#include "runtime/guest_registry.hpp"
 
 #include <cstdint>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,6 +53,8 @@ public:
     std::string read_cstr(uint32_t addr, size_t max_len = 256) const;
 
     // HLE object state belongs to this guest address space, not a host thread.
+    GuestRegistry& registry() { return registry_; }
+    std::map<uint32_t, uint32_t>& paf_allocations() { return paf_allocations_; }
     audio::MusicAlarmTimeStates& music_alarm_times() { return music_alarm_times_; }
 
 private:
@@ -59,6 +63,8 @@ private:
     mutable std::vector<uint8_t> scratchpad_;
     mutable std::vector<uint8_t> vram_;
     mutable std::vector<uint8_t> ram_;
+    GuestRegistry registry_;
+    std::map<uint32_t, uint32_t> paf_allocations_;
     audio::MusicAlarmTimeStates music_alarm_times_;
 };
 

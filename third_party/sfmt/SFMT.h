@@ -117,7 +117,7 @@ typedef union W128_T w128_t;
  * SFMT internal state
  */
 struct SFMT_T {
-#if defined(__AVX2__)
+#if defined(HAVE_SSE2) && defined(__AVX2__)
     union {
         w128_t state[SFMT_N];
         __m256i state_ymm[SFMT_N/2];

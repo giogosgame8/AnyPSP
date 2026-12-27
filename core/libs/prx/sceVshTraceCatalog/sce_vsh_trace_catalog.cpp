@@ -289,20 +289,14 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     // SysMemForKernel
     reg.register_handler("SysMemForKernel", 0x00E9A04Au, "SysMemForKernel_00E9A04A", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x31DFE03Fu, "SysMemForKernel_31DFE03F", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x35588461u, "SysMemForKernel_35588461", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x458A70B5u, "SysMemForKernel_458A70B5", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x4621A9CCu, "SysMemForKernel_4621A9CC", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x52B54B93u, "SysMemForKernel_52B54B93", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x5E8DCA05u, "SysMemForKernel_5E8DCA05", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x6D161EE2u, "SysMemForKernel_6D161EE2", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0x7BE9653Eu, "SysMemForKernel_7BE9653E", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x864EBFD7u, "SysMemForKernel_864EBFD7", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x957A966Du, "SysMemForKernel_957A966D", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x96BFE779u, "SysMemForKernel_96BFE779", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x9BAA857Eu, "SysMemForKernel_9BAA857E", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0x9F154FA1u, "SysMemForKernel_9F154FA1", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xA03CB480u, "SysMemForKernel_A03CB480", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xA25BF7A1u, "SysMemForKernel_A25BF7A1", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xAF85EB1Bu, "SysMemForKernel_AF85EB1B", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xB00D1EC2u, "SysMemForKernel_B00D1EC2", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xC2A8C491u, "SysMemForKernel_C2A8C491", &vt_pending_stub, false);
@@ -310,13 +304,13 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xD9A4D69Eu, "SysMemForKernel_D9A4D69E", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xDB836ADBu, "SysMemForKernel_DB836ADB", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xE057A674u, "SysMemForKernel_E057A674", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xE10F21CFu, "SysMemForKernel_E10F21CF", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xE5E18A99u, "SysMemForKernel_E5E18A99", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF3BDB718u, "SysMemForKernel_F3BDB718", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF5E82409u, "SysMemForKernel_F5E82409", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF9475C1Au, "SysMemForKernel_F9475C1A", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xFE9BC18Bu, "SysMemForKernel_FE9BC18B", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xFEB5C72Bu, "SysMemForKernel_FEB5C72B", &vt_pending_stub, false);
+    // 0xFE3CF2BC (sceKernelGetUsersystemLibWork), 0xFE9BC18B (sceKernelDevkitVersion)
+    // and 0xFEB5C72B (sceKernelGetBlockHeadAddr) are wired to real handlers in
+    // sce_kernel_wave_c.cpp / sce_kernel.cpp / sce_vsh_hw.cpp respectively; the
+    // pending stubs that shadowed them were removed during the fork merge.
     // SystemCtrlForKernel
     reg.register_handler("SystemCtrlForKernel", 0x577AF198u, "SystemCtrlForKernel_577AF198", &vt_pending_stub, false);
     reg.register_handler("SystemCtrlForKernel", 0x745286D1u, "SystemCtrlForKernel_745286D1", &vt_pending_stub, false);
@@ -476,7 +470,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x0A1E907Au, "scePaf_0A1E907A", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0A270BBCu, "scePaf_0A270BBC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0B95292Eu, "scePaf_0B95292E", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x0C2CD696u, "scePaf_0C2CD696", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0E8CA0D0u, "scePaf_0E8CA0D0", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0EE8FFFFu, "scePaf_0EE8FFFF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0F19FF55u, "scePaf_0F19FF55", &vt_pending_stub, false);
@@ -498,7 +491,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x1E443486u, "scePaf_1E443486", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1F1242FEu, "scePaf_1F1242FE", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1FB4579Bu, "scePaf_1FB4579B", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x22420CC7u, "scePaf_22420CC7", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x22560E39u, "scePaf_22560E39", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x23A245C3u, "scePaf_23A245C3", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x26717465u, "scePaf_26717465", &vt_pending_stub, false);
@@ -512,7 +504,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x2D92A298u, "scePaf_2D92A298", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x30295327u, "scePaf_30295327", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x304F6CF4u, "scePaf_304F6CF4", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x30AF7A24u, "scePaf_30AF7A24", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x319A6571u, "scePaf_319A6571", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x362F4258u, "scePaf_362F4258", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x36E2C527u, "scePaf_36E2C527", &vt_pending_stub, false);
@@ -532,7 +523,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x3F65FC71u, "scePaf_3F65FC71", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x41097A1Fu, "scePaf_41097A1F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x412A9B57u, "scePaf_412A9B57", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x412B2F09u, "scePaf_412B2F09", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x428E7562u, "scePaf_428E7562", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x430D11DCu, "scePaf_430D11DC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x438B6847u, "scePaf_438B6847", &vt_pending_stub, false);
@@ -547,7 +537,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x4BC342F7u, "scePaf_4BC342F7", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4C239DE5u, "scePaf_4C239DE5", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4CA9F1A7u, "scePaf_4CA9F1A7", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x4CF09BA2u, "scePaf_4CF09BA2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4CFAB8D4u, "scePaf_4CFAB8D4", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4D45C2CFu, "scePaf_4D45C2CF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4F7B8133u, "scePaf_4F7B8133", &vt_pending_stub, false);
@@ -586,13 +575,10 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x6E36E1D9u, "scePaf_6E36E1D9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x6F3415DDu, "scePaf_6F3415DD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x6FBEAC03u, "scePaf_6FBEAC03", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x706ABBFFu, "scePaf_706ABBFF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x713256ABu, "scePaf_713256AB", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x726DFBA9u, "scePaf_726DFBA9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x72B16452u, "scePaf_72B16452", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7364C1F7u, "scePaf_7364C1F7", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x73DA59C1u, "scePaf_73DA59C1", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x73F0D607u, "scePaf_73F0D607", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x777E5AC9u, "scePaf_777E5AC9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x77ADEAEBu, "scePaf_77ADEAEB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x78037E0Cu, "scePaf_78037E0C", &vt_pending_stub, false);
@@ -629,7 +615,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x96ECA540u, "scePaf_96ECA540", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x977F07ABu, "scePaf_977F07AB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x995294D1u, "scePaf_995294D1", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x9A418CCCu, "scePaf_9A418CCC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9AE88FFFu, "scePaf_9AE88FFF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9AF12ADCu, "scePaf_9AF12ADC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9BEDC748u, "scePaf_9BEDC748", &vt_pending_stub, false);
@@ -657,17 +642,13 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xAC98B0C3u, "scePaf_AC98B0C3", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xAD454A8Fu, "scePaf_AD454A8F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xAE5D4943u, "scePaf_AE5D4943", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xAF067FA2u, "scePaf_AF067FA2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB03CB9A0u, "scePaf_B03CB9A0", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xB05D9677u, "scePaf_B05D9677", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB20545D2u, "scePaf_B20545D2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB2B9C995u, "scePaf_B2B9C995", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB4C7DE8Eu, "scePaf_B4C7DE8E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB6A3AB1Eu, "scePaf_B6A3AB1E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB73A78AFu, "scePaf_B73A78AF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB94AD2A4u, "scePaf_B94AD2A4", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xB9DDDCC8u, "scePaf_B9DDDCC8", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xBB89C9EAu, "scePaf_BB89C9EA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xBCA8DE39u, "scePaf_BCA8DE39", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC0E15A55u, "scePaf_C0E15A55", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC1D8F2DCu, "scePaf_C1D8F2DC", &vt_pending_stub, false);
@@ -684,7 +665,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xC83C624Au, "scePaf_C83C624A", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC853CAF6u, "scePaf_C853CAF6", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC8F930E9u, "scePaf_C8F930E9", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xCCC1E8F7u, "scePaf_CCC1E8F7", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xCD4E0870u, "scePaf_CD4E0870", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xCDAAF652u, "scePaf_CDAAF652", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD02B8456u, "scePaf_D02B8456", &vt_pending_stub, false);
@@ -701,8 +681,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xD5D5D771u, "scePaf_D5D5D771", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD5F2C162u, "scePaf_D5F2C162", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD6A63A45u, "scePaf_D6A63A45", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xD7DCB972u, "scePaf_D7DCB972", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xD9E2D6E1u, "scePaf_D9E2D6E1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD9FC24EAu, "scePaf_D9FC24EA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDA8D097Du, "scePaf_DA8D097D", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDB1612F1u, "scePaf_DB1612F1", &vt_pending_stub, false);
@@ -710,7 +688,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xDD588D1Cu, "scePaf_DD588D1C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDDE74F3Bu, "scePaf_DDE74F3B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE00895CDu, "scePaf_E00895CD", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xE0B32AE8u, "scePaf_E0B32AE8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE1B1B2F9u, "scePaf_E1B1B2F9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE380E4DEu, "scePaf_E380E4DE", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE67517D2u, "scePaf_E67517D2", &vt_pending_stub, false);
@@ -740,27 +717,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePwm_driver", 0x94552DD4u, "scePwm_driver_94552DD4", &vt_pending_stub, false);
     reg.register_handler("scePwm_driver", 0xB99A9B50u, "scePwm_driver_B99A9B50", &vt_pending_stub, false);
     // sceReg_driver
-    reg.register_handler("sceReg_driver", 0x38415B9Fu, "sceReg_driver_38415B9F", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x3B6CA1E6u, "sceReg_driver_3B6CA1E6", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x49C70163u, "sceReg_driver_49C70163", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x49D77D65u, "sceReg_driver_49D77D65", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x4F471457u, "sceReg_driver_4F471457", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x5FD4764Au, "sceReg_driver_5FD4764A", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x61DB9D06u, "sceReg_driver_61DB9D06", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x9980519Fu, "sceReg_driver_9980519F", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xD743A608u, "sceReg_driver_D743A608", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xDBA46704u, "sceReg_driver_DBA46704", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xF2619407u, "sceReg_driver_F2619407", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xF4A3E396u, "sceReg_driver_F4A3E396", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xFC742751u, "sceReg_driver_FC742751", &vt_pending_stub, false);
     // sceRtc_driver
-    reg.register_handler("sceRtc_driver", 0x366669D6u, "sceRtc_driver_366669D6", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x4E267E02u, "sceRtc_driver_4E267E02", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x74772CCCu, "sceRtc_driver_74772CCC", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x9012B140u, "sceRtc_driver_9012B140", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xA4A5BF1Bu, "sceRtc_driver_A4A5BF1B", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xDFF30673u, "sceRtc_driver_DFF30673", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xE09880CFu, "sceRtc_driver_E09880CF", &vt_pending_stub, false);
     // sceSyscon_driver
     reg.register_handler("sceSyscon_driver", 0x040982CDu, "sceSyscon_driver_040982CD", &vt_pending_stub, false);
     reg.register_handler("sceSyscon_driver", 0x248335CDu, "sceSyscon_driver_248335CD", &vt_pending_stub, false);
@@ -838,28 +796,22 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceVshBridge", 0x5E5AF7A2u, "sceVshBridge_5E5AF7A2", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x5F35E8FEu, "sceVshBridge_5F35E8FE", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x63E69956u, "sceVshBridge_63E69956", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x65692F57u, "sceVshBridge_65692F57", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x7423151Du, "sceVshBridge_7423151D", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x74DBE57Eu, "sceVshBridge_74DBE57E", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x787A8BCDu, "sceVshBridge_787A8BCD", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x7A90D816u, "sceVshBridge_7A90D816", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x7D1C13B5u, "sceVshBridge_7D1C13B5", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x81682A40u, "sceVshBridge_81682A40", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x837C457Au, "sceVshBridge_837C457A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x88C35487u, "sceVshBridge_88C35487", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x9056DE3Au, "sceVshBridge_9056DE3A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x9427C909u, "sceVshBridge_9427C909", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xA29B5A33u, "sceVshBridge_A29B5A33", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xAAB9A9EFu, "sceVshBridge_AAB9A9EF", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xABB84565u, "sceVshBridge_ABB84565", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xC51A6C26u, "sceVshBridge_C51A6C26", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xCCD27632u, "sceVshBridge_CCD27632", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xCD1A2C46u, "sceVshBridge_CD1A2C46", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xD47041CAu, "sceVshBridge_D47041CA", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xD7D7E7B6u, "sceVshBridge_D7D7E7B6", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xDB7C3D5Au, "sceVshBridge_DB7C3D5A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xEBC3A334u, "sceVshBridge_EBC3A334", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xF702FC07u, "sceVshBridge_F702FC07", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xFCFCAF0Cu, "sceVshBridge_FCFCAF0C", &vt_pending_stub, false);
     // sceVshCommonGui
     reg.register_handler("sceVshCommonGui", 0x01E144A8u, "sceVshCommonGui_01E144A8", &vt_pending_stub, false);
@@ -1421,7 +1373,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceMgr_driver", 0xEA241D32u, "sceMgr_driver_EA241D32", &vt_pending_stub, false);
     reg.register_handler("sceMgr_driver", 0xFDF97B95u, "sceMgr_driver_FDF97B95", &vt_pending_stub, false);
     // scePaf
-    reg.register_handler("scePaf", 0x0054E918u, "scePaf_0054E918", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x00E19093u, "scePaf_00E19093", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x019EC7E3u, "scePaf_019EC7E3", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x01E77F7Bu, "scePaf_01E77F7B", &vt_pending_stub, false);
@@ -1455,7 +1406,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x0F3E019Bu, "scePaf_0F3E019B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0F45ACC9u, "scePaf_0F45ACC9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0FBE2B67u, "scePaf_0FBE2B67", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x0FCDFA1Eu, "scePaf_0FCDFA1E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x102A49BBu, "scePaf_102A49BB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x11020A1Fu, "scePaf_11020A1F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1123CAFCu, "scePaf_1123CAFC", &vt_pending_stub, false);
@@ -1470,7 +1420,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x13EF0DFDu, "scePaf_13EF0DFD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x14360185u, "scePaf_14360185", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x143B97B6u, "scePaf_143B97B6", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x14CA3815u, "scePaf_14CA3815", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x15358ACAu, "scePaf_15358ACA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1621CB77u, "scePaf_1621CB77", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x16447A31u, "scePaf_16447A31", &vt_pending_stub, false);
@@ -1500,17 +1449,14 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x1F3A3A9Cu, "scePaf_1F3A3A9C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1F51EBC0u, "scePaf_1F51EBC0", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1F6FDB71u, "scePaf_1F6FDB71", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x1FC6FD06u, "scePaf_1FC6FD06", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1FCF77BEu, "scePaf_1FCF77BE", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x1FD0320Cu, "scePaf_1FD0320C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x20677569u, "scePaf_20677569", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x20787BCDu, "scePaf_20787BCD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x20BEF384u, "scePaf_20BEF384", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x20C15264u, "scePaf_20C15264", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2111D147u, "scePaf_2111D147", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2128AADFu, "scePaf_2128AADF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x22C3A3DBu, "scePaf_22C3A3DB", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x2300A4B5u, "scePaf_2300A4B5", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x230FCEABu, "scePaf_230FCEAB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2346D012u, "scePaf_2346D012", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x238622DCu, "scePaf_238622DC", &vt_pending_stub, false);
@@ -1540,19 +1486,15 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x2D224D80u, "scePaf_2D224D80", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2D7A7961u, "scePaf_2D7A7961", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2D7FD8CEu, "scePaf_2D7FD8CE", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x2E0AB700u, "scePaf_2E0AB700", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2E631533u, "scePaf_2E631533", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x2F729DA5u, "scePaf_2F729DA5", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3045475Du, "scePaf_3045475D", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x304F4E68u, "scePaf_304F4E68", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x313D3025u, "scePaf_313D3025", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x316F890Bu, "scePaf_316F890B", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x318EEE19u, "scePaf_318EEE19", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x31FC7F21u, "scePaf_31FC7F21", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x325DC09Cu, "scePaf_325DC09C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x32790D56u, "scePaf_32790D56", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x32A5A7A2u, "scePaf_32A5A7A2", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x32AA333Eu, "scePaf_32AA333E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x33610324u, "scePaf_33610324", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x33D6EA63u, "scePaf_33D6EA63", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3463280Fu, "scePaf_3463280F", &vt_pending_stub, false);
@@ -1570,10 +1512,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x39736B07u, "scePaf_39736B07", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3A10BBFDu, "scePaf_3A10BBFD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3A7E298Cu, "scePaf_3A7E298C", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x3B450CF1u, "scePaf_3B450CF1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3B918C50u, "scePaf_3B918C50", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3BE8393Fu, "scePaf_3BE8393F", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x3C4BC2CDu, "scePaf_3C4BC2CD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3E564415u, "scePaf_3E564415", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3E8A1EE2u, "scePaf_3E8A1EE2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x3EB66456u, "scePaf_3EB66456", &vt_pending_stub, false);
@@ -1586,7 +1526,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x428C4DDCu, "scePaf_428C4DDC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x42B9E944u, "scePaf_42B9E944", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x42C86967u, "scePaf_42C86967", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x42FB8B94u, "scePaf_42FB8B94", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x431BA6CDu, "scePaf_431BA6CD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x43759F51u, "scePaf_43759F51", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4383A387u, "scePaf_4383A387", &vt_pending_stub, false);
@@ -1598,7 +1537,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x46665EB2u, "scePaf_46665EB2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x46FD20E1u, "scePaf_46FD20E1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x481D58ADu, "scePaf_481D58AD", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x481F6E97u, "scePaf_481F6E97", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4843B909u, "scePaf_4843B909", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x48759225u, "scePaf_48759225", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4888012Cu, "scePaf_4888012C", &vt_pending_stub, false);
@@ -1613,7 +1551,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x4B68A076u, "scePaf_4B68A076", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4B7BCC51u, "scePaf_4B7BCC51", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4CBC40F0u, "scePaf_4CBC40F0", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x4CE9C8D7u, "scePaf_4CE9C8D7", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4CFE428Cu, "scePaf_4CFE428C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4D3063ADu, "scePaf_4D3063AD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x4D38A50Fu, "scePaf_4D38A50F", &vt_pending_stub, false);
@@ -1634,7 +1571,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x52BFBA8Cu, "scePaf_52BFBA8C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x52DD8547u, "scePaf_52DD8547", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x52DF49BEu, "scePaf_52DF49BE", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x533A9FB5u, "scePaf_533A9FB5", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x53B834C7u, "scePaf_53B834C7", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x53BB0A62u, "scePaf_53BB0A62", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x53DC3B5Cu, "scePaf_53DC3B5C", &vt_pending_stub, false);
@@ -1659,7 +1595,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x5B839196u, "scePaf_5B839196", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x5B94385Fu, "scePaf_5B94385F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x5BE7952Fu, "scePaf_5BE7952F", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x5C6EA8A9u, "scePaf_5C6EA8A9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x5CFEAF5Cu, "scePaf_5CFEAF5C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x5D487C99u, "scePaf_5D487C99", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x5DC36DB6u, "scePaf_5DC36DB6", &vt_pending_stub, false);
@@ -1670,14 +1605,12 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x609FBEEBu, "scePaf_609FBEEB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x60FCAF91u, "scePaf_60FCAF91", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x61F44D2Fu, "scePaf_61F44D2F", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x61F60E59u, "scePaf_61F60E59", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x623F6103u, "scePaf_623F6103", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x62C0A85Cu, "scePaf_62C0A85C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x62D0513Au, "scePaf_62D0513A", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x6379B7ADu, "scePaf_6379B7AD", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x644800D0u, "scePaf_644800D0", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x647BFC37u, "scePaf_647BFC37", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x648EC521u, "scePaf_648EC521", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x649CC55Cu, "scePaf_649CC55C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x64A31513u, "scePaf_64A31513", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x64E32420u, "scePaf_64E32420", &vt_pending_stub, false);
@@ -1686,11 +1619,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x66BE3261u, "scePaf_66BE3261", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x66CCA794u, "scePaf_66CCA794", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x66CEEDE2u, "scePaf_66CEEDE2", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x672AD179u, "scePaf_672AD179", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x677D20FCu, "scePaf_677D20FC", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x678FB6EAu, "scePaf_678FB6EA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x68EC3B06u, "scePaf_68EC3B06", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x68F22923u, "scePaf_68F22923", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x69C7CE20u, "scePaf_69C7CE20", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x6A7B4B18u, "scePaf_6A7B4B18", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x6AA972FFu, "scePaf_6AA972FF", &vt_pending_stub, false);
@@ -1719,13 +1649,11 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x719FE33Fu, "scePaf_719FE33F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x71AC27FAu, "scePaf_71AC27FA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x71B6F1D7u, "scePaf_71B6F1D7", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x71B92320u, "scePaf_71B92320", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x72939F93u, "scePaf_72939F93", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x72F1821Au, "scePaf_72F1821A", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7325EA18u, "scePaf_7325EA18", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x735696C0u, "scePaf_735696C0", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x73F881C7u, "scePaf_73F881C7", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x744387EAu, "scePaf_744387EA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x74D42CD8u, "scePaf_74D42CD8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x764C70A2u, "scePaf_764C70A2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x769F54F3u, "scePaf_769F54F3", &vt_pending_stub, false);
@@ -1747,10 +1675,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x7D662DF2u, "scePaf_7D662DF2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7DF486A4u, "scePaf_7DF486A4", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7DFEDE26u, "scePaf_7DFEDE26", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x7E600551u, "scePaf_7E600551", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7E6EFD4Eu, "scePaf_7E6EFD4E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7E8E99AEu, "scePaf_7E8E99AE", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x7FB10989u, "scePaf_7FB10989", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7FB1D19Cu, "scePaf_7FB1D19C", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x7FEF3496u, "scePaf_7FEF3496", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x8022D4C0u, "scePaf_8022D4C0", &vt_pending_stub, false);
@@ -1763,7 +1689,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x80E87EC1u, "scePaf_80E87EC1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x81145653u, "scePaf_81145653", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x81489BF7u, "scePaf_81489BF7", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x8166CA82u, "scePaf_8166CA82", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x82101432u, "scePaf_82101432", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x822EBD8Bu, "scePaf_822EBD8B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x826F2BA2u, "scePaf_826F2BA2", &vt_pending_stub, false);
@@ -1778,7 +1703,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x86A5AB48u, "scePaf_86A5AB48", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x86CEE584u, "scePaf_86CEE584", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x87741097u, "scePaf_87741097", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x87D8F003u, "scePaf_87D8F003", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x8ACEDC66u, "scePaf_8ACEDC66", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x8B46C4EDu, "scePaf_8B46C4ED", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x8BFFF306u, "scePaf_8BFFF306", &vt_pending_stub, false);
@@ -1804,7 +1728,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x942517AFu, "scePaf_942517AF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x94B00628u, "scePaf_94B00628", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9539D5FDu, "scePaf_9539D5FD", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x95692855u, "scePaf_95692855", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x95974166u, "scePaf_95974166", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x95AD7F73u, "scePaf_95AD7F73", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x95F93336u, "scePaf_95F93336", &vt_pending_stub, false);
@@ -1812,7 +1735,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x964E3FD0u, "scePaf_964E3FD0", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x96620408u, "scePaf_96620408", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x96A339A4u, "scePaf_96A339A4", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x98BA1D0Bu, "scePaf_98BA1D0B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x98C5D295u, "scePaf_98C5D295", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9953A752u, "scePaf_9953A752", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x99AD9154u, "scePaf_99AD9154", &vt_pending_stub, false);
@@ -1821,7 +1743,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x9AE2D3D9u, "scePaf_9AE2D3D9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9B8BDC11u, "scePaf_9B8BDC11", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9C359CF6u, "scePaf_9C359CF6", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x9CD6C5F4u, "scePaf_9CD6C5F4", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9D461060u, "scePaf_9D461060", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9D527B7Bu, "scePaf_9D527B7B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x9D615463u, "scePaf_9D615463", &vt_pending_stub, false);
@@ -1835,7 +1756,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xA2FF828Du, "scePaf_A2FF828D", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA30D6BD4u, "scePaf_A30D6BD4", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA400ED26u, "scePaf_A400ED26", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xA4B8A4E3u, "scePaf_A4B8A4E3", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA5047454u, "scePaf_A5047454", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA538B603u, "scePaf_A538B603", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA57B4C80u, "scePaf_A57B4C80", &vt_pending_stub, false);
@@ -1850,9 +1770,7 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xA730F1E8u, "scePaf_A730F1E8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA75222BBu, "scePaf_A75222BB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA7C98D32u, "scePaf_A7C98D32", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xA89A24C1u, "scePaf_A89A24C1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xA95D7920u, "scePaf_A95D7920", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xA9732653u, "scePaf_A9732653", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xAA489EF3u, "scePaf_AA489EF3", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xAA93BB0Du, "scePaf_AA93BB0D", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xAAF299ACu, "scePaf_AAF299AC", &vt_pending_stub, false);
@@ -1878,8 +1796,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xB14FE042u, "scePaf_B14FE042", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB1E2C3D1u, "scePaf_B1E2C3D1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB3C9562Cu, "scePaf_B3C9562C", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xB43BD048u, "scePaf_B43BD048", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xB4652CFEu, "scePaf_B4652CFE", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB4DCBEDEu, "scePaf_B4DCBEDE", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB515A7ECu, "scePaf_B515A7EC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xB57C217Fu, "scePaf_B57C217F", &vt_pending_stub, false);
@@ -1906,7 +1822,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xC32CF354u, "scePaf_C32CF354", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC3A08340u, "scePaf_C3A08340", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC3AC7FF9u, "scePaf_C3AC7FF9", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xC3B2D310u, "scePaf_C3B2D310", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC3C974B4u, "scePaf_C3C974B4", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC41034F1u, "scePaf_C41034F1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC45037DCu, "scePaf_C45037DC", &vt_pending_stub, false);
@@ -1927,8 +1842,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xC7637716u, "scePaf_C7637716", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC7A0553Bu, "scePaf_C7A0553B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC7C46510u, "scePaf_C7C46510", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xC8A758BBu, "scePaf_C8A758BB", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xC8C5BFD8u, "scePaf_C8C5BFD8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC907E7CFu, "scePaf_C907E7CF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xC9BD00FAu, "scePaf_C9BD00FA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xCB622836u, "scePaf_CB622836", &vt_pending_stub, false);
@@ -1952,7 +1865,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xD0886F98u, "scePaf_D0886F98", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD091ABFAu, "scePaf_D091ABFA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD0A5385Au, "scePaf_D0A5385A", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xD12DC85Fu, "scePaf_D12DC85F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD13E2049u, "scePaf_D13E2049", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD15C35E9u, "scePaf_D15C35E9", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD1907A79u, "scePaf_D1907A79", &vt_pending_stub, false);
@@ -1978,13 +1890,11 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xD7B56C0Fu, "scePaf_D7B56C0F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD82DE86Eu, "scePaf_D82DE86E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD8895EA5u, "scePaf_D8895EA5", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xD8BDDE8Eu, "scePaf_D8BDDE8E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD943D287u, "scePaf_D943D287", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xD97DB1EAu, "scePaf_D97DB1EA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDA0F2431u, "scePaf_DA0F2431", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDAEFFDFFu, "scePaf_DAEFFDFF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDB689578u, "scePaf_DB689578", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xDBD9AEE8u, "scePaf_DBD9AEE8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDBEF4B01u, "scePaf_DBEF4B01", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDCA123BBu, "scePaf_DCA123BB", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xDCD9EAC7u, "scePaf_DCD9EAC7", &vt_pending_stub, false);
@@ -2005,7 +1915,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xE4872799u, "scePaf_E4872799", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE49835DCu, "scePaf_E49835DC", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE4A1C0BDu, "scePaf_E4A1C0BD", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xE4B1EA4Fu, "scePaf_E4B1EA4F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE4F8BBAAu, "scePaf_E4F8BBAA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE513B9F8u, "scePaf_E513B9F8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xE5219706u, "scePaf_E5219706", &vt_pending_stub, false);
@@ -2024,7 +1933,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xEC2A7566u, "scePaf_EC2A7566", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xEC4433A2u, "scePaf_EC4433A2", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xEC4C7C2Au, "scePaf_EC4C7C2A", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xEC805E95u, "scePaf_EC805E95", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xECE884C1u, "scePaf_ECE884C1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xED46E718u, "scePaf_ED46E718", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xED7B12F5u, "scePaf_ED7B12F5", &vt_pending_stub, false);
@@ -2054,17 +1962,13 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xF53DEDB5u, "scePaf_F53DEDB5", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF61206F1u, "scePaf_F61206F1", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF61CDE05u, "scePaf_F61CDE05", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xF6C1E0E8u, "scePaf_F6C1E0E8", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF714D284u, "scePaf_F714D284", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF7266CAAu, "scePaf_F7266CAA", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF76DB22Fu, "scePaf_F76DB22F", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF7818483u, "scePaf_F7818483", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xF7C46E37u, "scePaf_F7C46E37", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF892579Eu, "scePaf_F892579E", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF8C859C6u, "scePaf_F8C859C6", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xF90EB518u, "scePaf_F90EB518", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xF9764170u, "scePaf_F9764170", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0xF9EA5AF4u, "scePaf_F9EA5AF4", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xFAAEBD7Bu, "scePaf_FAAEBD7B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xFB77A372u, "scePaf_FB77A372", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0xFD786CC2u, "scePaf_FD786CC2", &vt_pending_stub, false);
@@ -2087,44 +1991,14 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePwm_driver", 0xD67982F3u, "scePwm_driver_D67982F3", &vt_pending_stub, false);
     // sceReg_driver
     reg.register_handler("sceReg_driver", 0x30E567D5u, "sceReg_driver_30E567D5", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0x405D36C3u, "sceReg_driver_405D36C3", &vt_pending_stub, false);
     reg.register_handler("sceReg_driver", 0x6328E4C6u, "sceReg_driver_6328E4C6", &vt_pending_stub, false);
     reg.register_handler("sceReg_driver", 0x90AA3904u, "sceReg_driver_90AA3904", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xBAE3371Au, "sceReg_driver_BAE3371A", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xBDE681CFu, "sceReg_driver_BDE681CF", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xC3DEEBC6u, "sceReg_driver_C3DEEBC6", &vt_pending_stub, false);
-    reg.register_handler("sceReg_driver", 0xD323FC94u, "sceReg_driver_D323FC94", &vt_pending_stub, false);
     // sceRtc_driver
-    reg.register_handler("sceRtc_driver", 0x00F66D06u, "sceRtc_driver_00F66D06", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x1A86F5FDu, "sceRtc_driver_1A86F5FD", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x1C1859DFu, "sceRtc_driver_1C1859DF", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x1DAB3CF3u, "sceRtc_driver_1DAB3CF3", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x1FCE9E23u, "sceRtc_driver_1FCE9E23", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x27FAEC90u, "sceRtc_driver_27FAEC90", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x281144FEu, "sceRtc_driver_281144FE", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x321A839Au, "sceRtc_driver_321A839A", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x3E66CB7Eu, "sceRtc_driver_3E66CB7E", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x40B07E72u, "sceRtc_driver_40B07E72", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x530A903Eu, "sceRtc_driver_530A903E", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x77138347u, "sceRtc_driver_77138347", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x7C6E9610u, "sceRtc_driver_7C6E9610", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x80F21937u, "sceRtc_driver_80F21937", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x8413CADCu, "sceRtc_driver_8413CADC", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x852255B8u, "sceRtc_driver_852255B8", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x8DED141Au, "sceRtc_driver_8DED141A", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x94225550u, "sceRtc_driver_94225550", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xAAAE90FFu, "sceRtc_driver_AAAE90FF", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xB2B6578Cu, "sceRtc_driver_B2B6578C", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xB84AC7D7u, "sceRtc_driver_B84AC7D7", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xBDA60897u, "sceRtc_driver_BDA60897", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xC0F36B91u, "sceRtc_driver_C0F36B91", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xC3A806EEu, "sceRtc_driver_C3A806EE", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xCB0538FDu, "sceRtc_driver_CB0538FD", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xCEF8FE8Eu, "sceRtc_driver_CEF8FE8E", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xCF4E0EE0u, "sceRtc_driver_CF4E0EE0", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xCF76CFE5u, "sceRtc_driver_CF76CFE5", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xE45726F6u, "sceRtc_driver_E45726F6", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xE86D8FC0u, "sceRtc_driver_E86D8FC0", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xE98FEC46u, "sceRtc_driver_E98FEC46", &vt_pending_stub, false);
     // sceSyscon_driver
     reg.register_handler("sceSyscon_driver", 0x0B51E34Du, "sceSyscon_driver_0B51E34D", &vt_pending_stub, false);
@@ -2221,22 +2095,18 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceVshBridge", 0x3619E0DEu, "sceVshBridge_3619E0DE", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x37EFB3B5u, "sceVshBridge_37EFB3B5", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x38962187u, "sceVshBridge_38962187", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x43DE7D12u, "sceVshBridge_43DE7D12", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x474E9245u, "sceVshBridge_474E9245", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x4779D36Au, "sceVshBridge_4779D36A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x4B687C1Cu, "sceVshBridge_4B687C1C", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x4C5D3ECFu, "sceVshBridge_4C5D3ECF", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x538FAEACu, "sceVshBridge_538FAEAC", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x5730830Au, "sceVshBridge_5730830A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x5947F162u, "sceVshBridge_5947F162", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x59E6C2E1u, "sceVshBridge_59E6C2E1", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x6032E5EEu, "sceVshBridge_6032E5EE", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x6234B2F2u, "sceVshBridge_6234B2F2", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x66810AF1u, "sceVshBridge_66810AF1", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x6A81681Cu, "sceVshBridge_6A81681C", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x7584D38Au, "sceVshBridge_7584D38A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x75C939B9u, "sceVshBridge_75C939B9", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0x7816D515u, "sceVshBridge_7816D515", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x7B3B17DCu, "sceVshBridge_7B3B17DC", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x81706DA7u, "sceVshBridge_81706DA7", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x914F3DC8u, "sceVshBridge_914F3DC8", &vt_pending_stub, false);
@@ -2245,15 +2115,11 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceVshBridge", 0x99FABECFu, "sceVshBridge_99FABECF", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x9A739613u, "sceVshBridge_9A739613", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0x9D3856CBu, "sceVshBridge_9D3856CB", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xAF135135u, "sceVshBridge_AF135135", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xB374EF4Cu, "sceVshBridge_B374EF4C", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xB64DD31Au, "sceVshBridge_B64DD31A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xB90254A9u, "sceVshBridge_B90254A9", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xBF644DB6u, "sceVshBridge_BF644DB6", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xC04F9353u, "sceVshBridge_C04F9353", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xC40F345Fu, "sceVshBridge_C40F345F", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xC4684280u, "sceVshBridge_C4684280", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xC5B25CA7u, "sceVshBridge_C5B25CA7", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xC886B91Bu, "sceVshBridge_C886B91B", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xCBD84D3Fu, "sceVshBridge_CBD84D3F", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xCF9DA76Au, "sceVshBridge_CF9DA76A", &vt_pending_stub, false);
@@ -2267,7 +2133,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceVshBridge", 0xDEFBDBACu, "sceVshBridge_DEFBDBAC", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xDFA5A40Au, "sceVshBridge_DFA5A40A", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xE27E8424u, "sceVshBridge_E27E8424", &vt_pending_stub, false);
-    reg.register_handler("sceVshBridge", 0xEB7B7992u, "sceVshBridge_EB7B7992", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xEF8229E9u, "sceVshBridge_EF8229E9", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xF0A465C2u, "sceVshBridge_F0A465C2", &vt_pending_stub, false);
     reg.register_handler("sceVshBridge", 0xF1E03935u, "sceVshBridge_F1E03935", &vt_pending_stub, false);
