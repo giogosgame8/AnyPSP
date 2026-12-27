@@ -16,12 +16,17 @@ uint32_t g_umd_drive_status = 0x32u; // PSP_UMD_READY | PSP_UMD_INITED | PSP_UMD
 uint32_t g_umd_assigned = 1;
 uint32_t g_umd_power = 1;
 uint32_t g_umd_suspend_mode = 0;
+uint32_t g_umd_error_status = 0;
 std::unordered_map<uint32_t, uint32_t> g_umd_cbs;
 
 void umd_set_status(CpuContext* ctx) { g_umd_drive_status = ctx->r[4]; ctx->r[2] = 0; }
 void umd_get_status(CpuContext* ctx) { ctx->r[2] = g_umd_drive_status; }
 void umd_set_assigned(CpuContext* ctx) { g_umd_assigned = ctx->r[4]; ctx->r[2] = 0; }
+void umd_get_assigned(CpuContext* ctx) { ctx->r[2] = g_umd_assigned; }
 void umd_set_suspend(CpuContext* ctx) { g_umd_suspend_mode = ctx->r[4]; ctx->r[2] = 0; }
+void umd_get_suspend(CpuContext* ctx) { ctx->r[2] = g_umd_suspend_mode; }
+void umd_set_error(CpuContext* ctx) { g_umd_error_status = ctx->r[4]; ctx->r[2] = 0; }
+void umd_get_error(CpuContext* ctx) { ctx->r[2] = g_umd_error_status; }
 void umd_get_power(CpuContext* ctx) { ctx->r[2] = g_umd_power; }
 void umd_set_power(CpuContext* ctx) { g_umd_power = ctx->r[4]; ctx->r[2] = 0; }
 void umd_reg_cb(CpuContext* ctx) { g_umd_cbs[ctx->r[4]] = ctx->r[4]; ctx->r[2] = 0; }
@@ -59,24 +64,24 @@ void register_sce_umd_nand(nid::NidRegistry& reg) {
     reg.register_handler("sceUmd", 0x4C952ACFu, "sceUmdSetSuspendResumeMode", &umd_set_suspend, true);
     reg.register_handler("sceUmd", 0x5469DC37u, "sceUmdUnRegisterMediaPresentCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x56202973u, "sceUmdWaitDriveStatWithTimer", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x6A41ED25u, "sceUmdGetSuspendResumeMode", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x71F81482u, "sceUmdGetErrorStatus", &wd_ok, true);
+    reg.register_handler("sceUmd", 0x6A41ED25u, "sceUmdGetSuspendResumeMode", &umd_get_suspend, true);
+    reg.register_handler("sceUmd", 0x71F81482u, "sceUmdGetErrorStatus", &umd_get_error, true);
     reg.register_handler("sceUmd", 0x7850F057u, "sceUmdRegisterGetUMDInfoCallBack", &umd_reg_cb, true);
     reg.register_handler("sceUmd", 0x87533940u, "sceUmdReplaceProhibit", &wd_ok, true);
     reg.register_handler("sceUmd", 0x8EF08FCEu, "sceUmdWaitDriveStat", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x9B22AED7u, "sceUmdSetErrorStatus", &wd_ok, true);
+    reg.register_handler("sceUmd", 0x9B22AED7u, "sceUmdSetErrorStatus", &umd_set_error, true);
     reg.register_handler("sceUmd", 0xAE53DC2Du, "sceUmdClearDriveStatus", &wd_ok, true);
     reg.register_handler("sceUmd", 0xAEE7404Du, "sceUmdRegisterUMDCallBack", &umd_reg_cb, true);
     reg.register_handler("sceUmd", 0xBBB5F05Cu, "sceUmdUnRegisterDeactivateCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0xBD2BDE07u, "sceUmdUnRegisterUMDCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0xC6183D47u, "sceUmdActivate", &wd_ok, true);
     reg.register_handler("sceUmd", 0xCBE9F02Au, "sceUmdReplacePermit", &wd_ok, true);
-    reg.register_handler("sceUmd", 0xD01B2DC6u, "sceUmdGetAssignedFlag", &wd_ok, true);
-    reg.register_handler("sceUmd", 0xD45D1FE6u, "sceUmdGetDriveStatus", &wd_ok, true);
+    reg.register_handler("sceUmd", 0xD01B2DC6u, "sceUmdGetAssignedFlag", &umd_get_assigned, true);
+    reg.register_handler("sceUmd", 0xD45D1FE6u, "sceUmdGetDriveStatus", &umd_get_status, true);
     reg.register_handler("sceUmd", 0xE83742BAu, "sceUmdDeactivate", &wd_ok, true);
     reg.register_handler("sceUmd", 0xEB56097Eu, "sceUmdGetDetectUMDCallBackId", &wd_ok, true);
     reg.register_handler("sceUmd", 0xF8352373u, "sceUmdRegisterMediaPresentCallBack", &umd_reg_cb, true);
-    reg.register_handler("sceUmd", 0x003E3396u, "sceUmdGetUMDPower", &wd_ok, true);
+    reg.register_handler("sceUmd", 0x003E3396u, "sceUmdGetUMDPower", &umd_get_power, true);
     reg.register_handler("sceUmd", 0x04D1AAD9u, "sceUmdUnRegisterPowerOnOffUMDCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x08709F2Du, "sceUmdAssertLeptonWakeup", &wd_ok, true);
     reg.register_handler("sceUmd", 0x0F7E578Au, "sceUmdGetMediaManIntrEventFlagId", &wd_ok, true);

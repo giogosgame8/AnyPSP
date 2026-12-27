@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 25870 | 3538 | 3163 | 19169 | **13.68%** |
+| **PRX NIDs** | 26842 | 3847 | 3163 | 19832 | **14.33%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -18,35 +18,35 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 |---------|----------|------|--------------|---------|--------|
 | `ArkCtrl` | 4 | 4 | 0 | 0 | 100.0% |
 | `DmacManForKernel` | 22 | 22 | 0 | 0 | 100.0% |
-| `ExceptionManagerForKernel` | 21 | 8 | 0 | 13 | 38.1% |
+| `ExceptionManagerForKernel` | 24 | 11 | 0 | 13 | 45.8% |
 | `InitForKernel` | 44 | 15 | 0 | 29 | 34.1% |
 | `InterruptManager` | 9 | 9 | 0 | 0 | 100.0% |
-| `InterruptManagerForKernel` | 112 | 64 | 0 | 48 | 57.1% |
-| `IoFileMgrForKernel` | 57 | 57 | 0 | 0 | 100.0% |
+| `InterruptManagerForKernel` | 128 | 76 | 0 | 52 | 59.4% |
+| `IoFileMgrForKernel` | 61 | 61 | 0 | 0 | 100.0% |
 | `IoFileMgrForUser` | 37 | 37 | 0 | 0 | 100.0% |
-| `KDebugForKernel` | 31 | 30 | 0 | 1 | 96.8% |
+| `KDebugForKernel` | 45 | 44 | 0 | 1 | 97.8% |
 | `KUBridge` | 2 | 2 | 0 | 0 | 100.0% |
 | `Kernel_Library` | 19 | 19 | 0 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
-| `LoadCoreForKernel` | 46 | 46 | 0 | 0 | 100.0% |
+| `LoadCoreForKernel` | 82 | 73 | 0 | 9 | 89.0% |
 | `LoadExecForKernel` | 219 | 7 | 18 | 194 | 3.2% |
 | `LoadExecForUser` | 6 | 6 | 0 | 0 | 100.0% |
-| `ModuleMgrForKernel` | 97 | 53 | 0 | 44 | 54.6% |
+| `ModuleMgrForKernel` | 120 | 67 | 0 | 53 | 55.8% |
 | `ModuleMgrForUser` | 21 | 21 | 0 | 0 | 100.0% |
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
 | `StdioForKernel` | 19 | 19 | 0 | 0 | 100.0% |
 | `StdioForUser` | 11 | 11 | 0 | 0 | 100.0% |
-| `SysMemForKernel` | 158 | 115 | 0 | 43 | 72.8% |
+| `SysMemForKernel` | 240 | 166 | 0 | 74 | 69.2% |
 | `SysMemUserForUser` | 31 | 31 | 0 | 0 | 100.0% |
-| `SysTimerForKernel` | 9 | 9 | 0 | 0 | 100.0% |
+| `SysTimerForKernel` | 15 | 15 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 44 | 0 | 0 | 100.0% |
 | `SysclibForUser` | 6 | 6 | 0 | 0 | 100.0% |
-| `SystemCtrlForKernel` | 34 | 34 | 0 | 0 | 100.0% |
+| `SystemCtrlForKernel` | 38 | 34 | 0 | 4 | 89.5% |
 | `SystemCtrlForUser` | 18 | 18 | 0 | 0 | 100.0% |
 | `ThreadManForKernel` | 150 | 149 | 0 | 1 | 99.3% |
 | `ThreadManForUser` | 154 | 154 | 0 | 0 | 100.0% |
 | `Uart4ForKernel` | 10 | 10 | 0 | 0 | 100.0% |
-| `UtilsForKernel` | 76 | 68 | 7 | 1 | 89.5% |
+| `UtilsForKernel` | 77 | 68 | 7 | 2 | 88.3% |
 | `UtilsForUser` | 48 | 48 | 0 | 0 | 100.0% |
 | `content_browser` | 2509 | 0 | 0 | 2509 | 0.0% |
 | `file_parser_base` | 191 | 0 | 0 | 191 | 0.0% |
@@ -70,6 +70,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `onesegSdkCore` | 546 | 0 | 0 | 546 | 0.0% |
 | `photo_browser` | 111 | 0 | 0 | 111 | 0.0% |
 | `photo_player` | 9 | 0 | 0 | 9 | 0.0% |
+| `pspUsbDevice_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `pspvmc` | 3 | 0 | 3 | 0 | 0.0% |
 | `recommend_browser` | 20 | 0 | 0 | 20 | 0.0% |
 | `rss_browser` | 41 | 0 | 0 | 41 | 0.0% |
@@ -80,12 +81,12 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceAdler` | 1 | 1 | 0 | 0 | 100.0% |
 | `sceAmctrl_driver` | 9 | 7 | 0 | 2 | 77.8% |
 | `sceAsfParser` | 24 | 0 | 24 | 0 | 0.0% |
-| `sceAta_driver` | 129 | 0 | 73 | 56 | 0.0% |
+| `sceAta_driver` | 156 | 0 | 73 | 83 | 0.0% |
 | `sceAtrac3plus` | 40 | 40 | 0 | 0 | 100.0% |
 | `sceAudio` | 38 | 38 | 0 | 0 | 100.0% |
 | `sceAudioRouting` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 4 | 4 | 0 | 0 | 100.0% |
-| `sceAudio_driver` | 51 | 32 | 0 | 19 | 62.8% |
+| `sceAudio_driver` | 57 | 38 | 0 | 19 | 66.7% |
 | `sceAudioc` | 8 | 0 | 8 | 0 | 0.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceAudiocodec` | 10 | 6 | 3 | 1 | 60.0% |
@@ -104,24 +105,24 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceChkreg_driver` | 5 | 4 | 0 | 1 | 80.0% |
 | `sceChnnlsv` | 6 | 6 | 0 | 0 | 100.0% |
 | `sceChnnlsv_driver` | 6 | 6 | 0 | 0 | 100.0% |
-| `sceClockgen_driver` | 12 | 12 | 0 | 0 | 100.0% |
+| `sceClockgen_driver` | 13 | 13 | 0 | 0 | 100.0% |
 | `sceCodec_driver` | 62 | 0 | 14 | 48 | 0.0% |
 | `sceCodepage_driver` | 76 | 0 | 0 | 76 | 0.0% |
 | `sceCtrl` | 22 | 22 | 0 | 0 | 100.0% |
-| `sceCtrl_driver` | 76 | 33 | 0 | 43 | 43.4% |
+| `sceCtrl_driver` | 84 | 41 | 0 | 43 | 48.8% |
 | `sceDNASCore_driver` | 19 | 0 | 19 | 0 | 0.0% |
 | `sceDNASCore_lib` | 18 | 0 | 18 | 0 | 0.0% |
 | `sceDNAS_lib` | 10 | 0 | 8 | 2 | 0.0% |
 | `sceDbman_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceDbsvr_driver` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceDdr_driver` | 36 | 0 | 16 | 20 | 0.0% |
+| `sceDdr_driver` | 40 | 3 | 16 | 21 | 7.5% |
 | `sceDdrdb` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0 | 0.0% |
 | `sceDeflt` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceDisplay` | 25 | 25 | 0 | 0 | 100.0% |
 | `sceDisplay_driver` | 283 | 42 | 9 | 232 | 14.8% |
 | `sceDmac` | 2 | 2 | 0 | 0 | 100.0% |
-| `sceDmacplus_driver` | 56 | 0 | 53 | 3 | 0.0% |
+| `sceDmacplus_driver` | 70 | 0 | 53 | 17 | 0.0% |
 | `sceDve_driver` | 208 | 0 | 0 | 208 | 0.0% |
 | `sceEFlash_driver` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceFatMS_driver` | 1 | 0 | 1 | 0 | 0.0% |
@@ -132,10 +133,10 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceG729` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceG729_driver` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceGameUpdate` | 7 | 4 | 2 | 1 | 57.1% |
-| `sceGe_driver` | 37 | 36 | 0 | 1 | 97.3% |
+| `sceGe_driver` | 45 | 44 | 0 | 1 | 97.8% |
 | `sceGe_lazy` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceGe_user` | 19 | 19 | 0 | 0 | 100.0% |
-| `sceGpio_driver` | 20 | 20 | 0 | 0 | 100.0% |
+| `sceGpio_driver` | 24 | 24 | 0 | 0 | 100.0% |
 | `sceHIDSvc_driver` | 12 | 0 | 0 | 12 | 0.0% |
 | `sceHVAuth` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceHVFlash_Module` | 1 | 0 | 0 | 1 | 0.0% |
@@ -152,7 +153,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceHttpStorage` | 6 | 0 | 6 | 0 | 0.0% |
 | `sceHttpStorage_bridge` | 10 | 0 | 0 | 10 | 0.0% |
 | `sceHttpStorage_driver` | 7 | 0 | 7 | 0 | 0.0% |
-| `sceI2c_driver` | 11 | 0 | 11 | 0 | 0.0% |
+| `sceI2c_driver` | 14 | 3 | 11 | 0 | 21.4% |
 | `sceIdMgr_driver` | 2 | 0 | 1 | 1 | 0.0% |
 | `sceIdStorage_driver` | 20 | 20 | 0 | 0 | 100.0% |
 | `sceImpose` | 22 | 12 | 4 | 6 | 54.5% |
@@ -170,7 +171,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceKermitTTY_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceKermit_driver` | 17 | 0 | 2 | 15 | 0.0% |
 | `sceLFatFs_driver` | 16 | 0 | 2 | 14 | 0.0% |
-| `sceLcdc_driver` | 35 | 0 | 20 | 15 | 0.0% |
+| `sceLcdc_driver` | 40 | 0 | 20 | 20 | 0.0% |
 | `sceLed_driver` | 5 | 0 | 5 | 0 | 0.0% |
 | `sceLibFont` | 29 | 29 | 0 | 0 | 100.0% |
 | `sceLibFont_ARIB` | 34 | 0 | 29 | 5 | 0.0% |
@@ -178,7 +179,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceLibFttt` | 28 | 28 | 0 | 0 | 100.0% |
 | `sceLibUpdateDL` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceLoadCoreForUser` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceMSAudio_driver` | 49 | 0 | 22 | 27 | 0.0% |
+| `sceMSAudio_driver` | 71 | 0 | 22 | 49 | 0.0% |
 | `sceMScm_driver` | 46 | 0 | 46 | 0 | 0.0% |
 | `sceMSstor_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMcctrl` | 6 | 0 | 0 | 6 | 0.0% |
@@ -187,9 +188,9 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceMeAudio` | 273 | 0 | 25 | 248 | 0.0% |
 | `sceMeAudio_driver` | 52 | 0 | 2 | 50 | 0.0% |
 | `sceMeBooter_driver` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceMeCore_driver` | 32 | 0 | 4 | 28 | 0.0% |
-| `sceMeMemory_driver` | 3 | 0 | 3 | 0 | 0.0% |
-| `sceMePower_driver` | 5 | 1 | 4 | 0 | 20.0% |
+| `sceMeCore_driver` | 33 | 1 | 4 | 28 | 3.0% |
+| `sceMeMemory_driver` | 6 | 3 | 3 | 0 | 50.0% |
+| `sceMePower_driver` | 9 | 2 | 4 | 3 | 22.2% |
 | `sceMeVideo_driver` | 64 | 0 | 0 | 64 | 0.0% |
 | `sceMeWrapper_driver` | 137 | 0 | 13 | 124 | 0.0% |
 | `sceMemab_driver` | 46 | 0 | 10 | 36 | 0.0% |
@@ -197,8 +198,8 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceMesgLed_driver` | 188 | 0 | 16 | 172 | 0.0% |
 | `sceMesgd_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceMgMemoryStick_driver` | 1 | 0 | 0 | 1 | 0.0% |
-| `sceMgVideo_driver` | 66 | 0 | 24 | 42 | 0.0% |
-| `sceMgr_driver` | 215 | 0 | 72 | 143 | 0.0% |
+| `sceMgVideo_driver` | 90 | 0 | 24 | 66 | 0.0% |
+| `sceMgr_driver` | 247 | 0 | 72 | 175 | 0.0% |
 | `sceMlnBridge` | 31 | 0 | 14 | 17 | 0.0% |
 | `sceMlnBridge_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `sceMlnBridge_msapp` | 7 | 0 | 0 | 7 | 0.0% |
@@ -261,7 +262,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePEQ` | 3 | 0 | 3 | 0 | 0.0% |
 | `scePEQ_driver` | 4 | 0 | 4 | 0 | 0.0% |
 | `scePadSvc_driver` | 40 | 0 | 0 | 40 | 0.0% |
-| `scePaf` | 1935 | 55 | 901 | 979 | 2.8% |
+| `scePaf` | 2205 | 55 | 901 | 1249 | 2.5% |
 | `scePafHeaparea` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceParseHttp` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceParseUri` | 6 | 4 | 2 | 0 | 66.7% |
@@ -271,7 +272,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 0 | 100.0% |
-| `scePower_driver` | 398 | 99 | 36 | 263 | 24.9% |
+| `scePower_driver` | 400 | 101 | 36 | 263 | 25.2% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 0 | 100.0% |
@@ -279,14 +280,14 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `scePspNpDrmVideoKey_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `scePspNpDrm_driver` | 18 | 0 | 18 | 0 | 0.0% |
 | `scePspNpDrm_user` | 6 | 6 | 0 | 0 | 100.0% |
-| `scePwm_driver` | 12 | 0 | 9 | 3 | 0.0% |
+| `scePwm_driver` | 16 | 0 | 9 | 7 | 0.0% |
 | `sceReg` | 20 | 20 | 0 | 0 | 100.0% |
-| `sceReg_driver` | 21 | 20 | 1 | 0 | 95.2% |
+| `sceReg_driver` | 34 | 20 | 1 | 13 | 58.8% |
 | `sceResmap_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceResmgr` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceResmgr_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceRtc` | 51 | 46 | 0 | 5 | 90.2% |
-| `sceRtc_driver` | 99 | 45 | 10 | 44 | 45.5% |
+| `sceRtc_driver` | 106 | 45 | 10 | 51 | 42.5% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 32 | 0 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
@@ -301,15 +302,15 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceSuspendForKernel` | 16 | 6 | 10 | 0 | 37.5% |
 | `sceSuspendForUser` | 6 | 6 | 0 | 0 | 100.0% |
 | `sceSysEventForKernel` | 5 | 2 | 3 | 0 | 40.0% |
-| `sceSyscon_driver` | 188 | 150 | 0 | 38 | 79.8% |
-| `sceSysreg_driver` | 278 | 173 | 0 | 105 | 62.2% |
+| `sceSyscon_driver` | 242 | 199 | 0 | 43 | 82.2% |
+| `sceSysreg_driver` | 358 | 245 | 0 | 113 | 68.4% |
 | `sceTmdlcd_driver` | 72 | 0 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 10 | 4 | 0.0% |
-| `sceUmd` | 65 | 63 | 0 | 2 | 96.9% |
+| `sceUmd` | 84 | 80 | 0 | 4 | 95.2% |
 | `sceUmd9660_driver` | 75 | 0 | 8 | 67 | 0.0% |
 | `sceUmdCacheUser` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUmdCache_driver` | 30 | 0 | 0 | 30 | 0.0% |
-| `sceUmdMan_driver` | 231 | 122 | 0 | 109 | 52.8% |
+| `sceUmdMan_driver` | 266 | 122 | 0 | 144 | 45.9% |
 | `sceUmdUser` | 18 | 18 | 0 | 0 | 100.0% |
 | `sceUsb` | 19 | 10 | 1 | 8 | 52.6% |
 | `sceUsb1Seg` | 210 | 0 | 22 | 188 | 0.0% |
@@ -341,7 +342,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceUsbstormln_driver` | 36 | 0 | 0 | 36 | 0.0% |
 | `sceUtility` | 104 | 104 | 0 | 0 | 100.0% |
 | `sceUtility_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceUtility_netparam_internal` | 15 | 0 | 7 | 8 | 0.0% |
+| `sceUtility_netparam_internal` | 16 | 0 | 7 | 9 | 0.0% |
 | `sceUtility_private` | 242 | 0 | 29 | 213 | 0.0% |
 | `sceVaudio` | 8 | 6 | 0 | 2 | 75.0% |
 | `sceVaudio_driver` | 11 | 6 | 4 | 1 | 54.5% |
@@ -351,12 +352,12 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceVideoc_driver` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceVideocodec` | 14 | 12 | 0 | 2 | 85.7% |
 | `sceVideocodec_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceVshBridge` | 459 | 3 | 120 | 336 | 0.7% |
+| `sceVshBridge` | 502 | 3 | 120 | 379 | 0.6% |
 | `sceVshBridge_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceVshBridge_msapp` | 30 | 0 | 26 | 4 | 0.0% |
 | `sceVshBridge_msapp_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceVshCommonGui` | 151 | 0 | 76 | 75 | 0.0% |
-| `sceVshCommonUtil` | 150 | 0 | 66 | 84 | 0.0% |
+| `sceVshCommonGui` | 170 | 0 | 76 | 94 | 0.0% |
+| `sceVshCommonUtil` | 169 | 0 | 66 | 103 | 0.0% |
 | `sceVshLftvMw` | 89 | 0 | 63 | 26 | 0.0% |
 | `sceVshNetconf` | 15 | 0 | 7 | 8 | 0.0% |
 | `sceVshNetconfAoss` | 6 | 0 | 6 | 0 | 0.0% |
@@ -369,4 +370,4 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceWmd_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `semaphore` | 4 | 2 | 2 | 0 | 50.0% |
 | `syslib` | 5 | 0 | 5 | 0 | 0.0% |
-| `vsh` | 651 | 0 | 96 | 555 | 0.0% |
+| `vsh` | 700 | 0 | 96 | 604 | 0.0% |
