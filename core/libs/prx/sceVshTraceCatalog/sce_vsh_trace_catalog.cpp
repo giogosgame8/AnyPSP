@@ -33,8 +33,8 @@ nid::NidHandler vt_alias(const nid::NidRegistry& reg, const char* library, uint3
 
 void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     nid::NidHandler h = nullptr;
-    // Hardware NIDs aliased to existing handlers (207 entries: 
-    // 162 non-trivial handlers, 45 safe/offline stubs).
+    // Hardware NIDs aliased to existing handlers (208 entries: 
+    // 162 non-trivial handlers, 46 safe/offline stubs).
     // ExceptionManagerForKernel
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x1AA6CFFAu); reg.register_handler("ExceptionManagerForKernel", 0x54B0CAD2u, "sceKernelReleaseExceptionHandler", h, true);
     h = vt_alias(reg, "ExceptionManagerForKernel", 0x5A837AD4u); reg.register_handler("ExceptionManagerForKernel", 0x7C11759Du, "sceKernelRegisterPriorityExceptionHandler", h, true);
@@ -67,6 +67,7 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "KDebugForKernel", 0xB7251823u); reg.register_handler("KDebugForKernel", 0xF339073Cu, "sceKernelDeci2pReferOperations", h, true);
     // LoadCoreForKernel
     h = vt_alias(reg, "LoadCoreForKernel", 0x6B2371C2u); reg.register_handler("LoadCoreForKernel", 0x001B57BBu, "sceKernelDeleteModule", h, true);
+    h = vt_alias(reg, "LoadCoreForKernel", 0xDA1B09AAu); reg.register_handler("LoadCoreForKernel", 0x0295CFCEu, "sceKernelUnlinkLibraryEntries", h, true);
     h = vt_alias(reg, "LoadCoreForKernel", 0x4440853Bu); reg.register_handler("LoadCoreForKernel", 0x1999032Fu, "sceKernelLoadCoreLock", h, true);
     h = vt_alias(reg, "LoadCoreForKernel", 0x7068E6BAu); reg.register_handler("LoadCoreForKernel", 0x1C394885u, "sceKernelLoadExecutableObject", h, true);
     h = vt_alias(reg, "LoadCoreForKernel", 0xCD0F3BACu); reg.register_handler("LoadCoreForKernel", 0x2C44F793u, "sceKernelCreateModule", h, true);
@@ -260,7 +261,7 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceUmd", 0xD45D1FE6u); reg.register_handler("sceUmd", 0xB7BF4C31u, "sceUmdGetDriveStatus", h, true);
     h = vt_alias(reg, "sceUmd", 0x2D81508Du); reg.register_handler("sceUmd", 0xD1C80E51u, "sceUmdRegisterDeactivateCallBack", h, true);
 
-    // Trace-observed imports cataloged as pending (663 entries).
+    // Trace-observed imports cataloged as pending (660 entries).
     // Names are public PSPLibDoc identifiers (lib_XXXXXXXX = undocumented in libdoc).
     // InterruptManagerForKernel
     reg.register_handler("InterruptManagerForKernel", 0x399FF74Cu, "InterruptManagerForKernel_399FF74C", &vt_pending_stub, false);
@@ -269,7 +270,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0xE790EAEDu, "InterruptManagerForKernel_E790EAED", &vt_pending_stub, false);
     // LoadCoreForKernel
     reg.register_handler("LoadCoreForKernel", 0x01DB1EB3u, "LoadCoreForKernel_01DB1EB3", &vt_pending_stub, false);
-    reg.register_handler("LoadCoreForKernel", 0x0295CFCEu, "sceKernelUnlinkLibraryEntries", &vt_pending_stub, false);
     reg.register_handler("LoadCoreForKernel", 0x312CA47Eu, "LoadCoreForKernel_312CA47E", &vt_pending_stub, false);
     reg.register_handler("LoadCoreForKernel", 0x452C5524u, "LoadCoreForKernel_452C5524", &vt_pending_stub, false);
     reg.register_handler("LoadCoreForKernel", 0x77E8F516u, "LoadCoreForKernel_77E8F516", &vt_pending_stub, false);
@@ -280,7 +280,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     // ModuleMgrForKernel
     reg.register_handler("ModuleMgrForKernel", 0x0D053026u, "ModuleMgrForKernel_0D053026", &vt_pending_stub, false);
     reg.register_handler("ModuleMgrForKernel", 0x32292450u, "ModuleMgrForKernel_32292450", &vt_pending_stub, false);
-    reg.register_handler("ModuleMgrForKernel", 0x939E4270u, "sceKernelLoadModuleForKernel", &vt_pending_stub, false);
     reg.register_handler("ModuleMgrForKernel", 0x9CEB18C4u, "ModuleMgrForKernel_9CEB18C4", &vt_pending_stub, false);
     reg.register_handler("ModuleMgrForKernel", 0xB691CB9Fu, "ModuleMgrForKernel_B691CB9F", &vt_pending_stub, false);
     reg.register_handler("ModuleMgrForKernel", 0xDF8FFFABu, "ModuleMgrForKernel_DF8FFFAB", &vt_pending_stub, false);
@@ -316,7 +315,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xF3BDB718u, "SysMemForKernel_F3BDB718", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF5E82409u, "SysMemForKernel_F5E82409", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xF9475C1Au, "SysMemForKernel_F9475C1A", &vt_pending_stub, false);
-    reg.register_handler("SysMemForKernel", 0xFE3CF2BCu, "sceKernelGetUsersystemLibWork", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xFE9BC18Bu, "SysMemForKernel_FE9BC18B", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xFEB5C72Bu, "SysMemForKernel_FEB5C72B", &vt_pending_stub, false);
     // SystemCtrlForKernel
@@ -1223,9 +1221,8 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "sceUmd", 0xBBB5F05Cu); reg.register_handler("sceUmd", 0x99CA645Au, "sceUmdUnRegisterDeactivateCallBack", h, true);
     h = vt_alias(reg, "sceUmd", 0x3925CBD8u); reg.register_handler("sceUmd", 0xCB297D67u, "sceUmdSetAssignedFlag", h, true);
 
-    // Trace-observed exports cataloged as pending (1148 entries).
+    // Trace-observed exports cataloged as pending (1145 entries).
     // InterruptManagerForKernel
-    reg.register_handler("InterruptManagerForKernel", 0x4351DD4Eu, "sceKernelIsSubInterruptOccured", &vt_pending_stub, false);
     reg.register_handler("InterruptManagerForKernel", 0x6FCBA912u, "InterruptManagerForKernel_6FCBA912", &vt_pending_stub, false);
     reg.register_handler("InterruptManagerForKernel", 0x8DFBD787u, "InterruptManagerForKernel_8DFBD787", &vt_pending_stub, false);
     reg.register_handler("InterruptManagerForKernel", 0xE526B767u, "InterruptManagerForKernel_E526B767", &vt_pending_stub, false);
@@ -1245,9 +1242,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("KUBridge", 0xB0B8824Eu, "KUBridge_B0B8824E", &vt_pending_stub, false);
     reg.register_handler("KUBridge", 0xC4AF12ABu, "KUBridge_C4AF12AB", &vt_pending_stub, false);
     reg.register_handler("KUBridge", 0xD0D05A5Bu, "KUBridge_D0D05A5B", &vt_pending_stub, false);
-    // ModuleMgrForKernel
-    reg.register_handler("ModuleMgrForKernel", 0x4E62C48Au, "sceKernelLoadModuleBufferForKernel", &vt_pending_stub, false);
-    reg.register_handler("ModuleMgrForKernel", 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &vt_pending_stub, false);
     // SysMemForKernel
     reg.register_handler("SysMemForKernel", 0x7FF2F35Au, "SysMemForKernel_7FF2F35A", &vt_pending_stub, false);
     reg.register_handler("SysMemForKernel", 0xCC31DEADu, "SysMemForKernel_CC31DEAD", &vt_pending_stub, false);

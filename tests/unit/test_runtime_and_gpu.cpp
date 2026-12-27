@@ -2411,9 +2411,6 @@ void run_runtime_and_gpu_tests() {
             paf_pending->handler(&ctx);
             EXPECT_EQ(ctx.r[2], 0x8002013Cu);
         }
-        auto* lc_pending = nids.lookup("LoadCoreForKernel", 0x0295CFCEu);
-        EXPECT_TRUE(lc_pending && !lc_pending->implemented);
-        EXPECT_EQ(lc_pending ? lc_pending->name : "", "sceKernelUnlinkLibraryEntries");
     }
 
     // Stateful VSH hardware / kernel driver layer (sceSyscon_driver + SysMemForKernel)
@@ -2660,6 +2657,26 @@ void run_runtime_and_gpu_tests() {
                 intr_clr->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 intr_occ->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 ctx.r[4] = 1u; intr_um->handler(&ctx);
+            }
+
+            // sceKernelIsSubInterruptOccured (kernel NID 0x4351DD4E), promoted
+            // from the trace-catalog pending block. Emulator policy: validate
+            // intrNum (0..67) and subIntrNum (>= 0), otherwise report
+            // SCE_ERROR_KERNEL_INVALID_INTERRUPT; interrupts are never
+            // simulated, so valid arguments report "not occurred" (0).
+            auto* intr_sub_occ = nids.lookup("InterruptManagerForKernel", 0x4351DD4Eu);
+            EXPECT_TRUE(intr_sub_occ);
+            if (intr_sub_occ) {
+                ctx.r[4] = 0u; ctx.r[5] = 0u; intr_sub_occ->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 67u; ctx.r[5] = 31u; intr_sub_occ->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 68u; ctx.r[5] = 0u; intr_sub_occ->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x80020065u);
+                ctx.r[4] = 0xFFFFFFFFu; ctx.r[5] = 0u; intr_sub_occ->handler(&ctx); // intrNum = -1
+                EXPECT_EQ(ctx.r[2], 0x80020065u);
+                ctx.r[4] = 3u; ctx.r[5] = 0xFFFFFFFFu; intr_sub_occ->handler(&ctx); // subIntrNum = -1
+                EXPECT_EQ(ctx.r[2], 0x80020065u);
             }
 
             auto* ddr_g = nids.lookup("sceDdr_driver", 0x00E36648u);
@@ -3057,6 +3074,250 @@ void run_runtime_and_gpu_tests() {
                 umd_prohibit->handler(&ctx);
                 get_allow->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
             }
+        }
+
+        // Wave 5: named pending trace-catalog NIDs promoted to real handlers.
+        // ModuleMgrForKernel LoadModule family (synthetic module ids), the
+        // SysMemForKernel user-library work area, and the LoadCoreForKernel
+        // unlink alias (uofw: sceKernelUnlinkLibraryEntries always returns OK).
+        {
+            auto* load_for_kernel = nids.lookup("ModuleMgrForKernel", 0x939E4270u);
+            auto* load_buffer_for_kernel = nids.lookup("ModuleMgrForKernel", 0x4E62C48Au);
+            auto* load_ms6 = nids.lookup("ModuleMgrForKernel", 0xE8422026u);
+            EXPECT_TRUE(load_for_kernel && load_buffer_for_kernel && load_ms6);
+            if (load_for_kernel && load_buffer_for_kernel && load_ms6) {
+                EXPECT_EQ(load_for_kernel->name, "sceKernelLoadModuleForKernel");
+                EXPECT_EQ(load_buffer_for_kernel->name, "sceKernelLoadModuleBufferForKernel");
+                EXPECT_EQ(load_ms6->name, "sceKernelLoadModuleForLoadExecVSHMs6");
+                EXPECT_TRUE(load_for_kernel->implemented &&
+                            load_buffer_for_kernel->implemented &&
+                            load_ms6->implemented);
+                ctx.r[4] = 0x08927000u; ctx.r[5] = 0u; ctx.r[6] = 0u;
+                load_for_kernel->handler(&ctx);
+                const uint32_t id1 = ctx.r[2];
+                EXPECT_TRUE(id1 >= 100u);
+                load_buffer_for_kernel->handler(&ctx);
+                const uint32_t id2 = ctx.r[2];
+                EXPECT_TRUE(id2 > id1);
+                load_ms6->handler(&ctx);
+                EXPECT_TRUE(ctx.r[2] > id2);
+            }
+
+            // sceKernelGetUsersystemLibWork hands back a pointer to a dedicated
+            // zeroed guest region (the matching Set function is not cataloged,
+            // so no user-library work is ever registered).
+            auto* usersys_work = nids.lookup("SysMemForKernel", 0xFE3CF2BCu);
+            EXPECT_TRUE(usersys_work);
+            if (usersys_work) {
+                EXPECT_EQ(usersys_work->name, "sceKernelGetUsersystemLibWork");
+                EXPECT_TRUE(usersys_work->implemented);
+                usersys_work->handler(&ctx);
+                const uint32_t work = ctx.r[2];
+                EXPECT_EQ(work, 0x08FF1000u);
+                for (uint32_t off = 0; off < 16; off += 4) {
+                    EXPECT_EQ(mem.read_u32(work + off), 0u);
+                }
+            }
+
+            // sceKernelUnlinkLibraryEntries was promoted from the pending block
+            // to an alias of the LoadCore unlink handler; uofw always returns OK.
+            auto* lc_unlink = nids.lookup("LoadCoreForKernel", 0x0295CFCEu);
+            EXPECT_TRUE(lc_unlink && lc_unlink->implemented);
+            EXPECT_EQ(lc_unlink ? lc_unlink->name : "", "sceKernelUnlinkLibraryEntries");
+            if (lc_unlink && lc_unlink->implemented) {
+                ctx.r[4] = 0x08927100u; ctx.r[5] = 0u;
+                lc_unlink->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+            }
+        }
+
+        // Regression: scePower driver NIDs whose in-tree registrations live
+        // under driver NIDs (sceCoreExtras) rather than SHA-1 NIDs must wire
+        // to the real handlers. Previously lookup_user_handler only did SHA-1
+        // lookups, so these four silently fell back to the pending stub
+        // (0x8002013C) despite implemented=true.
+        {
+            struct {
+                uint32_t drv_nid;
+                uint32_t user_nid;
+            } power_cases[] = {
+                {0x545A7F3Cu, 0x545A7F3Cu}, // scePowerSetClockFrequency300
+                {0xA4E93389u, 0xA4E93389u}, // scePowerSetClockFrequency280
+                {0xEBD177D6u, 0xEBD177D6u}, // scePowerSetClockFrequency350
+                // scePowerCheckWlanCoexistenceClock has conflicting NIDs in
+                // tree (0x693F6CF0 driver alias vs 0xA85880D0 core extras);
+                // the name-based fallback wires both to the same handler.
+                {0x693F6CF0u, 0xA85880D0u},
+            };
+            for (const auto& c : power_cases) {
+                auto* drv = nids.lookup("scePower_driver", c.drv_nid);
+                auto* usr = nids.lookup("scePower", c.user_nid);
+                EXPECT_TRUE(drv && usr);
+                if (drv && usr) {
+                    EXPECT_TRUE(drv->implemented);
+                    EXPECT_EQ(drv->handler, usr->handler);
+                    ctx.r[2] = 0xDEADBEEFu;
+                    drv->handler(&ctx);
+                    EXPECT_EQ(ctx.r[2], 0u);
+                }
+            }
+        }
+
+        // LoadCoreForKernel lock/unlock and load-core CB query: uofw models
+        // these on the CPU interrupt state and the static g_loadCore control
+        // block; AnyPSP uses a load-core-local interrupt flag and a zeroed
+        // synthetic region at 0x08FF2000.
+        {
+            auto* lc_lock = nids.lookup("LoadCoreForKernel", 0x1999032Fu);
+            auto* lc_unlock = nids.lookup("LoadCoreForKernel", 0xB6C037EAu);
+            auto* lc_cb = nids.lookup("LoadCoreForKernel", 0x696594C8u);
+            auto* lc_lock_canon = nids.lookup("LoadCoreForKernel", 0x4440853Bu);
+            auto* lc_unlock_canon = nids.lookup("LoadCoreForKernel", 0xFA3101A4u);
+            auto* lc_cb_canon = nids.lookup("LoadCoreForKernel", 0xC99DD47Au);
+            EXPECT_TRUE(lc_lock && lc_unlock && lc_cb &&
+                        lc_lock_canon && lc_unlock_canon && lc_cb_canon);
+            if (lc_lock && lc_unlock && lc_cb &&
+                lc_lock_canon && lc_unlock_canon && lc_cb_canon) {
+                EXPECT_EQ(lc_lock->handler, lc_lock_canon->handler);
+                EXPECT_EQ(lc_unlock->handler, lc_unlock_canon->handler);
+                EXPECT_EQ(lc_cb->handler, lc_cb_canon->handler);
+                // Deterministic regardless of prior state: force enabled.
+                ctx.r[4] = 1u; lc_unlock->handler(&ctx);
+                ctx.r[2] = 0xFFFFFFFFu;
+                lc_lock->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                ctx.r[2] = 0xFFFFFFFFu;
+                lc_lock->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; lc_unlock->handler(&ctx);
+                ctx.r[2] = 0xFFFFFFFFu;
+                lc_lock->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                ctx.r[4] = 1u; lc_unlock->handler(&ctx); // leave enabled
+                // QueryLoadCoreCB: dedicated zeroed synthetic region.
+                lc_cb->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x08FF2000u);
+                for (uint32_t off = 0; off < 16; off += 4) {
+                    EXPECT_EQ(mem.read_u32(0x08FF2000u + off), 0u);
+                }
+            }
+        }
+
+        // SysMemForKernel sceKernelMemmoveWithFill: uofw copies size bytes
+        // src->dst (memmove semantics) then scrubs the source with fill, with
+        // five documented short-circuits (see sce_kernel_wave_c.cpp).
+        {
+            auto* mmf = nids.lookup("SysMemForKernel", 0x0D1D8AC8u);
+            auto* mmf_trace = nids.lookup("SysMemForKernel", 0x9B20ACEFu);
+            EXPECT_TRUE(mmf && mmf_trace);
+            if (mmf && mmf_trace && mmf->implemented) {
+                // The trace NID is the true export NID (sysmem_exports.exp).
+                EXPECT_EQ(mmf->handler, mmf_trace->handler);
+                const uint32_t size = 256u;
+                std::vector<uint8_t> pattern(size);
+                for (uint32_t i = 0; i < size; ++i)
+                    pattern[i] = static_cast<uint8_t>(i * 7u + 1u);
+                std::vector<uint8_t> got(size);
+                // Aligned copy+scrub: src/dst 64B-aligned, dist 0x1000.
+                const uint32_t src_a = 0x08800000u;
+                const uint32_t dst_a = src_a + 0x1000u;
+                mem.write_block(src_a, pattern.data(), size);
+                mem.write_block(dst_a, pattern.data(), size); // sentinel
+                ctx.r[4] = dst_a; ctx.r[5] = src_a; ctx.r[6] = size;
+                ctx.r[7] = 0xA5A5BEEFu;
+                ctx.r[2] = 0u;
+                mmf->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], dst_a);
+                mem.read_block(dst_a, got.data(), size);
+                EXPECT_EQ(got, pattern); // dst received the source bytes
+                const std::vector<uint8_t> expect_scrub(size, 0xEFu);
+                mem.read_block(src_a, got.data(), size);
+                EXPECT_EQ(got, expect_scrub); // source scrubbed with r[7] & 0xFF
+                // Short-circuit 1: realDst == realSrc -> full no-op.
+                const uint32_t s1 = 0x08802000u;
+                mem.write_block(s1, pattern.data(), size);
+                ctx.r[4] = s1; ctx.r[5] = s1; ctx.r[6] = size;
+                ctx.r[7] = 0x00u;
+                mmf->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], s1);
+                mem.read_block(s1, got.data(), size);
+                EXPECT_EQ(got, pattern); // untouched: no copy, no scrub
+                // Short-circuit 4: dist = 40 < 63 -> copy only, no scrub.
+                const uint32_t s4 = 0x08803000u;
+                mem.write_block(s4, pattern.data(), 32u);
+                ctx.r[4] = s4 + 40u; ctx.r[5] = s4; ctx.r[6] = 32u;
+                ctx.r[7] = 0xEFu;
+                mmf->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], s4 + 40u);
+                const std::vector<uint8_t> head32(pattern.begin(), pattern.begin() + 32);
+                std::vector<uint8_t> got32(32u);
+                mem.read_block(s4, got32.data(), 32u);
+                EXPECT_EQ(got32, head32); // source untouched: no scrub
+                mem.read_block(s4 + 40u, got32.data(), 32u);
+                EXPECT_EQ(got32, head32); // dst received the copy
+                // Overlap on the aligned path (dst = src + 64, size 256):
+                // documented normalisation — the non-overlapping dst tail
+                // holds the shifted copy, the source region is fully scrubbed
+                // (uofw's interleaved loops would differ mid-source).
+                const uint32_t s5 = 0x08804000u;
+                mem.write_block(s5, pattern.data(), size);
+                ctx.r[4] = s5 + 64u; ctx.r[5] = s5; ctx.r[6] = size;
+                ctx.r[7] = 0xEFu;
+                mmf->handler(&ctx);
+                std::vector<uint8_t> tail(64u);
+                mem.read_block(s5 + 256u, tail.data(), 64u);
+                std::vector<uint8_t> expect_tail(pattern.begin() + 192, pattern.end());
+                EXPECT_EQ(tail, expect_tail); // [src+256, dst+size) = shifted copy
+                std::vector<uint8_t> got64(64u);
+                mem.read_block(s5, got64.data(), 64u);
+                EXPECT_EQ(got64, std::vector<uint8_t>(64u, 0xEFu)); // source fully scrubbed
+            }
+        }
+
+        // 2026-12-27 PSPSDK export audit (docs/dev/OVERNIGHT_STATUS.md,
+        // "Eighth milestone"): three catalog entries whose NID<->name binding
+        // is SHA-1-verified are wired to their existing safe-stub handlers.
+        // scePower_driver 0x2B51FE2F/0x2875994B are the SHA-1 NIDs of
+        // scePowerGetWlanActivity/scePowerRequestSuspendTouchAndGo (PSPSDK
+        // imports them from scePower named and from scePower_driver under
+        // placeholder names with the same NIDs); scePaf 0x503BA324 is the
+        // SHA-1 NID of sce_paf_private_fread. 2026-12-27 name<->NID
+        // cross-reference audit ("Ninth milestone"): vsh/scePaf.S mislabels
+        // 0x07A5F495 as fread; psp_niddb_verified.xml and SHA-1 both give
+        // sce_paf_private_fputc = 0x07A5F495, so Wave I registers the fputc
+        // name there and the alias wires fread (0x503BA324) to the same
+        // paf_ok handler. Before this wiring the driver entries returned the
+        // pending-stub error despite the names being cataloged.
+        {
+            struct {
+                const char* lib;
+                uint32_t nid;
+                const char* user_lib;
+                uint32_t user_nid;
+            } pspsdk_cases[] = {
+                {"scePower_driver", 0x2B51FE2Fu, "scePower", 0x2B51FE2Fu},
+                {"scePower_driver", 0x2875994Bu, "scePower", 0x2875994Bu},
+                {"scePaf", 0x503BA324u, "scePaf", 0x07A5F495u},
+            };
+            for (const auto& c : pspsdk_cases) {
+                auto* e = nids.lookup(c.lib, c.nid);
+                auto* u = nids.lookup(c.user_lib, c.user_nid);
+                EXPECT_TRUE(e && u);
+                if (e && u) {
+                    EXPECT_TRUE(e->implemented);
+                    EXPECT_EQ(e->handler, u->handler);
+                    ctx.r[2] = 0xDEADBEEFu;
+                    e->handler(&ctx);
+                    EXPECT_EQ(ctx.r[2], 0u);
+                }
+            }
+            // Ninth-milestone label corrections: the verified NID database and
+            // the SHA-1 rule agree that 0x07A5F495 is sce_paf_private_fputc
+            // (PSPSDK's scePaf.S mislabels it as fread) and 0x503BA324 is
+            // sce_paf_private_fread.
+            auto* paf_fputc = nids.lookup("scePaf", 0x07A5F495u);
+            auto* paf_fread = nids.lookup("scePaf", 0x503BA324u);
+            EXPECT_EQ(paf_fputc ? paf_fputc->name : "", "sce_paf_private_fputc");
+            EXPECT_EQ(paf_fread ? paf_fread->name : "", "sce_paf_private_fread");
+            EXPECT_TRUE(paf_fputc && paf_fputc->implemented);
+            EXPECT_TRUE(paf_fread && paf_fread->implemented);
         }
 
         // Export NIDs from the trace are aliased/cataloged as well.

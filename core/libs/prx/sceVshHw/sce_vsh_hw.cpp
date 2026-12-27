@@ -283,6 +283,7 @@ constexpr uint32_t kErrBusy = 0x800200D4u;
 constexpr uint32_t kErrInvalidSize = 0x800200D9u;
 constexpr uint32_t kErrInvalidArgument = 0x800200D9u;
 constexpr uint32_t kErrBadFd = 0x80020323u;
+constexpr uint32_t kErrInvalidIntr = 0x80020065u; // SCE_ERROR_KERNEL_INVALID_INTERRUPT (uofw errors.h)
 constexpr uint32_t kHeapBase = 0x09100000u;
 constexpr uint32_t kHeapLimit = 0x09E00000u;
 
@@ -568,6 +569,31 @@ void vh_intr_set_logging(CpuContext* ctx) {
 }
 void vh_intr_clear_logging(CpuContext* ctx) { g_intr_logging = false; ctx->r[2] = 0; }
 void vh_intr_is_occurred(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// sceKernelIsSubInterruptOccured (kernel NID 0x4351DD4E; user-mode counterpart
+// 0xFC4374B8, already served by the InterruptManager alias). Public uofw
+// semantics (src/kd/interruptman/interruptman.c): reject intrNum >= 68 with
+// SCE_ERROR_KERNEL_INVALID_INTERRUPT, reject out-of-range subIntrNum, require
+// a registered handler with a cbIsOccured callback (otherwise
+// SCE_ERROR_KERNEL_HANDLER_NOTFOUND) and return the controller-reported
+// occurrence state. The emulator does not simulate interrupts (consistent with
+// sceKernelIsInterruptOccurred above, which always reports 0) and
+// sceKernelRegisterSubIntrHandler is a stateless success stub, so the
+// subIntrNum upper bound and the handler-not-found path cannot be modeled;
+// arguments that pass validation return 0 ("not occurred"). Negative
+// intrNum/subIntrNum are rejected here: uofw only checks the upper bound, but
+// a negative index would be an out-of-bounds table read on real firmware, so
+// treating it as an invalid interrupt is the safe emulator behavior (this
+// deviation is documented, not hardware-verified).
+void vh_intr_is_sub_occurred(CpuContext* ctx) {
+    const int32_t intr_num = static_cast<int32_t>(ctx->r[4]);
+    const int32_t sub_intr_num = static_cast<int32_t>(ctx->r[5]);
+    if (intr_num < 0 || intr_num >= 68 || sub_intr_num < 0) {
+        ctx->r[2] = kErrInvalidIntr;
+        return;
+    }
+    ctx->r[2] = 0;
+}
 
 // ---------------------------------------------------------------------------
 // sceDdr_driver, sceI2c_driver, sceMeMemory_driver / sceMeCore_driver, sceUmd.
@@ -1266,6 +1292,9 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0xAB1FC793u, "sceKernelSetIntrLogging", &vh_intr_set_logging, true);
     reg.register_handler("InterruptManagerForKernel", 0xA4C1C627u, "sceKernelClearIntrLogging", &vh_intr_clear_logging, true);
     reg.register_handler("InterruptManagerForKernel", 0xF2F1E983u, "sceKernelIsInterruptOccurred", &vh_intr_is_occurred, true);
+    // Promoted from the trace-catalog pending block (named import, uofw-verified
+    // semantics): sceKernelIsSubInterruptOccured, kernel NID 0x4351DD4E.
+    reg.register_handler("InterruptManagerForKernel", 0x4351DD4Eu, "sceKernelIsSubInterruptOccured", &vh_intr_is_sub_occurred, true);
 
     // sceDdr_driver - wave 2 (3 stateful handlers)
     reg.register_handler("sceDdr_driver", 0x00E36648u, "sceDdrGetPowerDownCounter", &vh_ddr_get_power_down_counter, true);

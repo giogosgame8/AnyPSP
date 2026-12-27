@@ -134,6 +134,8 @@ endif()
 if(ANYPSP_BUILD_NID_AUDIT)
     add_executable(anypsp-nid-dump tools/nid_dump.cpp)
     target_link_libraries(anypsp-nid-dump PRIVATE anypsp_prx)
+    add_executable(anypsp-nid-alias-audit tools/nid_alias_audit.cpp)
+    target_link_libraries(anypsp-nid-alias-audit PRIVATE anypsp_prx)
 endif()
 
 add_library(anypsp_recompiler STATIC

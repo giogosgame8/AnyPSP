@@ -129,6 +129,12 @@ void sysreg_rst_dis(CpuContext* ctx) { g_sysreg_reset &= ~1u; ctx->r[2] = 0; }
 
 void register_sce_sysreg_wave_b(nid::NidRegistry& reg) {
     // InitForKernel (12 named APIs)
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // milestone"): ShowIntrHandlerInfo, StartIntrLogging and ShowIntrMaskTime -
+    // the three InitForKernel aliases resolving to init_ok - stay safe stubs:
+    // interrupt-debug logging functions with no uofw body; pspinit.h documents
+    // a different InitForKernel surface (init apitype, file name and callbacks,
+    // already real handlers here).
     reg.register_handler("InitForKernel", 0x1D3256BAu, "sceKernelRegisterChunk", &sceKernelRegisterChunk, true);
     reg.register_handler("InitForKernel", 0x33D30F49u, "sceKernelShowIntrHandlerInfo", &init_ok, true);
     reg.register_handler("InitForKernel", 0x7A2333ADu, "sceKernelInitApitype", &sceKernelInitApitype, true);

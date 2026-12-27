@@ -1261,6 +1261,11 @@ void reg_wave_h_chunk_4(nid::NidRegistry& reg) {
     reg.register_handler("sceWmd_driver", 0xB7CE9041u, "sceWmdGetWmSizeByPolling", &wh_ok, true);
     reg.register_handler("semaphore", 0x00EEC06Au, "sceUtilsBufferCopy", &wh_ok, true);
     reg.register_handler("semaphore", 0x8EEB7BF2u, "sceUtilsBufferCopyByPolling", &wh_ok, true);
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // milestone"): the five syslib lifecycle entry points stay safe stubs:
+    // modulemgr_exports.exp confirms their export NIDs but no bodies exist,
+    // and dispatching module_start/stop/bootstart/reboot callbacks needs a
+    // per-module lifecycle model that mm_load's synthetic UIDs do not track.
     reg.register_handler("syslib", 0x2F064FA6u, "module_reboot_before", &wh_ok, true);
     reg.register_handler("syslib", 0xADF12745u, "module_reboot_phase", &wh_ok, true);
     reg.register_handler("syslib", 0xCEE8593Cu, "module_stop", &wh_ok, true);

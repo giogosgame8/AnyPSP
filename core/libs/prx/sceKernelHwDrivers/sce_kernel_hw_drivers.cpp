@@ -275,6 +275,34 @@ int32_t g_lc_boot_cb_level = 0;
 int32_t g_lc_mode = 0;
 
 void lc_ok(CpuContext* ctx) { ctx->r[2] = 0; }
+// uofw loadcore.c: sceKernelLoadCoreLock/Unlock wrap loadCoreCpuSuspendIntr/
+// loadCoreCpuResumeIntr around the resident-library operations. AnyPSP runs no
+// guest interrupts, so the CPU interrupt state is modelled with the same
+// convention as the InterruptManager handlers in sce_kernel_wave_c.cpp:
+// suspend returns the previous state (1 = enabled) and clears it, unlock
+// restores the state handed back by lock. Deviation: the state is load-core
+// local and not shared with the InterruptManagerForKernel interrupt state.
+uint32_t g_lc_intr_state = 1;
+void sceKernelLoadCoreLock(CpuContext* ctx) {
+    const uint32_t prev = g_lc_intr_state;
+    g_lc_intr_state = 0;
+    ctx->r[2] = prev;
+}
+// sceKernelLoadCoreUnlock is void in uofw; r[2] is still set to keep the
+// handler convention uniform (guests ignore it for void calls).
+void sceKernelLoadCoreUnlock(CpuContext* ctx) {
+    g_lc_intr_state = ctx->r[4];
+    ctx->r[2] = 0;
+}
+// uofw loadcore.c: sceKernelQueryLoadCoreCB returns &g_loadCore, the static
+// load-core control block (registered libraries/modules, unlinked stub libs,
+// syscall table). AnyPSP loads no guest modules, so the control block is
+// modelled as a dedicated zeroed guest region: an all-zero g_loadCore means
+// "nothing registered, no pending links, no syscall table". The region
+// follows kUsersysLibWorkAddr (0x08FF1000) in sce_kernel_wave_c.cpp and
+// kGameInfoAddress (0x08FF0000) in sce_vsh_hw.cpp.
+constexpr uint32_t kLoadCoreCbAddr = 0x08FF2000u;
+void sceKernelQueryLoadCoreCB(CpuContext* ctx) { ctx->r[2] = kLoadCoreCbAddr; }
 void sceKernelAllocModule(CpuContext* ctx) {
     const int32_t uid = g_next_lc_uid++;
     g_lc_mods[uid] = LoadedMod{uid, "module_" + std::to_string(uid), 0x08900000u, 0};
@@ -465,7 +493,7 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
     reg.register_handler("LoadCoreForKernel", 0xBD61D4D5u, "sceKernelFreeModule", &sceKernelFreeModule, true);
     reg.register_handler("LoadCoreForKernel", 0xBF983EF2u, "sceKernelProbeExecutableObject", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xC0584F0Cu, "sceKernelGetModuleList", &sceKernelGetModuleList, true);
-    reg.register_handler("LoadCoreForKernel", 0xC99DD47Au, "sceKernelQueryLoadCoreCB", &lc_ok, true);
+    reg.register_handler("LoadCoreForKernel", 0xC99DD47Au, "sceKernelQueryLoadCoreCB", &sceKernelQueryLoadCoreCB, true);
     reg.register_handler("LoadCoreForKernel", 0xCCE4A157u, "sceKernelFindModuleByUID", &sceKernelFindModuleByUID, true);
     reg.register_handler("LoadCoreForKernel", 0xCD0F3BACu, "sceKernelCreateModule", &sceKernelCreateModule, true);
     reg.register_handler("LoadCoreForKernel", 0xCF8A41B1u, "sceKernelFindModuleByName", &sceKernelFindModuleByName, true);
@@ -474,7 +502,7 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
     reg.register_handler("LoadCoreForKernel", 0xF32A2940u, "sceKernelModuleFromUID", &sceKernelModuleFromUID, true);
     reg.register_handler("LoadCoreForKernel", 0xFB8AE27Du, "sceKernelFindModuleByAddress", &sceKernelFindModuleByAddress, true);
     reg.register_handler("LoadCoreForKernel", 0x3BB7AC18u, "sceKernelLoadCoreMode", &sceKernelLoadCoreMode, true);
-    reg.register_handler("LoadCoreForKernel", 0x4440853Bu, "sceKernelLoadCoreLock", &lc_ok, true);
+    reg.register_handler("LoadCoreForKernel", 0x4440853Bu, "sceKernelLoadCoreLock", &sceKernelLoadCoreLock, true);
     reg.register_handler("LoadCoreForKernel", 0x5248A98Fu, "sceKernelLoadModuleBootLoadCore", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x52A86C21u, "sceKernelGetModuleFromUID", &sceKernelGetModuleFromUID, true);
     reg.register_handler("LoadCoreForKernel", 0x7E63F86Du, "sceKernelGetLibraryLinkInfo", &lc_ok, true);
@@ -487,7 +515,7 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
     reg.register_handler("LoadCoreForKernel", 0xC0913394u, "sceKernelLinkLibraryEntriesWithModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xCDCAA8B2u, "sceKernelSegmentChecksum", &sceKernelSegmentChecksum, true);
     reg.register_handler("LoadCoreForKernel", 0xEC20C661u, "sceKernelLoadRebootBin", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0xFA3101A4u, "sceKernelLoadCoreUnlock", &lc_ok, true);
+    reg.register_handler("LoadCoreForKernel", 0xFA3101A4u, "sceKernelLoadCoreUnlock", &sceKernelLoadCoreUnlock, true);
 }
 
 } // namespace anypsp::prx

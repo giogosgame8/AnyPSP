@@ -109,8 +109,10 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceNetInet (6 pending APIs)
     // sceNet_lib (95 pending APIs)
     // scePaf (677 pending APIs)
+    // 0x503BA324 (SHA-1 of sce_paf_private_fread) moved to sce_kernel_aliases.cpp
+    // on 2026-12-27 (docs/dev/OVERNIGHT_STATUS.md, "Eighth milestone"): it is
+    // wired to the existing paf_ok safe stub instead of staying pending here.
     reg.register_handler("scePaf", 0x16033F84u, "scePaf_16033F84", &pspsdk_pending_stub, false);
-    reg.register_handler("scePaf", 0x503BA324u, "sce_paf_private_fread", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x60CBB63Fu, "scePaf_60CBB63F", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x6840D208u, "scePaf_6840D208", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x6DD28F44u, "scePaf_6DD28F44", &pspsdk_pending_stub, false);
@@ -120,8 +122,10 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xF93D4E1Fu, "scePaf_F93D4E1F", &pspsdk_pending_stub, false);
     // scePower (3 pending APIs)
     // scePower_driver (64 pending APIs)
-    reg.register_handler("scePower_driver", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &pspsdk_pending_stub, false);
-    reg.register_handler("scePower_driver", 0x2B51FE2Fu, "scePowerGetWlanActivity", &pspsdk_pending_stub, false);
+    // 0x2875994B/0x2B51FE2F moved to sce_kernel_aliases.cpp on 2026-12-27
+    // (docs/dev/OVERNIGHT_STATUS.md, "Eighth milestone"): SHA-1-verified user-
+    // mode names, PSPSDK imports the same NIDs from both scePower and
+    // scePower_driver; wired to the existing ce_ok safe stubs.
     // sceReg_driver (19 pending APIs)
     // sceRtc_driver (54 pending APIs)
     // sceSysEventForKernel (3 pending APIs)

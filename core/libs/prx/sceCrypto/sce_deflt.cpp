@@ -35,7 +35,7 @@ bool valid_output(GuestMemory* mem, uint32_t addr, size_t size) {
 }
 
 struct Header {
-    size_t data = 0, name = 0, comment = 0;
+    size_t data = 0, name = 0, comment = 0, extra = 0, hcrc = 0;
 };
 
 bool gzip_header(const uint8_t* p, size_t n, Header& h) {
@@ -47,6 +47,7 @@ bool gzip_header(const uint8_t* p, size_t n, Header& h) {
         const size_t extra = p[pos] | (size_t{p[pos + 1]} << 8);
         pos += 2;
         if (extra > n - pos) return false;
+        h.extra = pos; // payload follows the 16-bit length prefix
         pos += extra;
     }
     auto string_field = [&](size_t& offset) {
@@ -61,6 +62,7 @@ bool gzip_header(const uint8_t* p, size_t n, Header& h) {
     if ((flags & 16) && !string_field(h.comment)) return false;
     if (flags & 2) {
         if (n - pos < 2) return false;
+        h.hcrc = pos; // header CRC16 sits just before the compressed data
         pos += 2;
     }
     if (pos >= n) return false;
@@ -86,7 +88,101 @@ void header_query(CpuContext* ctx, bool gzip, int field) {
     ctx->r[2] = valid && offset ? addr + static_cast<uint32_t>(offset) : 0;
 }
 
+// MIPS o32: the caller reserves a 16-byte argument-save area, so the 5th
+// argument lives at 16($sp) at the point of the call (confirmed against the
+// o32 psABI and multiple ABI references). Returns false when the guest stack
+// cannot be read; callers then report a pointer error.
+bool stack_arg(CpuContext* ctx, int index, uint32_t& out) {
+    try {
+        const uint32_t sp = GuestMemory::mask_addr(ctx->r[29]);
+        out = ctx->mem->read_u32(sp + 16u + 4u * static_cast<uint32_t>(index - 5));
+        return true;
+    } catch (const MemoryAccessError&) {
+        return false;
+    }
+}
+
+// sceGzipGetInfo(src, **extra, **name, **comment, *crc16, **data).
+// Signature and success/error convention from the public Vita kernel header
+// (vita-headers include/psp2kern/kernel/utils.h), which documents the same
+// Sony gzip utility API family; PSP sceDeflt itself has no public signature
+// dump, so pointer targets are documented assumptions: every out-pointer
+// aims into the caller's source buffer, absent optional fields are zeroed,
+// NULL out-pointers are skipped, and nothing is written when the header is
+// invalid. The public docs say errors are < 0; AnyPSP reports its internal
+// 0x800001xx codes instead, consistent with the rest of this codebase.
+void gzip_get_info(CpuContext* ctx) {
+    const uint32_t src = ctx->r[4];
+    const uint32_t out_extra = ctx->r[5], out_name = ctx->r[6], out_comment = ctx->r[7];
+    uint32_t out_crc = 0, out_data = 0;
+    if (!stack_arg(ctx, 5, out_crc) || !stack_arg(ctx, 6, out_data)) {
+        ctx->r[2] = kPointerError; return;
+    }
+    const size_t n = available(ctx->mem, src);
+    if (!n) { ctx->r[2] = kPointerError; return; }
+    if ((out_extra && !valid_output(ctx->mem, out_extra, 4)) ||
+        (out_name && !valid_output(ctx->mem, out_name, 4)) ||
+        (out_comment && !valid_output(ctx->mem, out_comment, 4)) ||
+        (out_crc && !valid_output(ctx->mem, out_crc, 2)) ||
+        (out_data && !valid_output(ctx->mem, out_data, 4))) {
+        ctx->r[2] = kPointerError; return;
+    }
+    Header header;
+    const uint8_t* p = ctx->mem->host_ptr(src, n);
+    if (!gzip_header(p, n, header)) { ctx->r[2] = kFormatError; return; }
+    const auto put32 = [&](uint32_t addr, size_t offset) {
+        if (addr) ctx->mem->write_u32(addr, offset ? src + static_cast<uint32_t>(offset) : 0u);
+    };
+    const auto put16 = [&](uint32_t addr, size_t offset) {
+        if (addr) ctx->mem->write_u16(addr, offset ? static_cast<uint16_t>(p[offset] | (p[offset + 1] << 8)) : 0u);
+    };
+    put32(out_extra, header.extra);
+    put32(out_name, header.name);
+    put32(out_comment, header.comment);
+    put16(out_crc, header.hcrc);
+    put32(out_data, header.data);
+    ctx->r[2] = 0;
+}
+
+// sceZlibGetInfo(src, *cmf, *flg, *dictid, **data). Same public-source
+// caveat as sceGzipGetInfo: the Vita kernel header documents the signature
+// (0 on success, < 0 on error); AnyPSP uses its internal error codes.
+// NULL out-pointers are skipped. dictid is the big-endian 32-bit field after
+// a 2-byte zlib header when the FDICT flag (0x20) is set, else zero; data
+// points at the first compressed byte inside the source buffer.
+void zlib_get_info(CpuContext* ctx) {
+    const uint32_t src = ctx->r[4];
+    const uint32_t out_cmf = ctx->r[5], out_flg = ctx->r[6], out_dictid = ctx->r[7];
+    uint32_t out_data = 0;
+    if (!stack_arg(ctx, 5, out_data)) { ctx->r[2] = kPointerError; return; }
+    const size_t n = available(ctx->mem, src);
+    if (!n) { ctx->r[2] = kPointerError; return; }
+    if ((out_cmf && !valid_output(ctx->mem, out_cmf, 1)) ||
+        (out_flg && !valid_output(ctx->mem, out_flg, 1)) ||
+        (out_dictid && !valid_output(ctx->mem, out_dictid, 4)) ||
+        (out_data && !valid_output(ctx->mem, out_data, 4))) {
+        ctx->r[2] = kPointerError; return;
+    }
+    Header header;
+    const uint8_t* p = ctx->mem->host_ptr(src, n);
+    if (!zlib_header(p, n, header)) { ctx->r[2] = kFormatError; return; }
+    if (out_cmf) ctx->mem->write_u8(out_cmf, p[0]);
+    if (out_flg) ctx->mem->write_u8(out_flg, p[1]);
+    const bool has_dict = (p[1] & 0x20) != 0;
+    if (out_dictid) ctx->mem->write_u32(out_dictid, has_dict
+        ? (static_cast<uint32_t>(p[2]) << 24) | (static_cast<uint32_t>(p[3]) << 16) |
+          (static_cast<uint32_t>(p[4]) << 8) | p[5]
+        : 0u);
+    if (out_data) ctx->mem->write_u32(out_data, src + static_cast<uint32_t>(header.data));
+    ctx->r[2] = 0;
+}
+
 void decompress(CpuContext* ctx, int window_bits) {
+    // PPSSPP's sceDeflt HLE (the only public implementation with the real
+    // NIDs) writes CRC32 of the decompressed data through the fourth
+    // argument for all three window-bit variants, which this mirrors. The
+    // Vita kernel header documents Adler-32 for its separate
+    // ksceZlibDecompress kernel API; that convention is not applied here.
     const uint32_t dest = ctx->r[4], capacity = ctx->r[5], src = ctx->r[6], checksum = ctx->r[7];
     if (capacity > 0x7fffffffu) { ctx->r[2] = kSizeError; return; }
     const size_t input_size = available(ctx->mem, src);
@@ -138,8 +234,8 @@ void register_sce_deflt(nid::NidRegistry& reg) {
     reg.register_by_name("sceDeflt", "sceZlibGetCompressedData", &zlib_data, true);
     reg.register_by_name("sceDeflt", "sceGzipGetName", &gzip_name, true);
     reg.register_by_name("sceDeflt", "sceGzipGetComment", &gzip_comment, true);
-    reg.register_by_name("sceDeflt", "sceGzipGetInfo", nullptr, false);
-    reg.register_by_name("sceDeflt", "sceZlibGetInfo", nullptr, false);
+    reg.register_by_name("sceDeflt", "sceGzipGetInfo", &gzip_get_info, true);
+    reg.register_by_name("sceDeflt", "sceZlibGetInfo", &zlib_get_info, true);
 }
 
 } // namespace anypsp::prx

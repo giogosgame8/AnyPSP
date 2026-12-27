@@ -70,4 +70,99 @@ void run_deflt_tests() {
     EXPECT_EQ(call("sceZlibDecompress", dst, 184, 0, crc), 0x80000103u);
     EXPECT_EQ(call("sceGzipIsValid", 0), 0u);
     EXPECT_EQ(call("sceZlibIsValid", 0), 0u);
+
+    // sceGzipGetInfo / sceZlibGetInfo: signatures from the public Vita
+    // kernel header for the same Sony gzip/zlib utility API family. The
+    // 5th+ arguments live at 16($sp)/20($sp) per the MIPS o32 ABI.
+    constexpr uint32_t sp = 0x08b00000;
+    constexpr uint32_t o_extra = sp + 0x100, o_name = o_extra + 0x10,
+                       o_comment = o_name + 0x10, o_crc = o_comment + 0x10,
+                       o_data = o_crc + 0x10, o_cmf = o_data + 0x10,
+                       o_flg = o_cmf + 0x10, o_dictid = o_flg + 0x10;
+    auto call_stack = [&](const char* name, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                          uint32_t e, uint32_t f) {
+        const auto* entry = nids.lookup("sceDeflt", anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(entry && entry->implemented && entry->handler);
+        if (!entry || !entry->handler) return 0xffffffffu;
+        ctx.r[4] = a; ctx.r[5] = b; ctx.r[6] = c; ctx.r[7] = d;
+        ctx.r[29] = sp;
+        mem.write_u32(sp + 16, e);
+        mem.write_u32(sp + 20, f);
+        entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    auto zero_outs = [&] {
+        for (uint32_t a : {o_extra, o_name, o_comment, o_crc, o_data, o_cmf, o_flg, o_dictid})
+            mem.write_u32(a, 0xdeadbeefu);
+    };
+
+    // Full-featured gzip header: FHCRC|FEXTRA|FNAME|FCOMMENT.
+    mem.write_block(src, gzip.data(), gzip.size());
+    zero_outs();
+    EXPECT_EQ(call_stack("sceGzipGetInfo", src, o_extra, o_name, o_comment, o_crc, o_data), 0u);
+    EXPECT_EQ(mem.read_u32(o_extra), src + 12); // extra payload after its length prefix
+    EXPECT_EQ(mem.read_u32(o_name), src + 15);
+    EXPECT_EQ(mem.read_cstr(mem.read_u32(o_name)), std::string("track.bin"));
+    EXPECT_EQ(mem.read_u32(o_comment), src + 25);
+    EXPECT_EQ(mem.read_cstr(mem.read_u32(o_comment)), std::string("comment"));
+    EXPECT_EQ(mem.read_u16(o_crc), 0x1ad4u); // header CRC16 before the data
+    EXPECT_EQ(mem.read_u32(o_data), src + 35);
+
+    // Minimal gzip (no optional fields): absent fields are zeroed.
+    constexpr std::array<uint8_t, 38> plain_gzip = {
+        0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x00,0x00,0x03,
+        0xcb,0x48,0xcd,0xc9,0xc9,0x57,0x08,0x08,0x0e,0x50,0x48,0xce,0xcf,0x2d,
+        0x28,0x4a,0x2d,0x2e,0xce,0xcc,0xcf,0x53,0x54,0xc8,0x18,0xec,0xc2,0x00
+    };
+    mem.write_block(src, plain_gzip.data(), plain_gzip.size());
+    zero_outs();
+    EXPECT_EQ(call_stack("sceGzipGetInfo", src, o_extra, o_name, o_comment, o_crc, o_data), 0u);
+    EXPECT_EQ(mem.read_u32(o_extra), 0u);
+    EXPECT_EQ(mem.read_u32(o_name), 0u);
+    EXPECT_EQ(mem.read_u32(o_comment), 0u);
+    EXPECT_EQ(mem.read_u16(o_crc), 0u);
+    EXPECT_EQ(mem.read_u32(o_data), src + 10);
+
+    // Gzip error paths: bad source pointer, bad header, bad out pointer.
+    zero_outs();
+    EXPECT_EQ(call_stack("sceGzipGetInfo", 0, o_extra, o_name, o_comment, o_crc, o_data), 0x80000103u);
+    EXPECT_EQ(mem.read_u32(o_name), 0xdeadbeefu); // nothing written on error
+    mem.write_block(src, zlib.data(), zlib.size());
+    EXPECT_EQ(call_stack("sceGzipGetInfo", src, o_extra, o_name, o_comment, o_crc, o_data), 0x80000108u);
+    EXPECT_EQ(mem.read_u32(o_name), 0xdeadbeefu);
+    mem.write_block(src, gzip.data(), gzip.size());
+    EXPECT_EQ(call_stack("sceGzipGetInfo", src, 0x0c000000u, o_name, o_comment, o_crc, o_data), 0x80000103u);
+    // NULL out-pointers are skipped, not errors.
+    EXPECT_EQ(call_stack("sceGzipGetInfo", src, 0, 0, 0, 0, 0), 0u);
+
+    // Zlib header queries.
+    mem.write_block(src, zlib.data(), zlib.size());
+    zero_outs();
+    EXPECT_EQ(call_stack("sceZlibGetInfo", src, o_cmf, o_flg, o_dictid, o_data, 0), 0u);
+    EXPECT_EQ(mem.read_u8(o_cmf), 0x78u);
+    EXPECT_EQ(mem.read_u8(o_flg), 0x9cu);
+    EXPECT_EQ(mem.read_u32(o_dictid), 0u);
+    EXPECT_EQ(mem.read_u32(o_data), src + 2);
+
+    // FDICT header: 0x7820 is checksum-valid with the dictionary flag set.
+    constexpr std::array<uint8_t, 34> zlib_dict = {
+        0x78,0x20,0x12,0x34,0x56,0x78,
+        0xcb,0x48,0xcd,0xc9,0xc9,0x57,0x08,0x08,0x0e,0x50,0x48,0xce,0xcf,0x2d,
+        0x28,0x4a,0x2d,0x2e,0xce,0xcc,0xcf,0x53,0x54,0xc8,0x18,0xec,0xc2,0x00
+    };
+    mem.write_block(src, zlib_dict.data(), zlib_dict.size());
+    zero_outs();
+    EXPECT_EQ(call_stack("sceZlibGetInfo", src, o_cmf, o_flg, o_dictid, o_data, 0), 0u);
+    EXPECT_EQ(mem.read_u8(o_cmf), 0x78u);
+    EXPECT_EQ(mem.read_u8(o_flg), 0x20u);
+    EXPECT_EQ(mem.read_u32(o_dictid), 0x12345678u);
+    EXPECT_EQ(mem.read_u32(o_data), src + 6);
+
+    // Zlib error paths.
+    mem.write_block(src, raw.data(), raw.size());
+    EXPECT_EQ(call_stack("sceZlibGetInfo", src, o_cmf, o_flg, o_dictid, o_data, 0), 0x80000108u);
+    EXPECT_EQ(call_stack("sceZlibGetInfo", 0, o_cmf, o_flg, o_dictid, o_data, 0), 0x80000103u);
+    mem.write_block(src, zlib.data(), zlib.size());
+    EXPECT_EQ(call_stack("sceZlibGetInfo", src, o_cmf, 0x0c000000u, o_dictid, o_data, 0), 0x80000103u);
+    EXPECT_EQ(call_stack("sceZlibGetInfo", src, 0, 0, 0, 0, 0), 0u);
 }

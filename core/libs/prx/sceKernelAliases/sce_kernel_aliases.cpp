@@ -6,8 +6,20 @@ namespace anypsp::prx {
 namespace {
 
 nid::NidHandler lookup_user_handler(const nid::NidRegistry& reg, const char* user_lib, const char* name) {
-    if (const auto* entry = reg.lookup(user_lib, nid::compute_nid(name))) {
+    const std::string_view sv{name};
+    if (const auto* entry = reg.lookup(user_lib, nid::compute_nid(sv))) {
         if (entry->handler) return entry->handler;
+    }
+    // Some APIs are registered under their driver NID rather than the SHA-1
+    // NID (e.g. the scePower clock variants and scePowerCheckWlanCoexistenceClock
+    // in sceCoreExtras), so the NID lookup above can miss even though a real
+    // handler exists. Fall back to a name scan over implemented entries in the
+    // same library before giving up.
+    for (const auto& entry : reg.entries()) {
+        if (entry.implemented && entry.handler && entry.library == user_lib &&
+            entry.name == sv) {
+            return entry.handler;
+        }
     }
     return [](CpuContext* ctx) { ctx->r[2] = 0x8002013Cu; };
 }
@@ -162,14 +174,44 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     // sceP3da_driver (2 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "sceP3da", "sceP3daBridgeInit"); reg.register_handler("sceP3da_driver", 0x374500A5u, "sceP3daBridgeInit", h, true);
     h = lookup_user_handler(reg, "sceP3da", "sceP3daBridgeExit"); reg.register_handler("sceP3da_driver", 0x43F756A2u, "sceP3daBridgeExit", h, true);
-    // scePower_driver (7 APIs wired to existing real user-mode handlers)
+    // scePaf (1 API wired to the existing real user-mode handler)
+    // 2026-12-27 PSPSDK export audit (docs/dev/OVERNIGHT_STATUS.md, "Eighth
+    // milestone"): SHA-1("sce_paf_private_fread") = 0x503BA324 (little-endian
+    // prefix, verified against five named sceMpeg imports), matching the PSPSDK
+    // placeholder import scePaf_503BA324 in vsh/scePaf.S.
+    // 2026-12-27 name<->NID cross-reference audit ("Ninth milestone"): the same
+    // stub file also imports the name at 0x07A5F495, but psp_niddb_verified.xml
+    // lists 0x07A5F495 as sce_paf_private_fputc and SHA-1 of that name equals
+    // 0x07A5F495 — the PSPSDK label there is a typo (NID correct, name wrong).
+    // Wave I now registers the fputc name at 0x07A5F495 (paf_ok safe stub); the
+    // lookup below resolves that entry and wires the fread NID 0x503BA324 to the
+    // same handler. The pending catalog entry at 0x503BA324 was removed from
+    // sce_pspsdk_extended.cpp so the lookup resolves to paf_ok instead of the
+    // pending stub itself.
+    h = lookup_user_handler(reg, "scePaf", "sce_paf_private_fputc"); reg.register_handler("scePaf", 0x503BA324u, "sce_paf_private_fread", h, true);
+    // scePower_driver (9 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "scePower", "scePowerEncodeUBattery"); reg.register_handler("scePower_driver", 0x3951AF53u, "scePowerEncodeUBattery", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency300"); reg.register_handler("scePower_driver", 0x545A7F3Cu, "scePowerSetClockFrequency300", h, true);
+    // NOTE: scePowerCheckWlanCoexistenceClock has conflicting NIDs in-tree:
+    // 0x693F6CF0 here vs 0xA85880D0 in sceCoreExtras (neither is the SHA-1 of
+    // the name). The name-based lookup fallback below wires both to the same
+    // ce_ok handler, so behavior is consistent; the true NID is unverified.
     h = lookup_user_handler(reg, "scePower", "scePowerCheckWlanCoexistenceClock"); reg.register_handler("scePower_driver", 0x693F6CF0u, "scePowerCheckWlanCoexistenceClock", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency280"); reg.register_handler("scePower_driver", 0xA4E93389u, "scePowerSetClockFrequency280", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerGetWlanActivity"); reg.register_handler("scePower_driver", 0xCE2032CDu, "scePowerGetWlanActivity", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerRequestSuspendTouchAndGo"); reg.register_handler("scePower_driver", 0xD1FFF513u, "scePowerRequestSuspendTouchAndGo", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency350"); reg.register_handler("scePower_driver", 0xEBD177D6u, "scePowerSetClockFrequency350", h, true);
+    // 2026-12-27 PSPSDK export audit (docs/dev/OVERNIGHT_STATUS.md, "Eighth
+    // milestone"): 0x2B51FE2F/0x2875994B are the SHA-1 NIDs of
+    // scePowerGetWlanActivity/scePowerRequestSuspendTouchAndGo; PSPSDK imports
+    // them from scePower under those names (scePower.S) and from
+    // scePower_driver under placeholder names (scePower_driver.S) with the same
+    // NIDs, matching the driver re-export pattern of the clock-frequency
+    // variants above. Wired to the same ce_ok safe stubs as the user-mode
+    // entries; the pending catalog entries at these driver NIDs were removed
+    // from sce_pspsdk_extended.cpp.
+    h = lookup_user_handler(reg, "scePower", "scePowerGetWlanActivity"); reg.register_handler("scePower_driver", 0x2B51FE2Fu, "scePowerGetWlanActivity", h, true);
+    h = lookup_user_handler(reg, "scePower", "scePowerRequestSuspendTouchAndGo"); reg.register_handler("scePower_driver", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", h, true);
     // sceReg_driver (20 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "sceReg", "sceRegCloseCategory"); reg.register_handler("sceReg_driver", 0x0CAE832Bu, "sceRegCloseCategory", h, true);
     h = lookup_user_handler(reg, "sceReg", "sceRegFlushCategory"); reg.register_handler("sceReg_driver", 0x0D69BF40u, "sceRegFlushCategory", h, true);

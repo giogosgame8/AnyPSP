@@ -260,6 +260,10 @@ void register_sce_sysclib(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0x42F954D4u, "sceIoAddHook", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0x5216CE3Fu, "sceIoTerminateFd", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0x5C2BE2CCu, "sceIoGetFdList", &sc_ok, true);
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // milestone"): sceIoGetFdDebugInfo - the one IoFileMgrForKernel alias
+    // resolving to sc_ok - stays a safe stub: no uofw body or public
+    // declaration of the fd-debug record layout.
     reg.register_handler("IoFileMgrForKernel", 0x73B7671Fu, "sceIoGetFdDebugInfo", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0x9B86630Bu, "sceIoGetUID", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0xB0C2C948u, "IoFileMgrForKernel_B0C2C948", &sc_ok, true);

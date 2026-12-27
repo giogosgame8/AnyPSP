@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28452 | 4199 | 3163 | 21090 | **14.76%** |
+| **PRX NIDs** | 28452 | 4210 | 3163 | 21079 | **14.80%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
@@ -24,22 +24,22 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `ExceptionManagerForKernel` | 27 | 14 | 0 | 13 | 51.9% |
 | `InitForKernel` | 47 | 18 | 0 | 29 | 38.3% |
 | `InterruptManager` | 9 | 9 | 0 | 0 | 100.0% |
-| `InterruptManagerForKernel` | 147 | 91 | 0 | 56 | 61.9% |
+| `InterruptManagerForKernel` | 147 | 92 | 0 | 55 | 62.6% |
 | `IoFileMgrForKernel` | 67 | 67 | 0 | 0 | 100.0% |
 | `IoFileMgrForUser` | 37 | 37 | 0 | 0 | 100.0% |
 | `KDebugForKernel` | 57 | 56 | 0 | 1 | 98.2% |
 | `KUBridge` | 17 | 2 | 0 | 15 | 11.8% |
 | `Kernel_Library` | 19 | 19 | 0 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
-| `LoadCoreForKernel` | 88 | 79 | 0 | 9 | 89.8% |
+| `LoadCoreForKernel` | 88 | 80 | 0 | 8 | 90.9% |
 | `LoadExecForKernel` | 219 | 7 | 18 | 194 | 3.2% |
 | `LoadExecForUser` | 7 | 7 | 0 | 0 | 100.0% |
-| `ModuleMgrForKernel` | 149 | 94 | 0 | 55 | 63.1% |
+| `ModuleMgrForKernel` | 149 | 97 | 0 | 52 | 65.1% |
 | `ModuleMgrForUser` | 22 | 22 | 0 | 0 | 100.0% |
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
 | `StdioForKernel` | 19 | 19 | 0 | 0 | 100.0% |
 | `StdioForUser` | 11 | 11 | 0 | 0 | 100.0% |
-| `SysMemForKernel` | 282 | 206 | 0 | 76 | 73.0% |
+| `SysMemForKernel` | 282 | 207 | 0 | 75 | 73.4% |
 | `SysMemUserForUser` | 31 | 31 | 0 | 0 | 100.0% |
 | `SysTimerForKernel` | 18 | 18 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 44 | 0 | 0 | 100.0% |
@@ -126,7 +126,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceDdr_driver` | 47 | 3 | 16 | 28 | 6.4% |
 | `sceDdrdb` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0 | 0.0% |
-| `sceDeflt` | 12 | 10 | 0 | 2 | 83.3% |
+| `sceDeflt` | 12 | 12 | 0 | 0 | 100.0% |
 | `sceDisplay` | 25 | 25 | 0 | 0 | 100.0% |
 | `sceDisplay_driver` | 283 | 42 | 9 | 232 | 14.8% |
 | `sceDmac` | 2 | 2 | 0 | 0 | 100.0% |
@@ -270,7 +270,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `scePEQ` | 3 | 0 | 3 | 0 | 0.0% |
 | `scePEQ_driver` | 4 | 0 | 4 | 0 | 0.0% |
 | `scePadSvc_driver` | 40 | 0 | 0 | 40 | 0.0% |
-| `scePaf` | 2866 | 55 | 901 | 1910 | 1.9% |
+| `scePaf` | 2866 | 56 | 901 | 1909 | 1.9% |
 | `scePafHeaparea` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceParseHttp` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceParseUri` | 6 | 4 | 2 | 0 | 66.7% |
@@ -280,7 +280,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
 | `scePower` | 61 | 61 | 0 | 0 | 100.0% |
-| `scePower_driver` | 412 | 113 | 36 | 263 | 27.4% |
+| `scePower_driver` | 412 | 115 | 36 | 261 | 27.9% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 27 | 0 | 0 | 100.0% |

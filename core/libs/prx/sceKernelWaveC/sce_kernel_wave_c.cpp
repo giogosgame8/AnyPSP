@@ -41,6 +41,56 @@ void sm_memset32(CpuContext* ctx) {
     }
     ctx->r[2] = ctx->r[4];
 }
+// sceKernelMemmoveWithFill (uofw sysmem_memory.c:1934): copies `size` bytes
+// from src to dst (memmove semantics), then scrubs the entire source region
+// [src, src+size) with `fill` — unless one of five short-circuit conditions
+// applies:
+//   1. (dst & 0x1FFFFFFF) == (src & 0x1FFFFFFF) -> full no-op, returns dst
+//   2. (realDst - realSrc) & 3 != 0             -> copy only, no scrub
+//   3. (0x2C >> ((dst >> 29) & 7)) & 1          -> copy only, no scrub
+//      (never fires for the AnyPSP guest address bands 0x08xxxxxx/0x88xxxxxx)
+//   4. (realDst - realSrc) + 63 < 126           -> copy only, no scrub
+//   5. dstAlign >= size (whole copy inside the first partial 64B line)
+//                                                -> copy only, no scrub
+// The aligned path copies and scrubs. uofw splits it into forward/backward
+// halves around `realDst >= realSrc` (overlap ordering); the read-then-write
+// temporary below is overlap-safe for both directions. Deviations from the
+// decompiled source, all deliberate:
+// - uofw's `dstAlign = ((dst / 64) * 64) - dst` is a decompiler artifact: for
+//   unaligned dst it wraps to a huge value and the later head-chunk copy
+//   `memmove(dst, src, dstAlign)` would be nonsense. Reconstructed as
+//   `(64 - (dst & 63)) & 63` (bytes to the next 64-byte boundary), consistent
+//   with every downstream use (dstAlign == 0 iff dst is 64B-aligned; head
+//   chunk = dstAlign bytes; middle chunk = size - dstAlign - dstEndAlign).
+// - Overlapping copy+scrub: uofw's interleaved per-chunk loops leave shifted
+//   data inside the source region; AnyPSP normalises to "dst receives the
+//   memmove result, then the source region is fully scrubbed".
+//   Non-overlapping callers (the real use case) are bit-identical to uofw.
+// - NULL/zero-size guards follow the repo convention (sm_memmove above,
+//   sceKernelMemcpy in KernelLibrary); uofw would fault on such arguments.
+void sm_memmove_fill(CpuContext* ctx) {
+    const uint32_t dst = ctx->r[4];
+    const uint32_t src = ctx->r[5];
+    const uint32_t size = ctx->r[6];
+    ctx->r[2] = dst;
+    if (!ctx->mem || dst == 0 || src == 0 || size == 0) return;
+    const uint32_t real_dst = dst & 0x1FFFFFFFu;
+    const uint32_t real_src = src & 0x1FFFFFFFu;
+    if (real_dst == real_src) return; // short-circuit 1: full no-op
+    const uint32_t dist = real_dst - real_src;
+    const uint32_t dst_align = (64u - (dst & 63u)) & 63u;
+    const bool copy_only = (dist & 3u) != 0u
+        || (((0x2Cu >> ((dst >> 29) & 7u)) & 1u) != 0u)
+        || (dist + 63u < 126u)
+        || (dst_align >= size);
+    std::vector<uint8_t> tmp(size);
+    ctx->mem->read_block(src, tmp.data(), size);
+    ctx->mem->write_block(dst, tmp.data(), size);
+    if (!copy_only) {
+        const std::vector<uint8_t> scrub(size, static_cast<uint8_t>(ctx->r[7] & 0xFFu));
+        ctx->mem->write_block(src, scrub.data(), size);
+    }
+}
 void sm_alloc_part(CpuContext* ctx) {
     const uint32_t sz = (ctx->r[7] + 15u) & ~15u;
     if (sz == 0 || g_sysmem_cursor + sz > 0x09E00000u) {
@@ -62,6 +112,26 @@ void sm_set_qtgp2(CpuContext* ctx) { g_qtgp[2] = ctx->r[4]; ctx->r[2] = 0; }
 void sm_get_qtgp2(CpuContext* ctx) { ctx->r[2] = g_qtgp[2]; }
 void sm_set_qtgp3(CpuContext* ctx) { g_qtgp[3] = ctx->r[4]; ctx->r[2] = 0; }
 void sm_get_qtgp3(CpuContext* ctx) { ctx->r[2] = g_qtgp[3]; }
+
+// sceKernelGetUsersystemLibWork (uofw sysmem.c) returns the address of a static
+// SceKernelUsersystemLibWork work area that the GE user library fills in via
+// sceKernelSetUsersystemLibWork (cmdList, lazy-sync callback, lazy data, size).
+// The setter is not present in the trace catalog, so the emulator models the
+// area as a dedicated zeroed guest region: the guest sees a valid pointer to an
+// all-zero work struct, the state a console would be in when no user library
+// ever registered a command list.
+constexpr uint32_t kUsersysLibWorkAddr = 0x08FF1000u;
+struct WcUsersystemLibWork {
+    uint32_t cmd_list;       // s32* cmdList
+    uint32_t lazy_sync_addr; // sceGeListUpdateStallAddr_lazy callback
+    uint32_t lazy_addr;      // SceGeLazy* lazySyncData
+    uint32_t size;           // sizeof(SceKernelUsersystemLibWork)
+};
+void wc_usersys_work(CpuContext* ctx) {
+    WcUsersystemLibWork work{};
+    if (ctx->mem) ctx->mem->write_block(kUsersysLibWorkAddr, &work, sizeof(work));
+    ctx->r[2] = kUsersysLibWorkAddr;
+}
 
 // ModuleMgrForKernel state
 int32_t g_next_mm_id = 100;
@@ -109,7 +179,18 @@ void sc_digital_key(CpuContext* ctx) { if (ctx->mem && ctx->r[4]) ctx->mem->writ
 } // namespace
 
 void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
-    // SysMemForKernel (103 named APIs)
+    // SysMemForKernel (104 named APIs)
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Sixth
+    // milestone"): of the 14 SysMemForKernel trace aliases that resolved to
+    // wc_ok, sceKernelMemmoveWithFill was promoted to sm_memmove_fill. The
+    // other 13 stay safe stubs, blocked on evidence gaps: UID dispatch x4
+    // (LookupUIDFunction/CallUIDFunction/CallUIDObjFunction/
+    // CallUIDObjCommonFunction — no uofw definition; needs the UID-CB/type
+    // function-table layout), partition sizing x5 (MemoryOpen/Close/Extend/
+    // ShrinkSize + SizeLockMemoryBlock — needs the partition/segment
+    // allocator model and SCE_ERROR_KERNEL_* values), API evaluation x4
+    // (ApiEvaluationInit/Report, RegisterApiEvaluation, ApiEvaliationAddData —
+    // no uofw definition).
     reg.register_handler("SysMemForKernel", 0x1890BE9Cu, "sceKernelSysMemMemSize", &sm_mem_size, true);
     reg.register_handler("SysMemForKernel", 0x1C4B1713u, "sceKernelMemmove", &sm_memmove, true);
     reg.register_handler("SysMemForKernel", 0x237DBD4Fu, "sceKernelAllocPartitionMemory", &sm_alloc_part, true);
@@ -177,7 +258,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0x03808C51u, "sceKernelQueryLowheapInfo", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x049CC735u, "sceKernelApiEvaluationReport", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x071D9804u, "sceKernelApiEvaluationInit", &wc_ok, true);
-    reg.register_handler("SysMemForKernel", 0x0D1D8AC8u, "sceKernelMemmoveWithFill", &wc_ok, true);
+    reg.register_handler("SysMemForKernel", 0x0D1D8AC8u, "sceKernelMemmoveWithFill", &sm_memmove_fill, true);
     reg.register_handler("SysMemForKernel", 0x101C3E59u, "sceKernelMemoryCloseSize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x1404C1AAu, "sceKernelSetUmdCacheOn", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x181065ABu, "sceKernelMemcpy", &wc_ok, true);
@@ -210,7 +291,18 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xEF2EE8C1u, "sceKernelGetUserSystemLibWork", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xF4390489u, "sceKernelRebootKernel", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xF77D77CBu, "sceKernelSetCompilerVersion", &wc_ok, true);
-    // ModuleMgrForKernel (38 named APIs)
+    reg.register_handler("SysMemForKernel", 0xFE3CF2BCu, "sceKernelGetUsersystemLibWork", &wc_usersys_work, true);
+    // ModuleMgrForKernel (41 named APIs)
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // milestone"): the five ModuleMgrForKernel aliases that resolve to wc_ok -
+    // SearchModuleByName/ByAddress (export NIDs 0xD86DD11B/0x12F99392) and
+    // RebootBeforeForKernel/PhaseForKernel/BeforeForUser (0x5FC3B3DA/
+    // 0x9B7102E2/0xCC873DFA) - stay safe stubs. Their NIDs are confirmed by
+    // uofw/modulemgr_exports.exp, but the evidence set carries no bodies
+    // (module.c only has the per-module moduleRebootBefore/moduleRebootPhase
+    // pointers at 0x727C/0x7280) and pspmodulemgr_kernel.h documents only
+    // SceModuleMgrParam. Search-by-name/address would also need a module
+    // registry that mm_load's synthetic UIDs do not populate.
     reg.register_handler("ModuleMgrForKernel", 0x04B7BD22u, "sceKernelSearchModuleByName", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0x23425E93u, "sceKernelLoadModuleVSHPlain", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x437214AEu, "sceKernelLoadModuleWithApitype", &mm_load, true);
@@ -227,6 +319,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0x30727524u, "sceKernelLoadModuleForLoadExecNpDrm", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x3E4FEDDCu, "sceKernelLoadModuleToBlock", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x49C5B9E1u, "sceKernelLoadModuleForLoadExecVSHMs2", &mm_load, true);
+    reg.register_handler("ModuleMgrForKernel", 0x4E62C48Au, "sceKernelLoadModuleBufferForKernel", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x53CA70EEu, "sceKernelLoadModuleBufferForRebootKernel", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x5799EE32u, "sceKernelLoadModuleBufferForExitVSHKernel", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x5C88479Bu, "sceKernelLoadModuleDeci", &mm_load, true);
@@ -237,6 +330,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0x853A6C16u, "sceKernelLoadModuleForLoadExecVSHDiscEmu", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x896C15B6u, "sceKernelLoadModuleForLoadExecVSHDiscUpdater", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x92EDEBD0u, "sceKernelLoadModuleForLoadExecVSHDiscDebug", &mm_load, true);
+    reg.register_handler("ModuleMgrForKernel", 0x939E4270u, "sceKernelLoadModuleForKernel", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0x9F3AD1E9u, "sceKernelLoadModuleBufferForExitGame", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xA40EC254u, "sceKernelSetNpDrmGetModuleKeyFunction", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xA6E8C1F5u, "sceKernelRebootPhaseForKernel", &wc_ok, true);
@@ -244,12 +338,22 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0xB5DDABD3u, "sceKernelLoadModuleBufferForLoadExecBufferVSHUsbWlanDebug", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xC3DDABEFu, "sceKernelNpDrmGetModuleKey", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xCE70664Bu, "sceKernelLoadModuleBufferForLoadExecBufferVSHUsbWlan", &mm_load, true);
+    reg.register_handler("ModuleMgrForKernel", 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xECC2EAA9u, "sceKernelLoadModuleForLoadExecVSHMs3", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xEE6E8F49u, "sceKernelStopUnloadSelfModuleWithStatus", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xEF7A7F02u, "sceKernelLoadModuleBufferBootInitBtcnf", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xF80F3C96u, "sceKernelLoadModuleBufferBootInitConfig", &mm_load, true);
     // InterruptManagerForKernel (33 named APIs)
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // milestone"): the nine aliases resolving to wc_ok - CallSubIntrHandler,
+    // CallUserIntrHandler, QueryIntrHandlerInfo, QueryInterruptManCB,
+    // UnSupportIntr, SaveThreadContext, ReleaseContextHooks, GetSyscallRA and
+    // QuerySystemCall - stay safe stubs: the uofw evidence set has no
+    // interrupt-manager bodies, pspintrman_kernel.h only documents the
+    // QuerySystemCall sign convention (usable only with a syscall table
+    // AnyPSP does not expose to guests), and ROADMAP.md requires hardware
+    // probing instead of invented behavior for undocumented imports.
     reg.register_handler("InterruptManagerForKernel", 0x00B6B0F3u, "QueryInterruptManCB", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0x02314986u, "sceKernelCpuEnableIntr", &intr_enable, true);
     reg.register_handler("InterruptManagerForKernel", 0x02475AAFu, "sceKernelIsInterruptOccurred", &wc_ok, true);
@@ -284,6 +388,12 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0x7EF7500Fu, "ReleaseSubIntrruptMonitor", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0xDD55A192u, "sceKernelGetSyscallRA", &wc_ok, true);
     // sceSyscon_driver (150 named APIs)
+    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // milestone"): WriteClock/ReadClock/WriteAlarm/ReadAlarm/BatteryGetInfo -
+    // the five sceSyscon aliases that resolve to wc_ok - stay safe stubs: no
+    // uofw body, pspsyscon.h does not declare them, and the RTC register
+    // format plus the BatteryGetInfo record layout are undocumented (cf. the
+    // ROADMAP sceVshHw note).
     reg.register_handler("sceSyscon_driver", 0x00E7B6C2u, "sceSysconCtrlAnalogXYPolling", &wc_ok, true);
     reg.register_handler("sceSyscon_driver", 0x01677F91u, "sceSysconCtrlVoltage", &wc_ok, true);
     reg.register_handler("sceSyscon_driver", 0x081826B4u, "sceSysconSuspend", &wc_ok, true);

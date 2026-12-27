@@ -12,7 +12,13 @@ void paf_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x07216006u, "png_get_tRNS", &paf_ok, true);
-    reg.register_handler("scePaf", 0x07A5F495u, "sce_paf_private_fread", &paf_ok, true);
+    // 2026-12-27 name<->NID cross-reference audit (docs/dev/OVERNIGHT_STATUS.md,
+    // "Ninth milestone"): psp_niddb_verified.xml lists 0x07A5F495 as
+    // sce_paf_private_fputc, and SHA-1("sce_paf_private_fputc") = 0x07A5F495
+    // (little-endian first-4) confirms it. vsh/scePaf.S mislabels this NID as
+    // sce_paf_private_fread (name typo; the NID itself is correct). The real
+    // fread NID is 0x503BA324, wired in sce_kernel_aliases.cpp.
+    reg.register_handler("scePaf", 0x07A5F495u, "sce_paf_private_fputc", &paf_ok, true);
     reg.register_handler("scePaf", 0x10B901E7u, "sce_paf_private_qsort", &paf_ok, true);
     reg.register_handler("scePaf", 0x11EF5210u, "sce_paf_private_logf", &paf_ok, true);
     reg.register_handler("scePaf", 0x132148FDu, "InputDevice_PspHprm_Get", &paf_ok, true);
