@@ -8,6 +8,7 @@ void register_sce_virtual_audio(nid::NidRegistry& reg);
 void register_sce_impose_state(nid::NidRegistry& reg);
 void register_music_common_alarm_accessors(nid::NidRegistry& reg);
 void register_sce_utility_aliases(nid::NidRegistry& reg);
+void register_sce_sfmt(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
@@ -35,6 +36,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_media(reg);
     register_sce_catalog(reg);
     register_sce_crypto(reg);
+    register_sce_sfmt(reg);
     register_sce_parse(reg);
     register_sce_user_extended(reg);
     register_sce_kernel_drivers(reg);

@@ -55,4 +55,51 @@ void run_random_utility_tests() {
     EXPECT_EQ(call(draw, 0), 0x8001000eu);
     mem.write_u32(copy, 625);
     EXPECT_EQ(call(draw, copy), 0x80010016u);
+
+    const auto sf_init = handler("sceSfmt19937", "sceSfmt19937InitGenRand");
+    const auto sf_array = handler("sceSfmt19937", "sceSfmt19937InitByArray");
+    const auto sf_32 = handler("sceSfmt19937", "sceSfmt19937GenRand32");
+    const auto sf_64 = handler("sceSfmt19937", "sceSfmt19937GenRand64");
+    const auto fill32 = handler("sceSfmt19937", "sceSfmt19937FillArray32");
+    const auto fill64 = handler("sceSfmt19937", "sceSfmt19937FillArray64");
+    if (!sf_init || !sf_array || !sf_32 || !sf_64 || !fill32 || !fill64) return;
+    auto call3 = [&](auto fn, uint32_t x, uint32_t y, uint32_t z) {
+        ctx.r[6] = z;
+        return call(fn, x, y);
+    };
+    // Published SFMT.19937.out.txt vectors from the upstream reference.
+    constexpr std::array<uint32_t, 10> seed_vector = {
+        3440181298u, 1564997079u, 1510669302u, 2930277156u, 1452439940u,
+        3796268453u, 423124208u, 2143818589u, 3827219408u, 2987036003u
+    };
+    constexpr std::array<uint32_t, 5> array_vector = {
+        2920711183u, 3885745737u, 3501893680u, 856470934u, 1421864068u
+    };
+    EXPECT_EQ(call(sf_init, a, 1234), 0u);
+    for (uint32_t expected : seed_vector) EXPECT_EQ(call(sf_32, a), expected);
+    constexpr uint32_t keys = 0x08a00000, output = 0x08b00000;
+    for (uint32_t i = 0; i < 4; ++i) mem.write_u32(keys + 4 * i, 0x1234u + 0x4444u * i);
+    mem.write_u32(keys + 12, 0xdef0);
+    EXPECT_EQ(call3(sf_array, b, keys, 4), 0u);
+    for (uint32_t expected : array_vector) EXPECT_EQ(call(sf_32, b), expected);
+    EXPECT_EQ(call(sf_init, a, 1234), 0u);
+    EXPECT_EQ(call(sf_init, b, 1234), 0u);
+    EXPECT_EQ(call3(fill32, a, output, 628), 0u);
+    matches = true;
+    for (uint32_t i = 0; i < 628; ++i) matches &= mem.read_u32(output + 4 * i) == call(sf_32, b);
+    EXPECT_TRUE(matches);
+    EXPECT_EQ(call(sf_32, a), call(sf_32, b));
+    EXPECT_EQ(call(sf_init, a, 1234), 0u);
+    EXPECT_EQ(call(sf_init, b, 1234), 0u);
+    EXPECT_EQ(call3(fill64, a, output, 314), 0u);
+    matches = true;
+    for (uint32_t i = 0; i < 314; ++i) {
+        matches &= mem.read_u32(output + i * 8) == call(sf_64, b);
+        matches &= mem.read_u32(output + i * 8 + 4) == ctx.r[3];
+    }
+    EXPECT_TRUE(matches);
+    EXPECT_EQ(call(sf_32, a), call(sf_32, b));
+    EXPECT_TRUE(call3(fill32, a, output, 623) >= 0x80000000u);
+    EXPECT_EQ(call(sf_init, 0, 1234), 0x8001000eu);
+    EXPECT_TRUE(call3(sf_array, a, 0, 1) >= 0x80000000u);
 }

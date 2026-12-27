@@ -7,8 +7,6 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <random>
-#include <unordered_map>
 #include <vector>
 
 namespace anypsp::prx {
@@ -30,10 +28,10 @@ void sceAdler32(CpuContext* ctx) {
     uint32_t adler = ctx->r[4];
     const uint32_t buf = ctx->r[5];
     const uint32_t len = ctx->r[6];
-    if (ctx->mem && buf != 0 && len > 0) {
-        std::vector<uint8_t> tmp(len);
-        ctx->mem->read_block(buf, tmp.data(), len);
-        adler = calc_adler32(adler, tmp.data(), len);
+    if (len) {
+        if (!ctx->mem || !buf) { ctx->r[2] = 0; return; }
+        try { adler = calc_adler32(adler, ctx->mem->host_ptr(buf, len), len); }
+        catch (const MemoryAccessError&) { ctx->r[2] = 0; return; }
     }
     ctx->r[2] = adler;
 }
@@ -251,67 +249,54 @@ constexpr uint32_t kSha256K[64] = {
     0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
 };
 
-std::array<uint8_t, 32> calc_sha256(const uint8_t* data, size_t len) {
+struct Sha256State {
     uint32_t h[8] = {
         0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
         0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u
     };
-    std::vector<uint8_t> msg(data, data + len);
-    const uint64_t bit_len = static_cast<uint64_t>(len) * 8ULL;
-    msg.push_back(0x80u);
-    while ((msg.size() % 64u) != 56u) msg.push_back(0x00u);
-    for (int i = 7; i >= 0; --i) msg.push_back(static_cast<uint8_t>((bit_len >> (i * 8)) & 0xFFu));
+    uint64_t total_len = 0;
+    std::vector<uint8_t> buf;
+};
 
-    for (size_t off = 0; off < msg.size(); off += 64u) {
-        uint32_t w[64]{};
-        for (int i = 0; i < 16; ++i) {
-            w[i] = (static_cast<uint32_t>(msg[off + i * 4]) << 24) |
-                   (static_cast<uint32_t>(msg[off + i * 4 + 1]) << 16) |
-                   (static_cast<uint32_t>(msg[off + i * 4 + 2]) << 8) |
-                   static_cast<uint32_t>(msg[off + i * 4 + 3]);
-        }
-        for (int i = 16; i < 64; ++i) {
-            const uint32_t s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
-            const uint32_t s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-        }
-        uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
-        for (int i = 0; i < 64; ++i) {
-            const uint32_t S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
-            const uint32_t ch = (e & f) ^ ((~e) & g);
-            const uint32_t t1 = hh + S1 + ch + kSha256K[i] + w[i];
-            const uint32_t S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
-            const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
-            const uint32_t t2 = S0 + maj;
-            hh=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
-        }
-        h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
+void sha256_compress(Sha256State& st, const uint8_t* block) {
+    uint32_t w[64]{};
+    for (int i = 0; i < 16; ++i) {
+        w[i] = (uint32_t(block[i * 4]) << 24) | (uint32_t(block[i * 4 + 1]) << 16) |
+               (uint32_t(block[i * 4 + 2]) << 8) | uint32_t(block[i * 4 + 3]);
     }
+    for (int i = 16; i < 64; ++i) {
+        const uint32_t s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        const uint32_t s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a=st.h[0],b=st.h[1],c=st.h[2],d=st.h[3],e=st.h[4],f=st.h[5],g=st.h[6],h=st.h[7];
+    for (int i = 0; i < 64; ++i) {
+        const uint32_t s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+        const uint32_t t1 = h + s1 + ((e & f) ^ (~e & g)) + kSha256K[i] + w[i];
+        const uint32_t s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+        const uint32_t t2 = s0 + ((a & b) ^ (a & c) ^ (b & c));
+        h=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+    }
+    st.h[0]+=a; st.h[1]+=b; st.h[2]+=c; st.h[3]+=d;
+    st.h[4]+=e; st.h[5]+=f; st.h[6]+=g; st.h[7]+=h;
+}
+
+std::array<uint8_t, 32> sha256_final(Sha256State& st) {
+    const uint64_t bits = st.total_len * 8;
+    st.buf.push_back(0x80);
+    while (st.buf.size() % 64 != 56) st.buf.push_back(0);
+    for (int i = 7; i >= 0; --i) st.buf.push_back(static_cast<uint8_t>(bits >> (i * 8)));
+    for (size_t i = 0; i < st.buf.size(); i += 64) sha256_compress(st, st.buf.data() + i);
     std::array<uint8_t, 32> out{};
-    for (int i = 0; i < 8; ++i) {
-        out[i * 4 + 0] = static_cast<uint8_t>((h[i] >> 24) & 0xFFu);
-        out[i * 4 + 1] = static_cast<uint8_t>((h[i] >> 16) & 0xFFu);
-        out[i * 4 + 2] = static_cast<uint8_t>((h[i] >> 8) & 0xFFu);
-        out[i * 4 + 3] = static_cast<uint8_t>(h[i] & 0xFFu);
-    }
+    for (size_t i = 0; i < out.size(); ++i) out[i] = static_cast<uint8_t>(st.h[i / 4] >> (24 - (i % 4) * 8));
     return out;
 }
 
 void sceSha256Digest(CpuContext* ctx) {
-    std::vector<uint8_t> tmp;
-    if (ctx->mem && ctx->r[4] != 0 && ctx->r[5] > 0) {
-        tmp.resize(ctx->r[5]);
-        ctx->mem->read_block(ctx->r[4], tmp.data(), ctx->r[5]);
-    }
-    if (ctx->mem && ctx->r[6] != 0) {
-        const auto dig = calc_sha256(tmp.data(), tmp.size());
-        ctx->mem->write_block(ctx->r[6], dig.data(), dig.size());
-    }
-    ctx->r[2] = 0;
+    hash_digest<Sha256State>(ctx, sha256_compress, sha256_final, 32);
 }
 
-// ---------- sceMt19937 & sceSfmt19937 ----------
-std::unordered_map<uint32_t, std::mt19937_64> g_sfmt_map;
+// ---------- sceMt19937 ----------
 
 // PSP utility context: a 32-bit index followed by 624 state words.
 constexpr uint32_t kMtWords = 624;
@@ -354,44 +339,6 @@ void sceMt19937UInt(CpuContext* ctx) {
     ctx->r[2] = value;
 }
 
-void sceSfmt19937InitGenRand(CpuContext* ctx) { g_sfmt_map[ctx->r[4]].seed(ctx->r[5]); ctx->r[2] = 0; }
-void sceSfmt19937InitByArray(CpuContext* ctx) {
-    std::vector<uint32_t> seeds;
-    if (ctx->mem && ctx->r[5] != 0 && ctx->r[6] > 0 && ctx->r[6] <= 1024u) {
-        seeds.resize(ctx->r[6]);
-        for (uint32_t i = 0; i < ctx->r[6]; ++i) seeds[i] = ctx->mem->read_u32(ctx->r[5] + i * 4u);
-    }
-    std::seed_seq seq(seeds.begin(), seeds.end());
-    g_sfmt_map[ctx->r[4]].seed(seq);
-    ctx->r[2] = 0;
-}
-void sceSfmt19937GenRand32(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_sfmt_map[ctx->r[4]]()); }
-void sceSfmt19937GenRand64(CpuContext* ctx) {
-    const uint64_t v = g_sfmt_map[ctx->r[4]]();
-    ctx->r[2] = static_cast<uint32_t>(v & 0xFFFFFFFFu);
-    ctx->r[3] = static_cast<uint32_t>((v >> 32) & 0xFFFFFFFFu);
-}
-void sceSfmt19937FillArray32(CpuContext* ctx) {
-    auto& rng = g_sfmt_map[ctx->r[4]];
-    if (ctx->mem && ctx->r[5] != 0) {
-        for (uint32_t i = 0; i < ctx->r[6]; ++i) {
-            ctx->mem->write_u32(ctx->r[5] + i * 4u, static_cast<uint32_t>(rng()));
-        }
-    }
-    ctx->r[2] = 0;
-}
-void sceSfmt19937FillArray64(CpuContext* ctx) {
-    auto& rng = g_sfmt_map[ctx->r[4]];
-    if (ctx->mem && ctx->r[5] != 0) {
-        for (uint32_t i = 0; i < ctx->r[6]; ++i) {
-            const uint64_t v = rng();
-            ctx->mem->write_u32(ctx->r[5] + i * 8u + 0, static_cast<uint32_t>(v & 0xFFFFFFFFu));
-            ctx->mem->write_u32(ctx->r[5] + i * 8u + 4, static_cast<uint32_t>((v >> 32) & 0xFFFFFFFFu));
-        }
-    }
-    ctx->r[2] = 0;
-}
-
 } // namespace
 
 void register_sce_utility_aliases(nid::NidRegistry& reg) {
@@ -424,12 +371,6 @@ void register_sce_crypto(nid::NidRegistry& reg) {
     reg.register_by_name("sceSha256", "sceSha256Digest", &sceSha256Digest, true);
     reg.register_by_name("sceMt19937", "sceMt19937Init", &sceMt19937Init, true);
     reg.register_by_name("sceMt19937", "sceMt19937UInt", &sceMt19937UInt, true);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937InitGenRand", &sceSfmt19937InitGenRand, true);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937InitByArray", &sceSfmt19937InitByArray, true);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937GenRand32", &sceSfmt19937GenRand32, true);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937GenRand64", &sceSfmt19937GenRand64, true);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937FillArray32", &sceSfmt19937FillArray32, true);
-    reg.register_by_name("sceSfmt19937", "sceSfmt19937FillArray64", &sceSfmt19937FillArray64, true);
 }
 
 } // namespace anypsp::prx

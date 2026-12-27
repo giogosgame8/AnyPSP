@@ -34,10 +34,16 @@
      Their contexts live in guest memory and can be copied between updates.
      The standalone hash modules currently use the same context layout as
      `UtilsForUser`; that compatibility has not been verified on hardware.
+   - SHA-256 one-shot hashing streams directly from validated guest memory.
+     Adler-32 also reads guest buffers directly and supports incremental seeds.
    - MT19937 utility exports keep the index and state in the PSP SDK context
      layout in guest memory. Unit tests compare successive draws with the
      standard MT19937 sequence and exercise independent and copied contexts.
      The standalone module currently shares that layout.
+   - SFMT19937 uses the upstream portable reference implementation for
+     initialization, state refresh and array generation. The adapter assumes
+     the reference layout of 624 words followed by the index. The PSP's exact
+     layout and error codes still need hardware verification.
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).

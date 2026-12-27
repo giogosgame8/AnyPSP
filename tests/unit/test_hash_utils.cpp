@@ -78,4 +78,19 @@ void run_hash_utility_tests() {
     EXPECT_EQ(hex(digest, 20), std::string("a9993e364706816aba3e25717850c26c9cd0d89d"));
     EXPECT_EQ(call("sceMd5", "sceMd5Digest", data, 3, digest), 0u);
     EXPECT_EQ(hex(digest, 16), std::string("900150983cd24fb0d6963f7d28e17f72"));
+    EXPECT_EQ(call("sceSha256", "sceSha256Digest", 0, 0, digest), 0u);
+    EXPECT_EQ(hex(digest, 32), std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    EXPECT_EQ(call("sceSha256", "sceSha256Digest", data, 3, digest), 0u);
+    EXPECT_EQ(hex(digest, 32), std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    EXPECT_TRUE(call("sceSha256", "sceSha256Digest", 0, 1, digest) >= 0x80000000u);
+    EXPECT_TRUE(call("sceSha256", "sceSha256Digest", data, 3, 0) >= 0x80000000u);
+    std::vector<uint8_t> million(1000000, 'a');
+    mem.write_block(data, million.data(), million.size());
+    EXPECT_EQ(call("sceSha256", "sceSha256Digest", data, 1000000, digest), 0u);
+    EXPECT_EQ(hex(digest, 32), std::string("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
+    mem.write_block(data, "Wikipedia", 9);
+    EXPECT_EQ(call("sceAdler", "sceAdler32", 1, data, 9), 0x11e60398u);
+    const uint32_t partial = call("sceAdler", "sceAdler32", 1, data, 4);
+    EXPECT_EQ(call("sceAdler", "sceAdler32", partial, data + 4, 5), 0x11e60398u);
+    EXPECT_EQ(call("sceAdler", "sceAdler32", 1, 0, 1), 0u);
 }

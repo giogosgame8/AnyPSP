@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AnyPSP VERSION 0.1.0 LANGUAGES CXX)
+project(AnyPSP VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,6 +81,8 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceMedia/sce_media.cpp
     core/libs/prx/sceCatalog/sce_catalog.cpp
     core/libs/prx/sceCrypto/sce_crypto.cpp
+    core/libs/prx/sceCrypto/sce_sfmt.cpp
+    third_party/sfmt/SFMT.c
     core/libs/prx/sceParse/sce_parse.cpp
     core/libs/prx/sceUserExtended/sce_user_extended.cpp
     core/libs/prx/sceKernelDrivers/sce_kernel_drivers.cpp
@@ -108,6 +110,8 @@ add_library(anypsp_prx STATIC
 )
 target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/minimp3)
+target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sfmt)
+set_source_files_properties(third_party/sfmt/SFMT.c PROPERTIES COMPILE_DEFINITIONS SFMT_MEXP=19937)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
