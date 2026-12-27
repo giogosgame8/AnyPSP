@@ -256,6 +256,68 @@ void register_sce_ctrl_driver_exports(nid::NidRegistry& reg) {
                          &sceCtrlReadBufferPositive, true);
     reg.register_handler("sceCtrl_driver", 0xD073ECA4u, "sceCtrlReadBufferPositive",
                          &sceCtrlReadBufferPositive, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceCtrl_driver", "sceCtrlGetButtonIntercept", &sceCtrlGetButtonIntercept,
+                          {0x063D8197u, 0x09236627u, 0x33AB5BDBu, 0x6136E0EEu, 0xC2D874D7u,
+                           0xD119E479u, 0xDB3CD94Cu, 0xE3870772u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlGetIdleCancelThreshold",
+                          &sceCtrlGetIdleCancelThreshold,
+                          {0x390D1A49u, 0x82EA38BCu, 0x9A77FAE5u, 0xB88D61F5u, 0xD0EBBD96u,
+                           0xD821DF71u, 0xE3F78BF9u, 0xF3630971u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlGetSamplingCycle", &sceCtrlGetSamplingCycle,
+                          {0x4E972A76u, 0x74EC15B5u, 0x8FE1D531u, 0xA0390EE8u, 0xD53B2287u,
+                           0xE1BDEAFEu, 0xE38FAADAu, 0xFE15E7BAu});
+    reg.register_variants("sceCtrl_driver", "sceCtrlGetSamplingMode", &sceCtrlGetSamplingMode,
+                          {0x27FDCC55u, 0x410833B7u, 0x4CEB8CC4u, 0x6D4BEA72u, 0x879E0B76u,
+                           0xC432938Au, 0xC44ED01Bu, 0xD7F23B0Bu});
+    reg.register_variants("sceCtrl_driver", "sceCtrlGetSuspendingExtraSamples",
+                          &sceCtrlGetSuspendingExtraSamples,
+                          {0x2159E716u, 0x46C2F764u, 0x525D27ACu, 0x6CDA528Cu, 0xBCE989DDu,
+                           0xD2EC6240u, 0xEF6E93C4u, 0xFDDEF6C8u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlPeekBufferNegative", &sceCtrlPeekBufferNegative,
+                          {0x02DD57CFu, 0x22E8F160u, 0x2468E1F3u, 0x5E774B29u, 0x6D59F7C6u,
+                           0x8182D8A0u, 0xCC2D8C39u, 0xDDD34FB2u});
+    reg.register_variants(
+        "sceCtrl_driver", "sceCtrlPeekBufferPositive", &sceCtrlPeekBufferPositive,
+        {0x4D4F6778u, 0x591B3F36u, 0x6B247CCEu, 0x73167FA0u, 0xC4AAD55Fu, 0xD65D4E9Au});
+    reg.register_variants("sceCtrl_driver", "sceCtrlPeekLatch", &sceCtrlPeekLatch,
+                          {0x05FEDF78u, 0x4281FFBAu, 0x655A18BEu, 0x6574DC7Cu, 0x6EABD658u,
+                           0x8440BBFAu, 0xA9ECA14Eu, 0xEA6EDF43u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlReadBufferNegative", &sceCtrlReadBufferNegative,
+                          {0x5E758582u, 0xA7A89B5Fu, 0xAEDB3C0Du, 0xC0870C3Cu, 0xD1C22195u,
+                           0xEB5F1D7Au, 0xF54317C4u, 0xFF847C31u});
+    reg.register_variants(
+        "sceCtrl_driver", "sceCtrlReadBufferPositive", &sceCtrlReadBufferPositive,
+        {0x454455ACu, 0x670447FAu, 0x8811A4C5u, 0x919215D7u, 0xAD0510F6u, 0xBA664B5Eu});
+    reg.register_variants("sceCtrl_driver", "sceCtrlReadLatch", &sceCtrlReadLatch,
+                          {0x336402C3u, 0x5068A531u, 0x7DF19E59u, 0x821F0F79u, 0xA2F57E56u,
+                           0xB94FDBB5u, 0xD883CAF9u, 0xDE5A92FEu});
+    reg.register_variants("sceCtrl_driver", "sceCtrlSetButtonIntercept", &sceCtrlSetButtonIntercept,
+                          {0x23F7B668u, 0x270345D5u, 0x29A5082Cu, 0x5B15473Cu, 0xC24FF87Au,
+                           0xDB6F93CBu, 0xDEB5B38Au, 0xF3132A07u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlSetIdleCancelThreshold",
+                          &sceCtrlSetIdleCancelThreshold,
+                          {0x03A81798u, 0x32999159u, 0x35B0900Du, 0x41C2182Bu, 0x50B54185u,
+                           0x6F3B46FBu, 0x7E5029E2u, 0x84CEAE74u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlSetSamplingCycle", &sceCtrlSetSamplingCycle,
+                          {0x13C3008Du, 0x1566C499u, 0x31EEA2AFu, 0x6D74BF08u, 0x855C255Du,
+                           0x8AAECD34u, 0xA69EC68Fu, 0xE4758982u});
+    reg.register_variants("sceCtrl_driver", "sceCtrlSetSamplingMode", &sceCtrlSetSamplingMode,
+                          {0x262DD0DCu, 0x28E71A16u, 0x6CB49301u, 0x734DA399u, 0x87B0677Du,
+                           0x9A0923A5u, 0xFDD3101Bu, 0xFE76947Fu});
+    reg.register_variants("sceCtrl_driver", "sceCtrlSetSuspendingExtraSamples",
+                          &sceCtrlSetSuspendingExtraSamples,
+                          {0x189BA4F3u, 0x23A99CBFu, 0x37B6B9E9u, 0x53E67075u, 0xB7D6332Bu,
+                           0xDCD38F30u, 0xDFDEC8DEu, 0xE5452A46u});
+    reg.register_variants("sceVshBridge", "vshCtrlGetSamplingMode", &sceCtrlGetSamplingMode,
+                          {0x0CC20004u, 0x1886B905u, 0x214D3D0Au, 0x3A4BF6B5u, 0x5D0964B0u,
+                           0x6311812Eu, 0x7EB0BE48u, 0x934E0FAFu, 0xA9574AF7u, 0xCD1A2C46u});
+    reg.register_variants("sceVshBridge", "vshCtrlSetSamplingMode", &sceCtrlSetSamplingMode,
+                          {0x3007DFB3u, 0x3A7DAD8Cu, 0x4524A4FDu, 0x4ABE30D6u, 0x5114A823u,
+                           0x7971219Cu, 0x9056DE3Au, 0xBCCA8119u, 0xCF5FBCE7u, 0xFFB0D7D7u});
 }
 
 } // namespace anypsp::prx

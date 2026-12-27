@@ -25,6 +25,10 @@ REGISTER_RE = re.compile(
 REGISTER_HANDLER_RE = re.compile(
     r'reg\.register_handler\(\s*"([^"]+)"\s*,\s*0x[0-9A-Fa-f]+u?\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*(?:,\s*(true|false))?\s*\)'
 )
+REGISTER_VARIANTS_RE = re.compile(
+    r'reg\.register_variants\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*,\s*'
+    r'\{([^{}]+)\}\s*\)'
+)
 OP_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*(?:=\s*0)?\s*,", re.MULTILINE)
 OP_CASE_RE = re.compile(r"case\s+mips::Op::([A-Z][A-Za-z0-9_]+)\s*:")
 GE_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*=\s*0x[0-9A-Fa-f]+\s*,", re.MULTILINE)
@@ -51,7 +55,11 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
     for cpp in sorted(prx_dir.rglob("*.cpp")):
         is_offline_file = cpp.name in OFFLINE_STUB_FILES
         text = cpp.read_text(encoding="utf-8")
-        for lib, name, impl_flag in REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text):
+        registrations = REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text)
+        for lib, name, ids in REGISTER_VARIANTS_RE.findall(text):
+            for _ in re.findall(r"0x[0-9a-fA-F]+", ids):
+                registrations.append((lib, name, "true"))
+        for lib, name, impl_flag in registrations:
             m = modules[lib]
             m["total"] += 1
             if impl_flag == "false":

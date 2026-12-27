@@ -1286,13 +1286,28 @@ void run_runtime_and_gpu_tests() {
     const auto* reg_cat = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegOpenCategory"));
     const auto* reg_get = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegGetKeyValue"));
     EXPECT_TRUE(reg_open && reg_cat && reg_get);
+    ctx.r[4] = 0;
+    ctx.r[5] = 1;
     ctx.r[6] = 0x08907500u;
     reg_open->handler(&ctx);
     EXPECT_TRUE(mem.read_u32(0x08907500u) >= 1u);
+    ctx.r[4] = mem.read_u32(0x08907500u);
     ctx.r[5] = 0;
+    ctx.r[6] = 1;
     ctx.r[7] = 0x08907504u;
     reg_cat->handler(&ctx);
     EXPECT_TRUE(mem.read_u32(0x08907504u) >= 100u);
+    ctx.r[4] = mem.read_u32(0x08907504u);
+    const auto* reg_info = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegGetKeyInfo"));
+    EXPECT_TRUE(reg_info && reg_info->handler);
+    mem.write_block(0x08907510u, "language", 9);
+    ctx.r[5] = 0x08907510u;
+    ctx.r[6] = 0x0890750Cu;
+    ctx.r[7] = ctx.r[8] = 0;
+    if (reg_info && reg_info->handler)
+        reg_info->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+    ctx.r[5] = mem.read_u32(0x0890750Cu);
     ctx.r[6] = 0x08907508u;
     ctx.r[7] = 4u;
     reg_get->handler(&ctx);
@@ -3064,9 +3079,17 @@ void run_runtime_and_gpu_tests() {
         auto* src_ctrl = nids.lookup("sceCtrl", 0x3E65A0EAu);
         EXPECT_TRUE(exp_ctrl && src_ctrl && exp_ctrl->handler == src_ctrl->handler);
         EXPECT_EQ(exp_ctrl ? exp_ctrl->name : "", "sceCtrlInit");
-        auto* exp_pending = nids.lookup("scePaf", 0x0054E918u);
+        const auto* sine = nids.lookup("scePaf", 0x0054E918u);
+        const auto* canonical = nids.lookup("scePaf", 0xE13B6DAEu);
+        EXPECT_TRUE(sine && sine->implemented && canonical && sine->handler == canonical->handler);
+        if (sine && sine->handler) {
+            ctx.f[12] = 1.57079633f;
+            sine->handler(&ctx);
+            EXPECT_TRUE(ctx.f[0] > 0.99999f && ctx.f[0] <= 1.0f);
+        }
+        auto* exp_pending = nids.lookup("scePaf", 0x0085C4A5u);
         EXPECT_TRUE(exp_pending && !exp_pending->implemented);
-        EXPECT_EQ(exp_pending ? exp_pending->name : "", "scePaf_0054E918");
+        EXPECT_EQ(exp_pending ? exp_pending->name : "", "scePaf_0085C4A5");
     }
 
     anypsp::prx::reset_vfs_handles();

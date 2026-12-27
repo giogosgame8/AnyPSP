@@ -838,6 +838,105 @@ void register_sce_rtc(nid::NidRegistry& reg) {
                          &sceRtcTickAddSeconds, true);
     reg.register_handler("sceRtc_driver", 0xF6E4C8A6u, "sceRtcTickAddSeconds",
                          &sceRtcTickAddSeconds, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceRtc_driver", "sceRtcCompareTick", &sceRtcCompareTick,
+                          {0x25CAA5DFu, 0x3EAE3C38u, 0x5B3066CEu, 0x6948B7FCu, 0x797B5418u,
+                           0x9A6967CDu, 0xC5FC536Cu, 0xE2BE9595u});
+    reg.register_variants("sceRtc_driver", "sceRtcConvertLocalTimeToUTC",
+                          &sceRtcConvertLocalTimeToUTC,
+                          {0x0174FDC7u, 0x0AE53A81u, 0x4BCD44C6u, 0x6A41FE5Eu, 0x8A33F7F7u,
+                           0x8A66E608u, 0x9FAADB5Au, 0xF7F90654u});
+    reg.register_variants("sceRtc_driver", "sceRtcConvertUtcToLocalTime",
+                          &sceRtcConvertUtcToLocalTime,
+                          {0x2F20DAF0u, 0x490DE552u, 0x7A7FC8DDu, 0x88FB3AB0u, 0xA56EF4FDu,
+                           0xB55B2E56u, 0xFA9EA291u, 0xFF530D9Fu});
+    reg.register_variants("sceRtc_driver", "sceRtcFormatRFC2822", &sceRtcFormatRFC2822,
+                          {0x108E9C68u, 0x1D060B71u, 0x2CF257D1u, 0x572B8CBFu, 0x8DB18FADu,
+                           0xA92452C6u, 0xBCB94EAAu, 0xDD31FDAAu});
+    reg.register_variants("sceRtc_driver", "sceRtcFormatRFC2822LocalTime",
+                          &sceRtcFormatRFC2822LocalTime,
+                          {0x0D89B645u, 0x159A037Cu, 0x23A51249u, 0xB1E3C114u, 0xEEA04107u,
+                           0xEF224AB2u, 0xF3DCF13Eu, 0xF96624B7u});
+    reg.register_variants("sceRtc_driver", "sceRtcFormatRFC3339", &sceRtcFormatRFC3339,
+                          {0x05487F6Au, 0x0F820408u, 0x2E770A29u, 0x3C820CE0u, 0x4EAAC4C4u,
+                           0x8FFE941Cu, 0x9C4D880Eu, 0xCE045F01u});
+    reg.register_variants("sceRtc_driver", "sceRtcFormatRFC3339LocalTime",
+                          &sceRtcFormatRFC3339LocalTime,
+                          {0x1F0BED41u, 0x5D6735B0u, 0x5F93BBF1u, 0x760AB616u, 0xC1065387u,
+                           0xC653F46Fu, 0xF53A4626u, 0xFDF94ECEu});
+    reg.register_variants("sceRtc_driver", "sceRtcGetAlarmTick", &sceRtcGetAlarmTick,
+                          {0x19C3C426u, 0x63B7E163u, 0x642544CDu, 0x72C7578Fu, 0x81931136u,
+                           0xBDC6FCC7u, 0xE225354Du, 0xF6A4E9F4u});
+    reg.register_variants("sceRtc_driver", "sceRtcGetCurrentClockLocalTime",
+                          &sceRtcGetCurrentClockLocalTime,
+                          {0x0287B1C2u, 0x1CAC7E9Cu, 0x1D90BCF2u, 0x64D8AD31u, 0x6A06446Au,
+                           0x8ED5F3B4u, 0xA0B3BF0Fu, 0xA19F9CEBu});
+    reg.register_variants("sceRtc_driver", "sceRtcGetDayOfWeek", &sceRtcGetDayOfWeek,
+                          {0x1D887B2Eu, 0x27C1B679u, 0x5B318E25u, 0x6D7CEA71u, 0x6F2FC44Bu,
+                           0xA7716919u, 0xDD5E471Au, 0xE9BA8E5Du});
+    reg.register_variants("sceRtc_driver", "sceRtcGetDaysInMonth", &sceRtcGetDaysInMonth,
+                          {0x47E66184u, 0x4F7AD54Du, 0x5D6ECA22u, 0x8859D3BFu, 0x94CBD13Au,
+                           0xA99453A4u, 0xBA49B6F7u, 0xD51B02B1u});
+    reg.register_variants("sceRtc_driver", "sceRtcGetDosTime", &sceRtcGetDosTime,
+                          {0x0AC64851u, 0x3C2F31B4u, 0xB87DA667u, 0xBAB904EBu, 0xD42E555Fu,
+                           0xDA941BC2u, 0xE9B6C08Au, 0xF66CAAF1u});
+    reg.register_variants("sceRtc_driver", "sceRtcGetTime64_t", &sceRtcGetTime64_t,
+                          {0x0C8E0D5Cu, 0x37E3B6F0u, 0x4F9F0E2Cu, 0x53B45DE9u, 0xCB65A3F2u,
+                           0xCC4BBE7Eu, 0xD5D76B55u, 0xFF99CCA9u});
+    reg.register_variants("sceRtc_driver", "sceRtcGetTime_t", &sceRtcGetTime_t,
+                          {0x196F58A5u, 0x5DDA96C2u, 0x6EF9F2EEu, 0x75256EC9u, 0x7B463901u,
+                           0x812DDBDBu, 0x9A57351Bu, 0xD2CCB1A6u});
+    reg.register_variants("sceRtc_driver", "sceRtcGetWin32FileTime", &sceRtcGetWin32FileTime,
+                          {0x120ED794u, 0x1E47B825u, 0x7A669963u, 0x84DF2A56u, 0x9C7EC49Fu,
+                           0x9D2687CAu, 0xA6638C1Cu, 0xD614AAA9u});
+    reg.register_variants("sceRtc_driver", "sceRtcIsLeapYear", &sceRtcIsLeapYear,
+                          {0x0C533352u, 0x2510903Au, 0x263967E8u, 0x2894B167u, 0x62AEA063u,
+                           0xC42D8FD5u, 0xDD5C39CDu, 0xF9AA5B68u});
+    reg.register_variants("sceRtc_driver", "sceRtcParseDateTime", &sceRtcParseDateTime,
+                          {0x2A7A5D67u, 0x63736127u, 0x8A4D4358u, 0xC1645DA8u, 0xEE42E500u,
+                           0xF25CC10Eu, 0xFAF3E79Bu, 0xFC555073u});
+    reg.register_variants("sceRtc_driver", "sceRtcParseRFC3339", &sceRtcParseRFC3339,
+                          {0x0B1F9034u, 0x87EA3D9Fu, 0x8806828Du, 0x9BAD7278u, 0xAE7F75D9u,
+                           0xCD834C32u, 0xD5FBF00Du, 0xDDC10EEEu});
+    reg.register_variants("sceRtc_driver", "sceRtcSetAlarmTick", &sceRtcSetAlarmTick,
+                          {0x2E422A2Bu, 0x329E8E3Au, 0x54B9C589u, 0x55AC1C23u, 0x68AED59Au,
+                           0x827BCB3Fu, 0xADAF231Fu, 0xF15D5D7Bu});
+    reg.register_variants("sceRtc_driver", "sceRtcSetDosTime", &sceRtcSetDosTime,
+                          {0x3A78AD91u, 0x3B3FE75Fu, 0x6ADD70FAu, 0x7F493A10u, 0x91476E3Bu,
+                           0xB9B1CD57u, 0xC34F73EBu, 0xFB0E4338u});
+    reg.register_variants("sceRtc_driver", "sceRtcSetTime64_t", &sceRtcSetTime64_t,
+                          {0x21A0B885u, 0x47F08611u, 0x5D7B2149u, 0x6B429FFEu, 0x7E24808Au,
+                           0xCD653A7Eu, 0xDACE3710u, 0xEFD97708u});
+    reg.register_variants("sceRtc_driver", "sceRtcSetTime_t", &sceRtcSetTime_t,
+                          {0x3993DD42u, 0x4A317519u, 0x6D49A806u, 0x6DCAE0BBu, 0xBAB72CFBu,
+                           0xC9CEAB40u, 0xD8E28405u, 0xDABA123Cu});
+    reg.register_variants("sceRtc_driver", "sceRtcSetWin32FileTime", &sceRtcSetWin32FileTime,
+                          {0x260B364Eu, 0x36CB9E04u, 0x4CB97800u, 0x768FFF12u, 0x76C3D1EBu,
+                           0xCF20212Eu, 0xE8E3D9CBu, 0xF188632Du});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddDays", &sceRtcTickAddDays,
+                          {0x12096792u, 0x258213AFu, 0x405A9884u, 0x8A4BBB76u, 0x8AD3AF35u,
+                           0x9A837A89u, 0xC39EC1C2u, 0xC5189980u});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddHours", &sceRtcTickAddHours,
+                          {0x3D9A259Au, 0x63EF93F0u, 0x994BA17Eu, 0xBCB7EFBCu, 0xC70202E7u,
+                           0xCB653139u, 0xCC5C2591u, 0xE709472Du});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddMicroseconds", &sceRtcTickAddMicroseconds,
+                          {0x12265180u, 0x3BFB5E74u, 0x5EF1D882u, 0x7DDFB70Bu, 0x8807D616u,
+                           0x8CC6D696u, 0xCF363677u, 0xD84DFE1Eu});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddMinutes", &sceRtcTickAddMinutes,
+                          {0x13C610F3u, 0x4A2C0756u, 0x7E8BDD07u, 0x8606E5FFu, 0xC59704E1u,
+                           0xE1673802u, 0xEDB9EDB9u, 0xF9A8725Bu});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddMonths", &sceRtcTickAddMonths,
+                          {0x2D18D771u, 0x383685EAu, 0x823BB89Du, 0x8C581F45u, 0xA472944Cu,
+                           0xCE348915u, 0xDC2DCB22u, 0xEB013962u});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddWeeks", &sceRtcTickAddWeeks,
+                          {0x0614158Cu, 0x0C47B23Cu, 0x0E4E3341u, 0x48B6C879u, 0x93B110F2u,
+                           0x9DEEFED2u, 0xC4A12BFCu, 0xE3DE227Au});
+    reg.register_variants("sceRtc_driver", "sceRtcTickAddYears", &sceRtcTickAddYears,
+                          {0x35421509u, 0x3A98F8B0u, 0x5BB54061u, 0x65A9E87Au, 0x76C60BEBu,
+                           0x9FE36EB7u, 0xC094DCE7u, 0xE25D31B3u});
 }
 
 } // namespace anypsp::prx

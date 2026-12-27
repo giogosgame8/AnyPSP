@@ -1078,10 +1078,6 @@ void vh_me_power_ctrl_avc_power(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void vh_power_wait_request_completion(CpuContext* ctx) {
-    // Power clock requests are applied synchronously by the modeled power layer.
-    ctx->r[2] = 0;
-}
 
 void vh_ge_edram_get_addr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 
@@ -1354,7 +1350,6 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("sceMeWrapper_driver", 0x6ED69327u, "sceMeFree", &vh_me_free, true);
 
     // scePower_driver / sceGe_driver / IoFileMgrForKernel - wave 4
-    reg.register_handler("scePower_driver", 0x3300D85Au, "scePowerWaitRequestCompletion", &vh_power_wait_request_completion, true);
     reg.register_handler("sceGe_driver", 0x7D662DF2u, "sceGeEdramGetAddr", &vh_ge_edram_get_addr, true);
     reg.register_handler("IoFileMgrForKernel", 0xDCCD6185u, "sceIoGetUID", &vh_io_get_uid, true);
 

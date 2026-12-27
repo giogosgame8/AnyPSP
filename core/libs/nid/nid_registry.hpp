@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -26,6 +27,13 @@ class NidRegistry {
 public:
     void register_handler(std::string library, uint32_t nid, std::string name,
                           NidHandler handler, bool implemented = true);
+
+    // Different firmware versions can assign distinct NIDs to the same export.
+    void register_variants(const char* library, const char* name, NidHandler handler,
+                           std::initializer_list<uint32_t> ids) {
+        for (auto id : ids)
+            register_handler(library, id, name, handler);
+    }
 
     void register_by_name(std::string library, std::string name, NidHandler handler,
                           bool implemented = true);

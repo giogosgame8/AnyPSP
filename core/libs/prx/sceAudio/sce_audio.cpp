@@ -874,6 +874,89 @@ void register_sce_virtual_audio(nid::NidRegistry& reg) {
                          &sceAudioOutput2GetRestSample, true);
     reg.register_handler("sceAudio_driver", 0xF4F443A2u, "sceAudioOutput2GetRestSample",
                          &sceAudioOutput2GetRestSample, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceAudio_driver", "sceAudioChRelease", &sceAudioChRelease,
+                          {0x24AD0624u, 0x31DB12BCu, 0x32228C37u, 0x3E3C44F1u, 0xA05BAA21u,
+                           0xA6FD1A21u, 0xB70C9449u, 0xC2031226u});
+    reg.register_variants("sceAudio_driver", "sceAudioChReserve", &sceAudioChReserve,
+                          {0x10E94C2Eu, 0x16B6C3ACu, 0x64B9E089u, 0x6985717Bu, 0xBD758B3Bu,
+                           0xC08F9F54u, 0xE4A9D621u, 0xF84226FBu});
+    reg.register_variants("sceAudio_driver", "sceAudioChangeChannelConfig",
+                          &sceAudioChangeChannelConfig,
+                          {0x027E9E8Bu, 0x5A0397C5u, 0x7404CF0Eu, 0x8B78CE95u, 0xB6E3C6DBu,
+                           0xCD62C216u, 0xDA692AA3u, 0xE73CE6EEu});
+    reg.register_variants("sceAudio_driver", "sceAudioChangeChannelVolume",
+                          &sceAudioChangeChannelVolume,
+                          {0x20856A07u, 0x57AB835Du, 0xA25A3346u, 0xB99D064Fu, 0xDA9B8B7Au,
+                           0xDEF3E3AFu, 0xF0A71012u, 0xF9504CA4u});
+    reg.register_variants("sceAudio_driver", "sceAudioEnd", &sceAudioEnd,
+                          {0x2175E3D7u, 0x2DF5B339u, 0x3C20F1F3u, 0x6BA2DA38u, 0x6F45A811u,
+                           0xD5CE71B8u, 0xFADC7CBBu, 0xFC7AA255u});
+    reg.register_variants("sceAudio_driver", "sceAudioGetChannelRestLen",
+                          &sceAudioGetChannelRestLen,
+                          {0x415C02D3u, 0x47A07980u, 0x52F5804Eu, 0x79AF2DA3u, 0x8D8D8D28u,
+                           0xAD7A0669u, 0xC7D0C9AAu, 0xD81BCF3Fu});
+    reg.register_variants("sceAudio_driver", "sceAudioGetChannelRestLength",
+                          &sceAudioGetChannelRestLength,
+                          {0x322078A5u, 0x77EBE4A2u, 0x80BCF50Cu, 0x8809D0CDu, 0xA388ABDBu,
+                           0xB282F4B2u, 0xE39449B6u, 0xFCC526B7u});
+    reg.register_variants("sceAudio_driver", "sceAudioOutput", &sceAudioOutput,
+                          {0x035C14C6u, 0x0A4450DBu, 0x2047EAD8u, 0x324BA73Du, 0x960A4530u,
+                           0xA5C0603Bu, 0xD35EFCD9u, 0xF7083625u});
+    reg.register_variants("sceAudio_driver", "sceAudioOutputBlocking", &sceAudioOutputBlocking,
+                          {0x2FD643D0u, 0x61BBE62Du, 0x798FB2A3u, 0xA906D208u, 0xC66BDCA1u,
+                           0xD3D66AB8u, 0xD42588C3u, 0xF355A263u});
+    reg.register_variants("sceAudio_driver", "sceAudioOutputPanned", &sceAudioOutputPanned,
+                          {0x04D5E360u, 0x47D06FE6u, 0x548EEFD1u, 0x850A552Bu, 0xBE6F1721u,
+                           0xC847973Eu, 0xE8D4EE26u, 0xF66A2442u});
+    reg.register_variants("sceAudio_driver", "sceAudioOutputPannedBlocking",
+                          &sceAudioOutputPannedBlocking,
+                          {0x0B61478Eu, 0x23F19798u, 0x5140D94Fu, 0xB29D727Fu, 0xBA830657u,
+                           0xBF50BB5Bu, 0xC4839793u, 0xDC34AC20u});
+    reg.register_variants("sceAudio_driver", "sceAudioSRCChRelease", &sceAudioSRCChRelease,
+                          {0x0363F674u, 0x0399579Bu, 0x0CCCF5A6u, 0x138A70F1u, 0x3E3FAE75u,
+                           0xC3C2C4B4u, 0xD4828217u, 0xF462A7B9u});
+    reg.register_variants("sceAudio_driver", "sceAudioSRCChReserve", &sceAudioSRCChReserve,
+                          {0x4036F0AEu, 0x669D93E4u, 0x7D47BCCEu, 0xA502088Eu, 0xBD58E6BCu,
+                           0xBFC404F6u, 0xC15BE9A3u, 0xE9BCD519u});
+    reg.register_variants("sceAudio_driver", "sceAudioSRCOutputBlocking",
+                          &sceAudioSRCOutputBlocking,
+                          {0x3DD1B4BEu, 0x43645E69u, 0x475F41FEu, 0x909092ABu, 0x94E28BDDu,
+                           0xCD272A5Du, 0xE26E49E7u, 0xE525C8F9u});
+    reg.register_variants("sceAudio_driver", "sceAudioSetChannelDataLen",
+                          &sceAudioSetChannelDataLen,
+                          {0x3F4D81C1u, 0x52E455A3u, 0x6F968893u, 0x8C5C6807u, 0x9DF11DD1u,
+                           0xA17F55D7u, 0xB212064Du, 0xC9DEA954u});
+    reg.register_variants("sceAudio_driver", "sceAudioSetFrequency", &sceAudioSetFrequency,
+                          {0x0BF0FA03u, 0x3BC80CF6u, 0x442588EBu, 0x45543440u, 0x8E86E0CFu,
+                           0x9A34BC0Du, 0x9DB844C6u, 0xD1B9083Au});
+    reg.register_variants("sceAudio_driver", "sceAudioSetVolumeOffset", &sceAudioSetVolumeOffset,
+                          {0x096DDD84u, 0x31D13EBDu, 0x56F2651Bu, 0xA8B12BF0u, 0xBF1E8C42u,
+                           0xDDB4EFE9u, 0xE13F276Du, 0xED4A5679u});
+    reg.register_variants("sceVshBridge", "vshAudioSRCChRelease", &sceAudioSRCChRelease,
+                          {0x00CDA834u, 0x14391905u, 0x81FD3FF4u, 0xB64DD31Au, 0xC58D0939u,
+                           0xCBBE4FA1u, 0xD992362Du, 0xE3E6CBFCu, 0xE4A91AF2u, 0xE7BC09FAu});
+    reg.register_variants("sceVshBridge", "vshAudioSRCChReserve", &sceAudioSRCChReserve,
+                          {0x186D1277u, 0x2C7C1E8Du, 0x31C6E1E8u, 0x538FAEACu, 0x8EF3A0DAu,
+                           0x9064678Du, 0xB23D3DC3u, 0xB7F233A2u, 0xD616FF24u, 0xF56EB180u});
+    reg.register_variants("sceVshBridge", "vshAudioSRCOutputBlocking", &sceAudioSRCOutputBlocking,
+                          {0x0E7B8C78u, 0x3B3D9F5Du, 0x3EEDD5D7u, 0x4CA1F6DAu, 0x5A12F9B2u,
+                           0x6CF81E5Fu, 0xAE9C10A8u, 0xC5B25CA7u, 0xD74C5475u, 0xEDF34E44u});
+    reg.register_variants("sceVshBridge", "vshAudioSetFrequency", &sceAudioSetFrequency,
+                          {0x33F0DF59u, 0x43DE7D12u, 0x441C6CF8u, 0x465F3622u, 0x4FDB0095u,
+                           0x687D715Du, 0x7B67394Eu, 0xABDF01CCu, 0xBC5F71D5u, 0xC8365003u});
+    reg.register_variants("sceVshBridge", "vshVaudioChRelease", &sceVaudioChRelease,
+                          {0x01789C5Bu, 0x07EC5661u, 0x141C2FCDu, 0x1995DC5Cu, 0x5FB9E950u,
+                           0x7816D515u, 0x7D8D66A2u, 0x82314DEEu, 0xB56B0B9Au, 0xD6C04269u});
+    reg.register_variants("sceVshBridge", "vshVaudioChReserve", &sceVaudioChReserve,
+                          {0x0E87EC0Cu, 0x3DCD4D03u, 0x448B089Eu, 0x4D4CB4F3u, 0x56B460D9u,
+                           0x8C440581u, 0x95B67365u, 0xAF135135u, 0xD01BB60Au, 0xD8FA3B2Fu});
+    reg.register_variants("sceVshBridge", "vshVaudioOutputBlocking", &sceVaudioOutputBlocking,
+                          {0x146058E1u, 0x274BB6AEu, 0x5F74D1BBu, 0x6CE80223u, 0x7946DF77u,
+                           0x7F1EA198u, 0xA314D1A4u, 0xCC2994C8u, 0xE61AA670u, 0xEB7B7992u});
 }
 
 void register_sce_audio(nid::NidRegistry& reg) {

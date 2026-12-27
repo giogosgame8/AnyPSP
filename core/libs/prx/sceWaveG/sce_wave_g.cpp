@@ -213,16 +213,12 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     reg.register_handler("sceAta_driver", 0xFCF939D9u, "sceAtaGetAtaCallBack", &wg_ok, true);
     reg.register_handler("sceAta_driver", 0xFDDF4C74u, "sceAtaExecPSPResetCmd", &wg_ok, true);
     // scePower_driver (36 named APIs)
-    reg.register_handler("scePower_driver", 0x166922ECu, "scePowerBatteryForbidCharging", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x1BA2FCAEu, "scePowerSetIdleCallback", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x35B7662Eu, "scePowerGetSectionDescriptionEntry", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x79DB9421u, "scePowerRebootStart", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x9CE06934u, "scePowerInit", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xAD5BB433u, "scePowerEnd", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0xC23AC778u, "scePowerGetGeEdramRefreshMode", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xD24E6BEBu, "scePowerLimitScCpuClock", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0xDD3D4DACu, "scePowerBatteryPermitCharging", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0xE0B7A95Du, "scePowerSetGeEdramRefreshMode", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xE8685403u, "scePowerGetLedOffTiming", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xF535D928u, "scePowerSetWakeupCondition", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xF9B4DEA1u, "scePowerLimitPllClock", &wg_ok, true);
@@ -235,11 +231,8 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x16F965C9u, "scePowerGetDdrStrength", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x4E32E9B8u, "scePowerGetWatchDog", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x5F5006D2u, "scePowerGetUsbChargingCapability", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x680860E3u, "scePowerGetUsbChargingCapable", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x6CF50928u, "scePowerLockForKernel", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x72D1B53Au, "scePowerBatteryEnableUsbCharging", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x75906F9Au, "scePowerGetDdrVoltage", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x7EAA4247u, "scePowerBatteryDisableUsbCharging", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x9127E5B2u, "scePowerGetCurrentDdrVoltage", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xBADA8332u, "scePowerGetTachyonVoltage", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xC3024FE6u, "scePowerUnlockForKernel", &wg_ok, true);

@@ -825,6 +825,60 @@ void register_sce_impose_state(nid::NidRegistry& reg) {
                          &sceImposeSetUMDPopup, true);
     reg.register_handler("sceImpose_driver", 0xD8CCF6D2u, "sceImposeSetUMDPopup",
                          &sceImposeSetUMDPopup, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceImpose_driver", "sceImposeChanges", &sceImposeChanges,
+                          {0x47A995DDu, 0xCD1291FDu, 0xD4FDA428u});
+    reg.register_variants("sceImpose_driver", "sceImposeGetBacklightOffTime",
+                          &sceImposeGetBacklightOffTime,
+                          {0x2413311Cu, 0x47DA1E30u, 0x91D4021Fu, 0xF221D60Au});
+    reg.register_variants("sceImpose_driver", "sceImposeGetBatteryIconStatus",
+                          &sceImposeGetBatteryIconStatus,
+                          {0x869EB4A8u, 0x9ACEC936u, 0xA516434Bu, 0xFC9B1843u});
+    reg.register_variants("sceImpose_driver", "sceImposeGetHomePopup", &sceImposeGetHomePopup,
+                          {0x3C395C0Bu, 0x600992E6u, 0x8D100C90u, 0xEC2E241Au});
+    reg.register_variants("sceImpose_driver", "sceImposeGetLanguageMode", &sceImposeGetLanguageMode,
+                          {0x36707BD5u, 0x70B12C2Du, 0x76AD06A6u, 0x7D660C9Au});
+    reg.register_variants("sceImpose_driver", "sceImposeGetParam", &sceImposeGetParam,
+                          {0x21D3EA22u, 0x6F502C0Au, 0x86ADB666u});
+    reg.register_variants("sceImpose_driver", "sceImposeGetSpecialButtonMode",
+                          &sceImposeGetSpecialButtonMode,
+                          {0x7EAACCF7u, 0xAE5DA3B8u, 0xD4117742u, 0xE0F9D379u});
+    reg.register_variants("sceImpose_driver", "sceImposeGetStatus", &sceImposeGetStatus,
+                          {0x04BC5517u, 0x2EC0246Du, 0x5B7331D7u, 0xE5CC539Fu});
+    reg.register_variants("sceImpose_driver", "sceImposeGetUMDPopup", &sceImposeGetUMDPopup,
+                          {0x02F748C1u, 0x107F906Cu, 0x486967FCu, 0xAB72B49Au});
+    reg.register_variants("sceImpose_driver", "sceImposeSetBacklightOffTime",
+                          &sceImposeSetBacklightOffTime,
+                          {0x0C010C7Cu, 0x12718063u, 0x1C90DB25u, 0x65ADCB7Cu});
+    reg.register_variants("sceImpose_driver", "sceImposeSetHomePopup", &sceImposeSetHomePopup,
+                          {0x37911EABu, 0x54141452u, 0x5B9B23DDu, 0xDEA0D7C6u});
+    reg.register_variants("sceImpose_driver", "sceImposeSetLanguageMode", &sceImposeSetLanguageMode,
+                          {0x098A66AEu, 0x0E690543u, 0xCC7E6B67u, 0xF474243Bu});
+    reg.register_variants("sceImpose_driver", "sceImposeSetParam", &sceImposeSetParam,
+                          {0x035968CEu, 0x3EB90AF4u, 0x9EB8A57Bu});
+    reg.register_variants("sceImpose_driver", "sceImposeSetSpecialButtonMode",
+                          &sceImposeSetSpecialButtonMode,
+                          {0xD17C33FBu, 0xD1F5724Au, 0xDDAD54E1u, 0xFDBE164Fu});
+    reg.register_variants("sceImpose_driver", "sceImposeSetStatus", &sceImposeSetStatus,
+                          {0x4EFE93B1u, 0x8434B075u, 0xC10C3D39u, 0xC860DB52u});
+    reg.register_variants("sceImpose_driver", "sceImposeSetUMDPopup", &sceImposeSetUMDPopup,
+                          {0x994E13E1u, 0xDA0B4BB1u, 0xE23A1EE6u, 0xFA2D0AFFu});
+    reg.register_variants("sceVshBridge", "vshImposeChanges", &sceImposeChanges, {0x5894C339u});
+    reg.register_variants("sceVshBridge", "vshImposeGetParam", &sceImposeGetParam, {0x639C3CB3u});
+    reg.register_variants("sceVshBridge", "vshImposeGetSpecialButtonMode",
+                          &sceImposeGetSpecialButtonMode,
+                          {0x29DC2504u, 0x316CE7AEu, 0x31B2D587u, 0x513CF858u, 0x532C8F6Cu,
+                           0x6234B2F2u, 0x68997AF5u, 0x6B66201Au, 0xAF4CEDD7u, 0xE1BC62A4u});
+    reg.register_variants("sceVshBridge", "vshImposeGetStatus", &sceImposeGetStatus, {0xCA719C34u});
+    reg.register_variants("sceVshBridge", "vshImposeSetParam", &sceImposeSetParam, {0x4A596D2Du});
+    reg.register_variants("sceVshBridge", "vshImposeSetSpecialButtonMode",
+                          &sceImposeSetSpecialButtonMode,
+                          {0x2C402AE9u, 0x72D4B3A8u, 0x75A94195u, 0x842D4983u, 0x96B6AA9Fu,
+                           0x9DE0434Cu, 0xB374EF4Cu, 0xC27161C0u, 0xC3BDD761u, 0xFAD7E474u});
+    reg.register_variants("sceVshBridge", "vshImposeSetStatus", &sceImposeSetStatus, {0x4E4E4DA3u});
 }
 
 void register_sce_media(nid::NidRegistry& reg) {

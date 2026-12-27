@@ -32,6 +32,23 @@ uint32_t current_line() {
     return static_cast<uint32_t>((lines.count() + kVisibleLines) % kLines);
 }
 
+bool g_pseudo_vsync = false;
+void sceDisplaySetPseudoVsync(CpuContext* ctx) {
+    g_pseudo_vsync = ctx->r[4] != 0;
+    ctx->r[2] = 0;
+}
+void sceDisplayIsPseudoField(CpuContext* ctx) {
+    ctx->r[2] = g_pseudo_vsync && (g_display.vblank_count & 1u);
+}
+void sceDisplayGetForegroundLevel(CpuContext* ctx) {
+    ctx->r[2] = g_display_enabled && !g_hold_mode;
+}
+void sceDisplayGetVblankRest(CpuContext* ctx) {
+    const auto line = current_line();
+    // Remaining microseconds in the current blanking interval.
+    ctx->r[2] = line < kVisibleLines ? 0 : ((kLines - line) * 1001000u) / (60u * kLines);
+}
+
 void sceDisplayEnable(CpuContext* ctx) {
     g_display_enabled = true;
     ctx->r[2] = 0;
@@ -281,6 +298,8 @@ void on_ctrl_poll_tick(CpuContext* ctx) {
 }
 
 void register_sce_display(nid::NidRegistry& reg) {
+    reg.register_handler("sceDisplay", 0x69B53541u, "sceDisplayGetVblankRest",
+                         &sceDisplayGetVblankRest, true);
     reg.register_by_name("sceDisplay", "sceDisplaySetMode", &sceDisplaySetMode, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetMode", &sceDisplayGetMode, true);
     reg.register_by_name("sceDisplay", "sceDisplaySetFrameBuf", &sceDisplaySetFrameBuf, true);
@@ -526,6 +545,70 @@ void register_sce_display(nid::NidRegistry& reg) {
                          &sceDisplayWaitVblankStart, true);
     reg.register_handler("sceDisplay_driver", 0xE2D3104Eu, "sceDisplayWaitVblankStartCB",
                          &sceDisplayWaitVblankStart, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceDisplay_driver", "sceDisplayAdjustAccumulatedHcount",
+                          &sceDisplayAdjustAccumulatedHcount,
+                          {0xA86C2E86u, 0xD0AF0979u, 0xE727AFDAu});
+    reg.register_variants("sceDisplay_driver", "sceDisplayDisable", &sceDisplayDisable,
+                          {0x1A4E0C25u, 0x32B67781u, 0xDB98F049u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayEnable", &sceDisplayEnable,
+                          {0x7E67BFCFu, 0x946155FDu, 0xEB6C2BA3u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetAccumulatedHcount",
+                          &sceDisplayGetAccumulatedHcount, {0x34662DEAu, 0xA99B94A3u, 0xCAC9C43Du});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetBrightness", &sceDisplayGetBrightness,
+                          {0x14C854AAu, 0x1CB8CB47u, 0xB0B1C399u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetCurrentHcount",
+                          &sceDisplayGetCurrentHcount, {0x51CE9C76u, 0x689C0CC2u, 0xDB559C60u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetForegroundLevel",
+                          &sceDisplayGetForegroundLevel,
+                          {0x45FC50F8u, 0x4E7E51FCu, 0x4F57737Au, 0x5118C462u, 0x8059136Au,
+                           0x968BC266u, 0xAC14F1FFu, 0xC167F967u, 0xC1BEE043u, 0xF3C6C317u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetFrameBuf", &sceDisplayGetFrameBuf,
+                          {0x3749CDA0u, 0xC28EFAA7u, 0xE56B11BAu});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetFramePerSec",
+                          &sceDisplayGetFramePerSec, {0x13AA96B7u, 0x1EF4432Au, 0x4D1414AFu});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetResumeMode", &sceDisplayGetResumeMode,
+                          {0x17998022u, 0x4BE9B40Bu, 0xC3C340AFu});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetVblankRest", &sceDisplayGetVblankRest,
+                          {0x2F701A85u, 0x3737A23Bu, 0x3F945436u, 0x4DF74B6Eu, 0x93596B96u,
+                           0x93CA8A9Bu, 0xB19F6AD7u, 0xE7397E7Au, 0xEA1852F2u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayGetVcount", &sceDisplayGetVcount,
+                          {0x34C316C4u, 0x8ECE75CDu, 0xE8466BC2u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayIsForeground", &sceDisplayIsForeground,
+                          {0x044FF282u, 0x2D634972u, 0x6668FCDFu});
+    reg.register_variants("sceDisplay_driver", "sceDisplayIsPseudoField", &sceDisplayIsPseudoField,
+                          {0x0B2CB2A3u, 0x28B0525Eu, 0x2DFD5B55u, 0x34516323u, 0x615B3FDFu,
+                           0x8003EB9Du, 0x823F72B2u, 0x92C8F8B7u, 0xEBAB853Eu, 0xEE7FEFBEu});
+    reg.register_variants("sceDisplay_driver", "sceDisplayIsVblank", &sceDisplayIsVblank,
+                          {0x760DBE90u, 0x8BE19BF8u, 0xE18FD694u});
+    reg.register_variants("sceDisplay_driver", "sceDisplayIsVsync", &sceDisplayIsVsync,
+                          {0x4B213264u, 0xA26AAF53u, 0xD7027B58u});
+    reg.register_variants("sceDisplay_driver", "sceDisplaySetBrightness", &sceDisplaySetBrightness,
+                          {0x1380A62Eu, 0x267BF9F7u, 0x776ADFDBu});
+    reg.register_variants("sceDisplay_driver", "sceDisplaySetFrameBuf", &sceDisplaySetFrameBuf,
+                          {0x3E954D17u, 0x4AB7497Fu, 0xCFB91094u});
+    reg.register_variants("sceDisplay_driver", "sceDisplaySetHoldMode", &sceDisplaySetHoldMode,
+                          {0x2E6AA0ABu, 0x906281D5u, 0xB0D487B3u});
+    reg.register_variants(
+        "sceDisplay_driver", "sceDisplaySetPseudoVsync", &sceDisplaySetPseudoVsync,
+        {0x10B1710Bu, 0x2960A167u, 0x3A0E2277u, 0xA44B9FFCu, 0xAE0E8972u, 0xCB034E7Du});
+    reg.register_variants("sceDisplay_driver", "sceDisplaySetResumeMode", &sceDisplaySetResumeMode,
+                          {0x9555B7DAu, 0xE1AEC441u, 0xE4AB9AB5u});
+    reg.register_variants("sceVshBridge", "vshDisplayIsPseudoField", &sceDisplayIsPseudoField,
+                          {0x0CC334ADu, 0x172C990Eu, 0x200330F1u, 0x420E0F9Au, 0x58262F32u,
+                           0x5B323D8Bu, 0x65692F57u, 0x6DDF0045u, 0xA6F9D9A6u, 0xBA75FF3Fu});
+    reg.register_variants("sceVshBridge", "vshDisplaySetHoldMode", &sceDisplaySetHoldMode,
+                          {0x07BF376Fu, 0x0E10922Au, 0x2027E829u, 0x5A491347u, 0x6DBC2EB7u,
+                           0x77E6E39Au, 0x7B85B850u, 0x7D1C13B5u, 0x985568E8u, 0xE8DD6140u});
+    reg.register_variants("sceVshBridge", "vshDisplaySetMode", &sceDisplaySetMode,
+                          {0x243B7C57u, 0x49681407u, 0x5D307BD9u, 0x6A5AD13Bu, 0x7BA977D1u,
+                           0x84A4738Eu, 0xB3E8E4EBu, 0xC1B2013Du, 0xF702FC07u, 0xF7B64D82u});
+    reg.register_variants("sceVshBridge", "vshDisplaySetPseudoVsync", &sceDisplaySetPseudoVsync,
+                          {0x17A5DEFCu, 0x1B0EBBD9u, 0x21EAE798u, 0x223840C5u, 0x22971D45u,
+                           0x29B895D2u, 0x787A8BCDu, 0xA6A8B89Bu, 0xAE743835u, 0xDFB85AB2u});
 }
 
 } // namespace anypsp::prx

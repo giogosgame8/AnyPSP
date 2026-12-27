@@ -17,6 +17,8 @@ struct BatteryState {
     int32_t temperature = 28;
     uint32_t cycles = 10;
     uint32_t charging_status = 0;
+    bool usb_capable = true;
+    bool usb_source = false;
 };
 
 void set_battery_state(BatteryState state);

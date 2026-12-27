@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
@@ -248,14 +249,23 @@ struct CallbackEntry {
     uint32_t func = 0;
     uint32_t arg = 0;
     uint32_t notify_arg = 0;
-    int32_t notify_count = 0;
+    uint32_t notify_count = 0;
 };
 int32_t g_next_cbid = 1;
 std::unordered_map<int32_t, CallbackEntry> g_callbacks;
 
 void fire_pending_callbacks(CpuContext* ctx) {
     if (!ctx || !ctx->dispatch_table) return;
-    for (auto& [id, cb] : g_callbacks) {
+    // Guest code may add or delete callbacks while it is being dispatched.
+    std::vector<int32_t> ready;
+    for (const auto& [id, cb] : g_callbacks)
+        if (cb.notify_count && cb.func)
+            ready.push_back(id);
+    for (auto id : ready) {
+        auto it = g_callbacks.find(id);
+        if (it == g_callbacks.end())
+            continue;
+        auto& cb = it->second;
         if (cb.notify_count > 0 && cb.func != 0) {
             const uint32_t count = static_cast<uint32_t>(cb.notify_count);
             const uint32_t narg = cb.notify_arg;
@@ -511,7 +521,22 @@ void sceKernelReferSemaStatus(CpuContext* ctx) {
 void sceKernelTerminateDeleteThread(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelResumeThread(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelSuspendThread(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceKernelNotifyCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelNotifyCallback(CpuContext* ctx) {
+    ctx->r[2] = notify_kernel_callback(ctx->r[4], ctx->r[5]) ? 0 : 0x800201A1u;
+}
+void sceKernelCancelCallback(CpuContext* ctx) {
+    auto it = g_callbacks.find(static_cast<int32_t>(ctx->r[4]));
+    if (it == g_callbacks.end()) {
+        ctx->r[2] = 0x800201A1u;
+        return;
+    }
+    it->second.notify_arg = it->second.notify_count = 0;
+    ctx->r[2] = 0;
+}
+void sceKernelGetCallbackCount(CpuContext* ctx) {
+    auto it = g_callbacks.find(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = it == g_callbacks.end() ? 0x800201A1u : it->second.notify_count;
+}
 void sceKernelLibcClock(CpuContext* ctx) { sceKernelGetSystemTimeLow(ctx); }
 void sceKernelLoadExec(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 void sceKernelGetThreadStackFreeSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
@@ -520,6 +545,21 @@ void sceKernelWaitSemaCB(CpuContext* ctx) { sceKernelWaitSema(ctx); }
 void sceKernelUtilsMd5Digest(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
+
+bool kernel_callback_exists(uint32_t id) {
+    return g_callbacks.contains(static_cast<int32_t>(id));
+}
+
+bool notify_kernel_callback(uint32_t id, uint32_t arg) {
+    auto it = g_callbacks.find(static_cast<int32_t>(id));
+    if (it == g_callbacks.end())
+        return false;
+    auto& cb = it->second;
+    if (cb.notify_count < UINT32_MAX)
+        ++cb.notify_count;
+    cb.notify_arg = arg;
+    return true;
+}
 
 void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("LoadExecForUser", "sceKernelExitGame", &sceKernelExitGame, true);
@@ -648,7 +688,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "_sceKernelUnlockLwMutex", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelAllocateFplCB", &sceKernelAllocateFpl, true);
     reg.register_by_name("ThreadManForUser", "sceKernelAllocateVplCB", &sceKernelAllocateVpl, true);
-    reg.register_by_name("ThreadManForUser", "sceKernelCancelCallback", tm_ok, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelCancelCallback", &sceKernelCancelCallback,
+                         true);
     reg.register_by_name("ThreadManForUser", "sceKernelCancelEventFlag", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCancelFpl", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelCancelMsgPipe", tm_ok, true);
@@ -668,7 +709,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelDonateWakeupThread", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelExtendThreadStack", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelFreeTlspl", tm_ok, true);
-    reg.register_by_name("ThreadManForUser", "sceKernelGetCallbackCount", tm_ok, true);
+    reg.register_by_name("ThreadManForUser", "sceKernelGetCallbackCount",
+                         &sceKernelGetCallbackCount, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetThreadExitStatus", tm_ok, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetThreadmanIdType", tm_id, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetVTimerBase", tm_ok, true);

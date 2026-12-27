@@ -207,8 +207,35 @@ void sceGeListDeQueue(CpuContext* ctx) {
     process_ge_queue(ctx);
     ctx->r[2] = 0;
 }
-void sceGeSaveContext(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGeRestoreContext(CpuContext* ctx) { ctx->r[2] = 0; }
+// Save the modeled command register bank in the first 256 words of the
+// opaque 512-word PSP context. Reserved words are zero on save.
+void ge_context(CpuContext* ctx, bool restore) {
+    ctx->r[2] = 0x80000103u;
+    if (!ctx->mem || !ctx->r[4] || (ctx->r[4] & 3u))
+        return;
+    try {
+        const auto base = ctx->r[4];
+        (void)ctx->mem->host_ptr(base, 512 * 4);
+        for (uint32_t i = 0; i < g_command_registers.size(); ++i) {
+            if (restore)
+                g_command_registers[i] = ctx->mem->read_u32(base + i * 4);
+            else
+                ctx->mem->write_u32(base + i * 4, g_command_registers[i]);
+        }
+        if (!restore)
+            for (uint32_t i = 256; i < 512; ++i)
+                ctx->mem->write_u32(base + i * 4, 0);
+        ctx->r[2] = 0;
+    } catch (const MemoryAccessError&) {
+        return;
+    }
+}
+void sceGeSaveContext(CpuContext* ctx) {
+    ge_context(ctx, false);
+}
+void sceGeRestoreContext(CpuContext* ctx) {
+    ge_context(ctx, true);
+}
 void sceGeEdramSetAddrTranslation(CpuContext* ctx) {
     static uint32_t g_edram_translation = 0x400u;
     const uint32_t prev = g_edram_translation;
@@ -276,6 +303,47 @@ void register_sce_ge_driver_exports(nid::NidRegistry& reg) {
     };
     for (const auto& entry : exports)
         reg.register_handler("sceGe_driver", entry.nid, entry.name, entry.handler, true);
+
+    // Public firmware export families from pspdev/psplibdoc e8b1ff0.
+    // Group matching library symbols via obfuscation_pairs.csv, keeping
+    // version IDs recorded by obfuscations.csv and existing catalog entries.
+    reg.register_variants("sceGe_driver", "sceGeDrawSync", &sceGeDrawSync,
+                          {0x28F51074u, 0x58624E06u, 0xAC348640u, 0xBAB91657u, 0xD194EB8Cu,
+                           0xDDB5D956u, 0xF490E8A0u, 0xFF66B09Au});
+    reg.register_variants("sceGe_driver", "sceGeEdramGetAddr", &sceGeEdramGetAddr,
+                          {0x0A9D78C5u, 0x3AC43ABDu, 0x40F72852u, 0x67A1FAB5u, 0x6F13CB16u,
+                           0x84DF53A6u, 0x9919BBE3u, 0xC812D69Eu});
+    reg.register_variants("sceGe_driver", "sceGeEdramGetSize", &sceGeEdramGetSize,
+                          {0x5731D2C6u, 0x6663F1BDu, 0x670F15EDu, 0x8B2CE4CEu, 0xA2A7CB01u,
+                           0xBA035FC8u, 0xF489E74Bu, 0xF5423CAAu});
+    reg.register_variants("sceGe_driver", "sceGeEdramSetAddrTranslation",
+                          &sceGeEdramSetAddrTranslation,
+                          {0x60D5FA09u, 0x658A68F7u, 0x8F1E3AF7u, 0xAE983AF9u, 0xB97713A6u,
+                           0xD6CCE983u, 0xD8E03A2Bu, 0xFF6E98FAu});
+    reg.register_variants("sceGe_driver", "sceGeGetCmd", &sceGeGetCmd,
+                          {0x2B37561Eu, 0x5D9A4FD0u, 0x69C787E1u, 0xA984777Cu, 0xAF86B4AEu,
+                           0xC9C4D13Cu, 0xEA35519Fu, 0xED34CF92u});
+    reg.register_variants("sceGe_driver", "sceGeListDeQueue", &sceGeListDeQueue,
+                          {0x0BC8BCEDu, 0x33875173u, 0x70959D25u, 0x7845ABFCu, 0xB7B12709u,
+                           0xCA1CAC6Fu, 0xED59B402u, 0xF5A03D9Bu});
+    reg.register_variants("sceGe_driver", "sceGeListEnQueue", &sceGeListEnQueue,
+                          {0x0C9C3686u, 0x10F91FD0u, 0x1F9C7FE1u, 0x4659CC7Cu, 0x7E2381D2u,
+                           0x917EBCB4u, 0xD8A53104u, 0xDC09D302u});
+    reg.register_variants("sceGe_driver", "sceGeListEnQueueHead", &sceGeListEnQueueHead,
+                          {0x362B73C5u, 0x5511452Eu, 0x910228B9u, 0x9CBD5F11u, 0xBB302D0Bu,
+                           0xC49D0BA4u, 0xD2BF1F07u, 0xEB355BCEu});
+    reg.register_variants("sceGe_driver", "sceGeListSync", &sceGeListSync,
+                          {0x0086946Eu, 0x23E9F5FAu, 0x264E8BEDu, 0x6849A0B0u, 0x7008C80Cu,
+                           0xA402A161u, 0xCACD154Eu, 0xFEEC36F7u});
+    reg.register_variants("sceGe_driver", "sceGeListUpdateStallAddr", &sceGeListUpdateStallAddr,
+                          {0x2FA58122u, 0x56509208u, 0x65FA79F8u, 0x862248FDu, 0xB267CB88u,
+                           0xB808FF1Fu, 0xC545B81Eu, 0xEF1B48C6u});
+    reg.register_variants("sceGe_driver", "sceGeRestoreContext", &sceGeRestoreContext,
+                          {0x4129CE0Eu, 0x5289FB40u, 0x76C850F0u, 0x87A22519u, 0x98FD5CA9u,
+                           0xA946F63Bu, 0xB4E22A53u, 0xB988F615u});
+    reg.register_variants("sceGe_driver", "sceGeSaveContext", &sceGeSaveContext,
+                          {0x04B53579u, 0x0A8DDCC0u, 0x19D5EC6Eu, 0x36585054u, 0x791D06F8u,
+                           0x882C0F2Au, 0xA7254F4Fu, 0xB866B7F4u});
 }
 
 } // namespace anypsp::prx
