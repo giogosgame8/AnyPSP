@@ -1,6 +1,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
@@ -273,18 +274,58 @@ std::unordered_map<int32_t, MemBlock> g_mem_blocks;
 int32_t g_next_block_uid = 0x1000;
 uint32_t g_mem_cursor = 0x09100000u;
 uint32_t g_sys_status = 0x00020001u;
-uint32_t g_allow_replace_umd = 0;
 bool g_reboot_kernel = false;
 uint32_t g_ddr_protection = 0;
 uint32_t g_rng_state = 0x13579BDFu;
-uint32_t g_compiler_version = 0x00010000u;
 
 constexpr uint32_t kErrNotFound = 0x800200D8u;
 constexpr uint32_t kErrBusy = 0x800200D4u;
 constexpr uint32_t kErrInvalidSize = 0x800200D9u;
+constexpr uint32_t kErrInvalidArgument = 0x800200D9u;
 constexpr uint32_t kErrBadFd = 0x80020323u;
 constexpr uint32_t kHeapBase = 0x09100000u;
 constexpr uint32_t kHeapLimit = 0x09E00000u;
+
+// Global game information exposed by sceKernelGetGameInfo()/CopyGameInfo() and
+// shared by the QTGP / DNAS / compiler-version / replace-UMD accessors.
+// Layout follows the public SceGameInfo interface (220 bytes).
+struct GameInfoState {
+    uint32_t size = 220;
+    uint32_t flags = 0;
+    uint8_t umd_data_string[16]{};
+    uint8_t expect_umd_data[16]{};
+    uint8_t qtgp2[8]{};
+    uint8_t qtgp3[16]{};
+    uint32_t allow_replace_umd = 0;
+    char title_id[16] = "ULUS00001";
+    uint32_t parental_level = 0;
+    char vsh_version[8] = "6.60";
+    uint32_t umd_cache_on = 0;
+    uint32_t compiled_sdk_version = 0x06060110u; // synthetic 6.61 SDK marker
+    uint32_t compiler_version = 0x00010000u;
+    uint32_t dnas = 0;
+    uint32_t utility_location = 0;
+    char vsh_bootfilename[64] = "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
+    char gamedata_id[16] = "ANYPSP0001";
+    char app_ver[8] = "01.00";
+    uint8_t subscription_validity[8]{};
+    uint32_t bootable = 1;
+    uint32_t opnssmp_ver = 0;
+};
+static_assert(sizeof(GameInfoState) == 220, "SceGameInfo layout must stay 220 bytes");
+GameInfoState g_game_info;
+constexpr uint32_t kGameInfoAddress = 0x08FF0000u;
+
+void sync_game_info(const CpuContext* ctx) {
+    if (ctx != nullptr && ctx->mem != nullptr) {
+        ctx->mem->write_block(kGameInfoAddress, &g_game_info, sizeof(g_game_info));
+    }
+}
+
+// Synthetic UID control blocks handed out by sceKernelGetUIDcontrolBlock*.
+// Each slot is 64 bytes of SceSysmemUidCB header plus 64 bytes for the name.
+std::unordered_map<int32_t, uint32_t> g_uid_cb_addrs;
+std::unordered_map<int32_t, uint32_t> g_uid_type_cb_addrs;
 
 std::string read_guest_string(const CpuContext* ctx, uint32_t addr, size_t max_len = 64) {
     if (ctx->mem == nullptr || addr == 0) return {};
@@ -337,6 +378,8 @@ void vh_sysmem_delete_uid(CpuContext* ctx) {
     const int32_t uid = static_cast<int32_t>(ctx->r[4]);
     const bool erased = (g_uid_objects.erase(uid) != 0) || (g_uid_type_names.erase(uid) != 0);
     g_uid_type_parent.erase(uid);
+    g_uid_cb_addrs.erase(uid);
+    g_uid_type_cb_addrs.erase(uid);
     ctx->r[2] = erased ? 0u : kErrNotFound;
 }
 
@@ -391,8 +434,12 @@ void vh_sysmem_is_kind_of(CpuContext* ctx) {
 
 void vh_sysmem_set_system_status(CpuContext* ctx) { vh_store(ctx, g_sys_status); }
 void vh_sysmem_get_system_status(CpuContext* ctx) { ctx->r[2] = g_sys_status; }
-void vh_sysmem_get_allow_replace_umd(CpuContext* ctx) { ctx->r[2] = g_allow_replace_umd; }
-void vh_sysmem_set_allow_replace_umd(CpuContext* ctx) { vh_store(ctx, g_allow_replace_umd); }
+void vh_sysmem_get_allow_replace_umd(CpuContext* ctx) { ctx->r[2] = g_game_info.allow_replace_umd; }
+void vh_sysmem_set_allow_replace_umd(CpuContext* ctx) {
+    g_game_info.allow_replace_umd = ctx->r[4];
+    sync_game_info(ctx);
+    ctx->r[2] = 0;
+}
 void vh_sysmem_set_reboot_kernel(CpuContext* ctx) { g_reboot_kernel = true; ctx->r[2] = 0; }
 void vh_sysmem_set_ddr_protection(CpuContext* ctx) { vh_store(ctx, g_ddr_protection); }
 
@@ -425,6 +472,7 @@ void vh_sysmem_delete_uid_type(CpuContext* ctx) {
     const int32_t id = static_cast<int32_t>(ctx->r[4]);
     const bool erased = g_uid_type_names.erase(id) != 0;
     g_uid_type_parent.erase(id);
+    g_uid_type_cb_addrs.erase(id);
     for (auto& entry : g_uid_type_parent) {
         if (entry.second == id) entry.second = 0;
     }
@@ -485,8 +533,12 @@ void vh_sysmem_search_uid_by_name(CpuContext* ctx) {
 }
 
 void vh_sysmem_total_free(CpuContext* ctx) { ctx->r[2] = 0x09E00000u - g_mem_cursor; }
-void vh_sysmem_get_compiler_version(CpuContext* ctx) { ctx->r[2] = g_compiler_version; }
-void vh_sysmem_set_compiler_version(CpuContext* ctx) { vh_store(ctx, g_compiler_version); }
+void vh_sysmem_get_compiler_version(CpuContext* ctx) { ctx->r[2] = g_game_info.compiler_version; }
+void vh_sysmem_set_compiler_version(CpuContext* ctx) {
+    g_game_info.compiler_version = ctx->r[4];
+    sync_game_info(ctx);
+    ctx->r[2] = 0;
+}
 void vh_sysmem_get_awe_dram_size(CpuContext* ctx) { ctx->r[2] = 0; }
 void vh_sysmem_reboot_kernel(CpuContext* ctx) { g_reboot_kernel = true; ctx->r[2] = 0; }
 
@@ -601,7 +653,6 @@ void vh_umd_get_event_flag_id(CpuContext* ctx) { ctx->r[2] = 0x00000200u; }
 //   partition info: u32 total, u32 free, u32 used
 //   heap info:      u32 free, u32 total
 //   system info:    u32 total_ram, u32 free_heap, u32 used_heap
-uint32_t g_dnas_value = 0;
 uint32_t g_gprof_fn = 0;
 uint32_t g_gcov_fn = 0;
 uint32_t g_get_id_fn = 0;
@@ -740,8 +791,12 @@ void vh_sysmem_query_heap_info(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void vh_sysmem_set_dnas(CpuContext* ctx) { vh_store(ctx, g_dnas_value); }
-void vh_sysmem_get_dnas(CpuContext* ctx) { ctx->r[2] = g_dnas_value; }
+void vh_sysmem_set_dnas(CpuContext* ctx) {
+    g_game_info.dnas = ctx->r[4];
+    sync_game_info(ctx);
+    ctx->r[2] = 0;
+}
+void vh_sysmem_get_dnas(CpuContext* ctx) { ctx->r[2] = g_game_info.dnas; }
 void vh_sysmem_set_gprof_fn(CpuContext* ctx) { vh_store(ctx, g_gprof_fn); }
 void vh_sysmem_set_gcov_fn(CpuContext* ctx) { vh_store(ctx, g_gcov_fn); }
 void vh_sysmem_register_get_id_fn(CpuContext* ctx) { vh_store(ctx, g_get_id_fn); }
@@ -769,6 +824,296 @@ void vh_io_terminate_fd(CpuContext* ctx) {
         return;
     }
     ctx->r[2] = vfs_close_fd(fd) ? 0u : kErrBadFd;
+}
+
+void vh_io_get_uid(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    // The VFS descriptor is already the SceUID handed to guest code by sceIoOpen.
+    ctx->r[2] = vfs_is_valid_fd(fd) ? static_cast<uint32_t>(fd) : kErrBadFd;
+}
+
+// ---------------------------------------------------------------------------
+// Fourth wave: SceGameInfo / QTGP / get-ID callback / memory helpers, UID
+// control-block views, interrupt monitor registration, ME wrapper + power/GE
+// aliases and UMD replace/medium state.
+// ---------------------------------------------------------------------------
+void vh_sysmem_get_game_info(CpuContext* ctx) {
+    sync_game_info(ctx);
+    ctx->r[2] = kGameInfoAddress;
+}
+
+void vh_sysmem_copy_game_info(CpuContext* ctx) {
+    if (ctx->mem == nullptr || ctx->r[4] == 0) {
+        ctx->r[2] = kErrInvalidArgument;
+        return;
+    }
+    const uint32_t requested = ctx->mem->read_u32(ctx->r[4]);
+    const size_t count = (requested == 0 || requested > sizeof(GameInfoState))
+                             ? sizeof(GameInfoState)
+                             : requested;
+    ctx->mem->write_block(ctx->r[4], &g_game_info, count);
+    if (count >= sizeof(uint32_t)) ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(sizeof(GameInfoState)));
+    ctx->r[2] = 0;
+}
+
+bool copy_qtgp_array(CpuContext* ctx, uint8_t* field, uint32_t count, bool from_guest) {
+    if (ctx->mem == nullptr || ctx->r[4] == 0) {
+        ctx->r[2] = kErrInvalidArgument;
+        return false;
+    }
+    if (from_guest) {
+        ctx->mem->read_block(ctx->r[4], field, count);
+        sync_game_info(ctx);
+    } else {
+        ctx->mem->write_block(ctx->r[4], field, count);
+    }
+    ctx->r[2] = 0;
+    return true;
+}
+
+void vh_sysmem_get_qtgp2(CpuContext* ctx) {
+    copy_qtgp_array(ctx, g_game_info.qtgp2, sizeof(g_game_info.qtgp2), false);
+}
+void vh_sysmem_set_qtgp2(CpuContext* ctx) {
+    copy_qtgp_array(ctx, g_game_info.qtgp2, sizeof(g_game_info.qtgp2), true);
+}
+void vh_sysmem_get_qtgp3(CpuContext* ctx) {
+    copy_qtgp_array(ctx, g_game_info.qtgp3, sizeof(g_game_info.qtgp3), false);
+}
+void vh_sysmem_set_qtgp3(CpuContext* ctx) {
+    copy_qtgp_array(ctx, g_game_info.qtgp3, sizeof(g_game_info.qtgp3), true);
+}
+
+void vh_sysmem_get_compiled_sdk_version(CpuContext* ctx) {
+    ctx->r[2] = g_game_info.compiled_sdk_version;
+}
+
+void vh_sysmem_get_id(CpuContext* ctx) {
+    const uint32_t fn = g_get_id_fn;
+    g_get_id_fn = 0; // documented: the callback is unregistered once consumed
+    if (fn == 0 || ctx->dispatch_table == nullptr) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    const auto saved_r = ctx->r;
+    const uint32_t saved_pc = ctx->pc;
+    ctx->r[4] = saved_r[4]; // path
+    ctx->r[5] = saved_r[5]; // id output buffer
+    ctx->r[31] = 0;
+    anypsp::dispatch(ctx, fn);
+    const uint32_t result = ctx->r[2];
+    ctx->r = saved_r;
+    ctx->pc = saved_pc;
+    ctx->r[2] = result;
+}
+
+void vh_sysmem_get_block_head_addr(CpuContext* ctx) {
+    auto it = g_mem_blocks.find(static_cast<int32_t>(ctx->r[4]));
+    ctx->r[2] = (it != g_mem_blocks.end()) ? it->second.addr : 0u;
+}
+
+void vh_sysmem_partition_max_free(CpuContext* ctx) {
+    ctx->r[2] = kHeapLimit - g_mem_cursor;
+}
+
+void vh_sysmem_memset(CpuContext* ctx) {
+    const uint32_t dst = ctx->r[4];
+    const uint32_t size = ctx->r[6];
+    if (ctx->mem != nullptr && dst != 0 && size > 0) {
+        const uint8_t value = static_cast<uint8_t>(ctx->r[5] & 0xFFu);
+        std::vector<uint8_t> chunk(std::min<uint32_t>(size, 4096u), value);
+        uint32_t remaining = size;
+        uint32_t addr = dst;
+        while (remaining > 0) {
+            const uint32_t n = std::min<uint32_t>(remaining, static_cast<uint32_t>(chunk.size()));
+            ctx->mem->write_block(addr, chunk.data(), n);
+            addr += n;
+            remaining -= n;
+        }
+    }
+    ctx->r[2] = dst;
+}
+
+uint32_t g_uid_cb_cursor = 0x08F80000u;
+constexpr uint32_t kUidCbRegionEnd = 0x08FF0000u;
+
+uint32_t alloc_uid_cb_slot() {
+    if (g_uid_cb_cursor + 128u > kUidCbRegionEnd) return 0;
+    const uint32_t addr = g_uid_cb_cursor;
+    g_uid_cb_cursor += 128u;
+    return addr;
+}
+
+void write_uid_cb(CpuContext* ctx, uint32_t addr, uint32_t meta, int32_t uid, const std::string& name) {
+    std::vector<uint8_t> zero(128, 0);
+    ctx->mem->write_block(addr, zero.data(), static_cast<uint32_t>(zero.size()));
+    const uint32_t name_addr = addr + 64u;
+    write_guest_string(ctx, name_addr, name, 64u);
+    ctx->mem->write_u32(addr + 0u, 0u);  // PARENT0
+    ctx->mem->write_u32(addr + 4u, 0u);  // nextChild
+    ctx->mem->write_u32(addr + 8u, meta);
+    ctx->mem->write_u32(addr + 12u, static_cast<uint32_t>(uid));
+    ctx->mem->write_u32(addr + 16u, name_addr);
+    ctx->mem->write_u8(addr + 20u, 0u);  // childSize
+    ctx->mem->write_u8(addr + 21u, 9u);  // header size in words (36 bytes)
+    ctx->mem->write_u16(addr + 22u, 0u); // attr
+    ctx->mem->write_u32(addr + 24u, 0u); // next / numChild
+    ctx->mem->write_u32(addr + 28u, 0u); // PARENT1
+    ctx->mem->write_u32(addr + 32u, 0u); // funcTable
+}
+
+uint32_t ensure_uid_type_cb(CpuContext* ctx, int32_t type_id) {
+    if (ctx->mem == nullptr || g_uid_type_names.count(type_id) == 0) return 0;
+    auto it = g_uid_type_cb_addrs.find(type_id);
+    uint32_t addr = 0;
+    if (it != g_uid_type_cb_addrs.end()) {
+        addr = it->second;
+    } else {
+        addr = alloc_uid_cb_slot();
+        if (addr == 0) return 0;
+        g_uid_type_cb_addrs[type_id] = addr;
+    }
+    write_uid_cb(ctx, addr, 0u, type_id, g_uid_type_names[type_id]);
+    return addr;
+}
+
+uint32_t ensure_uid_cb(CpuContext* ctx, int32_t uid) {
+    if (ctx->mem == nullptr) return 0;
+    auto it = g_uid_objects.find(uid);
+    if (it == g_uid_objects.end()) return 0;
+    auto cit = g_uid_cb_addrs.find(uid);
+    uint32_t addr = 0;
+    if (cit != g_uid_cb_addrs.end()) {
+        addr = cit->second;
+    } else {
+        addr = alloc_uid_cb_slot();
+        if (addr == 0) return 0;
+        g_uid_cb_addrs[uid] = addr;
+    }
+    const uint32_t meta = ensure_uid_type_cb(ctx, it->second.type);
+    write_uid_cb(ctx, addr, meta, uid, it->second.name);
+    return addr;
+}
+
+void vh_sysmem_get_uid_control_block(CpuContext* ctx) {
+    if (ctx->mem == nullptr || ctx->r[5] == 0) {
+        ctx->r[2] = kErrInvalidArgument;
+        return;
+    }
+    const int32_t id = static_cast<int32_t>(ctx->r[4]);
+    uint32_t cb = 0;
+    if (g_uid_objects.count(id) != 0) {
+        cb = ensure_uid_cb(ctx, id);
+    } else if (g_uid_type_names.count(id) != 0) {
+        cb = ensure_uid_type_cb(ctx, id);
+    }
+    if (cb == 0) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    ctx->mem->write_u32(ctx->r[5], cb);
+    ctx->r[2] = 0;
+}
+
+void vh_sysmem_get_uid_control_block_with_type(CpuContext* ctx) {
+    if (ctx->mem == nullptr || ctx->r[5] == 0 || ctx->r[6] == 0) {
+        ctx->r[2] = kErrInvalidArgument;
+        return;
+    }
+    const int32_t id = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_uid_objects.find(id);
+    if (it == g_uid_objects.end()) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    const uint32_t type_uid = ctx->mem->read_u32(ctx->r[5] + 12u);
+    if (type_uid != static_cast<uint32_t>(it->second.type)) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    const uint32_t cb = ensure_uid_cb(ctx, id);
+    if (cb == 0) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    ctx->mem->write_u32(ctx->r[6], cb);
+    ctx->r[2] = 0;
+}
+
+uint32_t g_intr_monitor_before = 0;
+uint32_t g_intr_monitor_after = 0;
+
+void vh_intr_register_monitor(CpuContext* ctx) {
+    g_intr_monitor_before = ctx->r[4];
+    g_intr_monitor_after = ctx->r[5];
+    ctx->r[2] = 0;
+}
+
+void vh_intr_release_monitor(CpuContext* ctx) {
+    g_intr_monitor_before = 0;
+    g_intr_monitor_after = 0;
+    ctx->r[2] = 0;
+}
+
+bool g_me_wrapper_inited = false;
+uint32_t g_me_avc_clock = 0;
+
+void vh_me_wrapper_init(CpuContext* ctx) {
+    g_me_wrapper_inited = true;
+    ctx->r[2] = 0;
+}
+
+void vh_me_wrapper_end(CpuContext* ctx) {
+    g_me_wrapper_inited = false;
+    ctx->r[2] = 0;
+}
+
+void vh_me_power_select_avc_clock(CpuContext* ctx) {
+    g_me_avc_clock = ctx->r[4];
+    ctx->r[2] = 0;
+}
+
+void vh_me_power_ctrl_avc_power(CpuContext* ctx) {
+    g_syscon.tachyon_avc_power = ctx->r[4];
+    ctx->r[2] = 0;
+}
+
+void vh_power_wait_request_completion(CpuContext* ctx) {
+    // Power clock requests are applied synchronously by the modeled power layer.
+    ctx->r[2] = 0;
+}
+
+void vh_ge_edram_get_addr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
+
+bool g_umd_medium_present = true;
+
+void vh_umd_check_medium(CpuContext* ctx) {
+    ctx->r[2] = g_umd_medium_present ? 1u : 0u;
+}
+
+void vh_umd_get_disc_info(CpuContext* ctx) {
+    if (ctx->mem == nullptr || ctx->r[4] == 0) {
+        ctx->r[2] = kErrInvalidArgument;
+        return;
+    }
+    if (!g_umd_medium_present) {
+        ctx->r[2] = kErrNotFound;
+        return;
+    }
+    ctx->mem->write_u32(ctx->r[4] + 4u, 0x10u); // PSP_UMD_TYPE_GAME
+    ctx->r[2] = 0;
+}
+
+void vh_umd_replace_permit(CpuContext* ctx) {
+    g_game_info.allow_replace_umd = 1;
+    sync_game_info(ctx);
+    ctx->r[2] = 0;
+}
+
+void vh_umd_replace_prohibit(CpuContext* ctx) {
+    g_game_info.allow_replace_umd = 0;
+    sync_game_info(ctx);
+    ctx->r[2] = 0;
 }
 
 } // namespace
@@ -977,6 +1322,47 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     // sceUmd - wave 3 (2 stateful handlers)
     reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", &vh_umd_set_detect_cb_id, true);
     reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", &vh_umd_get_event_flag_id, true);
+
+    // SysMemForKernel - wave 4 (13 stateful handlers)
+    reg.register_handler("SysMemForKernel", 0xEF29061Cu, "sceKernelGetGameInfo", &vh_sysmem_get_game_info, true);
+    reg.register_handler("SysMemForKernel", 0xB9B7281Au, "sceKernelCopyGameInfo", &vh_sysmem_copy_game_info, true);
+    reg.register_handler("SysMemForKernel", 0x43E0A861u, "sceKernelGetQTGP3", &vh_sysmem_get_qtgp3, true);
+    reg.register_handler("SysMemForKernel", 0x474CA24Fu, "sceKernelGetQTGP2", &vh_sysmem_get_qtgp2, true);
+    reg.register_handler("SysMemForKernel", 0x9E5B1ACBu, "sceKernelSetQTGP2", &vh_sysmem_set_qtgp2, true);
+    reg.register_handler("SysMemForKernel", 0xFC639A2Bu, "sceKernelSetQTGP3", &vh_sysmem_set_qtgp3, true);
+    reg.register_handler("SysMemForKernel", 0xB4F00CB5u, "sceKernelGetCompiledSdkVersion", &vh_sysmem_get_compiled_sdk_version, true);
+    reg.register_handler("SysMemForKernel", 0xD0C1460Du, "sceKernelGetId", &vh_sysmem_get_id, true);
+    reg.register_handler("SysMemForKernel", 0xF12A62F7u, "sceKernelGetBlockHeadAddr", &vh_sysmem_get_block_head_addr, true);
+    reg.register_handler("SysMemForKernel", 0x13F4A0DEu, "sceKernelPartitionMaxFreeMemSize", &vh_sysmem_partition_max_free, true);
+    reg.register_handler("SysMemForKernel", 0x8AE776AFu, "sceKernelMemset", &vh_sysmem_memset, true);
+    reg.register_handler("SysMemForKernel", 0xC90B0992u, "sceKernelGetUIDcontrolBlock", &vh_sysmem_get_uid_control_block, true);
+    reg.register_handler("SysMemForKernel", 0x44BDF332u, "sceKernelGetUIDcontrolBlockWithType", &vh_sysmem_get_uid_control_block_with_type, true);
+
+    // InterruptManagerForKernel - wave 4 (2 stateful handlers)
+    reg.register_handler("InterruptManagerForKernel", 0xDBD52A5Du, "RegisterSubIntrruptMonitor", &vh_intr_register_monitor, true);
+    reg.register_handler("InterruptManagerForKernel", 0x19596CD3u, "ReleaseSubIntrruptMonitor", &vh_intr_release_monitor, true);
+
+    // sceMePower_driver / sceMeWrapper_driver - wave 4 (9 stateful handlers)
+    reg.register_handler("sceMePower_driver", 0x0DEFA6A5u, "sceMePowerSelectAvcClock", &vh_me_power_select_avc_clock, true);
+    reg.register_handler("sceMePower_driver", 0xB37562AAu, "sceMePowerControlAvcPower", &vh_me_power_ctrl_avc_power, true);
+    reg.register_handler("sceMeWrapper_driver", 0x0DEFA6A5u, "sceMePowerSelectAvcClock", &vh_me_power_select_avc_clock, true);
+    reg.register_handler("sceMeWrapper_driver", 0xB37562AAu, "sceMePowerControlAvcPower", &vh_me_power_ctrl_avc_power, true);
+    reg.register_handler("sceMeWrapper_driver", 0x24317CD0u, "sceMeWrapperInit", &vh_me_wrapper_init, true);
+    reg.register_handler("sceMeWrapper_driver", 0x5F6BF6DFu, "sceMeWrapperEnd", &vh_me_wrapper_end, true);
+    reg.register_handler("sceMeWrapper_driver", 0x92D3BAA1u, "sceMeMalloc", &vh_me_malloc, true);
+    reg.register_handler("sceMeWrapper_driver", 0xC4EDA9F4u, "sceMeCalloc", &vh_me_calloc, true);
+    reg.register_handler("sceMeWrapper_driver", 0x6ED69327u, "sceMeFree", &vh_me_free, true);
+
+    // scePower_driver / sceGe_driver / IoFileMgrForKernel - wave 4
+    reg.register_handler("scePower_driver", 0x3300D85Au, "scePowerWaitRequestCompletion", &vh_power_wait_request_completion, true);
+    reg.register_handler("sceGe_driver", 0x7D662DF2u, "sceGeEdramGetAddr", &vh_ge_edram_get_addr, true);
+    reg.register_handler("IoFileMgrForKernel", 0xDCCD6185u, "sceIoGetUID", &vh_io_get_uid, true);
+
+    // sceUmd - wave 4 (4 stateful handlers)
+    reg.register_handler("sceUmd", 0xA9B5B972u, "sceUmdCheckMedium", &vh_umd_check_medium, true);
+    reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &vh_umd_get_disc_info, true);
+    reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &vh_umd_replace_permit, true);
+    reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &vh_umd_replace_prohibit, true);
 }
 
 } // namespace anypsp::prx

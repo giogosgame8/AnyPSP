@@ -12,6 +12,7 @@
 #include "loader/elf_loader.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/diagnostics.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/interpreter.hpp"
 #include "runtime/scheduler.hpp"
@@ -2599,6 +2600,250 @@ void run_runtime_and_gpu_tests() {
                 umd_cb_get->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x180u);
                 umd_event->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00000200u);
                 ctx.r[4] = 0x100u; umd_cb_set->handler(&ctx);
+            }
+        }
+
+        // Wave 4: GameInfo / QTGP / get-ID callback / memory helpers, UID control
+        // blocks, ME wrapper + power/GE aliases, IO UID and UMD replace state.
+        {
+            auto* get_info = nids.lookup("SysMemForKernel", 0xEF29061Cu);   // import
+            auto* copy_info = nids.lookup("SysMemForKernel", 0xB9B7281Au);  // export
+            auto* set_qtgp2 = nids.lookup("SysMemForKernel", 0x9E5B1ACBu);  // import
+            auto* get_qtgp2 = nids.lookup("SysMemForKernel", 0x474CA24Fu);  // import
+            auto* set_qtgp3 = nids.lookup("SysMemForKernel", 0xFC639A2Bu);  // export
+            auto* get_qtgp3 = nids.lookup("SysMemForKernel", 0x43E0A861u);  // export
+            auto* sdk_ver = nids.lookup("SysMemForKernel", 0xB4F00CB5u);    // import
+            auto* allow_get = nids.lookup("SysMemForKernel", 0x4972F9D1u);
+            auto* dnas_set = nids.lookup("SysMemForKernel", 0x982A4779u);
+            EXPECT_TRUE(get_info && copy_info && set_qtgp2 && get_qtgp2 && set_qtgp3 &&
+                        get_qtgp3 && sdk_ver && allow_get && dnas_set);
+            if (get_info && copy_info && set_qtgp2 && get_qtgp2 && set_qtgp3 &&
+                get_qtgp3 && sdk_ver && allow_get && dnas_set) {
+                get_info->handler(&ctx);
+                const uint32_t info_addr = ctx.r[2];
+                EXPECT_EQ(info_addr, 0x08FF0000u);
+                EXPECT_EQ(mem.read_u32(info_addr + 0u), 220u);
+                EXPECT_EQ(mem.read_u32(info_addr + 64u), 0u);
+                EXPECT_EQ(mem.read_cstr(info_addr + 68u, 16), std::string("ULUS00001"));
+                EXPECT_EQ(mem.read_cstr(info_addr + 88u, 8), std::string("6.60"));
+                EXPECT_EQ(mem.read_u32(info_addr + 100u), 0x06060110u);
+                EXPECT_EQ(mem.read_u32(info_addr + 104u), 0x00010000u);
+                EXPECT_EQ(mem.read_u32(info_addr + 108u), 0u);
+                EXPECT_EQ(mem.read_u32(info_addr + 212u), 1u);
+
+                sdk_ver->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x06060110u);
+
+                mem.write_block(0x08924000u, "QTGP2ABC", 8);
+                ctx.r[4] = 0x08924000u; set_qtgp2->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0x08924020u; get_qtgp2->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_cstr(0x08924020u, 8), std::string("QTGP2ABC"));
+                EXPECT_EQ(mem.read_cstr(info_addr + 40u, 8), std::string("QTGP2ABC"));
+
+                mem.write_block(0x08924100u, "0123456789ABCDEF", 16);
+                ctx.r[4] = 0x08924100u; set_qtgp3->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0x08924120u; get_qtgp3->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_cstr(0x08924120u, 16), std::string("0123456789ABCDEF"));
+                EXPECT_EQ(mem.read_cstr(info_addr + 48u, 16), std::string("0123456789ABCDEF"));
+
+                ctx.r[4] = 0x55u; dnas_set->handler(&ctx);
+                EXPECT_EQ(mem.read_u32(info_addr + 108u), 0x55u);
+                ctx.r[4] = 0u; dnas_set->handler(&ctx);
+
+                // CopyGameInfo honors the caller-supplied size field.
+                mem.write_u32(0x08924200u, 220u);
+                ctx.r[4] = 0x08924200u; copy_info->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_u32(0x08924200u), 220u);
+                EXPECT_EQ(mem.read_cstr(0x08924244u, 16), std::string("ULUS00001"));
+                EXPECT_EQ(mem.read_u32(0x08924200u + 64u), 0u);
+                ctx.r[4] = 0u; copy_info->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200D9u);
+            }
+
+            auto* alloc4 = nids.lookup("SysMemForKernel", 0x7158CE7Eu);
+            auto* head_addr = nids.lookup("SysMemForKernel", 0xF12A62F7u); // export
+            auto* part_free = nids.lookup("SysMemForKernel", 0x13F4A0DEu); // export
+            auto* memset_fn = nids.lookup("SysMemForKernel", 0x8AE776AFu); // export
+            auto* max_free4 = nids.lookup("SysMemForKernel", 0xA291F107u);
+            EXPECT_TRUE(alloc4 && head_addr && part_free && memset_fn && max_free4);
+            if (alloc4 && head_addr && part_free && memset_fn && max_free4) {
+                ctx.r[4] = 1u; ctx.r[5] = 0u; ctx.r[6] = 0u; ctx.r[7] = 0x200u;
+                alloc4->handler(&ctx);
+                const uint32_t blk = ctx.r[2];
+                ctx.r[4] = blk; head_addr->handler(&ctx);
+                const uint32_t blk_addr = ctx.r[2];
+                EXPECT_TRUE(blk_addr >= 0x09100000u && blk_addr < 0x09E00000u);
+                ctx.r[4] = 0x7777u; head_addr->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+
+                max_free4->handler(&ctx);
+                const uint32_t free_a = ctx.r[2];
+                part_free->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], free_a);
+
+                for (uint32_t i = 0; i < 16; ++i) mem.write_u8(0x08925000u + i, 0xAAu);
+                ctx.r[4] = 0x08925000u; ctx.r[5] = 0x1FFu; ctx.r[6] = 16u;
+                memset_fn->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x08925000u);
+                for (uint32_t i = 0; i < 16; ++i) {
+                    EXPECT_EQ(mem.read_u8(0x08925000u + i), 0xFFu);
+                }
+            }
+
+            // sceKernelGetId invokes the registered guest callback once and consumes it.
+            auto* register_get_id = nids.lookup("SysMemForKernel", 0x310802A9u);
+            auto* get_id = nids.lookup("SysMemForKernel", 0xD0C1460Du);
+            EXPECT_TRUE(register_get_id && get_id);
+            if (register_get_id && get_id) {
+                anypsp::DispatchTable dt;
+                dt.register_function(0x08930000u, [](anypsp::CpuContext* c) {
+                    const std::string path = c->mem->read_cstr(c->r[4], 64);
+                    EXPECT_EQ(path, std::string("ms0:/PSP/GAME/test"));
+                    const std::string id = "ULUS00001|0x1234";
+                    c->mem->write_block(c->r[5], id.c_str(), static_cast<uint32_t>(id.size() + 1));
+                    c->r[2] = 0;
+                });
+                mem.write_block(0x08926000u, "ms0:/PSP/GAME/test", 19);
+                ctx.r[4] = 0x08930000u;
+                register_get_id->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                ctx.dispatch_table = &dt;
+                ctx.r[4] = 0x08926000u;
+                ctx.r[5] = 0x08926100u;
+                get_id->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_cstr(0x08926100u, 32), std::string("ULUS00001|0x1234"));
+                ctx.r[4] = 0x08926000u;
+                ctx.r[5] = 0x08926100u;
+                get_id->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200D8u); // callback was unregistered
+                ctx.dispatch_table = nullptr;
+            }
+
+            // Synthetic UID control block views.
+            auto* create_type4 = nids.lookup("SysMemForKernel", 0x034129FBu);
+            auto* create_uid4 = nids.lookup("SysMemForKernel", 0x0A34C078u);
+            auto* del_uid4 = nids.lookup("SysMemForKernel", 0x361F0F88u);
+            auto* del_type4 = nids.lookup("SysMemForKernel", 0x1ECAB5C4u);
+            auto* get_cb = nids.lookup("SysMemForKernel", 0xC90B0992u);
+            auto* get_cb_type = nids.lookup("SysMemForKernel", 0x44BDF332u);
+            EXPECT_TRUE(create_type4 && create_uid4 && del_uid4 && del_type4 && get_cb && get_cb_type);
+            if (create_type4 && create_uid4 && del_uid4 && del_type4 && get_cb && get_cb_type) {
+                mem.write_block(0x08926200u, "cbtype", 7);
+                ctx.r[4] = 0x08926200u; ctx.r[5] = 0u; ctx.r[6] = 0u; ctx.r[7] = 0u;
+                create_type4->handler(&ctx);
+                const uint32_t type_id = ctx.r[2];
+                mem.write_block(0x08926220u, "cbobject", 9);
+                ctx.r[4] = type_id; ctx.r[5] = 0x08926220u;
+                create_uid4->handler(&ctx);
+                const uint32_t uid = ctx.r[2];
+
+                ctx.r[4] = uid; ctx.r[5] = 0x08926300u;
+                get_cb->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                const uint32_t cb = mem.read_u32(0x08926300u);
+                EXPECT_TRUE(cb != 0u);
+                EXPECT_EQ(mem.read_u32(cb + 12u), uid);
+                EXPECT_EQ(mem.read_u32(cb + 8u) != 0u, true); // meta -> type CB
+                EXPECT_EQ(mem.read_u8(cb + 21u), 9u);
+                const uint32_t meta = mem.read_u32(cb + 8u);
+                EXPECT_EQ(mem.read_cstr(mem.read_u32(cb + 16u), 32), std::string("cbobject"));
+                EXPECT_EQ(mem.read_u32(meta + 12u), type_id);
+                EXPECT_EQ(mem.read_cstr(mem.read_u32(meta + 16u), 32), std::string("cbtype"));
+
+                ctx.r[4] = uid; ctx.r[5] = meta; ctx.r[6] = 0x08926310u;
+                get_cb_type->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_u32(0x08926310u), cb);
+
+                mem.write_u32(0x08926320u + 12u, 0x7777u);
+                ctx.r[4] = uid; ctx.r[5] = 0x08926320u; ctx.r[6] = 0x08926310u;
+                get_cb_type->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200D8u);
+
+                ctx.r[4] = 0x9999u; ctx.r[5] = 0x08926300u;
+                get_cb->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200D8u);
+
+                ctx.r[4] = uid; del_uid4->handler(&ctx);
+                ctx.r[4] = type_id; del_type4->handler(&ctx);
+            }
+
+            auto* reg_mon = nids.lookup("InterruptManagerForKernel", 0xDBD52A5Du);
+            auto* rel_mon = nids.lookup("InterruptManagerForKernel", 0x19596CD3u);
+            EXPECT_TRUE(reg_mon && rel_mon);
+            if (reg_mon && rel_mon) {
+                ctx.r[4] = 0x08926400u; ctx.r[5] = 0x08926410u;
+                reg_mon->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                rel_mon->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            }
+
+            auto* me_init = nids.lookup("sceMeWrapper_driver", 0x24317CD0u);
+            auto* me_end = nids.lookup("sceMeWrapper_driver", 0x5F6BF6DFu);
+            auto* me_malloc_w = nids.lookup("sceMeWrapper_driver", 0x92D3BAA1u);
+            auto* me_calloc_w = nids.lookup("sceMeWrapper_driver", 0xC4EDA9F4u);
+            auto* me_free_w = nids.lookup("sceMeWrapper_driver", 0x6ED69327u);
+            auto* me_clk = nids.lookup("sceMePower_driver", 0x0DEFA6A5u);
+            auto* me_avc = nids.lookup("sceMeWrapper_driver", 0xB37562AAu);
+            auto* avc_get = nids.lookup("sceSyscon_driver", 0x3932315Du);
+            auto* pwr_wait = nids.lookup("scePower_driver", 0x3300D85Au);
+            auto* ge_addr = nids.lookup("sceGe_driver", 0x7D662DF2u);
+            EXPECT_TRUE(me_init && me_end && me_malloc_w && me_calloc_w && me_free_w &&
+                        me_clk && me_avc && avc_get && pwr_wait && ge_addr);
+            if (me_init && me_end && me_malloc_w && me_calloc_w && me_free_w &&
+                me_clk && me_avc && avc_get && pwr_wait && ge_addr) {
+                me_init->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 0x80u; me_malloc_w->handler(&ctx);
+                const uint32_t wa = ctx.r[2];
+                EXPECT_TRUE(wa != 0u);
+                ctx.r[4] = 2u; ctx.r[5] = 0x10u; me_calloc_w->handler(&ctx);
+                const uint32_t wb = ctx.r[2];
+                EXPECT_TRUE(wb != 0u && wb != wa);
+                EXPECT_EQ(mem.read_u32(wb), 0u);
+                me_free_w->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                me_end->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 3u; me_clk->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = 1u; me_avc->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                avc_get->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                ctx.r[4] = 0u; me_avc->handler(&ctx);
+                avc_get->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                pwr_wait->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ge_addr->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x04000000u);
+            }
+
+            auto* io_uid = nids.lookup("IoFileMgrForKernel", 0xDCCD6185u);
+            EXPECT_TRUE(io_uid);
+            if (io_uid) {
+                ctx.r[4] = 1u; io_uid->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                ctx.r[4] = 0xFFFFu; io_uid->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x80020323u);
+            }
+
+            auto* umd_medium = nids.lookup("sceUmd", 0xA9B5B972u);
+            auto* umd_info = nids.lookup("sceUmd", 0xBA3D2A5Fu);
+            auto* umd_permit = nids.lookup("sceUmd", 0x0B14CE61u);
+            auto* umd_prohibit = nids.lookup("sceUmd", 0x4F017CDEu);
+            auto* get_allow = nids.lookup("SysMemForKernel", 0x4972F9D1u);
+            EXPECT_TRUE(umd_medium && umd_info && umd_permit && umd_prohibit && get_allow);
+            if (umd_medium && umd_info && umd_permit && umd_prohibit && get_allow) {
+                umd_medium->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                mem.write_u32(0x08926500u, 8u);
+                mem.write_u32(0x08926504u, 0u);
+                ctx.r[4] = 0x08926500u; umd_info->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(mem.read_u32(0x08926504u), 0x10u);
+                ctx.r[4] = 0u; umd_info->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200D9u);
+                umd_prohibit->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                get_allow->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                umd_permit->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                get_allow->handler(&ctx); EXPECT_EQ(ctx.r[2], 1u);
+                umd_prohibit->handler(&ctx);
+                get_allow->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
             }
         }
 
