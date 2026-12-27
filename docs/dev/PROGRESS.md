@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28340 | 4197 | 3163 | 20980 | **14.81%** |
+| **PRX NIDs** | 28448 | 4193 | 3163 | 21092 | **14.74%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 ## PRX Library Breakdown
@@ -65,7 +65,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `mlncmn` | 341 | 0 | 4 | 337 | 0.0% |
 | `mlnusb` | 2 | 0 | 0 | 2 | 0.0% |
 | `mp4msv` | 98 | 0 | 82 | 16 | 0.0% |
-| `music_browser` | 96 | 0 | 0 | 96 | 0.0% |
+| `music_browser` | 203 | 0 | 0 | 203 | 0.0% |
 | `music_common` | 302 | 0 | 2 | 300 | 0.0% |
 | `music_parser` | 1089 | 0 | 0 | 1089 | 0.0% |
 | `music_player` | 285 | 0 | 0 | 285 | 0.0% |
@@ -162,7 +162,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceI2c_driver` | 18 | 7 | 11 | 0 | 38.9% |
 | `sceIdMgr_driver` | 2 | 0 | 1 | 1 | 0.0% |
 | `sceIdStorage_driver` | 20 | 20 | 0 | 0 | 100.0% |
-| `sceImpose` | 22 | 12 | 4 | 6 | 54.5% |
+| `sceImpose` | 23 | 13 | 4 | 6 | 56.5% |
 | `sceImpose_driver` | 152 | 13 | 10 | 129 | 8.6% |
 | `sceInput_driver` | 31 | 0 | 0 | 31 | 0.0% |
 | `sceIoFilemgrDNAS_driver` | 6 | 0 | 5 | 1 | 0.0% |
@@ -213,7 +213,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 25 | 0 | 0 | 100.0% |
 | `sceMp4` | 37 | 37 | 0 | 0 | 100.0% |
-| `sceMpeg` | 71 | 71 | 0 | 0 | 100.0% |
+| `sceMpeg` | 71 | 66 | 0 | 5 | 93.0% |
 | `sceMpegbase` | 12 | 7 | 1 | 4 | 58.3% |
 | `sceMpegbase_driver` | 11 | 7 | 2 | 2 | 63.6% |
 | `sceMsVideo` | 1 | 0 | 0 | 1 | 0.0% |
