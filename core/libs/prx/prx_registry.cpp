@@ -2,6 +2,10 @@
 
 namespace anypsp::prx {
 
+void register_sce_ge_driver_exports(nid::NidRegistry& reg);
+void register_sce_ctrl_driver_exports(nid::NidRegistry& reg);
+void register_sce_virtual_audio(nid::NidRegistry& reg);
+
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
     register_sce_io(reg);
@@ -55,6 +59,10 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     // Must run last: aliases hardware NIDs observed in VSH traces onto handlers
     // registered by the modules above.
     register_sce_vsh_trace_catalog(reg);
+    // Apply the PSPSDK driver exports after the generic catalogs and stubs.
+    register_sce_ge_driver_exports(reg);
+    register_sce_ctrl_driver_exports(reg);
+    register_sce_virtual_audio(reg);
 }
 
 } // namespace anypsp::prx

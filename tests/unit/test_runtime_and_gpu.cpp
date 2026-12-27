@@ -247,6 +247,175 @@ void run_runtime_and_gpu_tests() {
     const fs::path tmp_vfs = fs::temp_directory_path() / "anypsp_vfs_test";
     fs::remove_all(tmp_vfs);
     anypsp::prx::set_vfs_root(tmp_vfs.string());
+    // RTC conversion preserves fractional ticks across the host timezone.
+    {
+        const auto* to_local = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcConvertUtcToLocalTime"));
+        const auto* to_utc = nids.lookup("sceRtc", anypsp::nid::compute_nid("sceRtcConvertLocalTimeToUTC"));
+        EXPECT_TRUE(to_local && to_utc);
+        if (to_local && to_utc) {
+            constexpr uint32_t utc = 0x08911600u, local = 0x08911610u, back = 0x08911620u;
+            constexpr uint64_t tick = 62135596800000000ULL + 1579089600ULL * 1000000ULL + 123456ULL;
+            mem.write_u32(utc, static_cast<uint32_t>(tick));
+            mem.write_u32(utc + 4, static_cast<uint32_t>(tick >> 32));
+            ctx.r[4] = utc; ctx.r[5] = local; to_local->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = local; ctx.r[5] = back; to_utc->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            EXPECT_EQ(mem.read_u32(back), mem.read_u32(utc));
+            EXPECT_EQ(mem.read_u32(back + 4), mem.read_u32(utc + 4));
+            ctx.r[4] = 0; ctx.r[5] = local; to_local->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x80251001u);
+        }
+    }
+    // MPEG container queries, context lifetime, and ring-buffer callbacks.
+    {
+        auto mpeg = [&](const char* name) { return nids.lookup("sceMpeg", anypsp::nid::compute_nid(name)); };
+        auto invoke = [&](const char* name) {
+            const auto* entry = mpeg(name);
+            EXPECT_TRUE(entry && entry->handler);
+            if (entry && entry->handler) entry->handler(&ctx);
+        };
+        constexpr uint32_t ring = 0x08911000u, handle = 0x08911100u, header = 0x08911200u;
+        constexpr uint32_t out = 0x08911300u, stack = 0x08911400u, callback = 0x08911500u;
+        constexpr uint32_t data = 0x08912000u, context_data = 0x08A00000u;
+        anypsp::DispatchTable dispatch;
+        dispatch.register_function(callback, [](anypsp::CpuContext* c) {
+            c->mem->write_u32(c->r[4], c->r[6]);
+            c->r[2] = c->r[5];
+        });
+        auto* old_dispatch = ctx.dispatch_table;
+        const uint32_t old_sp = ctx.r[29];
+        ctx.dispatch_table = &dispatch;
+        mem.write_u32(stack + 16, callback); mem.write_u32(stack + 20, 0x1234u);
+        ctx.r[29] = stack;
+        ctx.r[4] = ring; ctx.r[5] = 3; ctx.r[6] = data; ctx.r[7] = 3 * 2152;
+        invoke("sceMpegRingbufferConstruct"); EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = ring; ctx.r[5] = 2; ctx.r[6] = 3;
+        invoke("sceMpegRingbufferPut"); EXPECT_EQ(ctx.r[2], 2u);
+        EXPECT_EQ(mem.read_u32(data), 0x1234u);
+        ctx.r[4] = ring; invoke("sceMpegRingbufferAvailableSize"); EXPECT_EQ(ctx.r[2], 1u);
+        ctx.r[4] = handle; ctx.r[5] = context_data; ctx.r[6] = 0x10000; ctx.r[7] = ring;
+        invoke("sceMpegCreate"); EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(mem.read_u32(handle), context_data + 0x30u);
+        const uint8_t psmf[] = {'P','S','M','F','0','0','1','5', 0,0,8,0, 0,0,0x10,0};
+        mem.write_block(header, psmf, sizeof(psmf));
+        ctx.r[4] = handle; ctx.r[5] = header; ctx.r[6] = out;
+        invoke("sceMpegQueryStreamOffset"); EXPECT_EQ(ctx.r[2], 0u); EXPECT_EQ(mem.read_u32(out), 2048u);
+        ctx.r[4] = header; ctx.r[5] = out;
+        invoke("sceMpegQueryStreamSize"); EXPECT_EQ(ctx.r[2], 0u); EXPECT_EQ(mem.read_u32(out), 4096u);
+        mem.write_u8(header, 'X'); ctx.r[4] = header; ctx.r[5] = out;
+        invoke("sceMpegQueryStreamSize"); EXPECT_EQ(ctx.r[2], 0x806101FEu); EXPECT_EQ(mem.read_u32(out), 0u);
+        ctx.r[4] = handle; invoke("sceMpegMallocAvcEsBuf"); EXPECT_EQ(ctx.r[2], 1u);
+        ctx.r[4] = handle; invoke("sceMpegMallocAvcEsBuf"); EXPECT_EQ(ctx.r[2], 2u);
+        ctx.r[4] = handle; ctx.r[5] = 1; invoke("sceMpegFreeAvcEsBuf"); EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = handle; invoke("sceMpegMallocAvcEsBuf"); EXPECT_EQ(ctx.r[2], 1u);
+        ctx.r[4] = handle; ctx.r[5] = 0; ctx.r[6] = 0;
+        invoke("sceMpegRegistStream"); const uint32_t stream = ctx.r[2]; EXPECT_TRUE(stream != 0);
+        ctx.r[4] = handle; ctx.r[5] = stream; invoke("sceMpegUnRegistStream"); EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = handle; ctx.r[5] = 1; ctx.r[6] = out;
+        invoke("sceMpegInitAu"); EXPECT_EQ(mem.read_u32(out + 16), 1u); EXPECT_EQ(mem.read_u32(out), 0xFFFFFFFFu);
+        ctx.r[4] = handle; invoke("sceMpegDelete"); EXPECT_EQ(ctx.r[2], 0u); EXPECT_EQ(mem.read_u32(handle), 0u);
+        ctx.r[4] = ring; invoke("sceMpegRingbufferDestruct"); EXPECT_EQ(ctx.r[2], 0u);
+        ctx.dispatch_table = old_dispatch;
+        ctx.r[29] = old_sp;
+    }
+    // A stall inside a CALL must preserve GE registers and the return stack.
+    {
+        const uint32_t main_list[] = {0x10080000u, 0x0A910100u, 0x0C000000u};
+        const uint32_t sub_list[] = {0x01000020u, 0x04030002u, 0x0B000000u};
+        mem.write_block(0x08910000u, main_list, sizeof(main_list));
+        mem.write_block(0x08910100u, sub_list, sizeof(sub_list));
+        anypsp::gpu::RecordingGeBackend resumed_backend;
+        auto read = [&](uint32_t addr) { return mem.read_u32(addr); };
+        auto state = anypsp::gpu::parse_ge_display_list(0x08910000u, 0x08910104u, read, resumed_backend);
+        EXPECT_TRUE(!state.finished);
+        EXPECT_EQ(state.next_pc, 0x08910104u);
+        EXPECT_EQ(state.call_stack.size(), static_cast<size_t>(1));
+        anypsp::gpu::resume_ge_display_list(state, 0, read, resumed_backend);
+        EXPECT_TRUE(state.finished);
+        EXPECT_TRUE(state.call_stack.empty());
+        EXPECT_EQ(resumed_backend.prims.size(), static_cast<size_t>(1));
+        if (!resumed_backend.prims.empty()) EXPECT_EQ(resumed_backend.prims[0].vaddr, 0x08000020u);
+        EXPECT_EQ(resumed_backend.commands.size(), static_cast<size_t>(6));
+    }
+
+    // Queued lists remain behind a stalled list and can be cancelled.
+    {
+        auto ge = [&](const char* name) { return nids.lookup("sceGe_user", anypsp::nid::compute_nid(name)); };
+        auto* enqueue = ge("sceGeListEnQueue");
+        auto* sync = ge("sceGeListSync");
+        auto* update = ge("sceGeListUpdateStallAddr");
+        auto* dequeue = ge("sceGeListDeQueue");
+        EXPECT_TRUE(enqueue && sync && update && dequeue);
+        if (enqueue && sync && update && dequeue) {
+            mem.write_u32(0x08910400u, 0x0C000000u);
+            mem.write_u32(0x08910410u, 0x0C000000u);
+            ctx.r[4] = 0x08910400u; ctx.r[5] = 0x08910400u;
+            enqueue->handler(&ctx);
+            const uint32_t first = ctx.r[2];
+            ctx.r[4] = 0x08910410u; ctx.r[5] = 0;
+            enqueue->handler(&ctx);
+            const uint32_t second = ctx.r[2];
+            ctx.r[4] = first; ctx.r[5] = 1;
+            sync->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 3u);
+            ctx.r[4] = second; ctx.r[5] = 1;
+            sync->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            dequeue->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = first; ctx.r[5] = 0;
+            update->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = first; ctx.r[5] = 1;
+            sync->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = second;
+            sync->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 4u);
+            auto* get_cmd = nids.lookup("sceGe_driver", 0xDC93CFEFu);
+            auto* driver_enqueue = nids.lookup("sceGe_driver", 0xAB49E76Au);
+            EXPECT_TRUE(get_cmd && driver_enqueue && driver_enqueue->handler == enqueue->handler);
+            if (get_cmd) {
+                ctx.r[4] = 0x0C;
+                get_cmd->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x0C000000u);
+            }
+        }
+    }
+
+    // Peeking does not consume controller samples or clear the button latch.
+    {
+        auto ctrl = [&](const char* name) { return nids.lookup("sceCtrl", anypsp::nid::compute_nid(name)); };
+        auto* peek = ctrl("sceCtrlPeekBufferPositive");
+        auto* read = ctrl("sceCtrlReadBufferPositive");
+        auto* peek_latch = ctrl("sceCtrlPeekLatch");
+        auto* read_latch = ctrl("sceCtrlReadLatch");
+        auto* driver_peek = nids.lookup("sceCtrl_driver", 0x3A622550u);
+        auto* driver_read = nids.lookup("sceCtrl_driver", 0x1F803938u);
+        EXPECT_TRUE(peek && read && driver_peek && driver_read && driver_peek->handler == peek->handler &&
+                    driver_read->handler == read->handler && driver_peek->handler != driver_read->handler);
+        EXPECT_TRUE(peek && read && peek_latch && read_latch);
+        if (peek && read && peek_latch && read_latch) {
+            anypsp::prx::set_ctrl_state(0);
+            anypsp::prx::set_ctrl_state(anypsp::prx::PSP_CTRL_CROSS);
+            anypsp::prx::set_ctrl_state(0);
+            ctx.r[4] = 0x08910200u; ctx.r[5] = 1;
+            peek->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 1u);
+            ctx.r[5] = 64;
+            read->handler(&ctx);
+            EXPECT_TRUE(ctx.r[2] >= 2u);
+            ctx.r[4] = 0x08910300u;
+            peek_latch->handler(&ctx);
+            EXPECT_TRUE((mem.read_u32(ctx.r[4]) & anypsp::prx::PSP_CTRL_CROSS) != 0);
+            EXPECT_TRUE((mem.read_u32(ctx.r[4] + 4) & anypsp::prx::PSP_CTRL_CROSS) != 0);
+            read_latch->handler(&ctx);
+            read_latch->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0u);
+            ctx.r[4] = 0x08910200u; ctx.r[5] = 65;
+            read->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x80000103u);
+        }
+    }
+
     anypsp::prx::reset_vfs_handles();
 
     const char path_str[] = "ms0:/hello.txt";
@@ -1033,9 +1202,13 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(anypsp::prx::get_display_state().buffer_width, 512);
 
     // sceCtrl live button state
+    const auto* ctrl_mode = nids.lookup("sceCtrl", anypsp::nid::compute_nid("sceCtrlSetSamplingMode"));
+    ctx.r[4] = 1u;
+    ctrl_mode->handler(&ctx);
     anypsp::prx::set_ctrl_state(anypsp::prx::PSP_CTRL_CROSS | anypsp::prx::PSP_CTRL_START, 200, 50);
     const auto* ctrl_read = nids.lookup("sceCtrl", anypsp::nid::compute_nid("sceCtrlReadBufferPositive"));
     ctx.r[4] = 0x08906000u;
+    ctx.r[5] = 1u;
     ctrl_read->handler(&ctx);
     EXPECT_EQ(mem.read_u32(0x08906004u), anypsp::prx::PSP_CTRL_CROSS | anypsp::prx::PSP_CTRL_START);
     EXPECT_EQ(mem.read_u8(0x08906008u), 200u);
@@ -1449,6 +1622,61 @@ void run_runtime_and_gpu_tests() {
 
         set_audio_pcm_observer(nullptr);
         reset_audio_output();
+    }
+
+    // Virtual audio, SRC and Output2 share one reservation and feed the PCM queue.
+    {
+        using namespace anypsp::prx;
+        reset_audio_output();
+        auto find = [&](const char* lib, const char* name) {
+            return nids.lookup(lib, anypsp::nid::compute_nid(name));
+        };
+        const auto* reserve = find("sceVaudio", "sceVaudioChReserve");
+        const auto* release = find("sceVaudio_driver", "sceVaudioChRelease");
+        const auto* output = find("sceVaudio_driver", "sceVaudioOutputBlocking");
+        const auto* src = find("sceAudio", "sceAudioSRCChReserve");
+        const auto* src_out = find("sceAudio", "sceAudioSRCOutputBlocking");
+        const auto* src_release = find("sceAudio", "sceAudioSRCChRelease");
+        const auto* out2 = find("sceAudio", "sceAudioOutput2Reserve");
+        const auto* out2_play = find("sceAudio", "sceAudioOutput2OutputBlocking");
+        const auto* out2_release = find("sceAudio", "sceAudioOutput2Release");
+        EXPECT_TRUE(reserve && release && output && src && src_out && src_release && out2 && out2_play && out2_release);
+        ctx.r[4] = 123; ctx.r[5] = 22050; ctx.r[6] = 2;
+        reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0x80000104u);
+        ctx.r[4] = 256;
+        reserve->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 256; ctx.r[5] = 44100; ctx.r[6] = 2;
+        src->handler(&ctx);
+        EXPECT_TRUE(ctx.r[2] != 0u);
+        std::vector<int16_t> pcm(512, 8000), observed;
+        mem.write_block(0x0890D000u, pcm.data(), pcm.size() * sizeof(int16_t));
+        set_audio_pcm_observer([&](const int16_t* p, size_t frames) {
+            observed.assign(p, p + frames * 2);
+        });
+        ctx.r[4] = 0x4000; ctx.r[5] = 0x0890D000u;
+        output->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(observed.size(), 1024u); // 22.05 kHz to 44.1 kHz
+        EXPECT_EQ(observed[0], 4000);
+        release->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 256; ctx.r[5] = 44100; ctx.r[6] = 2;
+        src->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 0x8000; ctx.r[5] = 0x0890D000u;
+        src_out->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 256u);
+        reset_audio_output();
+        ctx.r[4] = 256;
+        out2->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = 0x8000; ctx.r[5] = 0x0890D000u;
+        out2_play->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 256u);
+        reset_audio_output();
+        set_audio_pcm_observer(nullptr);
     }
 
     // SysTimerForKernel, sceAudioRouting_driver, sceGe_driver
@@ -2135,13 +2363,13 @@ void run_runtime_and_gpu_tests() {
             EXPECT_EQ(ctrl_set_mode->name, "sceCtrlSetSamplingMode");
             EXPECT_EQ(ctrl_get_mode->name, "sceCtrlGetSamplingMode");
             ctx.r[4] = 0u; ctrl_set_mode->handler(&ctx); // reset -> previous value returned
-            ctx.r[4] = 3u; ctrl_set_mode->handler(&ctx);
+            ctx.r[4] = 1u; ctrl_set_mode->handler(&ctx);
             EXPECT_EQ(ctx.r[2], 0u);
             mem.write_u32(0x0890FC10u, 0u);
             ctx.r[4] = 0x0890FC10u;
             ctrl_get_mode->handler(&ctx);
             EXPECT_EQ(ctx.r[2], 0u);
-            EXPECT_EQ(mem.read_u32(0x0890FC10u), 3u);
+            EXPECT_EQ(mem.read_u32(0x0890FC10u), 1u);
             ctx.r[4] = 0u; ctrl_set_mode->handler(&ctx);
         }
 

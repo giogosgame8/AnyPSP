@@ -11,10 +11,20 @@ GeParserState parse_ge_display_list(
     GeBackend& backend,
     uint32_t max_commands) {
     GeParserState state;
-    std::vector<uint32_t> call_stack;
-    uint32_t pc = start_addr;
+    state.next_pc = start_addr;
+    resume_ge_display_list(state, stall_addr, read_u32, backend, max_commands);
+    return state;
+}
 
-    while (state.commands_executed < max_commands) {
+void resume_ge_display_list(
+    GeParserState& state, uint32_t stall_addr,
+    const std::function<uint32_t(uint32_t)>& read_u32,
+    GeBackend& backend, uint32_t max_commands) {
+    if (state.finished) return;
+    uint32_t pc = state.next_pc;
+    uint32_t executed = 0;
+
+    while (executed < max_commands) {
         if (stall_addr != 0 && pc == stall_addr) {
             break;
         }
@@ -25,6 +35,7 @@ GeParserState parse_ge_display_list(
         GeCommand cmd{opcode, data, pc};
         backend.on_command(cmd);
         ++state.commands_executed;
+        ++executed;
         pc += 4;
 
         switch (static_cast<GeCmd>(opcode)) {
@@ -80,16 +91,17 @@ GeParserState parse_ge_display_list(
             pc = ((state.base_addr | data) + state.offset_addr) & ~3u;
             break;
         case GeCmd::Call:
-            call_stack.push_back(pc);
+            state.call_stack.push_back(pc);
             pc = ((state.base_addr | data) + state.offset_addr) & ~3u;
             break;
         case GeCmd::Ret:
-            if (!call_stack.empty()) {
-                pc = call_stack.back();
-                call_stack.pop_back();
+            if (!state.call_stack.empty()) {
+                pc = state.call_stack.back();
+                state.call_stack.pop_back();
             } else {
                 state.finished = true;
-                return state;
+                state.next_pc = pc;
+                return;
             }
             break;
         case GeCmd::Finish:
@@ -97,13 +109,13 @@ GeParserState parse_ge_display_list(
             break;
         case GeCmd::End:
             state.finished = true;
-            return state;
+            state.next_pc = pc;
+            return;
         default:
             break;
         }
+        state.next_pc = pc;
     }
-
-    return state;
 }
 
 } // namespace anypsp::gpu

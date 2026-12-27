@@ -38,6 +38,8 @@ constexpr uint32_t kErrInvalidFrequency = 0x8026000Au;
 constexpr uint32_t kErrInvalidVolume = 0x8026000Bu;
 
 constexpr int32_t kChannels = kAudioChannelCount;
+constexpr int32_t kVirtualChannel = kChannels;
+enum class VirtualOwner { None, Vaudio, Src, Output2 };
 constexpr uint32_t kMinSamples = 64;
 constexpr uint32_t kMaxSamples = 65472;
 constexpr int32_t kFormatStereo = 0;
@@ -55,8 +57,6 @@ uint32_t g_audio_freq = 44100;
 int32_t g_audio_vol_offset = 0;
 int32_t g_audio_routing_mode = 0;
 int32_t g_audio_routing_vol_mode = 0;
-uint32_t g_audio2_sample_count = 0;
-bool g_audio2_reserved = false;
 
 /// sceAudio channel output engine: accepts stereo int16 PCM into a ring buffer and plays
 /// it through Win32 waveOut when live output is enabled. Without a host device (Linux,
@@ -93,10 +93,113 @@ public:
         observer_ = std::move(observer);
     }
 
+    uint32_t virtual_reserve(uint32_t count, uint32_t rate, uint32_t format, VirtualOwner owner) {
+        if (owner == VirtualOwner::Vaudio) {
+            if (count != 256 && count != 576 && count != 1024 && count != 1152 && count != 2048)
+                return 0x80000104u;
+        } else if (count < 17 || count > 4111) return kErrInvalidSize;
+        // The driver accepts stereo virtual audio buffers.
+        if (format != 2) return kErrInvalidFormat;
+        if (rate == 0) rate = 44100;
+        if (rate != 48000 && rate != 44100 && rate != 32000 && rate != 24000 &&
+            rate != 22050 && rate != 16000 && rate != 12000 && rate != 11050 && rate != 8000)
+            return kErrInvalidFrequency;
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto& ch = channels_[kVirtualChannel];
+        if (ch.reserved || ch.rest_frames)
+            return owner == VirtualOwner::Vaudio ? 0x80000021u : 0x80268002u;
+        ch.reserved = true;
+        ch.sample_count = count;
+        vaudio_rate_ = rate;
+        virtual_owner_ = owner;
+        return 0;
+    }
+
+    uint32_t virtual_release(VirtualOwner owner) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        auto& ch = channels_[kVirtualChannel];
+        if (!ch.reserved || virtual_owner_ != owner) return kErrNotReserved;
+        if (owner != VirtualOwner::Vaudio && ch.rest_frames) return 0x80268002u;
+        while (ch.rest_frames) {
+            drain_virtual_locked();
+            cv_.wait_for(lock, std::chrono::milliseconds(1));
+        }
+        ch = Channel{};
+        virtual_owner_ = VirtualOwner::None;
+        return 0;
+    }
+
+    uint32_t output2_length(uint32_t count) {
+        if (count < 17 || count > 4111) return kErrInvalidSize;
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto& ch = channels_[kVirtualChannel];
+        if (!ch.reserved || virtual_owner_ != VirtualOwner::Output2) return kErrNotReserved;
+        ch.sample_count = count;
+        return 0;
+    }
+
+    uint32_t output2_rest() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        drain_virtual_locked();
+        if (!channels_[kVirtualChannel].reserved || virtual_owner_ != VirtualOwner::Output2)
+            return kErrNotReserved;
+        return static_cast<uint32_t>(static_cast<uint64_t>(channels_[kVirtualChannel].rest_frames)
+            * vaudio_rate_ / sample_rate_);
+    }
+
+    uint32_t virtual_output(CpuContext* ctx, uint32_t volume, uint32_t address, VirtualOwner owner) {
+        if (volume > 0x8000u) return kErrInvalidVolume;
+        std::vector<int16_t> pcm;
+        AudioPcmObserver observer_copy;
+        uint32_t frames = 0;
+        uint32_t count = 0;
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            auto& ch = channels_[kVirtualChannel];
+            if (!ch.reserved || virtual_owner_ != owner) return kErrNotInit;
+            count = ch.sample_count;
+            frames = static_cast<uint32_t>((static_cast<uint64_t>(count) * sample_rate_ + vaudio_rate_ / 2) / vaudio_rate_);
+            if (!frames || frames > kRingFrames) return kErrInvalidSize;
+            while (true) {
+                drain_virtual_locked();
+                ensure_device_locked();
+                if (!ch.reserved || virtual_owner_ != owner) return kErrNotInit;
+                if (!ch.rest_frames && ring_count_ + frames <= kRingFrames) break;
+                cv_.wait_for(lock, std::chrono::milliseconds(1));
+            }
+            std::vector<int16_t> input(static_cast<size_t>(count) * 2u, 0);
+            if (address) {
+                if (!ctx || !ctx->mem) return kErrNotOutput;
+                try { ctx->mem->read_block(address, input.data(), input.size() * sizeof(int16_t)); }
+                catch (const std::exception&) { return kErrNotOutput; }
+            }
+            pcm.resize(static_cast<size_t>(frames) * 2u);
+            // Linear interpolation at the reserved source rate, with volume applied after interpolation.
+            for (uint32_t i = 0; i < frames; ++i) {
+                const uint64_t position = static_cast<uint64_t>(i) * vaudio_rate_;
+                const uint32_t a = std::min(static_cast<uint32_t>(position / sample_rate_), count - 1);
+                const uint32_t b = std::min(a + 1, count - 1);
+                const uint32_t fraction = static_cast<uint32_t>(position % sample_rate_);
+                for (uint32_t side = 0; side < 2; ++side) {
+                    const int64_t value = static_cast<int64_t>(input[a * 2 + side]) * (sample_rate_ - fraction)
+                        + static_cast<int64_t>(input[b * 2 + side]) * fraction;
+                    pcm[i * 2 + side] = static_cast<int16_t>((value / sample_rate_) * volume / 0x8000);
+                }
+            }
+            if (!push_ring_locked(kVirtualChannel, pcm.data(), frames)) return kErrBusy;
+            observer_copy = observer_;
+            cv_.notify_all();
+        }
+        if (observer_copy) observer_copy(pcm.data(), frames);
+        return owner == VirtualOwner::Vaudio ? 0 : count;
+    }
+
     void reset() {
         stop_device();
         std::lock_guard<std::mutex> lock(mutex_);
         channels_.fill(Channel{});
+        virtual_owner_ = VirtualOwner::None;
+        vaudio_rate_ = 44100;
         ring_read_ = 0;
         ring_count_ = 0;
         segments_.clear();
@@ -553,7 +656,9 @@ private:
     bool device_failed_ = false;  // waveOutOpen failed; stay on the virtual clock
     uint32_t sample_rate_ = 44100;
 
-    std::array<Channel, kChannels> channels_{};
+    std::array<Channel, kChannels + 1> channels_{};
+    uint32_t vaudio_rate_ = 44100;
+    VirtualOwner virtual_owner_ = VirtualOwner::None;
     std::vector<int16_t> ring_ = std::vector<int16_t>(static_cast<size_t>(kRingFrames) * 2u);
     uint32_t ring_read_ = 0;
     uint32_t ring_count_ = 0;
@@ -578,6 +683,24 @@ private:
 AudioOutput& audio() {
     static AudioOutput instance;
     return instance;
+}
+
+void sceVaudioChReserve(CpuContext* ctx) {
+    ctx->r[2] = audio().virtual_reserve(ctx->r[4], ctx->r[5], ctx->r[6], VirtualOwner::Vaudio);
+}
+void sceVaudioChRelease(CpuContext* ctx) { ctx->r[2] = audio().virtual_release(VirtualOwner::Vaudio); }
+void sceVaudioOutputBlocking(CpuContext* ctx) {
+    ctx->r[2] = audio().virtual_output(ctx, ctx->r[4], ctx->r[5], VirtualOwner::Vaudio);
+}
+void sceVaudioSetEffectType(CpuContext* ctx) {
+    if (ctx->r[4] >= 5) ctx->r[2] = 0x80000107u;
+    else if (ctx->r[4] != 0) ctx->r[2] = 0x80000001u; // ME effects are not emulated.
+    else ctx->r[2] = 0;
+}
+void sceVaudioSetAlcMode(CpuContext* ctx) {
+    if (ctx->r[4] >= 2) ctx->r[2] = 0x80000107u;
+    else if (ctx->r[4] != 0) ctx->r[2] = 0x80000001u; // ME normalization is not emulated.
+    else ctx->r[2] = 0;
 }
 
 void sceAudioChReserve(CpuContext* ctx) {
@@ -633,15 +756,19 @@ void sceAudioSetChannelDataLen(CpuContext* ctx) {
     ctx->r[2] = audio().set_data_len(static_cast<int32_t>(ctx->r[4]), ctx->r[5]);
 }
 
-void sceAudioSRCChReserve(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAudioSRCChRelease(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAudioSRCOutputBlocking(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioSRCChReserve(CpuContext* ctx) {
+    ctx->r[2] = audio().virtual_reserve(ctx->r[4], ctx->r[5], ctx->r[6], VirtualOwner::Src);
+}
+void sceAudioSRCChRelease(CpuContext* ctx) { ctx->r[2] = audio().virtual_release(VirtualOwner::Src); }
+void sceAudioSRCOutputBlocking(CpuContext* ctx) {
+    ctx->r[2] = audio().virtual_output(ctx, ctx->r[4], ctx->r[5], VirtualOwner::Src);
+}
 void sceAudioSRCInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioSRCTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioInputInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioInput(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioGetInputLength(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAudioOutput2GetRestSample(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceAudioOutput2GetRestSample(CpuContext* ctx) { ctx->r[2] = audio().output2_rest(); }
 
 void sceAudioInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioEnd(CpuContext* ctx) {
@@ -653,25 +780,16 @@ void sceAudioInputInitEx(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioLoopbackTest(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioOneshotOutput(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudioOutput2Reserve(CpuContext* ctx) {
-    if (g_audio2_reserved) {
-        ctx->r[2] = 0x80268002u; // already reserved
-        return;
-    }
-    g_audio2_sample_count = ctx->r[4];
-    g_audio2_reserved = true;
-    ctx->r[2] = 0;
+    ctx->r[2] = audio().virtual_reserve(ctx->r[4], 44100, 2, VirtualOwner::Output2);
 }
 void sceAudioOutput2Release(CpuContext* ctx) {
-    g_audio2_reserved = false;
-    g_audio2_sample_count = 0;
-    ctx->r[2] = 0;
+    ctx->r[2] = audio().virtual_release(VirtualOwner::Output2);
 }
 void sceAudioOutput2ChangeLength(CpuContext* ctx) {
-    g_audio2_sample_count = ctx->r[4];
-    ctx->r[2] = 0;
+    ctx->r[2] = audio().output2_length(ctx->r[4]);
 }
 void sceAudioOutput2OutputBlocking(CpuContext* ctx) {
-    ctx->r[2] = 0;
+    ctx->r[2] = audio().virtual_output(ctx, ctx->r[4], ctx->r[5], VirtualOwner::Output2);
 }
 void sceAudioPollInputEnd(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceAudioWaitInputEnd(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -713,6 +831,28 @@ void set_audio_output_enabled(bool enabled) { audio().set_enabled(enabled); }
 bool is_audio_output_enabled() { return audio().enabled(); }
 void set_audio_pcm_observer(AudioPcmObserver observer) { audio().set_observer(std::move(observer)); }
 void reset_audio_output() { audio().reset(); }
+
+// Run after the generic driver catalogs so both import libraries reach the same channel.
+void register_sce_virtual_audio(nid::NidRegistry& reg) {
+    for (const char* lib : {"sceAudio", "sceAudio_driver"}) {
+        reg.register_by_name(lib, "sceAudioSRCChReserve", &sceAudioSRCChReserve, true);
+        reg.register_by_name(lib, "sceAudioSRCChRelease", &sceAudioSRCChRelease, true);
+        reg.register_by_name(lib, "sceAudioSRCOutputBlocking", &sceAudioSRCOutputBlocking, true);
+        reg.register_by_name(lib, "sceAudioOutput2Reserve", &sceAudioOutput2Reserve, true);
+        reg.register_by_name(lib, "sceAudioOutput2Release", &sceAudioOutput2Release, true);
+        reg.register_by_name(lib, "sceAudioOutput2ChangeLength", &sceAudioOutput2ChangeLength, true);
+        reg.register_by_name(lib, "sceAudioOutput2OutputBlocking", &sceAudioOutput2OutputBlocking, true);
+        reg.register_by_name(lib, "sceAudioOutput2GetRestSample", &sceAudioOutput2GetRestSample, true);
+    }
+    for (const char* lib : {"sceVaudio", "sceVaudio_driver"}) {
+        reg.register_by_name(lib, "sceVaudioChReserve", &sceVaudioChReserve, true);
+        reg.register_by_name(lib, "sceVaudioChReserveBuffering", &sceVaudioChReserve, true);
+        reg.register_by_name(lib, "sceVaudioChRelease", &sceVaudioChRelease, true);
+        reg.register_by_name(lib, "sceVaudioOutputBlocking", &sceVaudioOutputBlocking, true);
+        reg.register_by_name(lib, "sceVaudioSetEffectType", &sceVaudioSetEffectType, true);
+        reg.register_by_name(lib, "sceVaudioSetAlcMode", &sceVaudioSetAlcMode, true);
+    }
+}
 
 void register_sce_audio(nid::NidRegistry& reg) {
     reg.register_by_name("sceAudio", "sceAudioChReserve", &sceAudioChReserve, true);

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace anypsp::gpu {
 
@@ -14,6 +15,8 @@ struct GeParserState {
     uint32_t iaddr = 0;
     uint32_t commands_executed = 0;
     bool finished = false;
+    uint32_t next_pc = 0;
+    std::vector<uint32_t> call_stack;
 
     // Texture state for mip level 0, accumulated from GE texture commands.
     bool texture_map_enable = false;
@@ -27,6 +30,12 @@ struct GeParserState {
     uint32_t clut_mask = 0;     // CLUTFORMAT bits 8-15 (texel index mask after shift)
     uint32_t clut_start_index = 0; // (CLUTFORMAT bits 16-20) << 4: first palette index
 };
+
+/// Continue a list using the registers and call stack saved at the previous stall.
+void resume_ge_display_list(
+    GeParserState& state, uint32_t stall_addr,
+    const std::function<uint32_t(uint32_t)>& read_u32,
+    GeBackend& backend, uint32_t max_commands = 65536);
 
 /// Parses a GE display list from guest memory via a read_u32 callback.
 GeParserState parse_ge_display_list(

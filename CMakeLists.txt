@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(ANYPSP_BUILD_TESTS "Build AnyPSP unit and integration tests" ON)
+option(ANYPSP_BUILD_NID_AUDIT "Build the runtime NID registry inspection tool" OFF)
 
 if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8 /EHsc)
@@ -108,6 +109,11 @@ target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
     target_link_libraries(anypsp_prx PUBLIC winmm)
+endif()
+
+if(ANYPSP_BUILD_NID_AUDIT)
+    add_executable(anypsp-nid-dump tools/nid_dump.cpp)
+    target_link_libraries(anypsp-nid-dump PRIVATE anypsp_prx)
 endif()
 
 add_library(anypsp_recompiler STATIC

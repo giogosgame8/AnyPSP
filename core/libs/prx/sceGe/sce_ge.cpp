@@ -6,8 +6,10 @@
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <unordered_map>
 #include <vector>
 
@@ -15,15 +17,38 @@ namespace anypsp::prx {
 namespace {
 
 struct GeListState {
-    uint32_t current_pc = 0;
+    gpu::GeParserState parser;
     uint32_t stall_addr = 0;
-    bool finished = false;
+    int32_t status = 1; // PSP_GE_LIST_QUEUED
 };
+
+constexpr int32_t kListDone = 0;
+constexpr int32_t kListDrawing = 2;
+constexpr int32_t kListStalled = 3;
+constexpr int32_t kListCancelled = 4;
+constexpr uint32_t kInvalidId = 0x80000100u;
 
 gpu::SoftwareGeBackend g_default_sw_backend(480, 272);
 gpu::GeBackend* g_active_backend = &g_default_sw_backend;
 int32_t g_next_list_id = 1;
 std::unordered_map<int32_t, GeListState> g_ge_lists;
+std::deque<int32_t> g_pending_lists;
+std::array<uint32_t, 256> g_command_registers{};
+
+class TrackedGeBackend final : public gpu::GeBackend {
+public:
+    explicit TrackedGeBackend(gpu::GeBackend& backend) : backend_(backend) {}
+    void on_command(const gpu::GeCommand& cmd) override {
+        g_command_registers[cmd.opcode] = (static_cast<uint32_t>(cmd.opcode) << 24) | cmd.data;
+        backend_.on_command(cmd);
+    }
+    void on_prim(uint32_t type, uint32_t count, uint32_t vaddr, uint32_t iaddr) override {
+        backend_.on_prim(type, count, vaddr, iaddr);
+    }
+    void on_finish() override { backend_.on_finish(); }
+private:
+    gpu::GeBackend& backend_;
+};
 
 void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
     if (g_active_backend != &g_default_sw_backend || !ctx || !ctx->mem) return;
@@ -68,25 +93,30 @@ void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
     }
 }
 
-void run_ge_slice(CpuContext* ctx, int32_t qid, uint32_t stall_addr) {
+void run_ge_slice(CpuContext* ctx, int32_t qid) {
     auto it = g_ge_lists.find(qid);
-    if (it == g_ge_lists.end() || it->second.finished || !ctx || !ctx->mem || !g_active_backend) return;
+    if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled ||
+        !ctx || !ctx->mem || !g_active_backend) return;
     auto& st = it->second;
-    st.stall_addr = stall_addr;
-    if (st.current_pc == 0 || (stall_addr != 0 && st.current_pc == stall_addr)) return;
+    if (st.stall_addr != 0 && st.parser.next_pc == st.stall_addr) {
+        st.status = kListStalled;
+        return;
+    }
 
     const uint32_t prev_written = g_default_sw_backend.pixels_written();
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
         g_default_sw_backend.set_memory_reader(reader);
     }
-    const auto res = gpu::parse_ge_display_list(st.current_pc, stall_addr, reader, *g_active_backend);
-    st.current_pc = (stall_addr != 0) ? stall_addr : st.current_pc;
-    st.finished = res.finished;
+    st.status = kListDrawing;
+    TrackedGeBackend tracked(*g_active_backend);
+    gpu::resume_ge_display_list(st.parser, st.stall_addr, reader, tracked);
+    if (st.parser.finished) st.status = kListDone;
+    else if (st.stall_addr != 0 && st.parser.next_pc == st.stall_addr) st.status = kListStalled;
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX]   GE qid=%d pc->0x%08X finished=%d delta=%u total=%u prims=%u\n",
-                     qid, st.current_pc, res.finished ? 1 : 0,
+                     qid, st.parser.next_pc, st.parser.finished ? 1 : 0,
                      g_default_sw_backend.pixels_written() - prev_written,
                      g_default_sw_backend.pixels_written(),
                      g_default_sw_backend.prims_received());
@@ -94,24 +124,52 @@ void run_ge_slice(CpuContext* ctx, int32_t qid, uint32_t stall_addr) {
     flush_sw_backend_to_vram(ctx, prev_written);
 }
 
-void sceGeListEnQueue(CpuContext* ctx) {
+// Rendering is synchronous. A stalled list keeps its place until its stall is updated.
+void process_ge_queue(CpuContext* ctx) {
+    while (!g_pending_lists.empty()) {
+        const int32_t qid = g_pending_lists.front();
+        run_ge_slice(ctx, qid);
+        const auto it = g_ge_lists.find(qid);
+        if (it != g_ge_lists.end() && it->second.status != kListDone) break;
+        g_pending_lists.pop_front();
+    }
+}
+
+void enqueue_ge_list(CpuContext* ctx, bool at_head) {
     const uint32_t list_addr = ctx->r[4];
     const uint32_t stall_addr = ctx->r[5];
+    if (!ctx->mem || !list_addr || (list_addr & 3u) || (stall_addr & 3u)) {
+        ctx->r[2] = 0x80000103u;
+        return;
+    }
     const int32_t qid = g_next_list_id++;
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX] sceGeListEnQueue(qid=%d list=0x%08X, stall=0x%08X)\n",
                      qid, list_addr, stall_addr);
     }
-    g_ge_lists[qid] = GeListState{list_addr, stall_addr, false};
-    if (list_addr != 0) {
-        run_ge_slice(ctx, qid, stall_addr);
-    }
+    auto& list = g_ge_lists[qid];
+    list.parser.next_pc = list_addr;
+    list.stall_addr = stall_addr;
+    if (at_head && !g_pending_lists.empty()) g_pending_lists.insert(g_pending_lists.begin() + 1, qid);
+    else g_pending_lists.push_back(qid);
+    process_ge_queue(ctx);
     ctx->r[2] = static_cast<uint32_t>(qid);
 }
 
-void sceGeListSync(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGeDrawSync(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeListEnQueue(CpuContext* ctx) { enqueue_ge_list(ctx, false); }
+void sceGeListSync(CpuContext* ctx) {
+    const auto it = g_ge_lists.find(static_cast<int32_t>(ctx->r[4]));
+    if (it == g_ge_lists.end()) { ctx->r[2] = kInvalidId; return; }
+    if (ctx->r[5] > 1) { ctx->r[2] = 0x80000103u; return; }
+    if (ctx->r[5] == 0) process_ge_queue(ctx);
+    ctx->r[2] = static_cast<uint32_t>(it->second.status);
+}
+void sceGeDrawSync(CpuContext* ctx) {
+    if (ctx->r[4] > 1) { ctx->r[2] = 0x80000103u; return; }
+    if (ctx->r[4] == 0) process_ge_queue(ctx);
+    ctx->r[2] = g_pending_lists.empty() ? kListDone : g_ge_lists.at(g_pending_lists.front()).status;
+}
 void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 void sceGeEdramGetSize(CpuContext* ctx) { ctx->r[2] = VRAM_SIZE; }
 void sceGeBreak(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -123,14 +181,32 @@ void sceGeListUpdateStallAddr(CpuContext* ctx) {
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX] sceGeListUpdateStallAddr(qid=%d, stall=0x%08X)\n", qid, stall);
     }
-    run_ge_slice(ctx, qid, stall);
+    auto it = g_ge_lists.find(qid);
+    if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled) {
+        ctx->r[2] = kInvalidId; return;
+    }
+    if (stall & 3u) { ctx->r[2] = 0x80000103u; return; }
+    it->second.stall_addr = stall;
+    process_ge_queue(ctx);
     ctx->r[2] = 0;
 }
 void sceGeSetCallback(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceGeUnsetCallback(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGeGetCmd(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeGetCmd(CpuContext* ctx) {
+    ctx->r[2] = ctx->r[4] < g_command_registers.size() ? g_command_registers[ctx->r[4]] : 0;
+}
 void sceGeGetMtx(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGeListDeQueue(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeListDeQueue(CpuContext* ctx) {
+    const int32_t qid = static_cast<int32_t>(ctx->r[4]);
+    auto it = g_ge_lists.find(qid);
+    if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled) {
+        ctx->r[2] = kInvalidId; return;
+    }
+    g_pending_lists.erase(std::remove(g_pending_lists.begin(), g_pending_lists.end(), qid), g_pending_lists.end());
+    it->second.status = kListCancelled;
+    process_ge_queue(ctx);
+    ctx->r[2] = 0;
+}
 void sceGeSaveContext(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeRestoreContext(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceGeEdramSetAddrTranslation(CpuContext* ctx) {
@@ -151,7 +227,7 @@ void sceGeGetStack(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
-void sceGeListEnQueueHead(CpuContext* ctx) { sceGeListEnQueue(ctx); }
+void sceGeListEnQueueHead(CpuContext* ctx) { enqueue_ge_list(ctx, true); }
 
 } // namespace
 
@@ -180,6 +256,26 @@ void register_sce_ge(nid::NidRegistry& reg) {
     reg.register_by_name("sceGe_user", "sceGeEdramSetAddrTranslation", &sceGeEdramSetAddrTranslation, true);
     reg.register_by_name("sceGe_user", "sceGeGetStack", &sceGeGetStack, true);
     reg.register_by_name("sceGe_user", "sceGeListEnQueueHead", &sceGeListEnQueueHead, true);
+}
+
+void register_sce_ge_driver_exports(nid::NidRegistry& reg) {
+    // Kernel driver NIDs from PSPSDK's src/ge/sceGe_driver.S. These differ
+    // from the user library's name hashes and from other firmware aliases.
+    struct DriverExport { uint32_t nid; const char* name; nid::NidHandler handler; };
+    const DriverExport exports[] = {
+        {0x1F6752ADu, "sceGeEdramGetSize", &sceGeEdramGetSize},
+        {0xE47E40E4u, "sceGeEdramGetAddr", &sceGeEdramGetAddr},
+        {0xB77905EAu, "sceGeEdramSetAddrTranslation", &sceGeEdramSetAddrTranslation},
+        {0xDC93CFEFu, "sceGeGetCmd", &sceGeGetCmd},
+        {0xAB49E76Au, "sceGeListEnQueue", &sceGeListEnQueue},
+        {0x1C0D95A6u, "sceGeListEnQueueHead", &sceGeListEnQueueHead},
+        {0x5FB86AB0u, "sceGeListDeQueue", &sceGeListDeQueue},
+        {0xE0D68148u, "sceGeListUpdateStallAddr", &sceGeListUpdateStallAddr},
+        {0x03444EB4u, "sceGeListSync", &sceGeListSync},
+        {0xB287BD61u, "sceGeDrawSync", &sceGeDrawSync},
+    };
+    for (const auto& entry : exports)
+        reg.register_handler("sceGe_driver", entry.nid, entry.name, entry.handler, true);
 }
 
 } // namespace anypsp::prx

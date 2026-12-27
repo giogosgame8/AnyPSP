@@ -1,8 +1,11 @@
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -45,44 +48,255 @@ AtracHandle* get_atrac_handle(int32_t id) {
     return &it->second;
 }
 
+constexpr uint32_t kMpegInvalid = 0x806101FEu;
+constexpr uint32_t kMpegBadVersion = 0x80610002u;
+constexpr uint32_t kMpegNoMemory = 0x80610022u;
+constexpr uint32_t kMpegNoData = 0x80618001u;
+constexpr uint32_t kMpegAvcDecodeFatal = 0x80628002u;
+constexpr uint32_t kMpegRequiredMemory = 0x10000u;
+constexpr uint32_t kPacketSize = 2048;
+constexpr uint32_t kPacketStorage = kPacketSize + 104;
+struct MpegContext {
+    uint32_t ring = 0;
+    uint32_t frame_width = 0;
+    uint32_t pixel_mode = 3;
+    std::array<bool, 2> avc_buffers{};
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> streams;
+};
+struct MpegRing {
+    uint32_t packets = 0, used = 0, read_pos = 0, write_pos = 0;
+    uint32_t data = 0, callback = 0, callback_arg = 0;
+};
+std::unordered_map<uint32_t, MpegContext> g_mpeg_contexts;
+std::unordered_map<uint32_t, MpegRing> g_mpeg_rings;
+uint32_t g_next_mpeg_stream = 1;
+
+bool mpeg_range(GuestMemory* mem, uint32_t addr, size_t size) {
+    if (!mem || !addr) return false;
+    try { (void)mem->host_ptr(addr, size); return true; }
+    catch (const MemoryAccessError&) { return false; }
+}
+MpegContext* mpeg_context(CpuContext* ctx) {
+    if (!mpeg_range(ctx->mem, ctx->r[4], 4)) return nullptr;
+    const uint32_t handle = ctx->mem->read_u32(ctx->r[4]);
+    auto it = g_mpeg_contexts.find(handle);
+    return it == g_mpeg_contexts.end() ? nullptr : &it->second;
+}
+uint32_t read_be32(GuestMemory& mem, uint32_t addr) {
+    return (static_cast<uint32_t>(mem.read_u8(addr)) << 24) |
+           (static_cast<uint32_t>(mem.read_u8(addr + 1)) << 16) |
+           (static_cast<uint32_t>(mem.read_u8(addr + 2)) << 8) | mem.read_u8(addr + 3);
+}
+
 void sceMpegInit(CpuContext* ctx) { g_mpeg_initialized = true; ctx->r[2] = 0; }
-void sceMpegFinish(CpuContext* ctx) { g_mpeg_initialized = false; ctx->r[2] = 0; }
-void sceMpegCreate(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegCreateRingbuffer(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegAvcDecode(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[7] != 0) {
-        ctx->mem->write_u32(ctx->r[7], 0); // frames decoded = 0
-    }
+void sceMpegFinish(CpuContext* ctx) {
+    g_mpeg_initialized = false;
+    g_mpeg_contexts.clear();
+    g_mpeg_rings.clear();
     ctx->r[2] = 0;
 }
+void sceMpegCreate(CpuContext* ctx) {
+    const uint32_t out = ctx->r[4], data = ctx->r[5], size = ctx->r[6], ring = ctx->r[7];
+    if (!mpeg_range(ctx->mem, out, 4) || !mpeg_range(ctx->mem, data, kMpegRequiredMemory) ||
+        (ring && g_mpeg_rings.find(ring) == g_mpeg_rings.end())) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    if (size < kMpegRequiredMemory) { ctx->r[2] = kMpegNoMemory; return; }
+    const uint32_t handle = data + 0x30;
+    const char signature[] = "LIBMPEG\0" "001";
+    ctx->mem->write_block(handle, signature, sizeof(signature));
+    ctx->mem->write_u32(handle + 12, 0xFFFFFFFFu);
+    ctx->mem->write_u32(handle + 16, ring);
+    ctx->mem->write_u32(handle + 20, ring ? g_mpeg_rings.at(ring).data + g_mpeg_rings.at(ring).packets * kPacketSize : 0);
+    ctx->mem->write_u32(out, handle);
+    if (ring) ctx->mem->write_u32(ring + 40, out);
+    MpegContext state;
+    state.ring = ring;
+    state.frame_width = mpeg_range(ctx->mem, ctx->r[29], 20) ? ctx->mem->read_u32(ctx->r[29] + 16) : 0;
+    g_mpeg_contexts[handle] = std::move(state);
+    ctx->r[2] = 0;
+}
+void sceMpegCreateRingbuffer(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAvcDecode(CpuContext* ctx) {
+    // The fourth argument is an output-buffer pointer, not the frame-status pointer.
+    // Until a decoder is available, report failure without modifying that buffer.
+    if (!mpeg_context(ctx)) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    if (mpeg_range(ctx->mem, ctx->r[29], 20)) {
+        const uint32_t status = ctx->mem->read_u32(ctx->r[29] + 16);
+        if (mpeg_range(ctx->mem, status, 4)) ctx->mem->write_u32(status, 0);
+    }
+    ctx->r[2] = kMpegAvcDecodeFatal;
+}
 void sceMpegQueryStreamOffset(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0);
+    const uint32_t header = ctx->r[5], out = ctx->r[6];
+    if (!mpeg_context(ctx) || !mpeg_range(ctx->mem, header, 16) || !mpeg_range(ctx->mem, out, 4)) {
+        ctx->r[2] = 0xFFFFFFFFu; return;
+    }
+    const uint32_t magic = ctx->mem->read_u32(header);
+    const uint32_t offset = read_be32(*ctx->mem, header + 8);
+    ctx->mem->write_u32(out, 0);
+    if (magic != 0x464D5350u) { ctx->r[2] = kMpegInvalid; return; }
+    if (ctx->mem->read_u8(header + 4) != '0' || ctx->mem->read_u8(header + 5) != '0' ||
+        ctx->mem->read_u8(header + 6) != '1' || ctx->mem->read_u8(header + 7) < '2' ||
+        ctx->mem->read_u8(header + 7) > '5') { ctx->r[2] = kMpegBadVersion; return; }
+    if (!offset || (offset & 2047u)) { ctx->r[2] = kMpegInvalid; return; }
+    ctx->mem->write_u32(out, offset);
     ctx->r[2] = 0;
 }
 void sceMpegQueryStreamSize(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
+    const uint32_t header = ctx->r[4], out = ctx->r[5];
+    if (!mpeg_range(ctx->mem, header, 16) || !mpeg_range(ctx->mem, out, 4)) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    const uint32_t magic = ctx->mem->read_u32(header), offset = read_be32(*ctx->mem, header + 8);
+    const uint32_t size = read_be32(*ctx->mem, header + 12);
+    if (magic != 0x464D5350u || (offset & 2047u)) {
+        ctx->mem->write_u32(out, 0); ctx->r[2] = kMpegInvalid; return;
+    }
+    ctx->mem->write_u32(out, size);
     ctx->r[2] = 0;
 }
-void sceMpegQueryMemSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
-void sceMpegDelete(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegRegistStream(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceMpegUnRegistStream(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegMallocAvcEsBuf(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceMpegFreeAvcEsBuf(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegQueryMemSize(CpuContext* ctx) { ctx->r[2] = kMpegRequiredMemory; }
+void sceMpegDelete(CpuContext* ctx) {
+    auto* state = mpeg_context(ctx);
+    if (!state) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    if (state->ring && mpeg_range(ctx->mem, state->ring, 44)) ctx->mem->write_u32(state->ring + 40, 0);
+    g_mpeg_contexts.erase(ctx->mem->read_u32(ctx->r[4]));
+    ctx->mem->write_u32(ctx->r[4], 0);
+    ctx->r[2] = 0;
+}
+void sceMpegRegistStream(CpuContext* ctx) {
+    auto* state = mpeg_context(ctx);
+    if (!state) { ctx->r[2] = 0; return; }
+    const uint32_t id = g_next_mpeg_stream++;
+    state->streams[id] = {ctx->r[5], ctx->r[6]};
+    ctx->r[2] = id;
+}
+void sceMpegUnRegistStream(CpuContext* ctx) {
+    auto* state = mpeg_context(ctx);
+    if (!state || !state->streams.erase(ctx->r[5])) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    ctx->r[2] = 0;
+}
+void sceMpegMallocAvcEsBuf(CpuContext* ctx) {
+    auto* state = mpeg_context(ctx);
+    if (!state) { ctx->r[2] = 0; return; }
+    for (size_t i = 0; i < state->avc_buffers.size(); ++i) {
+        if (!state->avc_buffers[i]) { state->avc_buffers[i] = true; ctx->r[2] = static_cast<uint32_t>(i + 1); return; }
+    }
+    ctx->r[2] = 0;
+}
+void sceMpegFreeAvcEsBuf(CpuContext* ctx) {
+    auto* state = mpeg_context(ctx);
+    if (!state) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    const uint32_t id = ctx->r[5];
+    if (!id || id > state->avc_buffers.size()) { ctx->r[2] = kMpegInvalid; return; }
+    state->avc_buffers[id - 1] = false;
+    ctx->r[2] = 0;
+}
 void sceMpegQueryAtracEsSize(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegInitAu(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegGetAvcAu(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegGetAtracAu(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegInitAu(CpuContext* ctx) {
+    if (!mpeg_context(ctx) || !mpeg_range(ctx->mem, ctx->r[6], 24)) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    const uint32_t au = ctx->r[6];
+    for (uint32_t i = 0; i < 16; i += 4) ctx->mem->write_u32(au + i, 0xFFFFFFFFu);
+    ctx->mem->write_u32(au + 16, ctx->r[5]);
+    ctx->mem->write_u32(au + 20, 0);
+    ctx->r[2] = 0;
+}
+void sceMpegGetAvcAu(CpuContext* ctx) { ctx->r[2] = mpeg_context(ctx) ? kMpegNoData : 0xFFFFFFFFu; }
+void sceMpegGetAtracAu(CpuContext* ctx) { ctx->r[2] = mpeg_context(ctx) ? kMpegNoData : 0xFFFFFFFFu; }
 void sceMpegFlushAllStream(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegAvcDecodeMode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAvcDecodeMode(CpuContext* ctx) {
+    auto* state = mpeg_context(ctx);
+    if (!state || !mpeg_range(ctx->mem, ctx->r[5], 8)) { ctx->r[2] = kMpegInvalid; return; }
+    const uint32_t mode = ctx->mem->read_u32(ctx->r[5] + 4);
+    if (mode > 3) { ctx->r[2] = kMpegInvalid; return; }
+    state->pixel_mode = mode;
+    ctx->r[2] = 0;
+}
 void sceMpegAvcDecodeStop(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegAtracDecode(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegRingbufferQueryMemSize(CpuContext* ctx) { ctx->r[2] = 0x10000u; }
-void sceMpegRingbufferConstruct(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegRingbufferDestruct(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegRingbufferPut(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegRingbufferAvailableSize(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceMpegGetAvcNalAu(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegAtracDecode(CpuContext* ctx) { ctx->r[2] = mpeg_context(ctx) ? kMpegNoData : 0xFFFFFFFFu; }
+void sceMpegRingbufferQueryMemSize(CpuContext* ctx) {
+    const uint32_t packets = ctx->r[4];
+    ctx->r[2] = packets > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) / kPacketStorage
+        ? kMpegInvalid : packets * kPacketStorage;
+}
+void sceMpegRingbufferConstruct(CpuContext* ctx) {
+    const uint32_t addr = ctx->r[4], packets = ctx->r[5], data = ctx->r[6], size = ctx->r[7];
+    if (!mpeg_range(ctx->mem, addr, 44) || !mpeg_range(ctx->mem, ctx->r[29], 24)) {
+        ctx->r[2] = 0xFFFFFFFFu; return;
+    }
+    if (!packets || packets > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) / kPacketStorage ||
+        size < packets * kPacketStorage || !mpeg_range(ctx->mem, data, size)) {
+        ctx->r[2] = kMpegNoMemory; return;
+    }
+    const uint32_t cb = ctx->mem->read_u32(ctx->r[29] + 16);
+    const uint32_t arg = ctx->mem->read_u32(ctx->r[29] + 20);
+    MpegRing ring;
+    ring.packets = packets; ring.data = data; ring.callback = cb; ring.callback_arg = arg;
+    g_mpeg_rings[addr] = ring;
+    for (uint32_t i = 0; i < 44; i += 4) ctx->mem->write_u32(addr + i, 0);
+    ctx->mem->write_u32(addr, packets);
+    ctx->mem->write_u32(addr + 16, kPacketSize);
+    ctx->mem->write_u32(addr + 20, data);
+    ctx->mem->write_u32(addr + 24, cb);
+    ctx->mem->write_u32(addr + 28, arg);
+    ctx->mem->write_u32(addr + 36, data + packets * kPacketSize);
+    ctx->r[2] = 0;
+}
+void sceMpegRingbufferDestruct(CpuContext* ctx) {
+    auto it = g_mpeg_rings.find(ctx->r[4]);
+    if (it == g_mpeg_rings.end()) { ctx->r[2] = 0xFFFFFFFFu; return; }
+    if (mpeg_range(ctx->mem, ctx->r[4], 44)) ctx->mem->write_u32(ctx->r[4] + 40, 0);
+    g_mpeg_rings.erase(it);
+    ctx->r[2] = 0;
+}
+void sceMpegRingbufferAvailableSize(CpuContext* ctx) {
+    auto it = g_mpeg_rings.find(ctx->r[4]);
+    ctx->r[2] = it == g_mpeg_rings.end() ? 0xFFFFFFFFu : it->second.packets - it->second.used;
+}
+void sceMpegRingbufferPut(CpuContext* ctx) {
+    const uint32_t addr = ctx->r[4];
+    auto it = g_mpeg_rings.find(addr);
+    if (it == g_mpeg_rings.end() || static_cast<int32_t>(ctx->r[5]) < 0 || static_cast<int32_t>(ctx->r[6]) < 0) {
+        ctx->r[2] = kMpegInvalid; return;
+    }
+    uint32_t remaining = std::min({ctx->r[5], ctx->r[6], it->second.packets - it->second.used});
+    uint32_t added = 0;
+    while (remaining) {
+        it = g_mpeg_rings.find(addr);
+        if (it == g_mpeg_rings.end()) break;
+        const MpegRing ring = it->second;
+        if (!ring.callback || !mpeg_range(ctx->mem, ring.callback, 4)) {
+            if (!added) { ctx->r[2] = kMpegInvalid; return; }
+            break;
+        }
+        const uint32_t count = std::min(remaining, ring.packets - ring.write_pos);
+        CpuContext saved = *ctx;
+        ctx->r[4] = ring.data + ring.write_pos * kPacketSize;
+        ctx->r[5] = count;
+        ctx->r[6] = ring.callback_arg;
+        ctx->r[31] = 0;
+        try { anypsp::dispatch(ctx, ring.callback); }
+        catch (...) { *ctx = std::move(saved); throw; }
+        const int32_t result = static_cast<int32_t>(ctx->r[2]);
+        const uint64_t instructions = ctx->instructions_executed;
+        *ctx = std::move(saved);
+        ctx->instructions_executed = instructions;
+        if (result < 0) { if (!added) ctx->r[2] = static_cast<uint32_t>(result); else ctx->r[2] = added; return; }
+        const uint32_t written = std::min(static_cast<uint32_t>(result), count);
+        it = g_mpeg_rings.find(addr);
+        if (it == g_mpeg_rings.end()) break;
+        auto& current = it->second;
+        current.used += written;
+        current.write_pos = (current.write_pos + written) % current.packets;
+        added += written;
+        remaining -= written;
+        if (mpeg_range(ctx->mem, addr, 44)) {
+            ctx->mem->write_u32(addr + 4, current.read_pos);
+            ctx->mem->write_u32(addr + 8, current.write_pos);
+            ctx->mem->write_u32(addr + 12, current.used);
+        }
+        if (written < count) break;
+    }
+    ctx->r[2] = added;
+}
+void sceMpegGetAvcNalAu(CpuContext* ctx) { ctx->r[2] = mpeg_context(ctx) ? kMpegNoData : 0xFFFFFFFFu; }
 void sceMpegAvcDecodeDetail2(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegBaseCscAvc(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegBaseCscAvcRange(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -386,7 +600,7 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegFinish", &sceMpegFinish, true);
     reg.register_by_name("sceMpeg", "sceMpegCreate", &sceMpegCreate, true);
     reg.register_by_name("sceMpeg", "sceMpegCreateRingbuffer", &sceMpegCreateRingbuffer, true);
-    reg.register_by_name("sceMpeg", "sceMpegAvcDecode", &sceMpegAvcDecode, true);
+    reg.register_by_name("sceMpeg", "sceMpegAvcDecode", &sceMpegAvcDecode, false);
     reg.register_by_name("sceMpeg", "sceMpegQueryStreamOffset", &sceMpegQueryStreamOffset, true);
     reg.register_by_name("sceMpeg", "sceMpegQueryStreamSize", &sceMpegQueryStreamSize, true);
     reg.register_by_name("sceMpeg", "sceMpegQueryMemSize", &sceMpegQueryMemSize, true);
@@ -397,18 +611,18 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegFreeAvcEsBuf", &sceMpegFreeAvcEsBuf, true);
     reg.register_by_name("sceMpeg", "sceMpegQueryAtracEsSize", &sceMpegQueryAtracEsSize, true);
     reg.register_by_name("sceMpeg", "sceMpegInitAu", &sceMpegInitAu, true);
-    reg.register_by_name("sceMpeg", "sceMpegGetAvcAu", &sceMpegGetAvcAu, true);
-    reg.register_by_name("sceMpeg", "sceMpegGetAtracAu", &sceMpegGetAtracAu, true);
+    reg.register_by_name("sceMpeg", "sceMpegGetAvcAu", &sceMpegGetAvcAu, false);
+    reg.register_by_name("sceMpeg", "sceMpegGetAtracAu", &sceMpegGetAtracAu, false);
     reg.register_by_name("sceMpeg", "sceMpegFlushAllStream", &sceMpegFlushAllStream, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecodeMode", &sceMpegAvcDecodeMode, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecodeStop", &sceMpegAvcDecodeStop, true);
-    reg.register_by_name("sceMpeg", "sceMpegAtracDecode", &sceMpegAtracDecode, true);
+    reg.register_by_name("sceMpeg", "sceMpegAtracDecode", &sceMpegAtracDecode, false);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferQueryMemSize", &sceMpegRingbufferQueryMemSize, true);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferConstruct", &sceMpegRingbufferConstruct, true);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferDestruct", &sceMpegRingbufferDestruct, true);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferPut", &sceMpegRingbufferPut, true);
     reg.register_by_name("sceMpeg", "sceMpegRingbufferAvailableSize", &sceMpegRingbufferAvailableSize, true);
-    reg.register_by_name("sceMpeg", "sceMpegGetAvcNalAu", &sceMpegGetAvcNalAu, true);
+    reg.register_by_name("sceMpeg", "sceMpegGetAvcNalAu", &sceMpegGetAvcNalAu, false);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecodeDetail2", &sceMpegAvcDecodeDetail2, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvc", &sceMpegBaseCscAvc, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvcRange", &sceMpegBaseCscAvcRange, true);

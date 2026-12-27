@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <limits>
 
 namespace anypsp::prx {
 namespace {
@@ -137,7 +138,8 @@ void sceRtcGetCurrentClock(CpuContext* ctx) {
             static_cast<uint16_t>(utc.tm_hour),
             static_cast<uint16_t>(utc.tm_min),
             static_cast<uint16_t>(utc.tm_sec),
-            0u
+            static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                now.time_since_epoch()).count() % 1000000)
         };
         write_dt(ctx->mem, ctx->r[4], dt);
     }
@@ -161,7 +163,8 @@ void sceRtcGetCurrentClockLocalTime(CpuContext* ctx) {
             static_cast<uint16_t>(local.tm_hour),
             static_cast<uint16_t>(local.tm_min),
             static_cast<uint16_t>(local.tm_sec),
-            0u
+            static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                now.time_since_epoch()).count() % 1000000)
         };
         write_dt(ctx->mem, ctx->r[4], dt);
     }
@@ -206,23 +209,73 @@ void sceRtcCompareTick(CpuContext* ctx) {
     ctx->r[2] = (a < b) ? 0xFFFFFFFFu : (a > b ? 1u : 0u);
 }
 
+bool rtc_tick_pointers(CpuContext* ctx) {
+    if (!ctx->mem || !ctx->r[4] || !ctx->r[5]) return false;
+    try { (void)ctx->mem->host_ptr(ctx->r[4], 8); (void)ctx->mem->host_ptr(ctx->r[5], 8); }
+    catch (const MemoryAccessError&) { return false; }
+    return true;
+}
+
+bool host_local_time(time_t t, std::tm& result) {
+#ifdef _WIN32
+    return localtime_s(&result, &t) == 0;
+#else
+    return localtime_r(&t, &result) != nullptr;
+#endif
+}
+
 void sceRtcConvertUtcToLocalTime(CpuContext* ctx) {
-    const uint64_t utc = read_u64(ctx->mem, ctx->r[4]);
-    write_u64(ctx->mem, ctx->r[5], utc);
+    if (!rtc_tick_pointers(ctx)) { ctx->r[2] = 0x80251001u; return; }
+    const uint64_t tick = read_u64(ctx->mem, ctx->r[4]);
+    const uint64_t seconds = tick / kTicksPerSec;
+    const int64_t unix_seconds = static_cast<int64_t>(seconds) - kUnixEpochDays * 86400;
+    const time_t t = static_cast<time_t>(unix_seconds);
+    std::tm local{};
+    if (static_cast<int64_t>(t) != unix_seconds || !host_local_time(t, local)) {
+        ctx->r[2] = 0x80251001u; return;
+    }
+    const int64_t days = ymd_to_days(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
+    const int64_t local_seconds = days * 86400 + local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
+    if (local_seconds < 0 || static_cast<uint64_t>(local_seconds) >
+        (std::numeric_limits<uint64_t>::max() - tick % kTicksPerSec) / kTicksPerSec) {
+        ctx->r[2] = 0x80251001u; return;
+    }
+    write_u64(ctx->mem, ctx->r[5], static_cast<uint64_t>(local_seconds) * kTicksPerSec + tick % kTicksPerSec);
     ctx->r[2] = 0;
 }
 
 void sceRtcConvertLocalTimeToUTC(CpuContext* ctx) {
-    const uint64_t local = read_u64(ctx->mem, ctx->r[4]);
-    write_u64(ctx->mem, ctx->r[5], local);
+    if (!rtc_tick_pointers(ctx)) { ctx->r[2] = 0x80251001u; return; }
+    const uint64_t tick = read_u64(ctx->mem, ctx->r[4]);
+    const uint64_t seconds = tick / kTicksPerSec;
+    int32_t year, month, day;
+    days_to_ymd(static_cast<int64_t>(seconds / 86400), year, month, day);
+    if (year < 1 || year > 9999) { ctx->r[2] = 0x80251001u; return; }
+    const uint64_t rem = seconds % 86400;
+    std::tm local{};
+    local.tm_year = year - 1900; local.tm_mon = month - 1; local.tm_mday = day;
+    local.tm_hour = static_cast<int>(rem / 3600); local.tm_min = static_cast<int>((rem / 60) % 60);
+    local.tm_sec = static_cast<int>(rem % 60); local.tm_isdst = -1;
+    const time_t t = std::mktime(&local);
+    std::tm check{};
+    if (!host_local_time(t, check) || check.tm_year != year - 1900 || check.tm_mon != month - 1 ||
+        check.tm_mday != day || check.tm_hour != static_cast<int>(rem / 3600) ||
+        check.tm_min != static_cast<int>((rem / 60) % 60) || check.tm_sec != static_cast<int>(rem % 60)) {
+        ctx->r[2] = 0x80251001u; return;
+    }
+    const int64_t utc_seconds = static_cast<int64_t>(t) + kUnixEpochDays * 86400;
+    if (utc_seconds < 0 || static_cast<uint64_t>(utc_seconds) >
+        (std::numeric_limits<uint64_t>::max() - tick % kTicksPerSec) / kTicksPerSec) {
+        ctx->r[2] = 0x80251001u; return;
+    }
+    write_u64(ctx->mem, ctx->r[5], static_cast<uint64_t>(utc_seconds) * kTicksPerSec + tick % kTicksPerSec);
     ctx->r[2] = 0;
 }
 
 void sceRtcTickAddTicks(CpuContext* ctx) {
     const uint64_t src = read_u64(ctx->mem, ctx->r[5]);
-    const int64_t delta = static_cast<int64_t>(ctx->r[6]) |
-                          (static_cast<int64_t>(static_cast<int32_t>(ctx->r[7])) << 32);
-    write_u64(ctx->mem, ctx->r[4], static_cast<uint64_t>(static_cast<int64_t>(src) + delta));
+    const uint64_t delta = static_cast<uint64_t>(ctx->r[6]) | (static_cast<uint64_t>(ctx->r[7]) << 32);
+    write_u64(ctx->mem, ctx->r[4], src + delta);
     ctx->r[2] = 0;
 }
 
