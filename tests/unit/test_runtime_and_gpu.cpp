@@ -1050,17 +1050,17 @@ void run_runtime_and_gpu_tests() {
                    (static_cast<uint64_t>(mem.read_u32(addr + 4u)) << 32);
         };
 
-        // DOS time: 2024-03-15 14:37:24 -> packed date 0x586F, packed time 0x74AC -> 0x74AC586F
+        // DOS time: 2024-03-15 14:37:24 -> packed date 0x586F, packed time 0x74AC -> 0x586F74AC
         write_datetime(0x08906600u, 2024, 3, 15, 14, 37, 24, 0);
         ctx.r[4] = 0x08906600u;
         ctx.r[5] = 0x08906610u;
         rtc_get_dos->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0u);
-        EXPECT_EQ(mem.read_u32(0x08906610u), 0x74AC586Fu);
+        EXPECT_EQ(mem.read_u32(0x08906610u), 0x586F74ACu);
 
         // Inverse: SetDosTime restores the original date/time fields
         ctx.r[4] = 0x08906620u;
-        ctx.r[5] = 0x74AC586Fu;
+        ctx.r[5] = 0x586F74ACu;
         rtc_set_dos->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0u);
         EXPECT_EQ(mem.read_u16(0x08906620u + 0u), static_cast<uint16_t>(2024));
@@ -1076,7 +1076,7 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = 0x08906630u;
         ctx.r[5] = 0x08906640u;
         rtc_get_dos->handler(&ctx);
-        EXPECT_EQ(mem.read_u32(0x08906640u), 0x74AC586Fu);
+        EXPECT_EQ(mem.read_u32(0x08906640u), 0x586F74ACu);
 
         // Win32 FILETIME: 2024-03-15 14:37:24.500000 UTC -> 133549870445000000
         // (100 ns ticks since 1601-01-01)

@@ -471,14 +471,16 @@ void sceRtcSetTime64_t(CpuContext* ctx) {
 
 void sceRtcGetDosTime(CpuContext* ctx) {
     const RtcDateTime dt = read_dt(ctx->mem, ctx->r[4]);
+    if (dt.year < 1980 || dt.year > 2107) {
+        ctx->r[2] = 0xffffffffu;
+        return;
+    }
     if (ctx->mem && ctx->r[5] != 0) {
-        const uint16_t dos_time = static_cast<uint16_t>(((dt.hour & 0x1F) << 11) |
-                                                        ((dt.minute & 0x3F) << 5) |
-                                                        ((dt.second / 2) & 0x1F));
-        const uint16_t dos_date = static_cast<uint16_t>((((dt.year >= 1980 ? dt.year - 1980 : 0) & 0x7F) << 9) |
-                                                        ((dt.month & 0x0F) << 5) |
-                                                        (dt.day & 0x1F));
-        ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(dos_date) | (static_cast<uint32_t>(dos_time) << 16));
+        const uint16_t dos_time = static_cast<uint16_t>(
+            ((dt.hour & 0x1F) << 11) | ((dt.minute & 0x3F) << 5) | ((dt.second / 2) & 0x1F));
+        const uint16_t dos_date = static_cast<uint16_t>(((dt.year - 1980) << 9) |
+                                                        ((dt.month & 0x0F) << 5) | (dt.day & 0x1F));
+        ctx->mem->write_u32(ctx->r[5], (static_cast<uint32_t>(dos_date) << 16) | dos_time);
     }
     ctx->r[2] = 0;
 }
@@ -486,8 +488,8 @@ void sceRtcGetDosTime(CpuContext* ctx) {
 void sceRtcSetDosTime(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
         const uint32_t dos = ctx->r[5];
-        const uint16_t dos_date = static_cast<uint16_t>(dos & 0xFFFFu);
-        const uint16_t dos_time = static_cast<uint16_t>((dos >> 16) & 0xFFFFu);
+        const uint16_t dos_date = static_cast<uint16_t>(dos >> 16);
+        const uint16_t dos_time = static_cast<uint16_t>(dos & 0xFFFFu);
         RtcDateTime dt;
         dt.year = static_cast<uint16_t>(((dos_date >> 9) & 0x7Fu) + 1980u);
         dt.month = static_cast<uint16_t>((dos_date >> 5) & 0x0Fu);
@@ -759,6 +761,62 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc_driver", "sceRtcSetDosTime", &sceRtcSetDosTime, true);
     reg.register_by_name("sceRtc_driver", "sceRtcTickAddSeconds", &sceRtcTickAddSeconds, true);
     reg.register_by_name("sceRtc_driver", "sceRtcRegisterCallback", &sceRtcRegisterCallback, true);
+    // Firmware 6.60 driver exports from the public ARK-4 sceRtc_driver NID table.
+    reg.register_handler("sceRtc_driver", 0x281144FEu, "sceRtcCompareTick", &sceRtcCompareTick,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x3E66CB7Eu, "sceRtcConvertLocalTimeToUTC",
+                         &sceRtcConvertLocalTimeToUTC, true);
+    reg.register_handler("sceRtc_driver", 0x4E267E02u, "sceRtcConvertUtcToLocalTime",
+                         &sceRtcConvertUtcToLocalTime, true);
+    reg.register_handler("sceRtc_driver", 0x1A86F5FDu, "sceRtcFormatRFC2822", &sceRtcFormatRFC2822,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x27FAEC90u, "sceRtcFormatRFC2822LocalTime",
+                         &sceRtcFormatRFC2822LocalTime, true);
+    reg.register_handler("sceRtc_driver", 0x1FCE9E23u, "sceRtcFormatRFC3339", &sceRtcFormatRFC3339,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x8DED141Au, "sceRtcFormatRFC3339LocalTime",
+                         &sceRtcFormatRFC3339LocalTime, true);
+    reg.register_handler("sceRtc_driver", 0x366669D6u, "sceRtcGetAlarmTick", &sceRtcGetAlarmTick,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x9012B140u, "sceRtcGetCurrentClockLocalTime",
+                         &sceRtcGetCurrentClockLocalTime, true);
+    reg.register_handler("sceRtc_driver", 0x321A839Au, "sceRtcGetDayOfWeek", &sceRtcGetDayOfWeek,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x1DAB3CF3u, "sceRtcGetDaysInMonth",
+                         &sceRtcGetDaysInMonth, true);
+    reg.register_handler("sceRtc_driver", 0xA4A5BF1Bu, "sceRtcGetDosTime", &sceRtcGetDosTime, true);
+    reg.register_handler("sceRtc_driver", 0x94225550u, "sceRtcGetTime64_t", &sceRtcGetTime64_t,
+                         true);
+    reg.register_handler("sceRtc_driver", 0xE86D8FC0u, "sceRtcGetTime_t", &sceRtcGetTime_t, true);
+    reg.register_handler("sceRtc_driver", 0xB2B6578Cu, "sceRtcGetWin32FileTime",
+                         &sceRtcGetWin32FileTime, true);
+    reg.register_handler("sceRtc_driver", 0x00F66D06u, "sceRtcIsLeapYear", &sceRtcIsLeapYear, true);
+    reg.register_handler("sceRtc_driver", 0xC3A806EEu, "sceRtcParseDateTime", &sceRtcParseDateTime,
+                         true);
+    reg.register_handler("sceRtc_driver", 0xBDA60897u, "sceRtcParseRFC3339", &sceRtcParseRFC3339,
+                         true);
+    reg.register_handler("sceRtc_driver", 0xE09880CFu, "sceRtcSetAlarmTick", &sceRtcSetAlarmTick,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x74772CCCu, "sceRtcSetDosTime", &sceRtcSetDosTime, true);
+    reg.register_handler("sceRtc_driver", 0xCF4E0EE0u, "sceRtcSetTime64_t", &sceRtcSetTime64_t,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x40B07E72u, "sceRtcSetTime_t", &sceRtcSetTime_t, true);
+    reg.register_handler("sceRtc_driver", 0xCEF8FE8Eu, "sceRtcSetWin32FileTime",
+                         &sceRtcSetWin32FileTime, true);
+    reg.register_handler("sceRtc_driver", 0xCB0538FDu, "sceRtcTickAddDays", &sceRtcTickAddDays,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x8413CADCu, "sceRtcTickAddHours", &sceRtcTickAddHours,
+                         true);
+    reg.register_handler("sceRtc_driver", 0xB84AC7D7u, "sceRtcTickAddMicroseconds",
+                         &sceRtcTickAddMicroseconds, true);
+    reg.register_handler("sceRtc_driver", 0x77138347u, "sceRtcTickAddMinutes",
+                         &sceRtcTickAddMinutes, true);
+    reg.register_handler("sceRtc_driver", 0xE45726F6u, "sceRtcTickAddMonths", &sceRtcTickAddMonths,
+                         true);
+    reg.register_handler("sceRtc_driver", 0x80F21937u, "sceRtcTickAddWeeks", &sceRtcTickAddWeeks,
+                         true);
+    reg.register_handler("sceRtc_driver", 0xAAAE90FFu, "sceRtcTickAddYears", &sceRtcTickAddYears,
+                         true);
 }
 
 } // namespace anypsp::prx

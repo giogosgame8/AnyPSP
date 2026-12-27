@@ -75,4 +75,92 @@ void run_rtc_format_tests() {
     const uint32_t second = call("sceRtcGetAccumlativeTime", 0);
     const uint64_t second_tick = uint64_t{second} | (uint64_t{ctx.r[3]} << 32);
     EXPECT_TRUE(second_tick >= first_tick);
+
+    // Check each raw import after all catalogs have registered their handlers.
+    constexpr struct {
+        uint32_t nid;
+        const char* name;
+    } exports[] = {
+        {0x9012B140u, "sceRtcGetCurrentClockLocalTime"},
+        {0x4E267E02u, "sceRtcConvertUtcToLocalTime"},
+        {0x3E66CB7Eu, "sceRtcConvertLocalTimeToUTC"},
+        {0x00F66D06u, "sceRtcIsLeapYear"},
+        {0x1DAB3CF3u, "sceRtcGetDaysInMonth"},
+        {0x321A839Au, "sceRtcGetDayOfWeek"},
+        {0x40B07E72u, "sceRtcSetTime_t"},
+        {0xE86D8FC0u, "sceRtcGetTime_t"},
+        {0x74772CCCu, "sceRtcSetDosTime"},
+        {0xA4A5BF1Bu, "sceRtcGetDosTime"},
+        {0xCEF8FE8Eu, "sceRtcSetWin32FileTime"},
+        {0xB2B6578Cu, "sceRtcGetWin32FileTime"},
+        {0x281144FEu, "sceRtcCompareTick"},
+        {0xB84AC7D7u, "sceRtcTickAddMicroseconds"},
+        {0x77138347u, "sceRtcTickAddMinutes"},
+        {0x8413CADCu, "sceRtcTickAddHours"},
+        {0xCB0538FDu, "sceRtcTickAddDays"},
+        {0x80F21937u, "sceRtcTickAddWeeks"},
+        {0xE45726F6u, "sceRtcTickAddMonths"},
+        {0xAAAE90FFu, "sceRtcTickAddYears"},
+        {0x1A86F5FDu, "sceRtcFormatRFC2822"},
+        {0x27FAEC90u, "sceRtcFormatRFC2822LocalTime"},
+        {0x1FCE9E23u, "sceRtcFormatRFC3339"},
+        {0x8DED141Au, "sceRtcFormatRFC3339LocalTime"},
+        {0xC3A806EEu, "sceRtcParseDateTime"},
+        {0xBDA60897u, "sceRtcParseRFC3339"},
+        {0xCF4E0EE0u, "sceRtcSetTime64_t"},
+        {0xE09880CFu, "sceRtcSetAlarmTick"},
+        {0x366669D6u, "sceRtcGetAlarmTick"},
+        {0x94225550u, "sceRtcGetTime64_t"},
+    };
+    for (const auto& [nid, name] : exports) {
+        const auto* driver = nids.lookup("sceRtc_driver", nid);
+        const auto* user = nids.lookup("sceRtc", anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(driver && driver->implemented && driver->handler && driver->name == name);
+        EXPECT_TRUE(driver && user && driver->handler == user->handler);
+    }
+
+    auto driver_call = [&](uint32_t nid, uint32_t a, uint32_t b = 0, uint32_t c = 0) {
+        const auto* entry = nids.lookup("sceRtc_driver", nid);
+        if (!entry || !entry->handler)
+            return 0xffffffffu;
+        ctx.r[4] = a;
+        ctx.r[5] = b;
+        ctx.r[6] = c;
+        ctx.r[7] = 0;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    EXPECT_EQ(driver_call(0x00F66D06u, 1900), 0u);
+    EXPECT_EQ(driver_call(0x1DAB3CF3u, 2000, 2), 29u);
+    EXPECT_EQ(driver_call(0x321A839Au, 2000, 1, 1), 6u);
+
+    // 2000-02-29 12:34:56 has the DOS date in the upper word and time in the lower.
+    constexpr uint32_t packed = 0x285D645Cu;
+    EXPECT_EQ(driver_call(0x74772CCCu, date, packed), 0u);
+    EXPECT_EQ(mem.read_u16(date), 2000u);
+    EXPECT_EQ(mem.read_u16(date + 2), 2u);
+    EXPECT_EQ(mem.read_u16(date + 4), 29u);
+    EXPECT_EQ(mem.read_u16(date + 6), 12u);
+    EXPECT_EQ(mem.read_u16(date + 8), 34u);
+    EXPECT_EQ(mem.read_u16(date + 10), 56u);
+    mem.write_u16(date + 10, 57);
+    EXPECT_EQ(driver_call(0xA4A5BF1Bu, date, parsed), 0u);
+    EXPECT_EQ(mem.read_u32(parsed), packed);
+    mem.write_u16(date, 1979);
+    EXPECT_EQ(call("sceRtcGetDosTime", date, parsed), 0xffffffffu);
+    mem.write_u16(date, 2108);
+    EXPECT_EQ(driver_call(0xA4A5BF1Bu, date, parsed), 0xffffffffu);
+
+    put("2000-02-28T23:59:59Z");
+    EXPECT_EQ(driver_call(0xBDA60897u, tick, text), 0u);
+    EXPECT_EQ(driver_call(0xB84AC7D7u, parsed, tick, 1000000), 0u);
+    EXPECT_EQ(driver_call(0x1FCE9E23u, text, parsed), 0u);
+    EXPECT_EQ(mem.read_cstr(text), std::string("2000-02-29T00:00:00.00Z"));
+
+    // Both libraries share the same alarm. Restore its previous value after the test.
+    EXPECT_EQ(call("sceRtcGetAlarmTick", date), 0u);
+    EXPECT_EQ(driver_call(0xE09880CFu, parsed), 0u);
+    EXPECT_EQ(driver_call(0x366669D6u, tick), 0u);
+    EXPECT_EQ(call("sceRtcCompareTick", tick, parsed), 0u);
+    EXPECT_EQ(call("sceRtcSetAlarmTick", date), 0u);
 }

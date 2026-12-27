@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28452 | 4199 | 3163 | 21090 | **14.76%** |
+| **PRX NIDs** | 28452 | 4229 | 3163 | 21060 | **14.86%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
@@ -295,7 +295,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceResmgr` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceResmgr_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceRtc` | 51 | 46 | 0 | 5 | 90.2% |
-| `sceRtc_driver` | 137 | 45 | 10 | 82 | 32.9% |
+| `sceRtc_driver` | 137 | 75 | 10 | 52 | 54.7% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 32 | 0 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |

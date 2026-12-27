@@ -756,13 +756,7 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceReg_driver", 0xF4A3E396u, "sceReg_driver_F4A3E396", &vt_pending_stub, false);
     reg.register_handler("sceReg_driver", 0xFC742751u, "sceReg_driver_FC742751", &vt_pending_stub, false);
     // sceRtc_driver
-    reg.register_handler("sceRtc_driver", 0x366669D6u, "sceRtc_driver_366669D6", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x4E267E02u, "sceRtc_driver_4E267E02", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x74772CCCu, "sceRtc_driver_74772CCC", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x9012B140u, "sceRtc_driver_9012B140", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xA4A5BF1Bu, "sceRtc_driver_A4A5BF1B", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xDFF30673u, "sceRtc_driver_DFF30673", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xE09880CFu, "sceRtc_driver_E09880CF", &vt_pending_stub, false);
     // sceSyscon_driver
     reg.register_handler("sceSyscon_driver", 0x040982CDu, "sceSyscon_driver_040982CD", &vt_pending_stub, false);
     reg.register_handler("sceSyscon_driver", 0x248335CDu, "sceSyscon_driver_248335CD", &vt_pending_stub, false);
@@ -2101,36 +2095,12 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("sceReg_driver", 0xC3DEEBC6u, "sceReg_driver_C3DEEBC6", &vt_pending_stub, false);
     reg.register_handler("sceReg_driver", 0xD323FC94u, "sceReg_driver_D323FC94", &vt_pending_stub, false);
     // sceRtc_driver
-    reg.register_handler("sceRtc_driver", 0x00F66D06u, "sceRtc_driver_00F66D06", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x1A86F5FDu, "sceRtc_driver_1A86F5FD", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x1C1859DFu, "sceRtc_driver_1C1859DF", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x1DAB3CF3u, "sceRtc_driver_1DAB3CF3", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x1FCE9E23u, "sceRtc_driver_1FCE9E23", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x27FAEC90u, "sceRtc_driver_27FAEC90", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x281144FEu, "sceRtc_driver_281144FE", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x321A839Au, "sceRtc_driver_321A839A", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x3E66CB7Eu, "sceRtc_driver_3E66CB7E", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x40B07E72u, "sceRtc_driver_40B07E72", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x530A903Eu, "sceRtc_driver_530A903E", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x77138347u, "sceRtc_driver_77138347", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x7C6E9610u, "sceRtc_driver_7C6E9610", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x80F21937u, "sceRtc_driver_80F21937", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x8413CADCu, "sceRtc_driver_8413CADC", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0x852255B8u, "sceRtc_driver_852255B8", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x8DED141Au, "sceRtc_driver_8DED141A", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0x94225550u, "sceRtc_driver_94225550", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xAAAE90FFu, "sceRtc_driver_AAAE90FF", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xB2B6578Cu, "sceRtc_driver_B2B6578C", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xB84AC7D7u, "sceRtc_driver_B84AC7D7", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xBDA60897u, "sceRtc_driver_BDA60897", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xC0F36B91u, "sceRtc_driver_C0F36B91", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xC3A806EEu, "sceRtc_driver_C3A806EE", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xCB0538FDu, "sceRtc_driver_CB0538FD", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xCEF8FE8Eu, "sceRtc_driver_CEF8FE8E", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xCF4E0EE0u, "sceRtc_driver_CF4E0EE0", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xCF76CFE5u, "sceRtc_driver_CF76CFE5", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xE45726F6u, "sceRtc_driver_E45726F6", &vt_pending_stub, false);
-    reg.register_handler("sceRtc_driver", 0xE86D8FC0u, "sceRtc_driver_E86D8FC0", &vt_pending_stub, false);
     reg.register_handler("sceRtc_driver", 0xE98FEC46u, "sceRtc_driver_E98FEC46", &vt_pending_stub, false);
     // sceSyscon_driver
     reg.register_handler("sceSyscon_driver", 0x0B51E34Du, "sceSyscon_driver_0B51E34D", &vt_pending_stub, false);
