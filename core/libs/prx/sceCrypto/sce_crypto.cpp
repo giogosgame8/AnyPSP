@@ -342,6 +342,7 @@ void sceMt19937UInt(CpuContext* ctx) {
 } // namespace
 
 void register_sce_utility_aliases(nid::NidRegistry& reg) {
+    reg.register_by_name("sceDeflt", "sceZlibAdler32", &sceAdler32, true);
     reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937Init", &sceMt19937Init, true);
     reg.register_by_name("UtilsForUser", "sceKernelUtilsMt19937UInt", &sceMt19937UInt, true);
     reg.register_by_name("UtilsForKernel", "sceKernelUtilsMt19937Init", &sceMt19937Init, true);

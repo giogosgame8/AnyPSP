@@ -48,6 +48,10 @@
      parser handles numeric offsets and fractional seconds. DateTime parsing
      also accepts common RFC2822 dates. Unit tests cover date rollover and
      invalid dates.
+   - `sceDeflt` inflates raw DEFLATE, zlib and gzip streams using the
+     bundled zlib implementation. Header queries support gzip names and
+     comments. The two GetInfo exports remain pending until their PSP
+     structures are verified.
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).

@@ -53,33 +53,6 @@ void sceAacResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAacLowLevelInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAacLowLevelDecode(CpuContext* ctx) { ctx->r[2] = 0; }
 
-// sceDEFLATE_Library (real Adler-32 checksum!)
-void sceZlibAdler32(CpuContext* ctx) {
-    uint32_t adler = ctx->r[4];
-    const uint32_t buf = ctx->r[5];
-    const uint32_t len = ctx->r[6];
-    uint32_t a = adler & 0xFFFFu;
-    uint32_t b = (adler >> 16) & 0xFFFFu;
-    if (ctx->mem && buf != 0) {
-        for (uint32_t i = 0; i < len; ++i) {
-            a = (a + ctx->mem->read_u8(buf + i)) % 65521u;
-            b = (b + a) % 65521u;
-        }
-    }
-    ctx->r[2] = (b << 16) | a;
-}
-void sceGzipGetCompressedData(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGzipGetName(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGzipIsValid(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceDeflateDecompress(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceZlibGetCompressedData(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGzipDecompress(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGzipGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceZlibDecompress(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceZlibGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGzipGetComment(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceZlibIsValid(CpuContext* ctx) { ctx->r[2] = 0; }
-
 // sceHeap_Library
 uint32_t g_heap_next = 0x09800000u;
 void sceHeapCreateHeap(CpuContext* ctx) { ctx->r[2] = 0x09800000u; }
@@ -154,18 +127,6 @@ void register_sce_extra(nid::NidRegistry& reg) {
     reg.register_by_name("sceAac", "sceAacLowLevelDecode", &sceAacLowLevelDecode, true);
 
     // sceDEFLATE_Library (12 NIDs)
-    reg.register_by_name("sceDeflt", "sceZlibAdler32", &sceZlibAdler32, true);
-    reg.register_by_name("sceDeflt", "sceGzipGetCompressedData", &sceGzipGetCompressedData, true);
-    reg.register_by_name("sceDeflt", "sceGzipGetName", &sceGzipGetName, true);
-    reg.register_by_name("sceDeflt", "sceGzipIsValid", &sceGzipIsValid, true);
-    reg.register_by_name("sceDeflt", "sceDeflateDecompress", &sceDeflateDecompress, true);
-    reg.register_by_name("sceDeflt", "sceZlibGetCompressedData", &sceZlibGetCompressedData, true);
-    reg.register_by_name("sceDeflt", "sceGzipDecompress", &sceGzipDecompress, true);
-    reg.register_by_name("sceDeflt", "sceGzipGetInfo", &sceGzipGetInfo, true);
-    reg.register_by_name("sceDeflt", "sceZlibDecompress", &sceZlibDecompress, true);
-    reg.register_by_name("sceDeflt", "sceZlibGetInfo", &sceZlibGetInfo, true);
-    reg.register_by_name("sceDeflt", "sceGzipGetComment", &sceGzipGetComment, true);
-    reg.register_by_name("sceDeflt", "sceZlibIsValid", &sceZlibIsValid, true);
 
     // sceHeap_Library (10 NIDs)
     reg.register_by_name("sceHeap", "sceHeapCreateHeap", &sceHeapCreateHeap, true);

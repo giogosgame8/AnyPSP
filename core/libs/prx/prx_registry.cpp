@@ -9,6 +9,7 @@ void register_sce_impose_state(nid::NidRegistry& reg);
 void register_music_common_alarm_accessors(nid::NidRegistry& reg);
 void register_sce_utility_aliases(nid::NidRegistry& reg);
 void register_sce_sfmt(nid::NidRegistry& reg);
+void register_sce_deflt(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
@@ -72,6 +73,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_music_common_alarm_accessors(reg);
     // Replace legacy utility entries after catalog registration.
     register_sce_utility_aliases(reg);
+    register_sce_deflt(reg);
 }
 
 } // namespace anypsp::prx

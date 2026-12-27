@@ -16,6 +16,17 @@ else()
 endif()
 
 # Core libraries
+add_library(anypsp_zlib_inflate STATIC
+    third_party/zlib/adler32.c
+    third_party/zlib/crc32.c
+    third_party/zlib/inffast.c
+    third_party/zlib/inflate.c
+    third_party/zlib/inftrees.c
+    third_party/zlib/zutil.c
+)
+target_include_directories(anypsp_zlib_inflate SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib)
+target_compile_definitions(anypsp_zlib_inflate PUBLIC Z_PREFIX)
+
 add_library(anypsp_nid STATIC
     core/libs/nid/sha1.cpp
     core/libs/nid/nid_registry.cpp
@@ -82,6 +93,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceCatalog/sce_catalog.cpp
     core/libs/prx/sceCrypto/sce_crypto.cpp
     core/libs/prx/sceCrypto/sce_sfmt.cpp
+    core/libs/prx/sceCrypto/sce_deflt.cpp
     third_party/sfmt/SFMT.c
     core/libs/prx/sceParse/sce_parse.cpp
     core/libs/prx/sceUserExtended/sce_user_extended.cpp
@@ -113,6 +125,7 @@ target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sfmt)
 set_source_files_properties(third_party/sfmt/SFMT.c PROPERTIES COMPILE_DEFINITIONS SFMT_MEXP=19937)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
+target_link_libraries(anypsp_prx PRIVATE anypsp_zlib_inflate)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
     target_link_libraries(anypsp_prx PUBLIC winmm)
@@ -150,6 +163,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_hash_utils.cpp
         tests/unit/test_random_utils.cpp
         tests/unit/test_sce_rtc.cpp
+        tests/unit/test_sce_deflt.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler

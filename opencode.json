@@ -1,0 +1,45 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "strata/glimmer",
+  "autoupdate": false,
+  "websearch": { "provider": "tinyfish" },
+  "mcp": {
+    "servers": {
+      "roblox": { "type": "local", "command": ["cmd.exe", "/c", "exit"], "disabled": true }
+    }
+  },
+  "providers": {
+    "strata": {
+      "name": "Strata (local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "{env:STRATA_BASE_URL}",
+        "apiKey": "{env:STRATA_API_KEY}"
+      },
+      "models": {
+        "glimmer": {
+          "modelID": "{env:STRATA_MODEL_ID}",
+          "name": "Muse-Glimmer 1.5 30B (Strata)",
+          "limit": { "context": 131072, "input": 114688, "output": 16384 },
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "compatibility": { "reasoningField": "reasoning_content" }
+        }
+      }
+    }
+  },
+  "permissions": [
+    { "action": "websearch", "resource": "*", "effect": "allow" },
+    { "action": "webfetch", "resource": "*", "effect": "allow" },
+    { "action": "question", "resource": "*", "effect": "deny" },
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset *", "effect": "deny" },
+    { "action": "shell", "resource": "git clean *", "effect": "deny" },
+    { "action": "shell", "resource": "git restore *", "effect": "deny" },
+    { "action": "shell", "resource": "git checkout *", "effect": "deny" },
+    { "action": "shell", "resource": "git commit *", "effect": "deny" },
+    { "action": "roblox_*", "resource": "*", "effect": "deny" }
+  ]
+}

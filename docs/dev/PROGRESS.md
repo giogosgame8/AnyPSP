@@ -9,7 +9,7 @@ Measured across functions **known & declared** in `core/libs/prx` and opcodes in
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 28452 | 4201 | 3163 | 21088 | **14.77%** |
+| **PRX NIDs** | 28452 | 4199 | 3163 | 21090 | **14.76%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
@@ -126,7 +126,7 @@ Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC da
 | `sceDdr_driver` | 47 | 3 | 16 | 28 | 6.4% |
 | `sceDdrdb` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0 | 0.0% |
-| `sceDeflt` | 12 | 12 | 0 | 0 | 100.0% |
+| `sceDeflt` | 12 | 10 | 0 | 2 | 83.3% |
 | `sceDisplay` | 25 | 25 | 0 | 0 | 100.0% |
 | `sceDisplay_driver` | 283 | 42 | 9 | 232 | 14.8% |
 | `sceDmac` | 2 | 2 | 0 | 0 | 100.0% |
