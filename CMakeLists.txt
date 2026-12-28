@@ -42,6 +42,14 @@ target_include_directories(anypsp_at3 SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/
 target_include_directories(anypsp_at3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/at3_standalone/shim)
 target_compile_options(anypsp_at3 PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>) # not our code
 
+add_subdirectory(third_party/ffmpeg)
+
+add_library(anypsp_media STATIC
+    core/media/decoders.cpp
+)
+target_include_directories(anypsp_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(anypsp_media PRIVATE anypsp_ffmpeg)
+
 add_library(anypsp_nid STATIC
     core/libs/nid/sha1.cpp
     core/libs/nid/nid_registry.cpp
@@ -166,7 +174,7 @@ target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sfmt)
 set_source_files_properties(third_party/sfmt/SFMT.c PROPERTIES COMPILE_DEFINITIONS SFMT_MEXP=19937)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu anypsp_loader)
-target_link_libraries(anypsp_prx PRIVATE anypsp_zlib_inflate anypsp_at3)
+target_link_libraries(anypsp_prx PRIVATE anypsp_zlib_inflate anypsp_at3 anypsp_media)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
     target_link_libraries(anypsp_prx PUBLIC winmm)
@@ -203,6 +211,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp
+        tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
         tests/unit/test_sound_decoders.cpp
         tests/unit/test_sce_io.cpp
@@ -220,6 +229,7 @@ if(ANYPSP_BUILD_TESTS)
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler
+        anypsp_media
         anypsp_prx
         anypsp_runtime
         anypsp_gpu
