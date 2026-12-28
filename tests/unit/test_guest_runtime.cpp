@@ -556,7 +556,8 @@ void ge_target_tests() {
     EXPECT_EQ(mem.read_u32(color), 0x00112233u);
     EXPECT_EQ(mem.read_u32(color + (7u * 512u + 7u) * 4u), 0x00112233u);
     EXPECT_EQ(mem.read_u32(color + 8u * 4u), 0u);
-    EXPECT_EQ(mem.read_u16(depth), 100u);
+    // The mirror at 0x04600000 shows the depth buffer in plain rows.
+    EXPECT_EQ(mem.read_u16(depth + 0x00600000u), 100u);
     EXPECT_EQ(state.vaddr, vertices + 24u);
     anypsp::gpu::resume_ge_display_list(state, list + 16u * 4u, read, ge);
     EXPECT_EQ(mem.read_u32(color), 0x00112233u); // hidden behind the cleared depth
@@ -564,7 +565,7 @@ void ge_target_tests() {
     anypsp::gpu::resume_ge_display_list(state, 0, read, ge);
     EXPECT_TRUE(state.finished);
     EXPECT_EQ(mem.read_u32(color) & 0xFFFFFFu, 0x0000FFu); // depth <: visible
-    EXPECT_EQ(mem.read_u16(depth), 50u);
+    EXPECT_EQ(mem.read_u16(depth + 0x00600000u), 50u);
 }
 
 } // namespace

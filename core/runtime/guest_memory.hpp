@@ -50,6 +50,10 @@ public:
     void write_block(uint32_t addr, const void* src, size_t len);
     void read_block(uint32_t addr, void* dst, size_t len) const;
 
+    /// Width in bytes of the lines that the VRAM mirrors are arranged for (0, or 0x200 to 0x1000).
+    /// Returns the previous one.
+    uint32_t set_vram_translation(uint32_t width);
+
     std::string read_cstr(uint32_t addr, size_t max_len = 256) const;
 
     // HLE object state belongs to this guest address space, not a host thread.
@@ -59,10 +63,12 @@ public:
 
 private:
     uint8_t* translate(uint32_t addr, size_t size) const;
+    uint32_t vram_mirror_offset(uint32_t offset) const;
 
     mutable std::vector<uint8_t> scratchpad_;
     mutable std::vector<uint8_t> vram_;
     mutable std::vector<uint8_t> ram_;
+    uint32_t vram_translation_ = 0x400u;
     GuestRegistry registry_;
     std::map<uint32_t, uint32_t> paf_allocations_;
     audio::MusicAlarmTimeStates music_alarm_times_;

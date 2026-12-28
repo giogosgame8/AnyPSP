@@ -17,6 +17,7 @@ void run_threadman_and_utility_tests();
 void run_utility_dialog_tests();
 void run_guest_runtime_tests();
 void run_paf_library_tests();
+void run_ge_tests();
 
 int main() {
     run_nid_and_loader_tests();
@@ -36,6 +37,7 @@ int main() {
     run_utility_dialog_tests();
     run_guest_runtime_tests();
     run_paf_library_tests();
+    run_ge_tests();
 
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
               << anypsp_test::g_failures << " failures.\n";

@@ -8,6 +8,20 @@
 
 namespace anypsp::gpu {
 
+/// Where a CALL continues after its RET.
+struct GeReturn {
+    uint32_t pc = 0;
+    uint32_t offset_addr = 0;
+};
+
+/// What a CALL made through a SIGNAL keeps until the matching return signal.
+struct GeSignalFrame {
+    uint32_t pc = 0;
+    uint32_t base_addr = 0;
+    uint32_t offset_addr = 0;
+    std::vector<GeReturn> call_stack;
+};
+
 struct GeParserState {
     uint32_t base_addr = 0;
     uint32_t offset_addr = 0;
@@ -17,8 +31,16 @@ struct GeParserState {
     uint32_t commands_executed = 0;
     bool finished = false;
     uint32_t next_pc = 0;
+    uint32_t finish_token = 0;     // low 16 bits of the last FINISH
+    bool stop_at_signals = false;  // return at signals meant for the CPU instead of ignoring them
+    bool signaled = false;         // stopped at such a signal, described by `cpu_signal`
+    uint32_t cpu_signal = 0;       // payload of that SIGNAL: behavior << 16 | value
+    bool skip_finish = false;      // a SYNC signal turns the next FINISH into a no-op
+    bool bounding_box_visible = true; // result of the last BOUNDINGBOX, for BJUMP
     GeCommand signal; // last SIGNAL, still waiting for its END operand
-    std::vector<uint32_t> call_stack;
+    std::vector<GeReturn> call_stack;         // CALL; the GE remembers two levels
+    std::vector<GeSignalFrame> signal_stack;  // calls through SIGNAL, kept by the driver
+    uint32_t max_signal_calls = 32;
 
     // Texture state for mip level 0, accumulated from GE texture commands.
     bool texture_map_enable = false;
@@ -36,7 +58,7 @@ struct GeParserState {
 /// True when `pc` is the stall address, ignoring cached/uncached mirror bits.
 bool reached_stall(uint32_t pc, uint32_t stall_addr);
 
-/// Continue a list using the registers and call stack saved at the previous stall.
+/// Continue a list using the registers and call stack saved at the previous stall or signal.
 void resume_ge_display_list(
     GeParserState& state, uint32_t stall_addr,
     const std::function<uint32_t(uint32_t)>& read_u32,

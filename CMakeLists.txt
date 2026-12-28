@@ -187,6 +187,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_driver_exports.cpp
         tests/unit/test_firmware_exports.cpp
         tests/unit/test_paf_libraries.cpp
+        tests/unit/test_ge.cpp
         tests/unit/test_sce_deflt.cpp
         tests/unit/test_threadman_and_utility.cpp
         tests/unit/test_utility_dialogs.cpp

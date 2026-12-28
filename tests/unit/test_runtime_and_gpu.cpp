@@ -365,7 +365,7 @@ void run_runtime_and_gpu_tests() {
             EXPECT_EQ(ctx.r[2], 0u);
             ctx.r[4] = second;
             sync->handler(&ctx);
-            EXPECT_EQ(ctx.r[2], 4u);
+            EXPECT_EQ(ctx.r[2], 0x80000100u);
             auto* get_cmd = nids.lookup("sceGe_driver", 0xDC93CFEFu);
             auto* driver_enqueue = nids.lookup("sceGe_driver", 0xAB49E76Au);
             EXPECT_TRUE(get_cmd && driver_enqueue && driver_enqueue->handler == enqueue->handler);
@@ -893,7 +893,7 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(anypsp::gpu::decode_rgb565(0xF800u), 0xFFFF0000u); // blue
         EXPECT_EQ(anypsp::gpu::decode_rgb565(0xFFFFu), 0xFFFFFFFFu); // white
         EXPECT_EQ(anypsp::gpu::decode_rgb565(0x0000u), 0xFF000000u); // opaque black
-        EXPECT_EQ(anypsp::gpu::decode_rgb565(0x8410u), 0xFF838183u); // r=16,g=32,b=16
+        EXPECT_EQ(anypsp::gpu::decode_rgb565(0x8410u), 0xFF848284u); // r=16,g=32,b=16
         EXPECT_EQ(anypsp::gpu::decode_rgba5551(0x801Fu), 0xFF0000FFu); // red, opaque
         EXPECT_EQ(anypsp::gpu::decode_rgba5551(0x83E0u), 0xFF00FF00u); // green, opaque
         EXPECT_EQ(anypsp::gpu::decode_rgba5551(0xFC00u), 0xFFFF0000u); // blue, opaque

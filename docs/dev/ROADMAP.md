@@ -13,7 +13,7 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, after task 10, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after task 11, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
@@ -24,7 +24,8 @@ recorded on real hardware.
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
 | `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 23 | 14 | 2 | 0 |
 | `utility` | 28 | | | 24 | 4 | 0 | 0 |
-| **Total** | **336** | **15** | **177** | **266** | **63** | **7** | **0** |
+| `gpu` | 115 | | | 100 | 15 | 0 | 0 |
+| **Total** | **451** | **15** | **177** | **366** | **78** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -33,14 +34,14 @@ Visual Studio, and pass `--build build-msvc`):
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ rtc/ ctrl/ display/ \
     string/ dmac/ hash/ ccc/ misc/ power/ umd/ \
-    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ --timeout 120
+    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ --timeout 120
 ```
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
-microseconds and can fail when the computer is busy. It was during tasks 8 to 10: `ctrl/vblank`, `intr/vblank`,
+microseconds and can fail when the computer is busy. It was during tasks 8 to 11: `ctrl/vblank`, `intr/vblank`,
 `display/isstate`, `display/multiphase` and `display/waitcontext` passed in some runs and failed in others, and are counted
-as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
-`net`, `jpeg` and `me` have not been run; `modules` is described in task 8. Many failures are timing or error-code
+as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. The totals leave out `audio`,
+`video`, `font`, `net`, `jpeg` and `me`, whose features are later tasks; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
 ### Milestone A - Correct CPU (do first)
@@ -70,7 +71,6 @@ details; the tasks below are ordered by what stops programs from running, not by
    kernel is still preempted by timers, vblanks and better threads. What still differs in `threads`:
    - Tests that measure how long kernel calls take (`costs`, `callcosts` (stops with an error), `alarmcosts`, `handoff`, `preemptsyscall`,
      `scheduling`, `vblankwake`, `combos`): calls cost no emulated time here.
-   - `callbacks/noncbwait` needs `sceGe*Sync` to wait for a stalled list (task 11).
    - `threads/create` expects stacks above 0x0A000000 (recorded on a console with more memory); `profiler`
      and `scheduling/dispatch` are open.
    - Small differences not looked into yet: `alarm/set`, `events/wait`, `semaphores/wait`, `mbx/receive`, `msgpipe/data`,
@@ -122,8 +122,15 @@ details; the tasks below are ordered by what stops programs from running, not by
 Only decrypted programs are supported. Decryption keys and game files stay out of the project.
 
 ### Milestone D - Picture, sound, video
-11. [ ] **GE gaps:** bezier/spline patches, bounding-box jumps, mipmaps, dithering, then the `gpu` tests. Fix the four SDK demos
-    that show an empty scene (`font`, `speed`, `splinesurface`, `zbufferfog`).
+11. [x] **GE gaps.** Bezier and spline patches, bounding-box jumps, mipmaps, dithering, clipping, fog and lighting now follow
+    recordings of a PSP, as do the mirrors of video memory. `sceGe` has a real queue: 64 lists that run in the background,
+    stall, pause, break and continue, save and restore contexts, and deliver signals and finish callbacks as interrupts. 100 of
+    the 115 `gpu` tests pass (73 before), and `speed`, `splinesurface` and `zbufferfog` show their scenes. What is still open:
+    - `gpu/exact` (9 tests) compares checksums of whole pictures, and `commands/light` differs by one rounding step.
+    - The 4 MB video memory mode (`ge/kernel/edram*`, 3 tests), and `simple/simple`, `texmtx/negq` and `texmtx/prims`.
+    - Signals that set texture and palette addresses follow public documentation; no recording covers them.
+    - The SDK demo `font` was not at hand as a compiled program, so it is not known whether it still shows an empty scene.
+    - Lists take only as long as this computer needs to draw them, not as long as a PSP would.
 12. [ ] **ATRAC3/ATRAC3+ and MP3 decoding**, including ATRAC3 voices in `sceSasCore`. Decide first whether to use an
     optional FFmpeg dependency or a small permissive decoder.
 13. [ ] **Video:** `scePsmf` (0 of 27 real), `scePsmfPlayer` (0 of 29), `sceMpeg` (18 of 67), then H.264 through the same
@@ -176,7 +183,7 @@ baseline table updated here.
   - `sceCustomFirmware`: `SysclibForUser` (ARK-4's user C library), `SystemCtrl*` settings, load-exec, clock, deflate/gzip/LZ4, and `KUBridge` memory access, kernel calls and init queries
   - `sce_extra_exports.cpp`: `sceNetHtonl` family, `sceCtrl` 3.71 NIDs and other single exports PSPLibDoc lacks
   - `sceKernelFreePartitionMemory` returns memory to the heap (it was never reused before)
-- [x] Real program bring-up (2026-12-28): programs built with the public PSPSDK toolchain run natively, including all 33 `gu` graphics samples tried from the SDK (`font`, `speed`, `splinesurface` and `zbufferfog` still show an empty scene). This needed:
+- [x] Real program bring-up (2026-12-28): programs built with the public PSPSDK toolchain run natively, including all 33 `gu` graphics samples tried from the SDK (four showed an empty scene; three of them were fixed in task 11). This needed:
   - Guest threads on their own stacks with priorities, blocking waits, timeouts, callbacks, alarms, vblank interrupts and a program exit that really stops (`run_guest_main`)
   - Arguments 5-8 read from `$t0`-`$t3` (PSP EABI) instead of the stack in `sceIoLseek`, `sceMpeg`, `sceMp3`, `sceParseHttp`, `sceDeflt` and `__udivmoddi4`
   - Float branches (`bc1f`/`bc1t`), which the emitter had turned into `if (false)`; FPU instructions and `switch` jump tables are now translated natively

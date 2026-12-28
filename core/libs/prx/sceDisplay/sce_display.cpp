@@ -127,7 +127,8 @@ uint32_t decode_fb_pixel(GuestMemory& mem, uint32_t byte_addr, int32_t fmt) {
     }
 }
 
-void draw_frame(CpuContext* ctx) {
+/// Reads the picture that the display shows into g_present_buf.
+void read_frame(CpuContext* ctx) {
     const uint32_t w = static_cast<uint32_t>(std::max(1, g_display.width));
     const uint32_t h = static_cast<uint32_t>(std::max(1, g_display.height));
     const uint32_t stride = static_cast<uint32_t>(std::max(g_display.buffer_width, g_display.width));
@@ -141,15 +142,51 @@ void draw_frame(CpuContext* ctx) {
         }
     }
     draw_dialog(g_present_buf.data(), w, h);
-    g_window->present_rgba(g_present_buf.data(), w, h);
+}
+
+/// For debugging: ANYPSP_SAVE_FRAME=<vblank>:<file> writes the picture shown at that vblank as a
+/// BMP file and ends the program.
+void save_requested_frame(CpuContext* ctx) {
+    static const char* const request = std::getenv("ANYPSP_SAVE_FRAME");
+    if (!request || !ctx || !ctx->mem) return;
+    char* path = nullptr;
+    const unsigned long vblank = std::strtoul(request, &path, 10);
+    if (*path != ':' || g_display.vblank_count < vblank) return;
+    try {
+        read_frame(ctx);
+    } catch (const MemoryAccessError&) {
+        return;
+    }
+    const auto w = static_cast<uint32_t>(std::max(1, g_display.width));
+    const auto size = static_cast<uint32_t>(g_present_buf.size() * 4u);
+    const uint32_t height = size / 4u / w;
+    // File header from its third byte on, then BITMAPINFOHEADER for 32 bits per pixel.
+    const uint32_t header[13] = {54u + size, 0, 54, 40, w, height, 1u | (32u << 16), 0, size, 0, 0, 0, 0};
+    if (std::FILE* file = std::fopen(path + 1, "wb")) {
+        std::fwrite("BM", 1, 2, file);
+        std::fwrite(header, 4, 13, file);
+        for (uint32_t y = height; y-- > 0;) {
+            for (uint32_t x = 0; x < w; ++x) {
+                const uint32_t p = g_present_buf[static_cast<size_t>(y) * w + x];
+                const uint32_t bgra = (p & 0xFF00FF00u) | ((p & 0xFFu) << 16) | ((p >> 16) & 0xFFu);
+                std::fwrite(&bgra, 4, 1, file);
+            }
+        }
+        std::fclose(file);
+    }
+    std::fflush(nullptr);
+    std::_Exit(0);
 }
 
 void present_current_frame(CpuContext* ctx) {
+    save_requested_frame(ctx);
     if (!g_window || !g_window->is_open() || !ctx || !ctx->mem)
         return;
     if (g_display_enabled && g_foreground && !g_hold_mode) {
         try {
-            draw_frame(ctx);
+            read_frame(ctx);
+            g_window->present_rgba(g_present_buf.data(), static_cast<uint32_t>(std::max(1, g_display.width)),
+                                   static_cast<uint32_t>(std::max(1, g_display.height)));
         } catch (const MemoryAccessError&) {
             // The address may lie beyond the memory of this model.
         }

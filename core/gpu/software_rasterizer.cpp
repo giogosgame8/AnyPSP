@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
+#include <tuple>
 #include <utility>
 
 namespace anypsp::gpu {
@@ -19,6 +21,10 @@ float ge_f24_to_f32(uint32_t data24) {
 float edge_fn(float ax, float ay, float bx, float by, float px, float py) {
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
 }
+
+/// Widens a color channel the way the GE does: the top bits fill up the low ones.
+uint32_t expand5(uint32_t v) { v &= 0x1Fu; return (v << 3) | (v >> 2); }
+uint32_t expand6(uint32_t v) { v &= 0x3Fu; return (v << 2) | (v >> 4); }
 
 } // namespace
 
@@ -42,18 +48,12 @@ std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint
 }
 
 uint32_t decode_rgb565(uint16_t raw) {
-    const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
-    const uint32_t g = ((raw >> 5) & 0x3Fu) * 255u / 63u;
-    const uint32_t b = ((raw >> 11) & 0x1Fu) * 255u / 31u;
-    return 0xFF000000u | (b << 16) | (g << 8) | r;
+    return 0xFF000000u | (expand5(raw >> 11) << 16) | (expand6(raw >> 5) << 8) | expand5(raw);
 }
 
 uint32_t decode_rgba5551(uint16_t raw) {
-    const uint32_t r = ((raw >> 0) & 0x1Fu) * 255u / 31u;
-    const uint32_t g = ((raw >> 5) & 0x1Fu) * 255u / 31u;
-    const uint32_t b = ((raw >> 10) & 0x1Fu) * 255u / 31u;
-    const uint32_t a = ((raw >> 15) & 0x1u) ? 255u : 0u;
-    return (a << 24) | (b << 16) | (g << 8) | r;
+    const uint32_t a = (raw & 0x8000u) ? 255u : 0u;
+    return (a << 24) | (expand5(raw >> 10) << 16) | (expand5(raw >> 5) << 8) | expand5(raw);
 }
 
 uint32_t decode_rgba4444(uint16_t raw) {
@@ -125,9 +125,61 @@ uint32_t pack_rgba(uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
     return r | (g << 8) | (b << 16) | (a << 24);
 }
 
-uint32_t clamp_u8(float v) {
-    return static_cast<uint32_t>(std::clamp(v, 0.0f, 255.0f));
+/// Product of two color channels, where 255 stands for 1. Rounds like the GE; `b` may be above 255.
+uint32_t mul_channel(uint32_t a, uint32_t b) { return (2u * a + 1u) * (2u * b + 1u) / 1024u; }
+
+/// The GE takes straight lines between powers of two for log2 and exp2.
+float ge_log2(float v) {
+    int power = 0;
+    const float mantissa = std::frexp(v, &power) * 2.0f;
+    return static_cast<float>(power - 1) + mantissa - 1.0f;
 }
+
+/// Powers of lights.
+float ge_pow(float base, float exponent) {
+    if (exponent <= 0.0f) return 1.0f;
+    if (!(base > 0.0f)) return 0.0f;
+    const float log = ge_log2(base) * exponent;
+    const float whole = std::floor(log);
+    return std::ldexp(1.0f + log - whole, static_cast<int>(std::max(whole, -64.0f)));
+}
+
+uint32_t clamp_u8(float v) {
+    // The small addition keeps interpolation errors from losing a whole step.
+    return static_cast<uint32_t>(std::clamp(v + 0.01f, 0.0f, 255.0f));
+}
+
+/// The GE computes with 24-bit floats: the low 8 bits of the mantissa are missing.
+float ge_float(float v) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    bits &= 0xFFFFFF00u;
+    std::memcpy(&v, &bits, sizeof(bits));
+    return v;
+}
+
+/// Adds like the GE, which first cuts both numbers to the precision of the larger one.
+float ge_add(float a, float b) {
+    if (b == 0.0f) return a;
+    const float larger = std::max(std::fabs(a), std::fabs(b));
+    if (!(larger > 0.0f) || !std::isfinite(larger)) return a + b;
+    int exponent = 0;
+    std::frexp(larger, &exponent);
+    const float step = std::ldexp(1.0f, exponent - 16);
+    return (std::trunc(a / step) + std::trunc(b / step)) * step;
+}
+
+/// Reciprocal the way the GE finds it: straight lines between 128 points per power of two.
+float ge_reciprocal(float w) {
+    int exponent = 0;
+    const float m = std::frexp(std::fabs(w), &exponent) * 256.0f; // 128 to 256
+    const float low = std::floor(m);
+    const float r = 256.0f / low + (256.0f / (low + 1.0f) - 256.0f / low) * (m - low);
+    return std::copysign(ge_float(std::ldexp(r, -exponent)), w);
+}
+
+/// A NaN counts as an infinity with its sign.
+float nan_to_infinity(float v) { return std::isnan(v) ? std::copysign(INFINITY, v) : v; }
 
 /// GE comparison functions shared by the depth, alpha and stencil tests.
 template <typename T> bool ge_compare(uint32_t func, T a, T b) {
@@ -173,13 +225,13 @@ void decode_dxt_block(const uint8_t* src, uint32_t format, uint32_t out[16]) {
     const auto rd16 = [](const uint8_t* p) { return static_cast<uint32_t>(p[0] | (p[1] << 8)); };
     const uint32_t c0 = rd16(src + 4), c1 = rd16(src + 6);
     const auto expand = [](uint32_t c) -> std::array<uint32_t, 3> {
-        return {((c >> 11) & 0x1Fu) * 255u / 31u, ((c >> 5) & 0x3Fu) * 255u / 63u, (c & 0x1Fu) * 255u / 31u};
+        return {((c >> 11) & 0x1Fu) << 3, ((c >> 5) & 0x3Fu) << 2, (c & 0x1Fu) << 3};
     };
     const auto a = expand(c0), b = expand(c1);
     std::array<uint32_t, 4> colors{};
     colors[0] = pack_rgba(a[0], a[1], a[2], 255u);
     colors[1] = pack_rgba(b[0], b[1], b[2], 255u);
-    if (c0 > c1 || format != 8u) {
+    if (c0 > c1) {
         colors[2] = pack_rgba((2 * a[0] + b[0]) / 3, (2 * a[1] + b[1]) / 3, (2 * a[2] + b[2]) / 3, 255u);
         colors[3] = pack_rgba((a[0] + 2 * b[0]) / 3, (a[1] + 2 * b[1]) / 3, (a[2] + 2 * b[2]) / 3, 255u);
     } else {
@@ -204,7 +256,7 @@ void decode_dxt_block(const uint8_t* src, uint32_t format, uint32_t out[16]) {
             const uint32_t i = y * 4u + x;
             if (format == 9u) {
                 const uint32_t nibble = (rd16(src + 8 + y * 2u) >> (x * 4u)) & 0xFu;
-                c = (c & 0x00FFFFFFu) | ((nibble * 17u) << 24);
+                c = (c & 0x00FFFFFFu) | (nibble << 28);
             } else if (format == 10u) {
                 c = (c & 0x00FFFFFFu) | (alphas[(alpha_bits >> (3u * i)) & 7u] << 24);
             }
@@ -314,11 +366,41 @@ void SoftwareGeBackend::set_host_memory(std::function<uint8_t*(uint32_t, size_t)
     texture_dirty_ = true;
 }
 
+namespace {
+/// VRAM and its mirrors take 8 MB and then start again.
+uint32_t wrap_vram(uint32_t addr) {
+    return (addr & 0x0F000000u) == 0x04000000u ? 0x04000000u | (addr & 0x007FFFFFu) : addr;
+}
+} // namespace
+
+/// Writes in units of 32 bytes, because two of the VRAM mirrors are only contiguous that far.
+bool SoftwareGeBackend::store_bytes(uint32_t addr, const uint8_t* src, size_t size) {
+    for (size_t done = 0; done < size;) {
+        const uint32_t at = addr + static_cast<uint32_t>(done);
+        const size_t part = std::min<size_t>(32u - (at & 31u), size - done);
+        uint8_t* p = host_(wrap_vram(at), part);
+        if (!p) return false;
+        std::memcpy(p, src + done, part);
+        done += part;
+    }
+    return true;
+}
+
 bool SoftwareGeBackend::fetch(uint32_t addr, void* dst, size_t size) const {
     if (host_) {
-        const uint8_t* p = host_(addr, size);
-        if (!p) return false;
-        std::memcpy(dst, p, size);
+        if (const uint8_t* p = host_(addr, size)) {
+            std::memcpy(dst, p, size);
+            return true;
+        }
+        auto* out = static_cast<uint8_t*>(dst);
+        for (size_t done = 0; done < size;) {
+            const uint32_t at = addr + static_cast<uint32_t>(done);
+            const size_t part = std::min<size_t>(32u - (at & 31u), size - done);
+            const uint8_t* p = host_(wrap_vram(at), part);
+            if (!p) return false;
+            std::memcpy(out + done, p, part);
+            done += part;
+        }
         return true;
     }
     if (!read_u32_) return false;
@@ -395,7 +477,10 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
         scissor_y1_ = static_cast<int32_t>((cmd.data >> 10) & 0x3FFu);
         break;
     case GeCmd::TransferStart: transfer_block(); break;
-    default: break;
+    default:
+        if (cmd.opcode == 0xF7u) immediate_vertex(cmd.data);
+        if (cmd.opcode >= 0xA0u && cmd.opcode <= 0xC6u) texture_dirty_ = true; // other mip levels and the filter
+        break;
     }
 }
 
@@ -408,13 +493,20 @@ void SoftwareGeBackend::transfer_block() {
     const uint32_t sx = regs_[0xEB] & 0x3FFu, sy = (regs_[0xEB] >> 10) & 0x3FFu;
     const uint32_t dx = regs_[0xEC] & 0x3FFu, dy = (regs_[0xEC] >> 10) & 0x3FFu;
     const uint32_t w = (regs_[0xEE] & 0x3FFu) + 1u, h = ((regs_[0xEE] >> 10) & 0x3FFu) + 1u;
-    std::vector<uint8_t> row(static_cast<size_t>(w) * bpp);
-    for (uint32_t y = 0; y < h; ++y) {
-        const uint8_t* from = host_(src + ((sy + y) * src_stride + sx) * bpp, row.size());
-        uint8_t* to = host_(dst + ((dy + y) * dst_stride + dx) * bpp, row.size());
-        if (!from || !to) break;
-        std::memcpy(row.data(), from, row.size());
-        std::memcpy(to, row.data(), row.size());
+    const uint32_t row_size = w * bpp;
+    // The GE copies 64 bytes at a time, which shows when a row is copied over its own later part.
+    constexpr uint32_t kChunk = 64;
+    const uint32_t distance = (dst + (dy * dst_stride + dx) * bpp) - (src + (sy * src_stride + sx) * bpp);
+    const uint32_t chunk = distance != 0 && distance < row_size ? kChunk : row_size;
+    std::vector<uint8_t> bytes(chunk);
+    bool valid = true;
+    for (uint32_t y = 0; y < h && valid; ++y) {
+        const uint32_t from = src + ((sy + y) * src_stride + sx) * bpp;
+        const uint32_t to = dst + ((dy + y) * dst_stride + dx) * bpp;
+        for (uint32_t at = 0; at < row_size && valid; at += chunk) {
+            const size_t size = std::min(chunk, row_size - at);
+            valid = fetch(from + at, bytes.data(), size) && store_bytes(to + at, bytes.data(), size);
+        }
     }
     texture_dirty_ = true;
 }
@@ -433,22 +525,28 @@ uint32_t SoftwareGeBackend::clut_address() const {
     return (regs_[0xB0] & 0x00FFFFF0u) | ((regs_[0xB1] << 8) & 0x0F000000u);
 }
 
+/// Decodes the texture and, when the filter uses them, its smaller copies.
 bool SoftwareGeBackend::decode_texture() {
     texture_dirty_ = false;
     texture_valid_ = false;
-    texture_width_ = 0;
-    texture_height_ = 0;
-    texture_rgba_.clear();
+    mips_[0] = MipLevel{};
+    mip_count_ = 0;
     if (!texture_enabled_ || (!read_u32_ && !host_)) return false;
+    const bool uses_mips = (regs_[0xC6] & 4u) != 0u;
+    const uint32_t count = uses_mips ? ((regs_[0xC2] >> 16) & 7u) + 1u : 1u;
+    while (mip_count_ < count && decode_mip(mip_count_, mips_[mip_count_])) ++mip_count_;
+    texture_valid_ = mip_count_ != 0u;
+    return texture_valid_;
+}
 
-    const uint32_t w_log2 = regs_[0xB8] & 0xFu;
-    const uint32_t h_log2 = (regs_[0xB8] >> 8) & 0xFu;
+bool SoftwareGeBackend::decode_mip(uint32_t level, MipLevel& mip) const {
+    // Coordinates may use sizes up to 32768, but only 512 texels are read in each direction.
+    const uint32_t w = 1u << std::min(regs_[0xB8u + level] & 0xFu, 9u);
+    const uint32_t h = 1u << std::min((regs_[0xB8u + level] >> 8) & 0xFu, 9u);
     const uint32_t fmt = regs_[0xC3] & 0xFu;
-    const uint32_t addr = (regs_[0xA0] & 0x00FFFFF0u) | ((regs_[0xA8] << 8) & 0x0F000000u);
-    if (w_log2 > 10u || h_log2 > 10u || addr == 0 || fmt > 10u) return false;
-    const uint32_t w = 1u << w_log2;
-    const uint32_t h = 1u << h_log2;
-    uint32_t buf_width = regs_[0xA8] & 0x7FFu;
+    const uint32_t addr = (regs_[0xA0u + level] & 0x00FFFFF0u) | ((regs_[0xA8u + level] << 8) & 0x0F000000u);
+    if (addr == 0 || fmt > 10u) return false;
+    uint32_t buf_width = regs_[0xA8u + level] & 0x7FFu;
     if (buf_width == 0u) buf_width = w;
 
     constexpr uint32_t kBits[11] = {16, 16, 16, 32, 4, 8, 16, 32, 4, 8, 8};
@@ -519,19 +617,19 @@ bool SoftwareGeBackend::decode_texture() {
             }
         }
     }
-    texture_rgba_ = std::move(rgba);
-    texture_width_ = w;
-    texture_height_ = h;
-    texture_valid_ = true;
+    mip.rgba = std::move(rgba);
+    mip.width = w;
+    mip.height = h;
     return true;
 }
 
 bool SoftwareGeBackend::sample_texture(float u, float v, uint32_t& rgba) const {
-    return sample_texture(u, v, false, rgba);
+    if (!texture_valid_) return false;
+    rgba = sample_mip(mips_[0], u, v, false);
+    return true;
 }
 
-bool SoftwareGeBackend::sample_texture(float u, float v, bool linear, uint32_t& rgba) const {
-    if (!texture_valid_ || texture_rgba_.empty()) return false;
+uint32_t SoftwareGeBackend::sample_mip(const MipLevel& mip, float u, float v, bool linear) const {
     const auto wrap = [](int32_t i, uint32_t size, bool clamp) -> uint32_t {
         if (clamp) return static_cast<uint32_t>(std::clamp(i, 0, static_cast<int32_t>(size) - 1));
         return static_cast<uint32_t>(i) & (size - 1u); // sizes are powers of two
@@ -541,14 +639,14 @@ bool SoftwareGeBackend::sample_texture(float u, float v, bool linear, uint32_t& 
         if (!std::isfinite(t)) t = 0.0f;
         return std::clamp(t * static_cast<float>(size), -1.0e6f, 1.0e6f);
     };
-    float tu = to_texel(u, texture_width_), tv = to_texel(v, texture_height_);
+    const auto level = static_cast<uint32_t>(&mip - mips_.data());
+    float tu = to_texel(u, 1u << (regs_[0xB8u + level] & 0xFu));
+    float tv = to_texel(v, 1u << ((regs_[0xB8u + level] >> 8) & 0xFu));
     const auto texel = [&](int32_t x, int32_t y) {
-        return texture_rgba_[static_cast<size_t>(wrap(y, texture_height_, clamp_v)) * texture_width_ +
-                             wrap(x, texture_width_, clamp_u)];
+        return mip.rgba[static_cast<size_t>(wrap(y, mip.height, clamp_v)) * mip.width + wrap(x, mip.width, clamp_u)];
     };
     if (!linear) {
-        rgba = texel(static_cast<int32_t>(std::floor(tu)), static_cast<int32_t>(std::floor(tv)));
-        return true;
+        return texel(static_cast<int32_t>(std::floor(tu)), static_cast<int32_t>(std::floor(tv)));
     }
     tu -= 0.5f;
     tv -= 0.5f;
@@ -556,16 +654,47 @@ bool SoftwareGeBackend::sample_texture(float u, float v, bool linear, uint32_t& 
     const auto fx = static_cast<uint32_t>((tu - std::floor(tu)) * 16.0f);
     const auto fy = static_cast<uint32_t>((tv - std::floor(tv)) * 16.0f);
     const uint32_t a = texel(x, y), b = texel(x + 1, y), c = texel(x, y + 1), d = texel(x + 1, y + 1);
-    rgba = 0;
+    uint32_t rgba = 0;
     for (uint32_t sh = 0; sh < 32u; sh += 8u) {
         const uint32_t top = channel(a, sh) * (16u - fx) + channel(b, sh) * fx;
         const uint32_t bottom = channel(c, sh) * (16u - fx) + channel(d, sh) * fx;
         rgba |= ((top * (16u - fy) + bottom * fy) / 256u) << sh;
     }
-    return true;
+    return rgba;
 }
 
-bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out) const {
+/// Mip level in sixteenths for a primitive that steps over this many texels per pixel.
+int32_t SoftwareGeBackend::mip_level(float texels_per_pixel) const {
+    const int32_t bias = static_cast<int8_t>((regs_[0xC8] >> 16) & 0xFFu);
+    float level = 0.0f;
+    switch (regs_[0xC8] & 3u) {
+    case 0: level = ge_log2(std::clamp(texels_per_pixel, 1.0e-6f, 1.0e6f)); break;
+    case 2: level = 1.0f + ge_log2(std::clamp(std::fabs(reg_float(0xD0)), 1.0e-6f, 1.0e6f)); break;
+    default: break; // only the bias
+    }
+    return static_cast<int32_t>(std::floor(level * 16.0f)) + bias;
+}
+
+uint32_t SoftwareGeBackend::texture_color(float u, float v, int32_t level) const {
+    if (level <= 0) return sample_mip(mips_[0], u, v, (regs_[0xC6] & 0x100u) != 0u);
+    const uint32_t filter = regs_[0xC6] & 7u;
+    const bool linear = (filter & 1u) != 0u;
+    if ((filter & 4u) == 0u) return sample_mip(mips_[0], u, v, linear);
+    const auto at = static_cast<uint32_t>(level);
+    const auto mip = [&](uint32_t index) -> const MipLevel& { return mips_[std::min(index, mip_count_ - 1u)]; };
+    if ((filter & 2u) == 0u) return sample_mip(mip((at + 8u) >> 4), u, v, linear);
+    const uint32_t part = at & 15u;
+    const uint32_t a = sample_mip(mip(at >> 4), u, v, linear);
+    if (part == 0u || (at >> 4) + 1u >= mip_count_) return a;
+    const uint32_t b = sample_mip(mip((at >> 4) + 1u), u, v, linear);
+    uint32_t rgba = 0;
+    for (uint32_t sh = 0; sh < 32u; sh += 8u) {
+        rgba |= ((channel(a, sh) * (16u - part) + channel(b, sh) * part) / 16u) << sh;
+    }
+    return rgba;
+}
+
+bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out) {
     const VertexLayout l = vertex_layout(vertex_type_);
     if (l.pos_fmt == 0u) return false;
     std::array<uint8_t, 512> raw{};
@@ -596,6 +725,10 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out) const {
     if (out.has_color) {
         out.color = pack_rgba(clamp_u8(color[0]), clamp_u8(color[1]), clamp_u8(color[2]), clamp_u8(color[3]));
     }
+    if (l.tex_fmt != 0u) last_uv_ = {out.u, out.v};
+    else std::tie(out.u, out.v) = std::tie(last_uv_[0], last_uv_[1]);
+    if (l.normal_fmt != 0u) last_normal_ = normal;
+    else normal = last_normal_;
     if (l.weight_count != 0u && !through) {
         Vec3 skinned{}, skinned_normal{};
         for (uint32_t b = 0; b < l.weight_count; ++b) {
@@ -616,7 +749,7 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out) const {
     out.nx = normal[0];
     out.ny = normal[1];
     out.nz = normal[2];
-    if (through && l.tex_fmt != 0u) { // screen-space coordinates are in texels
+    if (through) { // screen-space coordinates are in texels
         out.u /= static_cast<float>(1u << (regs_[0xB8] & 0xFu));
         out.v /= static_cast<float>(1u << ((regs_[0xB8] >> 8) & 0xFu));
     }
@@ -625,28 +758,21 @@ bool SoftwareGeBackend::read_vertex(uint32_t addr, GeVertex& out) const {
 
 void SoftwareGeBackend::light_vertex(const GeVertex& in, const Vec3& world, const Vec3& normal,
                                      ClipVertex& out) const {
-    const auto material = [&](uint32_t reg, uint32_t update_bit) -> Vec3 {
-        const uint32_t c = (in.has_color && (regs_[0x53] & update_bit)) ? in.color : regs_[reg];
-        return {static_cast<float>(channel(c, 0)) / 255.0f, static_cast<float>(channel(c, 8)) / 255.0f,
-                static_cast<float>(channel(c, 16)) / 255.0f};
+    const auto material = [&](uint32_t reg, uint32_t update_bit) {
+        return (in.has_color && (regs_[0x53] & update_bit)) ? in.color : regs_[reg];
     };
-    const auto light_color = [&](uint32_t reg) -> Vec3 {
-        const uint32_t c = regs_[reg];
-        return {static_cast<float>(channel(c, 0)) / 255.0f, static_cast<float>(channel(c, 8)) / 255.0f,
-                static_cast<float>(channel(c, 16)) / 255.0f};
+    const uint32_t ambient = material(0x55, 1u), diffuse = material(0x56, 2u), specular = material(0x57, 4u);
+    const uint32_t alpha_material = (in.has_color && (regs_[0x53] & 1u)) ? channel(in.color, 24) : regs_[0x58] & 0xFFu;
+    // One light's part of a channel. The strength counts in steps of 1/256.
+    const auto lit = [](uint32_t light, uint32_t surface, uint32_t shift, float strength) {
+        const float product = static_cast<float>(mul_channel(channel(light, shift), channel(surface, shift)));
+        return static_cast<uint32_t>(std::clamp(product * strength * (256.0f / 255.0f) + 0.001f, 0.0f, 255.0f));
     };
-    const Vec3 ambient = material(0x55, 1u), diffuse = material(0x56, 2u), specular = material(0x57, 4u);
-    const Vec3 emissive = light_color(0x54), global = light_color(0x5C);
-    const float alpha_material = (in.has_color && (regs_[0x53] & 1u))
-                                     ? static_cast<float>(channel(in.color, 24))
-                                     : static_cast<float>(regs_[0x58] & 0xFFu);
-    Vec3 primary{}, secondary{};
-    for (uint32_t i = 0; i < 3u; ++i) primary[i] = emissive[i] + global[i] * ambient[i];
+    std::array<uint32_t, 3> primary{}, secondary{};
+    for (uint32_t i = 0; i < 3u; ++i) {
+        primary[i] = channel(regs_[0x54], i * 8u) + mul_channel(channel(regs_[0x5C], i * 8u), channel(ambient, i * 8u));
+    }
 
-    const auto power = [](float base, float exponent) {
-        if (exponent <= 0.0f) return 1.0f;
-        return base > 0.0f ? std::pow(base, exponent) : 0.0f;
-    };
     for (uint32_t light = 0; light < 4u; ++light) {
         if (!(regs_[0x18u + light] & 1u)) continue;
         const uint32_t mode = regs_[0x5Fu + light];
@@ -656,39 +782,42 @@ void SoftwareGeBackend::light_vertex(const GeVertex& in, const Vec3& world, cons
         if (type != 0u) {
             for (uint32_t i = 0; i < 3u; ++i) to_light[i] -= world[i];
             const float d2 = dot3(to_light, to_light);
-            const float falloff = reg_float(0x7Bu + light * 3u) + reg_float(0x7Cu + light * 3u) * std::sqrt(d2) +
+            const float falloff = reg_float(0x7Bu + light * 3u) +
+                                  reg_float(0x7Cu + light * 3u) * ge_float(std::sqrt(d2)) +
                                   reg_float(0x7Du + light * 3u) * d2;
-            scale = falloff > 0.0f ? std::clamp(1.0f / falloff, 0.0f, 1.0f) : 1.0f;
+            scale = falloff == 0.0f ? 1.0f : std::clamp(1.0f / falloff, 0.0f, 1.0f);
         }
         to_light = normalized(to_light);
         if (type == 2u) {
-            const Vec3 dir = normalized({reg_float(0x6Fu + light * 3u), reg_float(0x70u + light * 3u),
-                                         reg_float(0x71u + light * 3u)});
+            // Infinite directions behave like very long ones.
+            const auto axis = [&](uint32_t reg) { return std::clamp(nan_to_infinity(reg_float(reg)), -1.0e15f, 1.0e15f); };
+            const Vec3 dir = normalized({axis(0x6Fu + light * 3u), axis(0x70u + light * 3u), axis(0x71u + light * 3u)});
             const float angle = dot3(dir, to_light);
-            scale *= angle >= reg_float(0x8Bu + light) ? power(angle, reg_float(0x87u + light)) : 0.0f;
+            const float cutoff = nan_to_infinity(reg_float(0x8Bu + light));
+            scale *= angle >= cutoff ? ge_pow(angle, nan_to_infinity(reg_float(0x87u + light))) : 0.0f;
         }
-        const Vec3 la = light_color(0x8Fu + light * 3u), ld = light_color(0x90u + light * 3u),
-                   ls = light_color(0x91u + light * 3u);
-        float facing = std::max(0.0f, dot3(to_light, normal));
-        if (component == 2u) facing = power(facing, reg_float(0x5B));
+        const uint32_t la = regs_[0x8Fu + light * 3u], ld = regs_[0x90u + light * 3u], ls = regs_[0x91u + light * 3u];
+        const float toward = dot3(to_light, normal);
+        float facing = std::max(0.0f, toward);
+        if (component == 2u) facing = ge_pow(facing, reg_float(0x5B));
         float shine = 0.0f;
-        if (component == 1u) {
-            const Vec3 half = normalized({to_light[0], to_light[1], to_light[2] + 1.0f});
-            const float angle = dot3(half, normal);
-            if (angle >= 0.0f) shine = power(angle, reg_float(0x5B));
+        if (component == 1u && toward >= 0.0f) {
+            const Vec3 half = normalized({to_light[0] + view_mtx_[2], to_light[1] + view_mtx_[5],
+                                          to_light[2] + view_mtx_[8]});
+            shine = ge_pow(dot3(half, normal), reg_float(0x5B));
         }
         for (uint32_t i = 0; i < 3u; ++i) {
-            primary[i] += scale * (la[i] * ambient[i] + ld[i] * diffuse[i] * facing);
-            secondary[i] += scale * ls[i] * specular[i] * shine;
+            primary[i] += lit(la, ambient, i * 8u, scale) + lit(ld, diffuse, i * 8u, scale * facing);
+            secondary[i] += lit(ls, specular, i * 8u, scale * shine);
         }
     }
     const bool separate = (regs_[0x5E] & 1u) != 0u;
     for (uint32_t i = 0; i < 3u; ++i) {
-        const float c = separate ? primary[i] : primary[i] + secondary[i];
-        out.color[i] = std::clamp(c, 0.0f, 1.0f) * 255.0f;
-        out.specular[i] = separate ? std::clamp(secondary[i], 0.0f, 1.0f) * 255.0f : 0.0f;
+        const uint32_t c = separate ? primary[i] : primary[i] + secondary[i];
+        out.color[i] = static_cast<float>(std::min(c, 255u));
+        out.specular[i] = separate ? static_cast<float>(std::min(secondary[i], 255u)) : 0.0f;
     }
-    out.color[3] = static_cast<float>(regs_[0x5D] & 0xFFu) * alpha_material / 255.0f;
+    out.color[3] = static_cast<float>(mul_channel(regs_[0x5D] & 0xFFu, alpha_material));
 }
 
 SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) const {
@@ -699,8 +828,8 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
     const auto& p = proj_mtx_;
     out.x = p[0] * eye[0] + p[4] * eye[1] + p[8] * eye[2] + p[12];
     out.y = p[1] * eye[0] + p[5] * eye[1] + p[9] * eye[2] + p[13];
-    out.z = p[2] * eye[0] + p[6] * eye[1] + p[10] * eye[2] + p[14];
-    out.w = p[3] * eye[0] + p[7] * eye[1] + p[11] * eye[2] + p[15];
+    out.z = ge_add(ge_float(p[2] * eye[0] + p[6] * eye[1] + p[10] * eye[2]), p[14]);
+    out.w = ge_add(ge_float(p[3] * eye[0] + p[7] * eye[1] + p[11] * eye[2]), p[15]);
     out.fog = (eye[2] + reg_float(0xCD)) * reg_float(0xCE);
 
     Vec3 normal{in.nx, in.ny, in.nz};
@@ -721,8 +850,11 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
         out.q = uvq[2];
     } else if (map_mode == 2u) { // environment map: two lights act as the S and T axes
         const auto axis = [&](uint32_t light) {
-            const Vec3 dir = normalized({reg_float(0x63u + light * 3u), reg_float(0x64u + light * 3u),
-                                         reg_float(0x65u + light * 3u)});
+            Vec3 dir = normalized({reg_float(0x63u + light * 3u), reg_float(0x64u + light * 3u),
+                                   reg_float(0x65u + light * 3u)});
+            if ((regs_[0x5Fu + light] & 3u) == 1u) { // lights with highlights use the half vector
+                dir = normalized({dir[0] + view_mtx_[2], dir[1] + view_mtx_[5], dir[2] + view_mtx_[8]});
+            }
             return (1.0f + dot3(dir, world_normal)) * 0.5f;
         };
         out.u = axis(regs_[0xC1] & 3u);
@@ -744,9 +876,13 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
 SoftwareGeBackend::ScreenVertex SoftwareGeBackend::to_screen(const ClipVertex& c) const {
     ScreenVertex s;
     const float inv_w = 1.0f / c.w;
-    s.x = vp_x_pos_ + c.x * inv_w * vp_x_scale_ - offset_x_;
-    s.y = vp_y_pos_ + c.y * inv_w * vp_y_scale_ - offset_y_;
-    s.z = vp_z_pos_ + c.z * inv_w * vp_z_scale_;
+    const float ge_inv_w = ge_reciprocal(c.w);
+    const auto place = [&](float v, float scale, float center) {
+        return ge_add(ge_float(ge_float(ge_float(v) * ge_inv_w) * scale), center);
+    };
+    s.x = place(c.x, vp_x_scale_, vp_x_pos_) - offset_x_;
+    s.y = place(c.y, vp_y_scale_, vp_y_pos_) - offset_y_;
+    s.z = std::floor(place(c.z, vp_z_scale_, vp_z_pos_));
     s.u = c.u * inv_w;
     s.v = c.v * inv_w;
     s.q = c.q * inv_w;
@@ -769,30 +905,219 @@ SoftwareGeBackend::ScreenVertex SoftwareGeBackend::from_through(const GeVertex& 
     return s;
 }
 
-void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) {
-    ++prims_received_;
-    if ((!read_u32_ && !host_) || vertex_count == 0 || vaddr == 0) return;
-    if (texture_dirty_) decode_texture();
-    bind_target();
-
+bool SoftwareGeBackend::read_vertices(uint32_t count, uint32_t vaddr, uint32_t iaddr, std::vector<GeVertex>& out) {
     const uint32_t index_fmt = (vertex_type_ >> 11) & 3u;
     const uint32_t stride = ge_vertex_size(vertex_type_);
-    if (stride == 0) return;
+    if ((!read_u32_ && !host_) || count == 0 || vaddr == 0 || stride == 0) return false;
     std::vector<uint8_t> indices;
     if (index_fmt != 0u && iaddr != 0u) {
-        indices.resize(static_cast<size_t>(vertex_count) * (1u << (index_fmt - 1u)));
-        if (!fetch(iaddr, indices.data(), indices.size())) return;
+        indices.resize(static_cast<size_t>(count) << (index_fmt - 1u));
+        if (!fetch(iaddr, indices.data(), indices.size())) return false;
     }
-    std::vector<GeVertex> verts(vertex_count);
-    for (uint32_t i = 0; i < vertex_count; ++i) {
+    out.resize(count);
+    for (uint32_t i = 0; i < count; ++i) {
         uint32_t index = i;
         if (!indices.empty()) {
             index = 0;
-            std::memcpy(&index, indices.data() + (static_cast<size_t>(i) << (index_fmt - 1u)), 1u << (index_fmt - 1u));
+            std::memcpy(&index, indices.data() + (static_cast<size_t>(i) << (index_fmt - 1u)), size_t{1} << (index_fmt - 1u));
         }
-        if (!read_vertex(vaddr + index * stride, verts[i])) return;
+        if (!read_vertex(vaddr + (index & 0xFFFFu) * stride, out[i])) return false;
+    }
+    return true;
+}
+
+void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) {
+    ++prims_received_;
+    std::vector<GeVertex> verts;
+    if (read_vertices(vertex_count, vaddr, iaddr, verts)) draw_vertices(prim_type, verts);
+}
+
+namespace {
+
+/// Weights of the four control points around one step along a curve.
+struct CurveStep {
+    uint32_t first = 0; // control point
+    std::array<float, 4> weight{};
+    std::array<float, 4> slope{};
+    float at = 0.0f; // position, counted in patches
+};
+
+std::vector<CurveStep> bezier_steps(uint32_t points, uint32_t division) {
+    const uint32_t patches = (points - 1u) / 3u;
+    std::vector<CurveStep> steps;
+    for (uint32_t i = 0; i <= patches * division; ++i) {
+        const uint32_t patch = std::min(i / division, patches - 1u);
+        const float t = static_cast<float>(i - patch * division) / static_cast<float>(division), n = 1.0f - t;
+        steps.push_back({patch * 3u,
+                         {n * n * n, 3.0f * t * n * n, 3.0f * t * t * n, t * t * t},
+                         {-n * n, n * n - 2.0f * t * n, 2.0f * t * n - t * t, t * t},
+                         static_cast<float>(patch) + t});
+    }
+    return steps;
+}
+
+/// Cubic B-spline. Bits 0 and 1 of `type` make the curve reach its first and last control point.
+std::vector<CurveStep> spline_steps(uint32_t points, uint32_t division, uint32_t type) {
+    const uint32_t patches = points - 3u;
+    std::vector<float> knots(points + 4u);
+    for (uint32_t i = 0; i < knots.size(); ++i) {
+        float knot = static_cast<float>(i) - 3.0f;
+        if (type & 1u) knot = std::max(knot, 0.0f);
+        if (type & 2u) knot = std::min(knot, static_cast<float>(patches));
+        knots[i] = knot;
+    }
+    std::vector<CurveStep> steps;
+    for (uint32_t i = 0; i <= patches * division; ++i) {
+        const uint32_t patch = std::min(i / division, patches - 1u);
+        const float t = static_cast<float>(patch) + static_cast<float>(i - patch * division) / static_cast<float>(division);
+        const uint32_t span = patch + 3u;
+        CurveStep step{patch, {1.0f}, {}, t};
+        for (uint32_t degree = 1; degree <= 3u; ++degree) {
+            std::array<float, 4> next{};
+            for (uint32_t k = 0; k < degree; ++k) {
+                const float low = knots[span + 1u + k - degree], high = knots[span + 1u + k];
+                const float part = step.weight[k] / (high - low);
+                next[k] += part * (high - t);
+                next[k + 1u] += part * (t - low);
+                if (degree == 3u) {
+                    step.slope[k] -= part;
+                    step.slope[k + 1u] += part;
+                }
+            }
+            step.weight = next;
+        }
+        steps.push_back(step);
+    }
+    return steps;
+}
+
+} // namespace
+
+void SoftwareGeBackend::on_curve(bool spline, uint32_t data, uint32_t vaddr, uint32_t iaddr) {
+    ++prims_received_;
+    const uint32_t columns = data & 0xFFu, rows = (data >> 8) & 0xFFu;
+    std::vector<GeVertex> points;
+    if (columns < 4u || rows < 4u || !read_vertices(columns * rows, vaddr, iaddr, points)) return;
+    const uint32_t across = std::max(1u, regs_[0x36] & 0x7Fu), down = std::max(1u, (regs_[0x36] >> 8) & 0x7Fu);
+    const auto u_steps = spline ? spline_steps(columns, across, (data >> 16) & 3u) : bezier_steps(columns, across);
+    const auto v_steps = spline ? spline_steps(rows, down, (data >> 18) & 3u) : bezier_steps(rows, down);
+    const bool has_uv = (vertex_type_ & 3u) != 0u;
+    const float facing = (regs_[0x38] & 1u) != 0u ? -1.0f : 1.0f;
+
+    const auto width = static_cast<uint32_t>(u_steps.size()), height = static_cast<uint32_t>(v_steps.size());
+    std::vector<GeVertex> grid;
+    grid.reserve(static_cast<size_t>(width) * height);
+    for (const CurveStep& sv : v_steps) {
+        for (const CurveStep& su : u_steps) {
+            GeVertex out;
+            out.u = out.v = 0.0f;
+            out.has_color = points[0].has_color;
+            Vec3 along_u{}, along_v{};
+            std::array<float, 4> color{};
+            for (uint32_t j = 0; j < 4u; ++j) {
+                for (uint32_t i = 0; i < 4u; ++i) {
+                    const GeVertex& p = points[static_cast<size_t>(sv.first + j) * columns + su.first + i];
+                    const Vec3 at{p.x, p.y, p.z};
+                    const float k = su.weight[i] * sv.weight[j];
+                    out.x += k * p.x;
+                    out.y += k * p.y;
+                    out.z += k * p.z;
+                    out.u += k * p.u;
+                    out.v += k * p.v;
+                    for (uint32_t c = 0; c < 4u; ++c) color[c] += k * static_cast<float>(channel(p.color, c * 8u));
+                    for (uint32_t c = 0; c < 3u; ++c) {
+                        along_u[c] += su.slope[i] * sv.weight[j] * at[c];
+                        along_v[c] += su.weight[i] * sv.slope[j] * at[c];
+                    }
+                }
+            }
+            out.color = pack_rgba(clamp_u8(color[0]), clamp_u8(color[1]), clamp_u8(color[2]), clamp_u8(color[3]));
+            if (!has_uv) {
+                out.u = su.at;
+                out.v = sv.at;
+            }
+            const Vec3 normal = normalized({along_u[1] * along_v[2] - along_u[2] * along_v[1],
+                                            along_u[2] * along_v[0] - along_u[0] * along_v[2],
+                                            along_u[0] * along_v[1] - along_u[1] * along_v[0]});
+            out.nx = normal[0] * facing;
+            out.ny = normal[1] * facing;
+            out.nz = normal[2] * facing;
+            grid.push_back(out);
+        }
     }
 
+    const auto draw_line = [&](uint32_t start, uint32_t count, uint32_t step) {
+        std::vector<GeVertex> line;
+        for (uint32_t i = 0; i < count; ++i) line.push_back(grid[start + i * step]);
+        draw_vertices(2u, line);
+    };
+    switch (regs_[0x37] & 3u) {
+    case 1:
+        for (uint32_t y = 0; y < height; ++y) draw_line(y * width, width, 1u);
+        for (uint32_t x = 0; x < width; ++x) draw_line(x, height, width);
+        break;
+    case 2: draw_vertices(0u, grid); break;
+    default:
+        for (uint32_t y = 0; y + 1u < height; ++y) {
+            std::vector<GeVertex> strip;
+            for (uint32_t x = 0; x < width; ++x) {
+                strip.push_back(grid[static_cast<size_t>(y + 1u) * width + x]);
+                strip.push_back(grid[static_cast<size_t>(y) * width + x]);
+            }
+            draw_vertices(4u, strip);
+        }
+        break;
+    }
+}
+
+bool SoftwareGeBackend::on_bounding_box(uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) {
+    // The GE works in blocks of 256 vertices after a first, shorter one. Only the last block but
+    // one decides, or the only one.
+    const uint32_t rest = vertex_count & 0xFFu;
+    const uint32_t blocks = (vertex_count + 255u) / 256u;
+    if (blocks == 0u) return false;
+    const uint32_t first = rest != 0u ? rest : 256u;
+    const uint32_t skipped = blocks <= 2u ? 0u : first + (blocks - 3u) * 256u;
+    const uint32_t count = blocks <= 2u ? first : 256u;
+    if (const uint32_t index_fmt = (vertex_type_ >> 11) & 3u; index_fmt != 0u && iaddr != 0u) {
+        iaddr += skipped << (index_fmt - 1u);
+    } else {
+        vaddr += skipped * ge_vertex_size(vertex_type_);
+    }
+    const auto uv = last_uv_;
+    const auto normal = last_normal_;
+    std::vector<GeVertex> verts;
+    const bool readable = read_vertices(count, vaddr, iaddr, verts);
+    last_uv_ = uv;
+    last_normal_ = normal;
+    if (!readable || (vertex_type_ & (1u << 23)) != 0u) return true;
+
+    // Edges of the drawing area in the GE's 4096 x 4096 space. Beyond that space nothing is outside.
+    const auto coordinate = [this](uint32_t reg, uint32_t shift) { return static_cast<float>((regs_[reg] >> shift) & 0x3FFu); };
+    const float left = offset_x_ + std::max(coordinate(0xD4, 0), coordinate(0x15, 0)) - 1.0f;
+    const float top = offset_y_ + std::max(coordinate(0xD4, 10), coordinate(0x15, 10)) - 1.0f;
+    const float right = offset_x_ + std::min(coordinate(0xD5, 0), coordinate(0x16, 0)) + 1.0f;
+    const float bottom = offset_y_ + std::min(coordinate(0xD5, 10), coordinate(0x16, 10)) + 1.0f;
+    const bool depth = (regs_[0x1C] & 1u) != 0u;
+    uint32_t outside = 0x3Fu;
+    for (const GeVertex& in : verts) {
+        const ClipVertex v = to_clip(in);
+        const float x = v.x * vp_x_scale_ + v.w * vp_x_pos_, y = v.y * vp_y_scale_ + v.w * vp_y_pos_;
+        uint32_t sides = 0;
+        if (left >= 0.0f && x < left * v.w) sides |= 1u;
+        if (right < 4096.0f && x > right * v.w) sides |= 2u;
+        if (top >= 0.0f && y < top * v.w) sides |= 4u;
+        if (bottom < 4096.0f && y > bottom * v.w) sides |= 8u;
+        if (depth && v.z < -v.w) sides |= 16u;
+        if (depth && v.z > v.w) sides |= 32u;
+        outside &= sides;
+    }
+    return outside == 0u;
+}
+
+void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVertex>& verts) {
+    if (texture_dirty_) decode_texture();
+    bind_target();
     through_ = (vertex_type_ & (1u << 23)) != 0u || !has_3d_transform_;
     std::vector<ClipVertex> clip;
     if (!through_) {
@@ -800,7 +1125,25 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
         for (const auto& v : verts) clip.push_back(to_clip(v));
     }
     constexpr float kMinW = 1.0e-5f;
-    const auto visible = [&](size_t i) { return through_ || clip[i].w > kMinW; };
+    const bool depth_clamp = (regs_[0x1C] & 1u) != 0u;
+    // The GE drops primitives that lie on one side of the view volume altogether.
+    const auto beyond_one_side = [&](std::initializer_list<size_t> corners) {
+        uint32_t sides = 0x3Fu;
+        for (const size_t i : corners) {
+            const ClipVertex& v = clip[i];
+            sides &= (v.x > v.w ? 1u : 0u) | (v.x < -v.w ? 2u : 0u) | (v.y > v.w ? 4u : 0u) | (v.y < -v.w ? 8u : 0u) |
+                     (v.z > v.w ? 16u : 0u) | (v.z < -v.w ? 32u : 0u);
+        }
+        return sides != 0u && target_bound_;
+    };
+    const auto visible = [&](std::initializer_list<size_t> corners) {
+        if (through_) return true;
+        if (beyond_one_side(corners)) return false;
+        for (const size_t i : corners) {
+            if (!(clip[i].w > kMinW) || !in_drawing_space(to_screen(clip[i]))) return false;
+        }
+        return true;
+    };
     const auto screen = [&](size_t i) { return through_ ? from_through(verts[i]) : to_screen(clip[i]); };
     // `flip` marks triangles whose strip order reverses their winding.
     const auto triangle = [&](size_t a, size_t b, size_t c, bool flip) {
@@ -813,6 +1156,9 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
             fill_triangle(s[0], s[1], s[2], true);
             return;
         }
+        if (beyond_one_side({a, b, c})) return;
+        // Without depth clamping one corner outside of the depth range is enough to lose the triangle.
+        if (!depth_clamp && !visible({a, b, c})) return;
         ClipVertex t[3] = {clip[a], clip[b], clip[c]};
         if (flat) t[0].color = t[1].color = t[2].color = clip[last].color;
         clip_triangle(t);
@@ -821,16 +1167,16 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
     const size_t n = verts.size();
     switch (prim_type) {
     case 0: // GU_POINTS
-        for (size_t i = 0; i < n; ++i) if (visible(i)) {
+        for (size_t i = 0; i < n; ++i) if (visible({i})) {
             const ScreenVertex s = screen(i);
-            draw_fragment(static_cast<int32_t>(std::floor(s.x)), static_cast<int32_t>(std::floor(s.y)), s, false);
+            draw_fragment(static_cast<int32_t>(std::floor(s.x)), static_cast<int32_t>(std::floor(s.y)), s, {mip_level(1.0f)});
         }
         break;
     case 1: // GU_LINES
-        for (size_t i = 0; i + 1 < n; i += 2) if (visible(i) && visible(i + 1)) fill_line(screen(i), screen(i + 1));
+        for (size_t i = 0; i + 1 < n; i += 2) if (visible({i, i + 1})) fill_line(screen(i), screen(i + 1));
         break;
     case 2: // GU_LINE_STRIP
-        for (size_t i = 0; i + 1 < n; ++i) if (visible(i) && visible(i + 1)) fill_line(screen(i), screen(i + 1));
+        for (size_t i = 0; i + 1 < n; ++i) if (visible({i, i + 1})) fill_line(screen(i), screen(i + 1));
         break;
     case 3: // GU_TRIANGLES
         for (size_t i = 0; i + 2 < n; i += 3) triangle(i, i + 1, i + 2, false);
@@ -842,7 +1188,7 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
         for (size_t i = 1; i + 1 < n; ++i) triangle(0, i, i + 1, false);
         break;
     case 6: // GU_SPRITES
-        for (size_t i = 0; i + 1 < n; i += 2) if (visible(i) && visible(i + 1)) fill_sprite(screen(i), screen(i + 1));
+        for (size_t i = 0; i + 1 < n; i += 2) if (visible({i, i + 1})) fill_sprite(screen(i), screen(i + 1));
         break;
     default:
         break;
@@ -850,12 +1196,10 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
 }
 
 void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3]) {
-    // Clip against the near plane (and always against w > 0) so that every
-    // projected vertex is in front of the camera.
+    // The near plane is the only one that the GE cuts triangles at, and only while it clamps
+    // depth. Everything else is either drawn as a whole or not at all.
     const bool near_plane = (regs_[0x1C] & 1u) != 0u;
-    const auto distance = [&](const ClipVertex& v, int plane) {
-        return plane == 0 ? v.w - 1.0e-3f : v.z + v.w;
-    };
+    const auto distance = [](const ClipVertex& v) { return v.z + v.w; };
     const auto lerp = [](const ClipVertex& a, const ClipVertex& b, float t) {
         ClipVertex r;
         const auto mix = [t](float p, float q) { return p + (q - p) * t; };
@@ -867,13 +1211,13 @@ void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3]) {
     };
     std::array<ClipVertex, 6> poly{in[0], in[1], in[2]};
     size_t count = 3;
-    for (int plane = 0; plane < (near_plane ? 2 : 1); ++plane) {
+    if (near_plane) {
         std::array<ClipVertex, 6> next{};
         size_t kept = 0;
         for (size_t i = 0; i < count; ++i) {
             const ClipVertex& a = poly[i];
             const ClipVertex& b = poly[(i + 1) % count];
-            const float da = distance(a, plane), db = distance(b, plane);
+            const float da = distance(a), db = distance(b);
             if (da >= 0.0f) next[kept++] = a;
             if ((da >= 0.0f) != (db >= 0.0f)) next[kept++] = lerp(a, b, da / (da - db));
         }
@@ -881,8 +1225,63 @@ void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3]) {
         count = kept;
         if (count < 3) return;
     }
-    const ScreenVertex first = to_screen(poly[0]);
-    for (size_t i = 1; i + 1 < count; ++i) fill_triangle(first, to_screen(poly[i]), to_screen(poly[i + 1]), true);
+    std::array<ScreenVertex, 6> corners;
+    for (size_t i = 0; i < count; ++i) {
+        corners[i] = to_screen(poly[i]);
+        if (!in_drawing_space(corners[i])) return;
+    }
+    for (size_t i = 1; i + 1 < count; ++i) fill_triangle(corners[0], corners[i], corners[i + 1], true);
+}
+
+/// The GE has no space to draw in beyond 4096 x 4096 pixels. Depth has to fit as well unless it is clamped.
+bool SoftwareGeBackend::in_drawing_space(const ScreenVertex& v) const {
+    if (!target_bound_) return true;
+    const float x = v.x + offset_x_, y = v.y + offset_y_;
+    if (!(x >= 0.0f && x <= 4096.0f && y >= 0.0f && y <= 4096.0f)) return false;
+    return (regs_[0x1C] & 1u) != 0u || (v.z >= 0.0f && v.z < 65536.0f);
+}
+
+/// Adds the vertex described by registers 0xF0 to 0xF9. Its position is already in the drawing space.
+void SoftwareGeBackend::immediate_vertex(uint32_t data) {
+    const uint32_t type = (data >> 8) & 7u;
+    if (type != 7u) { // 7 goes on with the primitive
+        immediate_.clear();
+        immediate_type_ = type;
+    }
+    ScreenVertex v;
+    v.x = static_cast<float>(regs_[0xF0] & 0xFFFFu) / 16.0f - offset_x_;
+    v.y = static_cast<float>(regs_[0xF1] & 0xFFFFu) / 16.0f - offset_y_;
+    v.z = static_cast<float>(regs_[0xF2] & 0xFFFFu);
+    v.q = reg_float(0xF5) != 0.0f ? reg_float(0xF5) : 1.0f;
+    v.u = reg_float(0xF3);
+    v.v = reg_float(0xF4);
+    v.fog = static_cast<float>(regs_[0xF8] & 0xFFu) / 256.0f;
+    for (uint32_t i = 0; i < 3u; ++i) {
+        v.color[i] = static_cast<float>(channel(regs_[0xF6], i * 8u));
+        v.specular[i] = static_cast<float>(channel(regs_[0xF9], i * 8u));
+    }
+    v.color[3] = static_cast<float>(data & 0xFFu);
+    immediate_.push_back(v);
+
+    if (texture_dirty_) decode_texture();
+    bind_target();
+    through_ = false;
+    const size_t n = immediate_.size();
+    const auto last = [&](size_t back) -> const ScreenVertex& { return immediate_[n - 1u - back]; };
+    switch (immediate_type_) {
+    case 0:
+        draw_fragment(static_cast<int32_t>(std::floor(v.x)), static_cast<int32_t>(std::floor(v.y)), v, {mip_level(1.0f)});
+        break;
+    case 1: if (n % 2u == 0u) fill_line(last(1), last(0)); break;
+    case 2: if (n >= 2u) fill_line(last(1), last(0)); break;
+    case 3: if (n % 3u == 0u) fill_triangle(last(2), last(1), last(0), true); break;
+    case 4:
+        if (n >= 3u && n % 2u != 0u) fill_triangle(last(2), last(1), last(0), true);
+        else if (n >= 3u) fill_triangle(last(1), last(2), last(0), true);
+        break;
+    case 5: if (n >= 3u) fill_triangle(immediate_[0], last(1), last(0), true); break;
+    default: if (n % 2u == 0u) fill_sprite(last(1), last(0)); break;
+    }
 }
 
 void SoftwareGeBackend::on_finish() { ++frames_finished_; }
@@ -894,6 +1293,7 @@ void SoftwareGeBackend::clear(uint32_t rgba, float depth) {
 
 void SoftwareGeBackend::bind_target() {
     target_ = Target{};
+    depth_block_ = 0;
     target_.rows = static_cast<int32_t>(height_);
     target_.columns = static_cast<int32_t>(width_);
     if (!renders_to_memory()) return;
@@ -917,6 +1317,18 @@ void SoftwareGeBackend::bind_target() {
     if (!target_.color) target_.rows = 0;
 }
 
+/// Finds a depth value. The GE spreads its depth buffer over VRAM in the order that the mirror at
+/// 0x04600000 undoes, so programs that read depth there get plain rows.
+uint8_t* SoftwareGeBackend::depth_pixel(int32_t x, int32_t y) {
+    const uint32_t addr = 0x04600000u + (regs_[0x9E] & 0x1FFFF0u) + static_cast<uint32_t>(y) * target_.depth_stride +
+                          static_cast<uint32_t>(x) * 2u;
+    if ((addr & ~31u) != depth_block_) {
+        depth_block_ = addr & ~31u;
+        depth_block_data_ = host_(depth_block_, 32);
+    }
+    return depth_block_data_ ? depth_block_data_ + (addr & 31u) : nullptr;
+}
+
 /// Runs the per-pixel tests, blending and masking for one source color.
 void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src) {
     if (x < std::max(0, scissor_x0_) || y < std::max(0, scissor_y0_) || x > scissor_x1_ || y > scissor_y1_ ||
@@ -928,9 +1340,7 @@ void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src)
     uint8_t* color = bound ? target_.color + static_cast<size_t>(y) * target_.color_stride +
                                  static_cast<size_t>(x) * (target_.format == 3u ? 4u : 2u)
                            : nullptr;
-    uint8_t* depth = target_.depth ? target_.depth + static_cast<size_t>(y) * target_.depth_stride +
-                                         static_cast<size_t>(x) * 2u
-                                   : nullptr;
+    uint8_t* depth = target_.depth ? depth_pixel(x, y) : nullptr;
     const auto write_depth = [&] {
         if (depth) {
             const auto v = static_cast<uint16_t>(std::clamp(z, 0.0f, 65535.0f));
@@ -946,13 +1356,27 @@ void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src)
         ++pixels_written_;
     };
 
+    const uint32_t write_protect = (regs_[0xE8] & 0xFFFFFFu) | ((regs_[0xE9] & 0xFFu) << 24);
+    const auto dithered = [&](uint32_t c) {
+        if (!(regs_[0x20] & 1u)) return c;
+        const auto entry = static_cast<int32_t>((regs_[0xE2u + (static_cast<uint32_t>(y) & 3u)] >> ((x & 3) * 4)) & 15u);
+        const int32_t change = entry - (entry & 8) * 2;
+        uint32_t result = c & 0xFF000000u;
+        for (uint32_t sh = 0; sh < 24u; sh += 8u) {
+            result |= static_cast<uint32_t>(std::clamp(static_cast<int32_t>(channel(c, sh)) + change, 0, 255)) << sh;
+        }
+        return result;
+    };
     if (regs_[0xD3] & 1u) { // clear mode bypasses every test
-        const uint32_t keep = ((regs_[0xD3] & 0x100u) ? 0u : 0x00FFFFFFu) | ((regs_[0xD3] & 0x200u) ? 0u : 0xFF000000u);
+        const uint32_t keep = write_protect | ((regs_[0xD3] & 0x100u) ? 0u : 0x00FFFFFFu) |
+                              ((regs_[0xD3] & 0x200u) ? 0u : 0xFF000000u);
+        src = dithered(src);
         store((dst & keep) | (src & ~keep));
         if (regs_[0xD3] & 0x400u) write_depth();
         return;
     }
 
+    if (bound && !through_ && (regs_[0x1C] & 1u)) z = std::clamp(z, 0.0f, 65535.0f);
     if (bound && !through_ && (z < static_cast<float>(regs_[0xD6] & 0xFFFFu) ||
                                z > static_cast<float>(regs_[0xD7] & 0xFFFFu) + 0.999f)) {
         return;
@@ -972,17 +1396,17 @@ void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src)
     const bool stencil_test = (regs_[0x24] & 1u) != 0u;
     uint32_t stencil = channel(dst, 24);
     const uint32_t reference = channel(regs_[0xDC], 8);
+    const uint32_t stencil_step = !bound ? 1u : (target_.format == 1u ? 128u : (target_.format == 2u ? 16u : 1u));
     const auto stencil_op = [&](uint32_t shift) {
         switch ((regs_[0xDD] >> shift) & 7u) {
         case 1: return 0u;
         case 2: return reference;
         case 3: return stencil ^ 0xFFu;
-        case 4: return std::min(255u, stencil + (target_.format == 2u && bound ? 17u : 1u));
-        case 5: return stencil - std::min(stencil, target_.format == 2u && bound ? 17u : 1u);
+        case 4: return std::min(255u, stencil + stencil_step);
+        case 5: return stencil - std::min(stencil, stencil_step);
         default: return stencil;
         }
     };
-    const uint32_t write_protect = (regs_[0xE8] & 0xFFFFFFu) | ((regs_[0xE9] & 0xFFu) << 24);
     const auto store_stencil = [&](uint32_t value) {
         const uint32_t c = (dst & 0x00FFFFFFu) | (value << 24);
         store((dst & write_protect) | (c & ~write_protect));
@@ -1024,9 +1448,9 @@ void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src)
             case 3: return 255u - sa;
             case 4: return da;
             case 5: return 255u - da;
-            case 6: return std::min(255u, 2u * sa);
+            case 6: return 2u * sa;
             case 7: return 255u - std::min(255u, 2u * sa);
-            case 8: return std::min(255u, 2u * da);
+            case 8: return 2u * da;
             case 9: return 255u - std::min(255u, 2u * da);
             default: return fixed;
             }
@@ -1034,8 +1458,8 @@ void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src)
         out = src & 0xFF000000u;
         for (uint32_t sh = 0; sh < 24u; sh += 8u) {
             const auto s = channel(src, sh), d = channel(dst, sh);
-            const int32_t a = static_cast<int32_t>(s * factor(mode & 15u, d, channel(regs_[0xE0], sh)) / 255u);
-            const int32_t b = static_cast<int32_t>(d * factor((mode >> 4) & 15u, s, channel(regs_[0xE1], sh)) / 255u);
+            const int32_t a = static_cast<int32_t>(mul_channel(s, factor(mode & 15u, d, channel(regs_[0xE0], sh))));
+            const int32_t b = static_cast<int32_t>(mul_channel(d, factor((mode >> 4) & 15u, s, channel(regs_[0xE1], sh))));
             int32_t c = 0;
             switch ((mode >> 8) & 7u) {
             case 1: c = a - b; break;
@@ -1049,6 +1473,7 @@ void SoftwareGeBackend::write_pixel(int32_t x, int32_t y, float z, uint32_t src)
         }
         if (!bound) out = (out & 0x00FFFFFFu) | (std::min(255u, sa + da * (255u - sa) / 255u) << 24);
     }
+    out = dithered(out);
     if (regs_[0x28] & 1u) {
         const uint32_t s = out, d = dst;
         uint32_t r = s;
@@ -1090,30 +1515,43 @@ void SoftwareGeBackend::set_pixel_depth(int32_t x, int32_t y, float z, uint32_t 
 }
 
 /// Textures, fogs and writes one interpolated fragment.
-void SoftwareGeBackend::draw_fragment(int32_t x, int32_t y, const ScreenVertex& f, bool linear) {
+void SoftwareGeBackend::draw_fragment(int32_t x, int32_t y, const ScreenVertex& f, const Sampling& sampling) {
     uint32_t col = pack_rgba(clamp_u8(f.color[0]), clamp_u8(f.color[1]), clamp_u8(f.color[2]), clamp_u8(f.color[3]));
     const bool clearing = (regs_[0xD3] & 1u) != 0u;
-    if (!clearing && texture_enabled_ && texture_valid_ && uses_texture_coordinates()) {
+    if (!clearing && texture_enabled_ && texture_valid_) {
         const float inv_q = f.q != 0.0f ? 1.0f / f.q : 0.0f;
-        uint32_t texel = 0;
-        sample_texture(f.u * inv_q, f.v * inv_q, linear, texel);
+        const float u = f.u * inv_q, v = f.v * inv_q;
+        int32_t level = sampling.level;
+        if (sampling.per_pixel) {
+            const auto& g = sampling.gradient;
+            const float columns = static_cast<float>(1u << (regs_[0xB8] & 0xFu));
+            const float rows = static_cast<float>(1u << ((regs_[0xB8] >> 8) & 0xFu));
+            const float steps = std::max({std::fabs(g[0] - u * g[2]) * columns, std::fabs(g[1] - v * g[2]) * rows,
+                                          std::fabs(g[3] - u * g[5]) * columns, std::fabs(g[4] - v * g[5]) * rows});
+            level = mip_level(steps * std::fabs(inv_q));
+        }
+        // Projected coordinates behind the projector always read the last texel.
+        const MipLevel& base = mips_[0];
+        const bool behind = f.q <= 0.0f && !through_ && (regs_[0xC0] & 3u) == 1u;
+        const uint32_t texel = behind ? base.rgba[(base.height - 1u) * size_t{base.width} + base.width - 1u]
+                                      : texture_color(u, v, level);
         const uint32_t func = regs_[0xC9] & 7u;
         const bool use_alpha = (regs_[0xC9] & 0x100u) != 0u;
         const uint32_t scale = (regs_[0xC9] & 0x10000u) ? 2u : 1u;
         const uint32_t ta = channel(texel, 24), ca = channel(col, 24);
-        uint32_t alpha = use_alpha ? ta * ca / 255u : ca;
+        uint32_t alpha = use_alpha ? (ca + 1u) * ta / 256u : ca;
         uint32_t rgb = 0;
         for (uint32_t sh = 0; sh < 24u; sh += 8u) {
             const uint32_t t = channel(texel, sh), c = channel(col, sh), env = channel(regs_[0xCA], sh);
-            uint32_t v = 0;
+            uint32_t value = 0; // times 256
             switch (func) {
-            case 0: v = t * c / 255u; break;                                          // modulate
-            case 1: v = use_alpha ? (c * (255u - ta) + t * ta) / 255u : t; break;     // decal
-            case 2: v = (c * (255u - t) + env * t) / 255u; break;                     // blend
-            case 3: v = t; break;                                                     // replace
-            default: v = c + t; break;                                                // add
+            case 0: value = (c + 1u) * t; break;                                                  // modulate
+            case 1: value = use_alpha ? c * (255u - ta) + t * ta + 255u : t * 256u; break;        // decal
+            case 2: value = c * (255u - t) + env * t + 255u; break;                               // blend
+            case 3: value = t * 256u; break;                                                      // replace
+            default: value = (c + t) * 256u; break;                                               // add
             }
-            rgb |= std::min(255u, v * scale) << sh;
+            rgb |= std::min(255u, value * scale / 256u) << sh;
         }
         if (func == 1u) alpha = ca;
         else if (func == 3u) alpha = use_alpha ? ta : ca;
@@ -1122,19 +1560,15 @@ void SoftwareGeBackend::draw_fragment(int32_t x, int32_t y, const ScreenVertex& 
     if (!clearing && !through_) {
         uint32_t rgb = 0;
         const bool fog = (regs_[0x1F] & 1u) != 0u;
-        const float k = std::clamp(f.fog, 0.0f, 1.0f);
+        const auto k = static_cast<uint32_t>(std::clamp(f.fog * 256.0f, 0.0f, 255.0f));
         for (uint32_t i = 0; i < 3u; ++i) {
-            float c = std::min(255.0f, static_cast<float>(channel(col, i * 8u)) + f.specular[i]);
-            if (fog) c = c * k + static_cast<float>(channel(regs_[0xCF], i * 8u)) * (1.0f - k);
-            rgb |= clamp_u8(c) << (i * 8u);
+            uint32_t c = std::min(255u, channel(col, i * 8u) + clamp_u8(f.specular[i]));
+            if (fog) c = (c * k + channel(regs_[0xCF], i * 8u) * (255u - k) + 255u) / 256u;
+            rgb |= c << (i * 8u);
         }
         col = rgb | (col & 0xFF000000u);
     }
     write_pixel(x, y, f.z, col);
-}
-
-bool SoftwareGeBackend::uses_texture_coordinates() const {
-    return (vertex_type_ & 3u) != 0u || (!through_ && (regs_[0xC0] & 3u) != 0u);
 }
 
 uint32_t SoftwareGeBackend::get_pixel(int32_t x, int32_t y) const {
@@ -1172,7 +1606,7 @@ void SoftwareGeBackend::fill_line(const ScreenVertex& a, const ScreenVertex& b) 
     for (int32_t i = 0; i <= steps; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(steps);
         const ScreenVertex f = blend_vertices(a, b, b, 1.0f - t, t, 0.0f);
-        draw_fragment(static_cast<int32_t>(std::floor(f.x)), static_cast<int32_t>(std::floor(f.y)), f, false);
+        draw_fragment(static_cast<int32_t>(std::floor(f.x)), static_cast<int32_t>(std::floor(f.y)), f, {mip_level(1.0f)});
     }
 }
 
@@ -1202,21 +1636,28 @@ void SoftwareGeBackend::fill_sprite(const ScreenVertex& a, const ScreenVertex& b
     ScreenVertex f = b;
     f.q = 1.0f;
     const float au = a.u / a.q, av = a.v / a.q, bu = b.u / b.q, bv = b.v / b.q;
-    const bool linear = use_linear_filter(std::fabs((bu - au) * (bv - av)), (right - left) * (bottom - top));
+    const float columns = static_cast<float>(1u << (regs_[0xB8] & 0xFu));
+    const float rows = static_cast<float>(1u << ((regs_[0xB8] >> 8) & 0xFu));
+    const float across = rotated ? bottom - top : right - left, down = rotated ? right - left : bottom - top;
+    const Sampling sampling{mip_level(std::max(std::fabs(bu - au) * columns / across, std::fabs(bv - av) * rows / down))};
+    // With a texture matrix, Q changes from left to right.
+    const bool projected = !through_ && (regs_[0xC0] & 3u) == 1u;
     for (int32_t y = y0; y < y1; ++y) {
         const float ty = (static_cast<float>(y) + 0.5f - a.y) / (b.y - a.y);
         for (int32_t x = x0; x < x1; ++x) {
             const float tx = (static_cast<float>(x) + 0.5f - a.x) / (b.x - a.x);
+            if (projected) {
+                f.u = a.u + (b.u - a.u) * (rotated ? ty : tx);
+                f.v = a.v + (b.v - a.v) * (rotated ? tx : ty);
+                f.q = a.q + (b.q - a.q) * tx;
+                draw_fragment(x, y, f, sampling);
+                continue;
+            }
             f.u = au + (bu - au) * (rotated ? ty : tx);
             f.v = av + (bv - av) * (rotated ? tx : ty);
-            draw_fragment(x, y, f, linear);
+            draw_fragment(x, y, f, sampling);
         }
     }
-}
-
-bool SoftwareGeBackend::use_linear_filter(float uv_area, float pixel_area) const {
-    const float texels = uv_area * static_cast<float>(texture_width_) * static_cast<float>(texture_height_);
-    return texels > pixel_area ? (regs_[0xC6] & 1u) != 0u : (regs_[0xC6] & 0x100u) != 0u;
 }
 
 void SoftwareGeBackend::draw_triangle(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2) {
@@ -1250,12 +1691,19 @@ void SoftwareGeBackend::fill_triangle(const ScreenVertex& a, const ScreenVertex&
         return p.y > q.y ? false : (p.y == q.y ? p.x > q.x : true);
     };
     const bool e0 = owns_edge(b, c), e1 = owns_edge(c, a), e2 = owns_edge(a, b);
-    bool linear = false;
-    if (texture_enabled_ && texture_valid_) {
-        const float uv = edge_fn(a.u / a.q, a.v / a.q, b.u / b.q, b.v / b.q, c.u / c.q, c.v / c.q);
-        linear = use_linear_filter(std::fabs(uv), area);
-    }
     const float inv_area = 1.0f / area;
+    Sampling sampling;
+    if (texture_enabled_ && texture_valid_) {
+        // Without mip levels and with one filter for all sizes the level does not matter.
+        const uint32_t filter = regs_[0xC6];
+        sampling.per_pixel = (filter & 4u) != 0u || (filter & 1u) != ((filter >> 8) & 1u);
+        const std::array<float, 3> dx{c.y - b.y, a.y - c.y, b.y - a.y}, dy{b.x - c.x, c.x - a.x, a.x - b.x};
+        const auto gradient = [&](const std::array<float, 3>& k, float p, float q, float s) {
+            return (k[0] * p + k[1] * q + k[2] * s) * inv_area;
+        };
+        sampling.gradient = {gradient(dx, a.u, b.u, c.u), gradient(dx, a.v, b.v, c.v), gradient(dx, a.q, b.q, c.q),
+                             gradient(dy, a.u, b.u, c.u), gradient(dy, a.v, b.v, c.v), gradient(dy, a.q, b.q, c.q)};
+    }
     for (int32_t y = y0; y <= y1; ++y) {
         const float py = static_cast<float>(y) + 0.5f;
         for (int32_t x = x0; x <= x1; ++x) {
@@ -1267,7 +1715,7 @@ void SoftwareGeBackend::fill_triangle(const ScreenVertex& a, const ScreenVertex&
                 (w2 == 0.0f && !e2)) {
                 continue;
             }
-            draw_fragment(x, y, blend_vertices(a, b, c, w0 * inv_area, w1 * inv_area, w2 * inv_area), linear);
+            draw_fragment(x, y, blend_vertices(a, b, c, w0 * inv_area, w1 * inv_area, w2 * inv_area), sampling);
         }
     }
 }

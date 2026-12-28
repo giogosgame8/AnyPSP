@@ -1,6 +1,7 @@
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
@@ -561,6 +562,10 @@ void run_due_interrupts() {
     run_due_alarms();
     if (us_until_vblank() == 0) {
         service_vblanks(interrupt_context());
+        complete_waits();
+    }
+    if (ge_interrupt_pending()) {
+        run_ge_interrupts(interrupt_context());
         complete_waits();
     }
     expire_deadlines();
@@ -1419,7 +1424,9 @@ void terminate_thread(ThreadState& t) {
 
 /// Threads that a termination wakes run at the next scheduling point, not at once.
 void sceKernelTerminateThread(CpuContext* ctx) {
-    if (in_interrupt(ctx)) return;
+    // Handlers of programs for an older SDK may do this.
+    constexpr uint32_t kRefusedInHandlers = 0x03080000u;
+    if (g_compiled_sdk_version >= kRefusedInHandlers && in_interrupt(ctx)) return;
     ThreadState* t = find_thread(ctx);
     if (!t) return;
     if (t->uid == g_current_thread || t->status == TM_THREAD_STOPPED) {
@@ -3848,6 +3855,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     g_guest_exiting = g_guest_stalled = false;
     g_guest_exit_status = 0;
     g_guest_failure = nullptr;
+    reset_ge();
     sysmem::reset(program.image_end);
     reset_modules(ctx, entry, program);
     sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);
@@ -3944,7 +3952,7 @@ void guest_wait_until(CpuContext* ctx, uint64_t time_us) {
 }
 
 void guest_wait_for(CpuContext* ctx, void (*attempt)(CpuContext*)) {
-    guest_wait(ctx, attempt, 0, TM_WAIT_SEMA); // no semaphore has the id 0
+    guest_wait(ctx, attempt, 0, TM_WAIT_SEMA); // no semaphore has such an id
 }
 
 /// Timers and waiting threads get their turn in the middle of a loop.

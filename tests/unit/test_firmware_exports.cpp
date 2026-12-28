@@ -151,12 +151,13 @@ void driver_tests(Fixture& f) {
     EXPECT_EQ(f.call("sceRtc_driver", 0x0C533352u, 1900), 0u);
     EXPECT_EQ(f.call("sceGe_driver", 0x0A9D78C5u), anypsp::VRAM_BASE);
     EXPECT_EQ(f.call("sceGe_driver", 0x04B53579u, p), 0u);
-    const auto cmd = m.read_u32(p + 4);
-    m.write_u32(p + 4, 0x010000aau);
+    constexpr uint32_t vaddr = 18 * 4; // the commands follow 17 words of addresses
+    const auto cmd = m.read_u32(p + vaddr);
+    m.write_u32(p + vaddr, 0x010000aau);
     EXPECT_EQ(f.call("sceGe_driver", 0x4129CE0Eu, p), 0u);
     EXPECT_EQ(f.call("sceGe_driver", 0x2B37561Eu, 1), 0x010000aau);
     EXPECT_TRUE(f.call("sceGe_driver", 0x5289FB40u, 0x09fffff0u) != 0);
-    m.write_u32(p + 4, cmd);
+    m.write_u32(p + vaddr, cmd);
     EXPECT_EQ(f.call("sceGe_driver", 0x76C850F0u, p), 0u);
     EXPECT_EQ(f.call("sceGe_driver", 0x5D9A4FD0u, 1), cmd);
     f.call("sceVshBridge", 0x9056DE3Au, 1);

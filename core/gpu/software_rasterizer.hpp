@@ -69,6 +69,8 @@ public:
     void on_command(const GeCommand& cmd) override;
     void on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
                  uint32_t iaddr) override;
+    void on_curve(bool spline, uint32_t data, uint32_t vaddr, uint32_t iaddr) override;
+    bool on_bounding_box(uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) override;
     void on_finish() override;
 
     void clear(uint32_t rgba, float depth = 1.0f);
@@ -83,9 +85,9 @@ public:
     bool z_test_enabled() const { return z_test_enabled_; }
     bool texture_enabled() const { return texture_enabled_; }
     bool texture_valid() const { return texture_valid_; }
-    uint32_t texture_width() const { return texture_width_; }
-    uint32_t texture_height() const { return texture_height_; }
-    const std::vector<uint32_t>& texture_rgba() const { return texture_rgba_; }
+    uint32_t texture_width() const { return mips_[0].width; }
+    uint32_t texture_height() const { return mips_[0].height; }
+    const std::vector<uint32_t>& texture_rgba() const { return mips_[0].rgba; }
 
     /// Samples the currently decoded texture at normalized (u, v) with the GE wrap mode.
     bool sample_texture(float u, float v, uint32_t& rgba) const;
@@ -122,6 +124,17 @@ private:
         std::array<float, 4> color{};
         std::array<float, 3> specular{};
     };
+    struct MipLevel {
+        uint32_t width = 0; // stored texels, at most 512 in each direction
+        uint32_t height = 0;
+        std::vector<uint32_t> rgba;
+    };
+    /// How a primitive reads its texture. `level` counts sixteenths of a mip level.
+    struct Sampling {
+        int32_t level = 0;
+        bool per_pixel = false; // the level changes inside the primitive
+        std::array<float, 6> gradient{}; // of u, v and q in x, then in y
+    };
     struct Target {
         uint8_t* color = nullptr; // null: internal surface
         uint8_t* depth = nullptr;
@@ -133,12 +146,18 @@ private:
     };
 
     bool fetch(uint32_t addr, void* dst, size_t size) const;
+    bool store_bytes(uint32_t addr, const uint8_t* src, size_t size);
+    void immediate_vertex(uint32_t data);
+    bool in_drawing_space(const ScreenVertex& v) const;
     float reg_float(uint32_t index) const;
     bool shade_mode_set() const { return has_3d_transform_ && target_bound_; }
     uint32_t clut_address() const;
     void transfer_block();
     void bind_target();
-    bool read_vertex(uint32_t addr, GeVertex& out) const;
+    uint8_t* depth_pixel(int32_t x, int32_t y);
+    bool read_vertex(uint32_t addr, GeVertex& out);
+    bool read_vertices(uint32_t count, uint32_t vaddr, uint32_t iaddr, std::vector<GeVertex>& out);
+    void draw_vertices(uint32_t prim_type, const std::vector<GeVertex>& verts);
     void light_vertex(const GeVertex& in, const std::array<float, 3>& world, const std::array<float, 3>& normal,
                       ClipVertex& out) const;
     ClipVertex to_clip(const GeVertex& in) const;
@@ -150,13 +169,14 @@ private:
     void fill_triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c, bool cull);
     void fill_sprite(const ScreenVertex& a, const ScreenVertex& b);
     void fill_line(const ScreenVertex& a, const ScreenVertex& b);
-    void draw_fragment(int32_t x, int32_t y, const ScreenVertex& f, bool linear);
+    void draw_fragment(int32_t x, int32_t y, const ScreenVertex& f, const Sampling& sampling);
     void write_pixel(int32_t x, int32_t y, float z, uint32_t src);
-    bool uses_texture_coordinates() const;
-    bool use_linear_filter(float uv_area, float pixel_area) const;
-    bool sample_texture(float u, float v, bool linear, uint32_t& rgba) const;
+    int32_t mip_level(float texels_per_pixel) const;
+    uint32_t texture_color(float u, float v, int32_t level) const;
+    uint32_t sample_mip(const MipLevel& mip, float u, float v, bool linear) const;
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
     bool decode_texture();
+    bool decode_mip(uint32_t level, MipLevel& mip) const;
 
     uint32_t width_ = 480;
     uint32_t height_ = 272;
@@ -176,6 +196,8 @@ private:
     std::array<float, 12> texgen_mtx_{};
     std::array<float, 16> proj_mtx_{};
     bool has_3d_transform_ = false;
+    std::vector<ScreenVertex> immediate_; // vertices given by commands instead of memory
+    uint32_t immediate_type_ = 0;
     bool through_ = false; // current primitive uses screen coordinates
     float vp_x_scale_ = 240.0f;
     float vp_y_scale_ = -136.0f;
@@ -190,6 +212,8 @@ private:
     std::vector<uint32_t> fb_;
     std::vector<float> z_buf_;
     Target target_;
+    uint32_t depth_block_ = 0; // address of the 32 bytes of depth used last
+    uint8_t* depth_block_data_ = nullptr;
     bool target_bound_ = false;
     bool depth_bound_ = false;
     bool blend_enabled_ = false;
@@ -204,9 +228,11 @@ private:
     bool texture_enabled_ = false;
     bool texture_dirty_ = true;
     bool texture_valid_ = false;
-    uint32_t texture_width_ = 0;
-    uint32_t texture_height_ = 0;
-    std::vector<uint32_t> texture_rgba_; // mip level 0
+    std::array<MipLevel, 8> mips_;
+    uint32_t mip_count_ = 0;
+    // Vertices without texture coordinates or normals use the last ones that were read.
+    std::array<float, 2> last_uv_{};
+    std::array<float, 3> last_normal_{0.0f, 0.0f, 1.0f};
 };
 
 } // namespace anypsp::gpu

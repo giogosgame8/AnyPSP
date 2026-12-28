@@ -1,10 +1,12 @@
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "gpu/ge_parser.hpp"
+#include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,17 +14,29 @@
 #include <cstdlib>
 #include <deque>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace anypsp::prx {
 namespace {
 
-struct GeListState {
-    gpu::GeParserState parser;
-    uint32_t stall_addr = 0;
-    int32_t status = 1; // PSP_GE_LIST_QUEUED
+enum class ListState { None, Queued, Running, Paused, Completed };
+
+struct GeList {
+    ListState state = ListState::None;
+    uint32_t serial = 0; // tells apart the lists that used this slot
+    uint32_t start = 0;  // where it begins, or where sceGeBreak stopped it
+    uint32_t stall = 0;
     int32_t callback = 0;
-    uint32_t finish_token = 0;
+    uint32_t context = 0; // PspGeContext to save before the list and restore after it
+    uint32_t stacks = 0;
+    uint32_t stack_count = 0;
+    bool started = false;
+    bool pause_requested = false; // a PAUSE signal, which takes effect at the next FINISH
+    uint32_t pause_value = 0;
+    gpu::GeParserState position; // while the GE does not work on it
+    bool position_interrupt = false;
+    uint32_t completions = 0; // of the slot, for threads in sceGeListSync
 };
 
 // Handlers registered through sceGeSetCallback (PspGeCallbackData).
@@ -33,32 +47,89 @@ struct GeCallbacks {
     uint32_t finish_arg = 0;
 };
 
-constexpr int32_t kListDone = 0;
-constexpr int32_t kListDrawing = 2;
-constexpr int32_t kListStalled = 3;
-constexpr int32_t kListCancelled = 4;
+// What sceGeListSync and sceGeDrawSync report.
+constexpr uint32_t kSyncDone = 0;
+constexpr uint32_t kSyncQueued = 1;
+constexpr uint32_t kSyncDrawing = 2;
+constexpr uint32_t kSyncStalled = 3;
+constexpr uint32_t kSyncPaused = 4;
+
 constexpr uint32_t kInvalidId = 0x80000100u;
+constexpr uint32_t kInvalidValue = 0x800001feu;
 constexpr uint32_t kAlready = 0x80000020u;
+constexpr uint32_t kBusy = 0x80000021u;
+constexpr uint32_t kOutOfMemory = 0x80000022u;
+constexpr uint32_t kPrivilegeRequired = 0x80000023u;
+constexpr uint32_t kInvalidIndex = 0x80000102u;
+constexpr uint32_t kInvalidPointer = 0x80000103u;
+constexpr uint32_t kInvalidSize = 0x80000104u;
 constexpr uint32_t kInvalidMode = 0x80000107u;
+constexpr uint32_t kFailed = 0xFFFFFFFFu;
+
+// Programs for a newer SDK get stricter checks, and handlers that learn the list position.
+constexpr uint32_t kSdkStrictQueue = 0x02000000u;
+constexpr uint32_t kSdkOldSignals = 0x02000010u; // the last one with the old handlers
+bool old_signals() { return compiled_sdk_version() <= kSdkOldSignals; }
 
 gpu::SoftwareGeBackend g_default_sw_backend(480, 272);
 gpu::GeBackend* g_active_backend = &g_default_sw_backend;
-int32_t g_next_list_id = 1;
-std::unordered_map<int32_t, GeListState> g_ge_lists;
-std::deque<int32_t> g_pending_lists;
-bool g_processing_lists = false;
+
+/// The GE itself. Its registers survive from one list to the next.
+struct GeHardware {
+    gpu::GeParserState parser;
+    uint32_t position = 0; // address of the next command, 0 after a break
+    uint32_t stall = 0;
+    bool running = false;    // also while it waits at the stall address
+    bool interrupt = false;  // stopped at a signal or the end of a list
+    bool unfinished = false; // a very long list, continued at the next opportunity
+};
+GeHardware g_ge;
+
+constexpr size_t kListCount = 64;
+constexpr uint32_t kDefaultStacks = 32;
+constexpr uint32_t kMaxStacks = 256;
+std::array<GeList, kListCount> g_lists{};
+std::deque<int32_t> g_queue; // the first one is on the GE
+std::deque<int32_t> g_free_lists;
+uint32_t g_list_serial = 0;
+uint32_t g_queue_drained = 0; // times the last list has ended, for threads in sceGeDrawSync
+bool g_handling_interrupt = false;
+uint64_t g_unwaited_work = 0; // vertices and copied pixels since a thread last waited for the GE
+
+int32_t list_id(int32_t slot) { return slot + 1; }
+
+GeList* find_list(uint32_t id) {
+    if (id - 1u >= kListCount || g_lists[id - 1u].state == ListState::None) return nullptr;
+    return &g_lists[id - 1u];
+}
+
+void free_all_lists() {
+    g_queue.clear();
+    g_free_lists.clear();
+    for (size_t i = 0; i < kListCount; ++i) {
+        g_lists[i].state = ListState::None;
+        g_free_lists.push_back(static_cast<int32_t>(i));
+    }
+}
+
+/// The GE has nothing to do any more. Its registers stay.
+void stop_ge() {
+    g_ge.running = g_ge.interrupt = g_ge.unfinished = false;
+    g_ge.position = g_ge.stall = 0;
+}
+
 std::unordered_map<int32_t, GeCallbacks> g_ge_callbacks;
 int32_t g_next_callback_id = 0;
 std::array<uint32_t, 256> g_command_registers{};
-bool g_queue_paused = false; // sceGeBreak(0) until sceGeContinue
 
 // Matrix contents as the GE keeps them: 24-bit floats, in the order of the
 // sceGeGetMtx indices (8 bones, world, view, projection, texture generation).
 constexpr uint32_t kMtxWorld = 8, kMtxView = 9, kMtxProjection = 10, kMtxTexGen = 11, kMtxCount = 12;
 std::array<std::array<uint32_t, 16>, kMtxCount> g_matrices{};
 
+uint32_t g_matrix_position[5]{}; // bone, world, view, projection, texture generation
+
 void track_matrix(uint32_t opcode, uint32_t data) {
-    static uint32_t position[5]{}; // bone, world, view, projection, texture generation
     uint32_t bank;
     switch (opcode & ~1u) {
     case 0x2A: bank = 0; break;
@@ -68,13 +139,13 @@ void track_matrix(uint32_t opcode, uint32_t data) {
     case 0x40: bank = 4; break;
     default: return;
     }
-    if ((opcode & 1u) == 0) { position[bank] = data & 0x7Fu; return; }
-    const uint32_t at = position[bank]++;
+    if ((opcode & 1u) == 0) { g_matrix_position[bank] = data & 0x7Fu; return; }
+    const uint32_t at = g_matrix_position[bank]++;
     const uint32_t size = bank == 3 ? 16u : 12u;
     if (bank == 0) {
         if (at < 96) g_matrices[at / 12][at % 12] = data;
-    } else if (at < size) {
-        g_matrices[kMtxWorld + bank - 1][at] = data;
+    } else if ((at & 15u) < size) {
+        g_matrices[kMtxWorld + bank - 1][at & 15u] = data;
     }
 }
 
@@ -83,32 +154,34 @@ std::vector<GeBreakpoint> g_breakpoints; // kept for the debugger interface; lis
 
 class TrackedGeBackend final : public gpu::GeBackend {
 public:
-    TrackedGeBackend(gpu::GeBackend& backend, CpuContext* ctx, GeListState& list)
-        : backend_(backend), ctx_(ctx), list_(list) {}
+    explicit TrackedGeBackend(gpu::GeBackend& backend) : backend_(backend) {}
+    /// Vertices read and pixels copied.
+    uint64_t work() const { return work_; }
     void on_command(const gpu::GeCommand& cmd) override {
         g_command_registers[cmd.opcode] = (static_cast<uint32_t>(cmd.opcode) << 24) | cmd.data;
         track_matrix(cmd.opcode, cmd.data);
         backend_.on_command(cmd);
-        const auto op = static_cast<gpu::GeCmd>(cmd.opcode);
-        if (op == gpu::GeCmd::Finish) {
-            list_.finish_token = cmd.data & 0xFFFFu;
-        } else if (op == gpu::GeCmd::Signal) {
-            const uint32_t behavior = (cmd.data >> 16) & 0xFFu;
-            const auto it = g_ge_callbacks.find(list_.callback);
-            if (behavior >= 1u && behavior <= 3u && it != g_ge_callbacks.end()) {
-                const GeCallbacks cb = it->second;
-                call_guest_interrupt(ctx_, cb.signal_func, cmd.data & 0xFFFFu, cb.signal_arg, cmd.addr);
-            }
+        if (static_cast<gpu::GeCmd>(cmd.opcode) == gpu::GeCmd::TransferStart) {
+            const uint32_t size = g_command_registers[0xEE];
+            work_ += ((size & 0x3FFu) + 1ull) * (((size >> 10) & 0x3FFu) + 1ull);
         }
     }
     void on_prim(uint32_t type, uint32_t count, uint32_t vaddr, uint32_t iaddr) override {
+        work_ += count;
         backend_.on_prim(type, count, vaddr, iaddr);
+    }
+    void on_curve(bool spline, uint32_t data, uint32_t vaddr, uint32_t iaddr) override {
+        work_ += (data & 0xFFu) * ((data >> 8) & 0xFFu);
+        backend_.on_curve(spline, data, vaddr, iaddr);
+    }
+    bool on_bounding_box(uint32_t count, uint32_t vaddr, uint32_t iaddr) override {
+        work_ += count;
+        return backend_.on_bounding_box(count, vaddr, iaddr);
     }
     void on_finish() override { backend_.on_finish(); }
 private:
     gpu::GeBackend& backend_;
-    CpuContext* ctx_;
-    GeListState& list_;
+    uint64_t work_ = 0;
 };
 
 void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
@@ -155,16 +228,16 @@ void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
     }
 }
 
-void run_ge_slice(CpuContext* ctx, int32_t qid) {
-    auto it = g_ge_lists.find(qid);
-    if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled ||
-        !ctx || !ctx->mem || !g_active_backend) return;
-    auto& st = it->second;
-    if (gpu::reached_stall(st.parser.next_pc, st.stall_addr)) {
-        st.status = kListStalled;
-        return;
-    }
+/// True when the GE has nothing left to do before the stall address of `list`.
+bool at_stall(const GeList& list) {
+    return g_ge.position == 0 ? list.stall == 0 : gpu::reached_stall(g_ge.position, list.stall);
+}
 
+/// Lets the GE work until it stalls or needs the CPU. Drawing takes no guest time.
+void run_ge(CpuContext* ctx) {
+    if (!g_ge.running || g_ge.interrupt || !ctx || !ctx->mem || !g_active_backend) return;
+    // More than any list for one picture. Only a list that waits for the program in a loop gets there.
+    constexpr uint32_t kMostCommands = 1u << 22, kMoreCommands = 1u << 14;
     const uint32_t prev_written = g_default_sw_backend.pixels_written();
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
@@ -177,123 +250,338 @@ void run_ge_slice(CpuContext* ctx, int32_t qid) {
             }
         });
     }
-    st.status = kListDrawing;
-    TrackedGeBackend tracked(*g_active_backend, ctx, st);
-    gpu::resume_ge_display_list(st.parser, st.stall_addr, reader, tracked);
-    if (st.parser.finished) st.status = kListDone;
-    else if (gpu::reached_stall(st.parser.next_pc, st.stall_addr)) st.status = kListStalled;
+    TrackedGeBackend tracked(*g_active_backend);
+    gpu::GeParserState& parser = g_ge.parser;
+    parser.stop_at_signals = true;
+    gpu::resume_ge_display_list(parser, g_ge.stall, reader, tracked,
+                                g_ge.unfinished ? kMoreCommands : kMostCommands);
+    g_unwaited_work += tracked.work();
+    g_ge.position = parser.next_pc;
+    g_ge.interrupt = parser.finished || parser.signaled;
+    g_ge.running = !g_ge.interrupt;
+    g_ge.unfinished = g_ge.running && !gpu::reached_stall(parser.next_pc, g_ge.stall);
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
-        std::fprintf(stderr, "[TRACE_GFX]   GE qid=%d pc->0x%08X finished=%d delta=%u total=%u prims=%u\n",
-                     qid, st.parser.next_pc, st.parser.finished ? 1 : 0,
+        std::fprintf(stderr, "[TRACE_GFX]   GE pc->0x%08X finished=%d signal=%d delta=%u total=%u prims=%u\n",
+                     parser.next_pc, parser.finished ? 1 : 0, parser.signaled ? 1 : 0,
                      g_default_sw_backend.pixels_written() - prev_written,
                      g_default_sw_backend.pixels_written(),
                      g_default_sw_backend.prims_received());
     }
     flush_sw_backend_to_vram(ctx, prev_written);
-    if (st.parser.finished) {
-        if (const auto cb = g_ge_callbacks.find(st.callback); cb != g_ge_callbacks.end()) {
-            const GeCallbacks handlers = cb->second;
-            call_guest_interrupt(ctx, handlers.finish_func, st.finish_token, handlers.finish_arg, st.parser.next_pc);
-        }
-    }
 }
 
-// Rendering is synchronous. A stalled list keeps its place until its stall is updated.
-void process_ge_queue(CpuContext* ctx) {
-    // Signal and finish handlers may queue more lists; the outer call runs them.
-    if (g_processing_lists || g_queue_paused) return;
-    struct Guard {
-        Guard() { g_processing_lists = true; }
-        ~Guard() { g_processing_lists = false; }
-    } guard;
-    while (!g_pending_lists.empty()) {
-        const int32_t qid = g_pending_lists.front();
-        run_ge_slice(ctx, qid);
-        const auto it = g_ge_lists.find(qid);
-        if (it != g_ge_lists.end() && it->second.status != kListDone) break;
-        g_pending_lists.pop_front();
+// PspGeContext, as far as it is known: words 5 to 7 hold the vertex, index and offset addresses,
+// and the state commands follow from word 17 on. Here the matrices come after those, each as its
+// position command and its data.
+constexpr uint32_t kContextAddresses = 5, kContextCommands = 17;
+constexpr std::pair<uint32_t, uint32_t> kStateCommands[] = {
+    {0x00, 0x02}, {0x10, 0x10}, {0x12, 0x28}, {0x2C, 0x33}, {0x36, 0x38}, {0x42, 0x4D}, {0x50, 0x51},
+    {0x53, 0x58}, {0x5B, 0xB5}, {0xB8, 0xC3}, {0xC5, 0xD0}, {0xD2, 0xE9}, {0xEB, 0xEC}, {0xEE, 0xEE},
+    {0xF0, 0xF6}, {0xF8, 0xF9},
+};
+struct MatrixBank { uint32_t command, first, count, size; };
+constexpr MatrixBank kMatrixBanks[] = {
+    {0x2A, 0, 8, 12}, {0x3A, kMtxWorld, 1, 12}, {0x3C, kMtxView, 1, 12}, {0x3E, kMtxProjection, 1, 16},
+    {0x40, kMtxTexGen, 1, 12},
+};
+
+bool save_context(CpuContext* ctx, uint32_t address) {
+    std::vector<uint32_t> words(kContextCommands, 0u);
+    words[kContextAddresses] = g_ge.parser.vaddr;
+    words[kContextAddresses + 1] = g_ge.parser.iaddr;
+    words[kContextAddresses + 2] = g_ge.parser.offset_addr;
+    const auto add = [&](uint32_t command) {
+        words.push_back((command << 24) | (g_command_registers[command] & 0x00FFFFFFu));
+    };
+    for (const auto& [first, last] : kStateCommands)
+        for (uint32_t command = first; command <= last; ++command) add(command);
+    for (const MatrixBank& bank : kMatrixBanks) {
+        add(bank.command);
+        for (uint32_t i = 0; i < bank.count * bank.size; ++i)
+            words.push_back(((bank.command + 1u) << 24) | g_matrices[bank.first + i / bank.size][i % bank.size]);
     }
+    try {
+        ctx->mem->write_block(address, words.data(), words.size() * 4u);
+    } catch (const MemoryAccessError&) {
+        return false;
+    }
+    return true;
+}
+
+bool restore_context(CpuContext* ctx, uint32_t address) {
+    uint32_t size = kContextCommands;
+    for (const auto& [first, last] : kStateCommands) size += last - first + 1u;
+    const uint32_t matrices = size;
+    for (const MatrixBank& bank : kMatrixBanks) size += 1u + bank.count * bank.size;
+    std::vector<uint32_t> saved(size);
+    try {
+        ctx->mem->read_block(address, saved.data(), saved.size() * 4u);
+    } catch (const MemoryAccessError&) {
+        return false;
+    }
+    // Sending the commands again sets every copy of the state.
+    std::vector<uint32_t> commands(saved.begin() + kContextCommands, saved.begin() + matrices);
+    for (uint32_t at = matrices; const MatrixBank& bank : kMatrixBanks) {
+        const uint32_t count = bank.count * bank.size;
+        commands.push_back(bank.command << 24);
+        commands.insert(commands.end(), saved.begin() + at + 1u, saved.begin() + at + 1u + count);
+        commands.push_back(saved[at]);
+        at += 1u + count;
+    }
+    constexpr uint32_t kStart = 0x100u; // any address but 0, which means no stall
+    TrackedGeBackend tracked(*g_active_backend);
+    gpu::GeParserState parser = g_ge.parser;
+    parser.next_pc = kStart;
+    parser.finished = false;
+    gpu::resume_ge_display_list(parser, kStart + static_cast<uint32_t>(commands.size()) * 4u,
+                                [&](uint32_t at) { return commands[(at - kStart) / 4u]; }, tracked);
+    parser.next_pc = g_ge.parser.next_pc;
+    parser.finished = g_ge.parser.finished;
+    parser.vaddr = saved[kContextAddresses];
+    parser.iaddr = saved[kContextAddresses + 1];
+    parser.offset_addr = saved[kContextAddresses + 2];
+    g_ge.parser = std::move(parser);
+    return true;
+}
+
+/// Puts the first list of the queue on the GE, from its start or from where it was paused.
+void start_list(CpuContext* ctx, GeList& list) {
+    list.state = ListState::Running;
+    gpu::GeParserState& parser = g_ge.parser;
+    if (!list.started) {
+        list.started = true;
+        if (list.context != 0) save_context(ctx, list.context);
+        parser.next_pc = list.start;
+        parser.offset_addr = 0;
+        parser.call_stack.clear();
+        parser.signal_stack.clear();
+        parser.max_signal_calls = list.stacks != 0 ? list.stack_count : kDefaultStacks;
+        parser.signal = {};
+        parser.signaled = parser.finished = parser.skip_finish = false;
+        g_ge.interrupt = false;
+    } else {
+        const gpu::GeParserState& from = list.position;
+        parser.next_pc = from.next_pc;
+        parser.base_addr = from.base_addr;
+        parser.offset_addr = from.offset_addr;
+        parser.call_stack = from.call_stack;
+        parser.signal_stack = from.signal_stack;
+        parser.max_signal_calls = from.max_signal_calls;
+        parser.signal = from.signal;
+        parser.cpu_signal = from.cpu_signal;
+        parser.signaled = from.signaled;
+        parser.finished = from.finished;
+        parser.skip_finish = from.skip_finish;
+        parser.finish_token = from.finish_token;
+        g_ge.interrupt = list.position_interrupt;
+    }
+    g_ge.position = parser.next_pc;
+    g_ge.stall = list.stall;
+    g_ge.unfinished = false;
+    g_ge.running = !g_ge.interrupt;
+    run_ge(ctx);
+}
+
+/// Keeps where the GE stands in a list that will be continued.
+void pause_list(GeList& list) {
+    list.state = ListState::Paused;
+    list.position = g_ge.parser;
+    list.position_interrupt = g_ge.interrupt;
 }
 
 void enqueue_ge_list(CpuContext* ctx, bool at_head) {
-    const uint32_t list_addr = ctx->r[4];
-    const uint32_t stall_addr = ctx->r[5];
-    if (!ctx->mem || !list_addr || (list_addr & 3u) || (stall_addr & 3u)) {
-        ctx->r[2] = 0x80000103u;
+    const uint32_t start = ctx->r[4], stall = ctx->r[5], args = ctx->r[7];
+    if (!ctx->mem || !start || ((start | stall | args) & 3u)) { ctx->r[2] = kInvalidPointer; return; }
+    GeList list;
+    list.start = start;
+    list.stall = stall;
+    list.callback = static_cast<int32_t>(ctx->r[6]);
+    if (args != 0) {
+        // PspGeListArgs: size, context and, with 16 bytes or more, the stack for calls through signals.
+        try {
+            const uint32_t size = ctx->mem->read_u32(args);
+            list.context = ctx->mem->read_u32(args + 4u);
+            if (size >= 16u) {
+                list.stack_count = ctx->mem->read_u32(args + 8u);
+                list.stacks = ctx->mem->read_u32(args + 12u);
+            }
+        } catch (const MemoryAccessError&) {
+            ctx->r[2] = kInvalidPointer;
+            return;
+        }
+        if (list.stack_count >= kMaxStacks) { ctx->r[2] = kInvalidSize; return; }
+        if (list.context & 3u) { ctx->r[2] = kInvalidPointer; return; }
+    }
+    if (compiled_sdk_version() >= kSdkStrictQueue) {
+        for (const int32_t slot : g_queue) {
+            const GeList& other = g_lists[slot];
+            const bool same_start = ((other.start ^ start) & 0x0FFFFFFFu) == 0;
+            const bool same_stack = other.started && list.stacks != 0 && other.stacks == list.stacks;
+            if (same_start || same_stack) { ctx->r[2] = kBusy; return; }
+        }
+    }
+    if (g_queue.empty() && g_free_lists.empty()) free_all_lists(); // the first call
+    if (g_free_lists.empty()) { ctx->r[2] = kOutOfMemory; return; }
+    if (at_head && !g_queue.empty() && (g_lists[g_queue.front()].state != ListState::Paused || g_ge.running)) {
+        ctx->r[2] = kInvalidValue; // only a paused list lets another one pass
         return;
     }
-    const int32_t qid = g_next_list_id++;
+    const int32_t slot = g_free_lists.front();
+    g_free_lists.pop_front();
+    GeList& queued = g_lists[slot];
+    list.serial = ++g_list_serial;
+    list.completions = queued.completions;
+    queued = std::move(list);
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX] sceGeListEnQueue(qid=%d list=0x%08X, stall=0x%08X)\n",
-                     qid, list_addr, stall_addr);
+                     list_id(slot), start, stall);
     }
-    // Finished lists only matter for a late sceGeListSync; keep the recent ones.
-    std::erase_if(g_ge_lists, [qid](const auto& entry) {
-        return entry.first < qid - 64 && (entry.second.status == kListDone || entry.second.status == kListCancelled);
-    });
-    auto& list = g_ge_lists[qid];
-    list.callback = static_cast<int32_t>(ctx->r[6]);
-    list.parser.next_pc = list_addr;
-    list.stall_addr = stall_addr;
-    if (at_head && !g_pending_lists.empty()) g_pending_lists.insert(g_pending_lists.begin() + 1, qid);
-    else g_pending_lists.push_back(qid);
-    process_ge_queue(ctx);
-    ctx->r[2] = static_cast<uint32_t>(qid);
+    if (at_head) {
+        // It waits for sceGeContinue in place of the list that was paused.
+        if (!g_queue.empty()) g_lists[g_queue.front()].state = ListState::Queued;
+        queued.state = ListState::Paused;
+        g_queue.push_front(slot);
+    } else {
+        queued.state = ListState::Queued;
+        g_queue.push_back(slot);
+        if (g_queue.size() == 1) start_list(ctx, queued);
+    }
+    run_ge_interrupts(ctx);
+    ctx->r[2] = static_cast<uint32_t>(list_id(slot));
     guest_reschedule();
 }
 
 void sceGeListEnQueue(CpuContext* ctx) { enqueue_ge_list(ctx, false); }
-/// Mode 0 waits for the end, mode 1 only asks. Returns false with an error in $v0.
-bool check_sync_mode(CpuContext* ctx, uint32_t mode) {
-    ctx->r[2] = mode > 1 ? kInvalidMode : mode == 0 ? guest_wait_error() : 0u;
-    if (ctx->r[2] != 0) return false;
-    if (mode == 0) process_ge_queue(ctx);
-    return true;
+
+uint32_t list_status(const GeList& list) {
+    switch (list.state) {
+    case ListState::Queued: return list.started ? kSyncPaused : kSyncQueued;
+    case ListState::Running: return at_stall(list) ? kSyncStalled : kSyncDrawing;
+    case ListState::Paused: return kSyncPaused;
+    case ListState::Completed: return kSyncDone;
+    default: return kInvalidId;
+    }
 }
+
+uint32_t queue_status() {
+    for (const int32_t slot : g_queue) {
+        const GeList& list = g_lists[slot];
+        if (list.state != ListState::Completed) return at_stall(list) ? kSyncStalled : kSyncDrawing;
+    }
+    return kSyncDone;
+}
+
+/// Continues a list that needs more than one turn.
+void poll_ge(CpuContext* ctx) {
+    if (g_ge.unfinished) run_ge(ctx);
+    run_ge_interrupts(ctx);
+}
+
+// Waiting threads take part in the end of a list, even if sceGeBreak removes theirs before.
+// $a0 is the queue of guest_wait_for: threads in sceGeDrawSync are served first.
+constexpr uint32_t kDrawWaiters = 0xFFFFFFFEu, kListWaiters = 0xFFFFFFFFu;
+void draw_wait_try(CpuContext* ctx) {
+    ctx->r[2] = g_queue_drained == ctx->r[5] ? kGuestWouldBlock : 0u;
+}
+void list_wait_try(CpuContext* ctx) {
+    ctx->r[2] = g_lists[ctx->r[6]].completions == ctx->r[5] ? kGuestWouldBlock : 0u;
+}
+
+/// Drawing takes no guest time here, but on the PSP a program that waits for it gives other
+/// threads a turn, unless there was next to nothing to do.
+void wait_for_work(CpuContext* ctx) {
+    constexpr uint64_t kNoticeableWork = 64;
+    constexpr uint64_t kTurn = 20;
+    if (std::exchange(g_unwaited_work, 0) >= kNoticeableWork && guest_runtime_active())
+        guest_wait_until(ctx, host_now_us() + kTurn);
+}
+
 void sceGeListSync(CpuContext* ctx) {
-    const auto it = g_ge_lists.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_ge_lists.end()) { ctx->r[2] = kInvalidId; return; }
-    if (!check_sync_mode(ctx, ctx->r[5])) return;
-    ctx->r[2] = static_cast<uint32_t>(it->second.status);
+    const uint32_t mode = ctx->r[5];
+    poll_ge(ctx);
+    const GeList* list = find_list(ctx->r[4]);
+    if (!list) { ctx->r[2] = kInvalidId; return; }
+    if (mode > 1) { ctx->r[2] = kInvalidMode; return; }
+    if (mode == 0) {
+        if (const uint32_t error = guest_wait_error()) { ctx->r[2] = error; return; }
+        if (list->state != ListState::Completed && guest_runtime_active()) {
+            ctx->r[4] = kListWaiters;
+            ctx->r[5] = list->completions;
+            ctx->r[6] = static_cast<uint32_t>(list - g_lists.data());
+            guest_wait_for(ctx, &list_wait_try);
+            return;
+        }
+        wait_for_work(ctx);
+        ctx->r[2] = kSyncDone;
+        if (guest_runtime_active()) return;
+    }
+    ctx->r[2] = list_status(*list);
 }
+
 void sceGeDrawSync(CpuContext* ctx) {
-    if (!check_sync_mode(ctx, ctx->r[4])) return;
-    ctx->r[2] = g_pending_lists.empty() ? kListDone : g_ge_lists.at(g_pending_lists.front()).status;
+    const uint32_t mode = ctx->r[4];
+    poll_ge(ctx);
+    if (mode > 1) { ctx->r[2] = kInvalidMode; return; }
+    if (mode == 1) { ctx->r[2] = queue_status(); return; }
+    if (const uint32_t error = guest_wait_error()) { ctx->r[2] = error; return; }
+    if (!g_queue.empty()) {
+        if (!guest_runtime_active()) { ctx->r[2] = queue_status(); return; }
+        ctx->r[4] = kDrawWaiters;
+        ctx->r[5] = g_queue_drained;
+        guest_wait_for(ctx, &draw_wait_try);
+        if (ctx->r[2] != 0) return;
+    } else {
+        wait_for_work(ctx);
+    }
+    for (GeList& list : g_lists)
+        if (list.state == ListState::Completed) list.state = ListState::None;
+    ctx->r[2] = 0;
 }
 void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 void sceGeEdramGetSize(CpuContext* ctx) { ctx->r[2] = VRAM_SIZE; }
 void sceGeBreak(CpuContext* ctx) {
-    const uint32_t reset_queue = ctx->r[4];
-    if (reset_queue >= 2) { ctx->r[2] = kInvalidMode; return; }
-    if (g_pending_lists.empty() || (!reset_queue && g_queue_paused)) { ctx->r[2] = kAlready; return; }
-    if (reset_queue) {
-        for (const int32_t id : g_pending_lists) g_ge_lists[id].status = kListCancelled;
-        g_pending_lists.clear();
-        g_queue_paused = false;
-        ctx->r[2] = 0;
+    const uint32_t mode = ctx->r[4], param = ctx->r[5];
+    if (mode > 1) { ctx->r[2] = kInvalidMode; return; }
+    if ((param | (param + 16u)) & 0x80000000u) { ctx->r[2] = kPrivilegeRequired; return; }
+    if (g_queue.empty()) { ctx->r[2] = kAlready; return; }
+    ctx->r[2] = 0;
+    if (mode == 1) {
+        free_all_lists();
+        stop_ge();
         return;
     }
-    g_queue_paused = true;
-    ctx->r[2] = static_cast<uint32_t>(g_pending_lists.front());
+    GeList& list = g_lists[g_queue.front()];
+    if (list.state == ListState::Paused) { ctx->r[2] = kBusy; return; }
+    if (list.state != ListState::Running) { ctx->r[2] = kAlready; return; }
+    pause_list(list);
+    list.start = g_ge.parser.next_pc;
+    stop_ge();
+    ctx->r[2] = static_cast<uint32_t>(list_id(g_queue.front()));
 }
 void sceGeContinue(CpuContext* ctx) {
     ctx->r[2] = 0;
-    if (g_pending_lists.empty()) { g_queue_paused = false; return; }
-    if (!g_queue_paused) { ctx->r[2] = kAlready; return; }
-    g_queue_paused = false;
-    process_ge_queue(ctx);
+    if (g_queue.empty()) return;
+    GeList& list = g_lists[g_queue.front()];
+    if (list.state != ListState::Paused) {
+        ctx->r[2] = compiled_sdk_version() >= kSdkStrictQueue ? kAlready : kFailed;
+        return;
+    }
+    if (g_ge.running) { ctx->r[2] = kBusy; return; } // still on its way to the FINISH after a PAUSE signal
+    start_list(ctx, list);
+    run_ge_interrupts(ctx);
     ctx->r[2] = 0;
+    guest_reschedule();
 }
 void sceGeGetListIdList(CpuContext* ctx) {
     const uint32_t out = ctx->r[4], size = ctx->r[5], total = ctx->r[6];
     uint32_t stored = 0;
-    for (const int32_t id : g_pending_lists) {
+    for (const int32_t slot : g_queue) {
         if (!out || stored >= size) break;
-        ctx->mem->write_u32(out + stored++ * 4u, static_cast<uint32_t>(id));
+        ctx->mem->write_u32(out + stored++ * 4u, static_cast<uint32_t>(list_id(slot)));
     }
-    if (total) ctx->mem->write_u32(total, static_cast<uint32_t>(g_pending_lists.size()));
+    if (total) ctx->mem->write_u32(total, static_cast<uint32_t>(g_queue.size()));
     ctx->r[2] = stored;
 }
 void sceGePutBreakpoint(CpuContext* ctx) {
@@ -323,13 +611,16 @@ void sceGeListUpdateStallAddr(CpuContext* ctx) {
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX] sceGeListUpdateStallAddr(qid=%d, stall=0x%08X)\n", qid, stall);
     }
-    auto it = g_ge_lists.find(qid);
-    if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled) {
-        ctx->r[2] = kInvalidId; return;
+    GeList* list = find_list(ctx->r[4]);
+    if (!list) { ctx->r[2] = kInvalidId; return; }
+    if (stall & 3u) { ctx->r[2] = kInvalidPointer; return; }
+    if (list->state == ListState::Completed) { ctx->r[2] = kAlready; return; }
+    list->stall = stall;
+    if (list->state == ListState::Running) {
+        g_ge.stall = stall;
+        run_ge(ctx);
+        run_ge_interrupts(ctx);
     }
-    if (stall & 3u) { ctx->r[2] = 0x80000103u; return; }
-    it->second.stall_addr = stall;
-    process_ge_queue(ctx);
     ctx->r[2] = 0;
     guest_reschedule();
 }
@@ -354,7 +645,7 @@ void sceGeUnsetCallback(CpuContext* ctx) {
     ctx->r[2] = g_ge_callbacks.erase(static_cast<int32_t>(ctx->r[4])) ? 0u : kInvalidId;
 }
 void sceGeGetCmd(CpuContext* ctx) {
-    ctx->r[2] = ctx->r[4] < g_command_registers.size() ? g_command_registers[ctx->r[4]] : 0;
+    ctx->r[2] = ctx->r[4] < g_command_registers.size() ? g_command_registers[ctx->r[4]] : kInvalidIndex;
 }
 void sceGeGetMtx(CpuContext* ctx) {
     const uint32_t id = ctx->r[4], out = ctx->r[5];
@@ -364,66 +655,141 @@ void sceGeGetMtx(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceGeListDeQueue(CpuContext* ctx) {
-    const int32_t qid = static_cast<int32_t>(ctx->r[4]);
-    auto it = g_ge_lists.find(qid);
-    if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled) {
-        ctx->r[2] = kInvalidId; return;
-    }
-    g_pending_lists.erase(std::remove(g_pending_lists.begin(), g_pending_lists.end(), qid), g_pending_lists.end());
-    it->second.status = kListCancelled;
-    process_ge_queue(ctx);
+    GeList* list = find_list(ctx->r[4]);
+    if (!list) { ctx->r[2] = kInvalidId; return; }
+    if (list->started) { ctx->r[2] = kBusy; return; }
+    const auto slot = static_cast<int32_t>(list - g_lists.data());
+    std::erase(g_queue, slot);
+    list->state = ListState::None;
+    g_free_lists.push_back(slot);
     ctx->r[2] = 0;
-}
-// Save the modeled command register bank in the first 256 words of the
-// opaque 512-word PSP context. Reserved words are zero on save.
-void ge_context(CpuContext* ctx, bool restore) {
-    ctx->r[2] = 0x80000103u;
-    if (!ctx->mem || !ctx->r[4] || (ctx->r[4] & 3u))
-        return;
-    try {
-        const auto base = ctx->r[4];
-        (void)ctx->mem->host_ptr(base, 512 * 4);
-        for (uint32_t i = 0; i < g_command_registers.size(); ++i) {
-            if (restore)
-                g_command_registers[i] = ctx->mem->read_u32(base + i * 4);
-            else
-                ctx->mem->write_u32(base + i * 4, g_command_registers[i]);
-        }
-        if (!restore)
-            for (uint32_t i = 256; i < 512; ++i)
-                ctx->mem->write_u32(base + i * 4, 0);
-        ctx->r[2] = 0;
-    } catch (const MemoryAccessError&) {
-        return;
-    }
 }
 void sceGeSaveContext(CpuContext* ctx) {
-    ge_context(ctx, false);
+    if (!ctx->mem || !ctx->r[4] || (ctx->r[4] & 3u)) { ctx->r[2] = kInvalidPointer; return; }
+    ctx->r[2] = g_ge.running ? kFailed : save_context(ctx, ctx->r[4]) ? 0u : kInvalidPointer;
 }
 void sceGeRestoreContext(CpuContext* ctx) {
-    ge_context(ctx, true);
+    if (!ctx->mem || !ctx->r[4] || (ctx->r[4] & 3u)) { ctx->r[2] = kInvalidPointer; return; }
+    ctx->r[2] = g_ge.running ? kBusy : restore_context(ctx, ctx->r[4]) ? 0u : kInvalidPointer;
 }
 void sceGeEdramSetAddrTranslation(CpuContext* ctx) {
-    static uint32_t g_edram_translation = 0x400u;
-    const uint32_t prev = g_edram_translation;
-    g_edram_translation = ctx->r[4];
-    ctx->r[2] = prev;
+    const uint32_t width = ctx->r[4];
+    const bool valid = width == 0u || (width >= 0x200u && width <= 0x1000u && (width & (width - 1u)) == 0u);
+    if (!valid) { ctx->r[2] = kInvalidValue; return; }
+    ctx->r[2] = ctx->mem->set_vram_translation(width);
 }
+/// Depth of the calls made through signals. The contents of an entry are not modeled.
 void sceGeGetStack(CpuContext* ctx) {
-    const uint32_t stack_id = ctx->r[4];
-    const uint32_t out_addr = ctx->r[5];
-    if (stack_id >= 32) {
-        ctx->r[2] = 0x80000102u; // invalid index
-        return;
-    }
-    if (ctx->mem && out_addr != 0) {
-        for (uint32_t i = 0; i < 8; ++i) ctx->mem->write_u32(out_addr + i * 4u, 0);
-    }
+    const auto index = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t out = ctx->r[5];
     ctx->r[2] = 0;
+    if (g_queue.empty()) return;
+    const auto depth = static_cast<int32_t>(g_ge.parser.signal_stack.size());
+    if (index >= depth) { ctx->r[2] = kInvalidIndex; return; }
+    if (index >= 0 && ctx->mem && out != 0) {
+        for (uint32_t i = 0; i < 8; ++i) ctx->mem->write_u32(out + i * 4u, 0);
+    }
+    ctx->r[2] = static_cast<uint32_t>(depth);
 }
 void sceGeListEnQueueHead(CpuContext* ctx) { enqueue_ge_list(ctx, true); }
 
 } // namespace
+
+bool ge_interrupt_pending() { return g_ge.interrupt || g_ge.unfinished; }
+
+/// Handles a signal or the end of a list, and starts the next one.
+static void handle_ge_interrupt(CpuContext* ctx) {
+    g_ge.interrupt = false;
+    if (g_queue.empty()) return;
+    const int32_t slot = g_queue.front();
+    GeList& list = g_lists[slot];
+    const uint32_t serial = list.serial;
+    gpu::GeParserState& parser = g_ge.parser;
+    // Handlers may break or continue lists.
+    const auto still_first = [&] { return !g_queue.empty() && g_queue.front() == slot && list.serial == serial; };
+    const uint32_t stopped_at = parser.next_pc;
+    const auto call_handler = [&](bool finish, uint32_t value) {
+        const auto cb = g_ge_callbacks.find(list.callback);
+        if (cb == g_ge_callbacks.end()) return;
+        const GeCallbacks handlers = cb->second;
+        call_guest_interrupt(ctx, finish ? handlers.finish_func : handlers.signal_func, value,
+                             finish ? handlers.finish_arg : handlers.signal_arg,
+                             old_signals() ? 0u : stopped_at);
+    };
+    const auto resume = [&] {
+        parser.signaled = parser.finished = false;
+        g_ge.running = true;
+        run_ge(ctx);
+    };
+
+    if (parser.signaled) {
+        const uint32_t value = parser.cpu_signal & 0xFFFFu;
+        switch ((parser.cpu_signal >> 16) & 0xFFu) {
+        case 1: { // the GE waits for the handler
+            if (old_signals()) list.state = ListState::Paused;
+            call_handler(false, value);
+            if (!still_first() || g_ge.running) break;
+            if (old_signals()) list.state = ListState::Running;
+            if (list.state == ListState::Running) resume();
+            break;
+        }
+        case 2: // it does not wait
+            resume();
+            call_handler(false, value);
+            break;
+        case 3: // it stops at the next FINISH, where the handler is called
+            list.pause_requested = true;
+            list.pause_value = value;
+            list.state = ListState::Paused;
+            resume();
+            break;
+        default: // nothing starts the GE again
+            break;
+        }
+        return;
+    }
+    if (list.pause_requested) {
+        list.pause_requested = false;
+        parser.finished = false;
+        pause_list(list);
+        call_handler(false, list.pause_value);
+        return;
+    }
+
+    list.state = ListState::Completed;
+    call_handler(true, parser.finish_token);
+    if (!still_first()) return;
+    if (list.context != 0) restore_context(ctx, list.context);
+    g_queue.pop_front();
+    g_free_lists.push_back(slot);
+    ++list.completions;
+    if (g_queue.empty()) {
+        ++g_queue_drained;
+    } else if (GeList& next = g_lists[g_queue.front()]; next.state == ListState::Queued) {
+        start_list(ctx, next);
+    }
+}
+
+void run_ge_interrupts(CpuContext* ctx) {
+    if (g_handling_interrupt || guest_in_interrupt() || !cpu_interrupts_enabled()) return;
+    struct Guard {
+        Guard() { g_handling_interrupt = true; }
+        ~Guard() { g_handling_interrupt = false; }
+    } guard;
+    if (g_ge.unfinished) run_ge(ctx);
+    while (g_ge.interrupt) handle_ge_interrupt(ctx);
+}
+
+void reset_ge() {
+    free_all_lists();
+    stop_ge();
+    g_ge = {};
+    g_ge_callbacks.clear();
+    g_next_callback_id = 0;
+    g_command_registers.fill(0);
+    g_matrices = {};
+    g_unwaited_work = 0;
+}
 
 void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func) {
     if (const auto it = g_ge_callbacks.find(id); it != g_ge_callbacks.end()) {

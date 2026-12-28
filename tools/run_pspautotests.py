@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SUITE_URL = "https://github.com/hrydgard/pspautotests.git"
@@ -231,6 +232,17 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
     return None
 
 
+def remove(path: Path) -> None:
+    """Deletes a file. Windows can keep a program locked for a moment after it ended."""
+    for _ in range(20):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(0.25)
+    print(f"Could not delete {path}", file=sys.stderr)
+
+
 def run_test(name: str, args: argparse.Namespace) -> str:
     work = args.work / name.replace("/", "_")
     run_dir = work / "run"
@@ -246,10 +258,10 @@ def run_test(name: str, args: argparse.Namespace) -> str:
         except subprocess.TimeoutExpired:
             pass
     if not args.keep:
-        app.unlink(missing_ok=True)
+        remove(app)
         for pattern in ("*.cpp", "*.o"):
             for generated in work.glob(pattern):
-                generated.unlink()
+                remove(generated)
 
     written = run_dir / "anypsp_root" / "host0" / "__testoutput.txt"
     if not output.exists() and written.exists():

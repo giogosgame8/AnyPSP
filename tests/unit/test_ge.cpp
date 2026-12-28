@@ -1,0 +1,305 @@
+// Display lists: the parser's jumps, calls and signals, the queue of sceGe, and drawing features
+// that need more than a rectangle. The values were compared with recordings of a PSP.
+#include "gpu/ge_parser.hpp"
+#include "gpu/software_rasterizer.hpp"
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
+#include "unit/test_framework.hpp"
+
+#include <bit>
+#include <initializer_list>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr uint32_t kList = 0x08900000u, kArgs = 0x08910000u, kContext = 0x08911000u;
+constexpr uint32_t kVertices = 0x08920000u, kColor = 0x04088000u;
+constexpr uint32_t kFinish = 0x0F000000u, kEnd = 0x0C000000u;
+
+uint32_t signal(uint32_t behavior, uint32_t operand) { return 0x0E000000u | (behavior << 16) | (operand >> 16); }
+uint32_t signal_end(uint32_t operand) { return kEnd | (operand & 0xFFFFu); }
+uint32_t float_command(uint32_t command, float value) {
+    return (command << 24) | (std::bit_cast<uint32_t>(value) >> 8);
+}
+
+struct Fixture {
+    anypsp::nid::NidRegistry nids;
+    anypsp::GuestMemory mem;
+    anypsp::CpuContext ctx;
+    anypsp::gpu::SoftwareGeBackend ge;
+
+    Fixture() {
+        anypsp::prx::register_all_prx_modules(nids);
+        ctx.mem = &mem;
+        ctx.nids = &nids;
+        ctx.r[29] = 0x08F00000u;
+        ge.set_memory_reader([this](uint32_t addr) { return mem.read_u32(addr); });
+        ge.set_host_memory([this](uint32_t addr, size_t size) -> uint8_t* {
+            try {
+                return mem.host_ptr(addr, size);
+            } catch (const anypsp::MemoryAccessError&) {
+                return nullptr;
+            }
+        });
+    }
+    uint32_t call(const char* library, const char* name, std::initializer_list<uint32_t> args = {}) {
+        const auto* entry = nids.lookup(library, anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(entry && entry->implemented);
+        if (!entry || !entry->implemented) return 0xDEADBEEFu;
+        uint32_t reg = 4;
+        for (const uint32_t arg : args) ctx.r[reg++] = arg;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    }
+    uint32_t ge_call(const char* name, std::initializer_list<uint32_t> args = {}) {
+        return call("sceGe_user", name, args);
+    }
+    void set_sdk(uint32_t version) { call("SysMemUserForUser", "sceKernelSetCompiledSdkVersion", {version}); }
+    void write(uint32_t addr, const std::vector<uint32_t>& words) {
+        mem.write_block(addr, words.data(), words.size() * 4u);
+    }
+    /// Runs the commands from kList on.
+    anypsp::gpu::GeParserState run(const std::vector<uint32_t>& words, anypsp::gpu::GeBackend& backend) {
+        write(kList, words);
+        return anypsp::gpu::parse_ge_display_list(kList, 0, [this](uint32_t addr) { return mem.read_u32(addr); },
+                                                  backend);
+    }
+};
+
+/// The values a list gave to one register, in order.
+std::vector<uint32_t> written(const anypsp::gpu::RecordingGeBackend& backend, uint8_t opcode) {
+    std::vector<uint32_t> values;
+    for (const auto& cmd : backend.commands)
+        if (cmd.opcode == opcode) values.push_back(cmd.data);
+    return values;
+}
+
+void test_calls(Fixture& f) {
+    // Three nested calls: the GE does not take the third.
+    f.write(kList + 0x100u, {0x5C000002u, 0x0A000200u, 0x5C000005u, 0x0B000000u});
+    f.write(kList + 0x200u, {0x5C000003u, 0x0A000300u, 0x5C000004u, 0x0B000000u});
+    f.write(kList + 0x300u, {0x5C0000FFu, 0x0B000000u});
+    anypsp::gpu::RecordingGeBackend calls;
+    f.run({0x5C000001u, 0x13000000u | (kList >> 8), 0x0A000100u, 0x5C000006u, kFinish, kEnd}, calls);
+    EXPECT_TRUE(written(calls, 0x5C) == (std::vector<uint32_t>{1, 2, 3, 4, 5, 6}));
+
+    // Signal calls keep the base address and have call levels of their own.
+    const uint32_t target = kList + 0x400u;
+    f.write(target, {0x100A0000u, 0x5C000002u, signal(0x12, 0), kEnd});
+    anypsp::gpu::RecordingGeBackend absolute;
+    const auto after = f.run({0x10080000u, signal(0x11, target), signal_end(target), 0x5C000003u, kFinish, kEnd}, absolute);
+    EXPECT_TRUE(written(absolute, 0x5C) == (std::vector<uint32_t>{2, 3}));
+    EXPECT_EQ(after.base_addr, 0x08000000u);
+    EXPECT_EQ(written(absolute, 0x10).back(), 0x080000u); // the register reads as before the call
+
+    // Relative to the signal, then to ORIGIN.
+    anypsp::gpu::RecordingGeBackend relative;
+    f.run({signal(0x13, 12), signal_end(12), 0x5C0000FFu, 0x5C000001u,
+           0x14000000u, signal(0x15, 16), signal_end(16), 0x5C0000FFu, 0x5C000002u, kFinish, kEnd}, relative);
+    EXPECT_TRUE(written(relative, 0x5C) == (std::vector<uint32_t>{1, 2}));
+}
+
+void test_signals(Fixture& f) {
+    // SYNC lets the list run past the next FINISH.
+    anypsp::gpu::RecordingGeBackend sync;
+    const auto synced = f.run({signal(8, 0), kEnd, kFinish | 1u, kEnd, 0x5C000003u, kFinish | 2u, kEnd}, sync);
+    EXPECT_EQ(sync.finish_count, 1u);
+    EXPECT_EQ(synced.finish_token, 2u);
+    EXPECT_EQ(written(sync, 0x5C).size(), size_t{1});
+
+    // Signals for the program stop the list when its owner asks for that.
+    f.write(kList, {signal(1, 0x12340000u), kEnd, 0x5C000001u, kFinish, kEnd});
+    anypsp::gpu::RecordingGeBackend stopped;
+    anypsp::gpu::GeParserState state;
+    state.next_pc = kList;
+    state.stop_at_signals = true;
+    const auto read = [&](uint32_t addr) { return f.mem.read_u32(addr); };
+    anypsp::gpu::resume_ge_display_list(state, 0, read, stopped);
+    EXPECT_TRUE(state.signaled && !state.finished);
+    EXPECT_EQ(state.cpu_signal, 0x011234u);
+    EXPECT_EQ(state.next_pc, kList + 8u);
+    anypsp::gpu::resume_ge_display_list(state, 0, read, stopped);
+    EXPECT_TRUE(!state.signaled && state.finished);
+}
+
+void test_queue(Fixture& f) {
+    const uint32_t none = 0xFFFFFFFFu;
+    f.set_sdk(0);
+    f.ge_call("sceGeBreak", {1, 0});
+    EXPECT_EQ(f.ge_call("sceGeContinue"), 0u); // nothing to continue is no error
+    EXPECT_EQ(f.ge_call("sceGeBreak", {2, 0}), 0x80000107u);
+    EXPECT_EQ(f.ge_call("sceGeBreak", {0, 0x7FFFFFF0u}), 0x80000023u);
+    f.write(kList, {0x5C000001u, kFinish, kEnd, 0, 0x5C000002u, kFinish, kEnd});
+
+    // 64 lists fit. Only waiting ones can be taken out.
+    std::vector<uint32_t> ids;
+    for (int i = 0; i < 64; ++i) ids.push_back(f.ge_call("sceGeListEnQueue", {kList, kList, none, 0}));
+    EXPECT_EQ(f.ge_call("sceGeListEnQueue", {kList, kList, none, 0}), 0x80000022u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {ids[0], 1}), 3u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {ids[1], 1}), 1u);
+    EXPECT_EQ(f.ge_call("sceGeDrawSync", {1}), 3u);
+    EXPECT_EQ(f.ge_call("sceGeListDeQueue", {ids[0]}), 0x80000021u);
+    EXPECT_EQ(f.ge_call("sceGeListDeQueue", {ids[1]}), 0u);
+    EXPECT_EQ(f.ge_call("sceGeListDeQueue", {ids[1]}), 0x80000100u);
+    EXPECT_EQ(f.ge_call("sceGeListEnQueueHead", {kList, 0, none, 0}), 0x800001FEu); // the first one runs
+    EXPECT_EQ(f.ge_call("sceGeBreak", {1, 0}), 0u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {ids[0], 1}), 0x80000100u);
+    EXPECT_EQ(f.ge_call("sceGeDrawSync", {1}), 0u);
+
+    // A broken list lets another one pass and goes on after it.
+    const uint32_t first = f.ge_call("sceGeListEnQueue", {kList, kList, none, 0});
+    EXPECT_EQ(f.ge_call("sceGeContinue"), 0xFFFFFFFFu); // it is not paused
+    EXPECT_EQ(f.ge_call("sceGeBreak", {0, 0}), first);
+    EXPECT_EQ(f.ge_call("sceGeBreak", {0, 0}), 0x80000021u);
+    EXPECT_EQ(f.ge_call("sceGeListUpdateStallAddr", {first, 0}), 0u);
+    const uint32_t second = f.ge_call("sceGeListEnQueueHead", {kList + 16u, kList + 16u, none, 0});
+    EXPECT_EQ(f.ge_call("sceGeListSync", {first, 1}), 4u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {second, 1}), 4u);
+    EXPECT_EQ(f.ge_call("sceGeContinue"), 0u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {second, 1}), 3u);
+    EXPECT_EQ(f.ge_call("sceGeListUpdateStallAddr", {second, 0}), 0u);
+    EXPECT_EQ(f.ge_call("sceGeGetCmd", {0x5C}), 0x5C000001u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {first, 1}), 0u);
+    EXPECT_EQ(f.ge_call("sceGeListUpdateStallAddr", {first, 0}), 0x80000020u);
+    EXPECT_EQ(f.ge_call("sceGeDrawSync", {0}), 0u);
+    EXPECT_EQ(f.ge_call("sceGeListSync", {first, 1}), 0x80000100u); // forgotten
+    EXPECT_EQ(f.ge_call("sceGeGetCmd", {256}), 0x80000102u);
+
+    // Newer programs cannot queue an address twice, by whatever mirror.
+    f.set_sdk(0x02000010u);
+    f.ge_call("sceGeListEnQueue", {kList, kList, none, 0});
+    EXPECT_EQ(f.ge_call("sceGeListEnQueue", {kList | 0x40000000u, 0, none, 0}), 0x80000021u);
+    EXPECT_EQ(f.ge_call("sceGeContinue"), 0x80000020u);
+    f.ge_call("sceGeBreak", {1, 0});
+    f.set_sdk(0);
+
+    // A signal nobody knows stops the GE for good.
+    f.write(kList, {signal(0xEE, 0), kEnd, kFinish, kEnd});
+    const uint32_t stuck = f.ge_call("sceGeListEnQueue", {kList, 0, none, 0});
+    EXPECT_EQ(f.ge_call("sceGeListSync", {stuck, 1}), 2u);
+    EXPECT_EQ(f.ge_call("sceGeBreak", {1, 0}), 0u);
+}
+
+void test_context(Fixture& f) {
+    const uint32_t none = 0xFFFFFFFFu;
+    // Size, context, stack depth and stacks. The registers return to their old values with the list's end.
+    f.write(kArgs, {16, kContext, 256, 0});
+    EXPECT_EQ(f.ge_call("sceGeListEnQueue", {kList, kList, none, kArgs}), 0x80000104u);
+    f.write(kArgs, {16, kContext, 0, 0});
+    f.write(kList, {0x17000000u, 0x3A000000u, 0x3B000011u, 0x10080000u, 0x01123450u, kFinish, kEnd});
+    f.ge_call("sceGeListEnQueue", {kList, 0, none, 0});
+    f.write(kList, {0x17000001u, 0x3A000000u, 0x3B000022u, 0x01FFFFF0u, 0, kFinish, kEnd});
+    const uint32_t id = f.ge_call("sceGeListEnQueue", {kList, kList + 16u, none, kArgs});
+    EXPECT_EQ(f.ge_call("sceGeGetCmd", {0x17}), 0x17000001u);
+    EXPECT_EQ(f.mem.read_u32(kContext + 26u * 4u), 0x17000000u);
+    EXPECT_EQ(f.mem.read_u32(kContext + 5u * 4u), 0x08123450u); // the vertex address in full
+    EXPECT_EQ(f.ge_call("sceGeSaveContext", {kContext + 0x1000u}), 0xFFFFFFFFu); // the GE is busy
+    EXPECT_EQ(f.ge_call("sceGeRestoreContext", {kContext}), 0x80000021u);
+    EXPECT_EQ(f.ge_call("sceGeListUpdateStallAddr", {id, 0}), 0u);
+    EXPECT_EQ(f.ge_call("sceGeGetCmd", {0x17}), 0x17000000u);
+    EXPECT_EQ(f.ge_call("sceGeGetMtx", {8, kArgs + 64u}), 0u);
+    EXPECT_EQ(f.mem.read_u32(kArgs + 64u), 0x11u);
+    f.mem.write_u32(kContext + 0x1000u + 386u * 4u, 0xCCCCCCCCu);
+    EXPECT_EQ(f.ge_call("sceGeSaveContext", {kContext + 0x1000u}), 0u);
+    EXPECT_EQ(f.mem.read_u32(kContext + 0x1000u + 5u * 4u), 0x08123450u);
+    EXPECT_EQ(f.mem.read_u32(kContext + 0x1000u + 386u * 4u), 0xCCCCCCCCu); // past the end of the context
+    f.ge_call("sceGeDrawSync", {0});
+}
+
+const std::vector<uint32_t> kTarget = {
+    0x9C088000u, 0x9D040200u, 0xD2000003u, // kColor, 512 wide, 8888
+    0x9E110000u, 0x9F040200u, 0xD4000000u, 0xD5000000u | (271u << 10) | 479u,
+    0x15000000u, 0x16000000u | (271u << 10) | 479u,
+};
+/// Coordinates from -1 to 1 cover the first 16x16 pixels.
+const std::vector<uint32_t> kSmallView = {
+    float_command(0x42, 8.0f), float_command(0x43, -8.0f), float_command(0x44, 0.0f), float_command(0x45, 2048.0f),
+    float_command(0x46, 2048.0f), float_command(0x47, 0.0f), 0x4C000000u | (2040u << 4), 0x4D000000u | (2040u << 4),
+    0x1C000001u,
+};
+
+std::vector<uint32_t> join(std::initializer_list<std::vector<uint32_t>> parts) {
+    std::vector<uint32_t> all;
+    for (const auto& part : parts) all.insert(all.end(), part.begin(), part.end());
+    return all;
+}
+
+std::vector<uint32_t> identity_matrices() {
+    std::vector<uint32_t> words;
+    for (const auto& [command, columns] : {std::pair{0x3Au, 3u}, {0x3Cu, 3u}, {0x3Eu, 4u}}) {
+        words.push_back(command << 24);
+        for (uint32_t i = 0; i < 4u * columns; ++i)
+            words.push_back(float_command(command + 1u, i % columns == i / columns ? 1.0f : 0.0f));
+    }
+    return words;
+}
+
+void test_curves_and_bounds(Fixture& f) {
+    struct Vertex { uint32_t color; float x, y, z; };
+    std::vector<Vertex> patch;
+    for (int row = 0; row < 4; ++row)
+        for (int column = 0; column < 4; ++column)
+            patch.push_back({0xFF3366CCu, column / 1.5f - 1.0f, row / 1.5f - 1.0f, 0.0f});
+    f.mem.write_block(kVertices, patch.data(), patch.size() * sizeof(Vertex));
+    const std::vector<uint32_t> vertices = {0x1200019Cu, 0x10080000u, 0x01920000u}; // color 8888, float position
+    for (const uint32_t curve : {0x05000404u, 0x060F0404u}) { // bezier, spline with open ends
+        f.mem.write_u32(kColor + (8u * 512u + 8u) * 4u, 0u);
+        const auto state = f.run(join({kTarget, kSmallView, identity_matrices(), vertices,
+                                       {0x36000404u, 0x37000000u, curve, kFinish, kEnd}}), f.ge);
+        EXPECT_EQ(f.mem.read_u32(kColor + (8u * 512u + 8u) * 4u) & 0xFFFFFFu, 0x3366CCu);
+        EXPECT_EQ(f.mem.read_u32(kColor + (8u * 512u + 20u) * 4u), 0u);
+        EXPECT_EQ(state.vaddr, kVertices + 16u * 16u); // the control points were used up
+    }
+
+    // BJUMP skips a drawing whose bounding box is out of the picture.
+    for (const float x : {0.0f, -3.0f}) {
+        const float box[2][3] = {{x, 0.0f, 0.0f}, {x, 0.5f, 0.0f}};
+        f.mem.write_block(kVertices, box, sizeof(box));
+        auto list = join({kTarget, kSmallView, identity_matrices(), {0x12000180u, 0x10080000u, 0x01920000u, 0x07000002u}});
+        const uint32_t skip_to = kList + (static_cast<uint32_t>(list.size()) + 2u) * 4u;
+        list.insert(list.end(), {0x09000000u | (skip_to & 0xFFFFFFu), 0x5C000001u, kFinish, kEnd});
+        const auto state = f.run(list, f.ge);
+        EXPECT_EQ(state.commands_executed, static_cast<uint32_t>(list.size()) - (x == 0.0f ? 0u : 1u));
+    }
+}
+
+void test_pixels(Fixture& f) {
+    struct Vertex { uint32_t color; int16_t x, y, z, pad; };
+    const Vertex corners[2] = {{0xFF808080u, 0, 0, 0, 0}, {0xFF808080u, 8, 8, 0, 0}};
+    f.mem.write_block(kVertices, corners, sizeof(corners));
+    const std::vector<uint32_t> rectangle = {0x1280011Cu, 0x10080000u, 0x01920000u, 0x04060002u, kFinish, kEnd};
+    // Dithering adds +7 to the first and -8 to the second pixel before the color loses its low bits.
+    f.run(join({kTarget, {0xD2000000u, 0x20000001u, 0xE2000087u}, rectangle}), f.ge);
+    EXPECT_EQ(f.mem.read_u16(kColor) & 31u, 16u);
+    EXPECT_EQ(f.mem.read_u16(kColor + 2u) & 31u, 15u);
+    f.run({0x20000000u, kFinish, kEnd}, f.ge);
+
+    // A row copied onto itself 16 bytes further on is read 64 bytes at a time.
+    for (uint32_t i = 0; i < 512; ++i) f.mem.write_u8(kVertices + i, static_cast<uint8_t>(i < 16 ? i : 0xFF));
+    const uint32_t low = kVertices & 0xFFFFFFu;
+    const std::vector<uint32_t> copy = {0xB2000000u | low, 0xB3080100u, 0xB4000000u | (low + 16u), 0xB5080100u,
+                                        0xEB000000u, 0xEC000000u, 0xEE00007Fu, 0xEA000000u, kFinish, kEnd};
+    f.run(copy, f.ge);
+    EXPECT_EQ(f.mem.read_u8(kVertices + 16u + 5u), 5u);
+    EXPECT_EQ(f.mem.read_u8(kVertices + 32u + 5u), 0xFFu);
+
+    // The mirrors of video memory: the second is a plain copy, the others reorder what they show.
+    f.mem.write_u32(0x04000100u, 0x12345678u);
+    EXPECT_EQ(f.mem.read_u32(0x04400100u), 0x12345678u);
+}
+
+} // namespace
+
+void run_ge_tests() {
+    Fixture f;
+    test_calls(f);
+    test_signals(f);
+    test_queue(f);
+    test_context(f);
+    test_curves_and_bounds(f);
+    test_pixels(f);
+}
