@@ -42,8 +42,18 @@ bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks = false);
 /// false when no guest runtime is active.
 bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks);
 
+/// Number of the vblank at which the current thread's last vblank wait ended.
+uint32_t& guest_last_vblank();
+
 /// True while run_guest_main() is executing a program.
 bool guest_runtime_active();
+
+/// True while a guest interrupt handler runs.
+bool guest_in_interrupt();
+
+/// Error for a call that may wait, or 0 when waiting is allowed: handlers, disabled
+/// interrupts and a disabled dispatcher forbid it.
+uint32_t guest_wait_error();
 
 /// Calls a guest interrupt/callback handler on the current context. Registers
 /// are preserved and no thread switch happens before the handler returns.

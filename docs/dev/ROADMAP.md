@@ -13,16 +13,19 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf` and after the scheduler rewrite of task 5):
+`a3712cf`, after the scheduler rewrite of task 5, and now, in the middle of task 6, measured with MSVC on Windows):
 
-| Group | Tests | First baseline | Now | Fail | Crash | Other |
-|-------|------:|---------------:|----:|-----:|------:|------:|
-| `cpu` | 56 | 3 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 28 | 2 | 0 |
-| `sysmem`, `intr`, `io`, `rtc`, `ctrl`, `display`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 87 | 2 | 5 | 77 | 5 | 0 |
-| **Total** | **308** | **15** | **177** | **119** | **12** | **0** |
+| Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
+|-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
+| `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
+| `threads` | 165 | 10 | 135 | 137 | 26 | 2 | 0 |
+| `intr` | 12 | | | 10 | 1 | 1 | 0 |
+| `display` | 13 | | | 8 | 5 | 0 | 0 |
+| `sysmem`, `io`, `rtc`, `ctrl`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 62 | | | 5 | 53 | 4 | 0 |
+| **Total** | **308** | **15** | **177** | **197** | **99** | **12** | **0** |
 
-Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores):
+Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
+Visual Studio, and pass `--build build-msvc`):
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
@@ -30,7 +33,8 @@ python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ 
     string/ dmac/ hash/ ccc/ misc/ power/ umd/
 ```
 
-Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
+Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
+microseconds and can fail when the computer is busy. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
 `utility`, `net`, `jpeg`, `me` and `modules` have not been run. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
@@ -69,9 +73,10 @@ details; the tasks below are ordered by what stops programs from running, not by
      `lwmutex/try600`, `scheduling/delaylen`, `scheduling/preemptuser`,
      `scheduling/syscallkinds` (stops with an error), `threads/start`, `threads/kernel/priority`, `threads/threadmanidtype`,
      `tls/delete`, `tls/kernel/partition`, `vpl/allocate`, `vpl/memory`.
-6. [ ] **Argument checks and error codes.** Done for `ThreadManForUser` in the process of task 5. Next: `intr` (sub-interrupt
-   registration errors, handlers that release themselves, waits in handlers), `sysmem`, `ctrl`, `display`, `power`.
-   `ctrl/idle`, `dmac/dmactest` and `intr/waits` crash on unchecked guest pointers.
+6. [ ] **Argument checks and error codes.** Done for `ThreadManForUser` (task 5), `intr` and `display`: registration errors,
+   handlers that change each other, `mfic`/`mtic`, latched frame buffers, line counters, vblank phase and length. Next: `sysmem`,
+   `ctrl`, `power`, `dmac`, and the remaining calls of `intr/waits` (waits of other libraries in handlers and with interrupts
+   disabled). `ctrl/idle` and `dmac/dmactest` crash on unchecked guest pointers; `intr/waits` stops at a missing module function.
 7. [x] **TLS, timers, memory.** `sceKernelGetTlsAddr`, thread-local pools and VTimer handlers work; pools use the kernel's
    own allocation order; `sysmem.cpp` manages the real 24 MB user partition (programs load at `0x08804000`).
 

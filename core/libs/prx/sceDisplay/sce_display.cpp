@@ -5,13 +5,15 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 #include "runtime/win32_window.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace anypsp::prx {
@@ -20,18 +22,47 @@ namespace {
 DisplayState g_display;
 bool g_display_enabled = true;
 int32_t g_hold_mode = 0;
-uint32_t g_hcount_adjust = 0;
+uint64_t g_hcount_base = 0; // total_lines() at which the accumulated count was zero
 
-// Interpolate within the virtual frame so polling loops can observe both phases
-// even when the guest never calls WaitVblankStart. Explicit waits still drive Vcount.
-using ScanClock = std::chrono::steady_clock;
-auto g_blank_start = ScanClock::now();
+// The display counts in thirds of a microsecond, so a frame of 1001/60000 s is exact. As
+// measured by pspautotests display/vblankphase: the vblank interrupt comes when the line
+// counter wraps to 0, and the vblank lasts 14 of the 286 lines.
+constexpr uint64_t kFrame = 50050;
 constexpr uint32_t kLines = 286;
-constexpr uint32_t kVisibleLines = 272;
-uint32_t current_line() {
-    using Lines = std::chrono::duration<int64_t, std::ratio<1001, 60000 * kLines>>;
-    const auto lines = std::chrono::duration_cast<Lines>(ScanClock::now() - g_blank_start);
-    return static_cast<uint32_t>((lines.count() + kVisibleLines) % kLines);
+constexpr uint32_t kBlankLines = 14;
+constexpr uint32_t kVsyncLine = 12; // about 700 us after the interrupt
+uint64_t display_clock() { return host_now_us() * 3u; }
+uint64_t g_frame_start = display_clock(); // of the last vblank that was processed
+uint64_t g_frame_lines = 0;               // lines before g_frame_start
+
+/// Lines since the program started. Goes on while the vblank interrupt is held off.
+uint64_t total_lines() { return g_frame_lines + (display_clock() - g_frame_start) * kLines / kFrame; }
+uint32_t current_line() { return static_cast<uint32_t>(total_lines() % kLines); }
+bool in_vblank() { return current_line() < kBlankLines; }
+
+uint32_t g_latched_addr = 0x04000000u; // shown from the next vblank on
+bool g_foreground = true;              // a frame buffer was set at the last vblank
+
+// Codes from PSPSDK's public pspkerror.h (SCE_ERROR_*).
+constexpr uint32_t ERR_PRIV_REQUIRED = 0x80000023u;
+constexpr uint32_t ERR_INVALID_POINTER = 0x80000103u;
+constexpr uint32_t ERR_INVALID_SIZE = 0x80000104u;
+constexpr uint32_t ERR_INVALID_MODE = 0x80000107u;
+constexpr uint32_t ERR_INVALID_FORMAT = 0x80000108u;
+constexpr uint32_t ERR_INVALID_VALUE = 0x800001feu;
+
+/// Writes results through optional pointers, or nothing at all if one is a kernel address.
+void write_results(CpuContext* ctx, std::initializer_list<std::pair<uint32_t, uint32_t>> results) {
+    for (const auto& [address, value] : results) {
+        if (address & 0x80000000u) {
+            ctx->r[2] = ERR_PRIV_REQUIRED;
+            return;
+        }
+    }
+    for (const auto& [address, value] : results) {
+        if (ctx->mem && address != 0) ctx->mem->write_u32(address, value);
+    }
+    ctx->r[2] = 0;
 }
 
 bool g_pseudo_vsync = false;
@@ -46,9 +77,9 @@ void sceDisplayGetForegroundLevel(CpuContext* ctx) {
     ctx->r[2] = g_display_enabled && !g_hold_mode;
 }
 void sceDisplayGetVblankRest(CpuContext* ctx) {
-    const auto line = current_line();
-    // Remaining microseconds in the current blanking interval.
-    ctx->r[2] = line < kVisibleLines ? 0 : ((kLines - line) * 1001000u) / (60u * kLines);
+    // Lines left in the vblank.
+    const uint32_t line = current_line();
+    ctx->r[2] = line < kBlankLines ? kBlankLines - line : 0xffffffffu;
 }
 
 void sceDisplayEnable(CpuContext* ctx) {
@@ -114,8 +145,13 @@ void draw_frame(CpuContext* ctx) {
 void present_current_frame(CpuContext* ctx) {
     if (!g_window || !g_window->is_open() || !ctx || !ctx->mem)
         return;
-    if (g_display_enabled && !g_hold_mode)
-        draw_frame(ctx);
+    if (g_display_enabled && g_foreground && !g_hold_mode) {
+        try {
+            draw_frame(ctx);
+        } catch (const MemoryAccessError&) {
+            // The address may lie beyond the memory of this model.
+        }
+    }
     if (!g_window->pump_events()) {
         ctx->halted = true;
     } else {
@@ -123,59 +159,96 @@ void present_current_frame(CpuContext* ctx) {
     }
 }
 
+void wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks);
+
 void sceDisplaySetMode(CpuContext* ctx) {
-    g_display.mode = static_cast<int32_t>(ctx->r[4]);
-    g_display.width = static_cast<int32_t>(ctx->r[5]);
-    g_display.height = static_cast<int32_t>(ctx->r[6]);
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = ERR_INVALID_MODE;
+        return;
+    }
+    if (ctx->r[5] != 480 || ctx->r[6] != 272) {
+        ctx->r[2] = ERR_INVALID_SIZE;
+        return;
+    }
+    if (guest_runtime_active() && guest_wait_error() == 0) wait_vblanks(ctx, 1, false);
     ctx->r[2] = 0;
 }
 
 void sceDisplayGetMode(CpuContext* ctx) {
-    if (ctx->mem) {
-        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_display.mode));
-        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(g_display.width));
-        if (ctx->r[6]) ctx->mem->write_u32(ctx->r[6], static_cast<uint32_t>(g_display.height));
-    }
-    ctx->r[2] = 0;
+    write_results(ctx, {{ctx->r[4], static_cast<uint32_t>(g_display.mode)},
+                        {ctx->r[5], static_cast<uint32_t>(g_display.width)},
+                        {ctx->r[6], static_cast<uint32_t>(g_display.height)}});
 }
 
 void vblank_reached(CpuContext* ctx);
 
-/// Advances the vblank counter to match elapsed time, so programs that flip or
-/// poll without waiting for vblank still see it move and still get presented.
+/// Processes the vblanks that have started, so programs that flip or poll without
+/// waiting for vblank still see the counter move and still get presented.
 void catch_up_vblanks(CpuContext* ctx) {
-    if (!guest_runtime_active()) return;
-    constexpr auto kPeriod = std::chrono::microseconds(16683);
-    const auto elapsed = ScanClock::now() - g_blank_start;
-    if (elapsed < kPeriod) return;
-    const auto missed = elapsed / kPeriod;
+    if (!guest_runtime_active() || guest_in_interrupt() || !cpu_interrupts_enabled()) return;
+    const uint64_t elapsed = display_clock() - g_frame_start;
+    if (elapsed < kFrame) return;
+    const uint64_t missed = elapsed / kFrame;
     g_display.vblank_count += static_cast<uint32_t>(missed - 1);
-    g_blank_start = ScanClock::now(); // handlers may look at the display clock
+    g_frame_start += missed * kFrame;
+    g_frame_lines += missed * kLines;
+    // The interrupt takes this long on hardware; programs measure the time from there.
+    constexpr uint64_t kHandlersAt = 29, kLength = 67, kHandlerLength = 12;
+    const uint64_t start = g_frame_start / 3u;
+    const bool handlers = has_sub_interrupt_handler(kVblankInterrupt);
+    if (handlers) host_sleep_until_us(start + kHandlersAt);
     vblank_reached(ctx);
-    g_blank_start = ScanClock::now() - (elapsed - missed * kPeriod);
+    host_sleep_until_us(start + kLength + (handlers ? kHandlerLength : 0u));
+}
+
+/// Main memory (with room for the largest models) and VRAM, also uncached or as a kernel address.
+bool valid_frame_address(uint32_t address) {
+    const uint32_t segment = address >> 29;
+    if (segment != 0 && segment != 2 && segment != 4 && segment != 5) return false;
+    const uint32_t physical = address & 0x1fffffffu;
+    return (address & 0xfu) == 0 && ((physical >= 0x04000000u && physical < 0x04800000u) ||
+                                     (physical >= 0x08000000u && physical < 0x10000000u));
+}
+
+uint32_t frame_buffer_error(uint32_t address, int32_t stride, uint32_t format, uint32_t sync) {
+    if (sync > 1) return ERR_INVALID_MODE;
+    if (address != 0 && !valid_frame_address(address)) return ERR_INVALID_POINTER;
+    if ((stride & 63) != 0 || (stride == 0 && address != 0)) return ERR_INVALID_SIZE;
+    if (format > 3) return ERR_INVALID_FORMAT;
+    // Only the address can change in the middle of a frame.
+    if (sync == 0 && (stride != g_display.buffer_width ||
+                      static_cast<int32_t>(format) != g_display.pixel_format)) return ERR_INVALID_MODE;
+    return 0;
 }
 
 void sceDisplaySetFrameBuf(CpuContext* ctx) {
     catch_up_vblanks(ctx);
-    g_display.fb_addr = ctx->r[4];
-    g_display.buffer_width = static_cast<int32_t>(ctx->r[5]);
-    g_display.pixel_format = static_cast<int32_t>(ctx->r[6]);
-    g_display.sync = static_cast<int32_t>(ctx->r[7]);
+    const uint32_t address = ctx->r[4], format = ctx->r[6], sync = ctx->r[7];
+    const auto stride = static_cast<int32_t>(ctx->r[5]);
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
-        std::fprintf(stderr, "[TRACE_GFX] sceDisplaySetFrameBuf(fb=0x%08X, bufW=%d, fmt=%d, sync=%d)\n",
-                     g_display.fb_addr, g_display.buffer_width, g_display.pixel_format, g_display.sync);
+        std::fprintf(stderr, "[TRACE_GFX] sceDisplaySetFrameBuf(fb=0x%08X, bufW=%d, fmt=%u, sync=%u)\n",
+                     address, stride, format, sync);
     }
-    ctx->r[2] = 0;
+    ctx->r[2] = frame_buffer_error(address, stride, format, sync);
+    if (ctx->r[2] != 0) return;
+    g_latched_addr = address;
+    g_display.buffer_width = stride;
+    g_display.pixel_format = static_cast<int32_t>(format);
+    g_display.sync = static_cast<int32_t>(sync);
+    // Without the guest runtime no vblank would ever apply the address.
+    if (sync == 0 || !guest_runtime_active()) g_display.fb_addr = address;
 }
 
 void sceDisplayGetFrameBuf(CpuContext* ctx) {
-    if (ctx->mem) {
-        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], g_display.fb_addr);
-        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(g_display.buffer_width));
-        if (ctx->r[6]) ctx->mem->write_u32(ctx->r[6], static_cast<uint32_t>(g_display.pixel_format));
+    catch_up_vblanks(ctx);
+    if (ctx->r[4] == 0) {
+        ctx->r[2] = ERR_INVALID_POINTER;
+        return;
     }
-    ctx->r[2] = 0;
+    write_results(ctx, {{ctx->r[4], ctx->r[7] == 1u ? g_latched_addr : g_display.fb_addr},
+                        {ctx->r[5], static_cast<uint32_t>(g_display.buffer_width)},
+                        {ctx->r[6], static_cast<uint32_t>(g_display.pixel_format)}});
 }
 
 void dump_frame_to_ppm(CpuContext* ctx) {
@@ -217,6 +290,8 @@ void wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
         guest_wait_vblanks(ctx, count, callbacks);
         return;
     }
+    g_frame_start = display_clock();
+    g_frame_lines += kLines;
     vblank_reached(ctx);
     ctx->r[2] = 0;
 }
@@ -224,8 +299,25 @@ void wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
 void sceDisplayWaitVblankStart(CpuContext* ctx) { wait_vblanks(ctx, 1, false); }
 void sceDisplayWaitVblankStartCB(CpuContext* ctx) { wait_vblanks(ctx, 1, true); }
 
+/// Unlike the "Start" calls these return at once, with 1, inside a vblank.
+void wait_vblank(CpuContext* ctx, bool callbacks) {
+    if (guest_runtime_active()) {
+        catch_up_vblanks(ctx);
+        if (in_vblank()) {
+            if (guest_wait_error() == 0) guest_last_vblank() = g_display.vblank_count;
+            ctx->r[2] = 1;
+            return;
+        }
+    }
+    wait_vblanks(ctx, 1, callbacks);
+}
+void sceDisplayWaitVblank(CpuContext* ctx) { wait_vblank(ctx, false); }
+void sceDisplayWaitVblankCB(CpuContext* ctx) { wait_vblank(ctx, true); }
+
 void vblank_reached(CpuContext* ctx) {
     ++g_display.vblank_count;
+    g_display.fb_addr = g_latched_addr;
+    g_foreground = g_latched_addr != 0;
     present_current_frame(ctx);
     if (!g_dump_ppm_path.empty() && !g_dumped_frame && g_display.vblank_count >= g_dump_after_vblanks) {
         dump_frame_to_ppm(ctx);
@@ -235,7 +327,6 @@ void vblank_reached(CpuContext* ctx) {
         std::fflush(nullptr);
         std::exit(0);
     }
-    g_blank_start = ScanClock::now();
     if (guest_runtime_active()) raise_sub_interrupts(ctx, kVblankInterrupt);
 }
 
@@ -248,38 +339,38 @@ void sceDisplayGetVcount(CpuContext* ctx) {
     ctx->r[2] = g_display.vblank_count;
 }
 void sceDisplayIsVblank(CpuContext* ctx) {
-    ctx->r[2] = current_line() >= kVisibleLines;
+    ctx->r[2] = in_vblank() ? 1u : 0u;
 }
 void sceDisplayGetAccumulatedHcount(CpuContext* ctx) {
-    ctx->r[2] = g_display.vblank_count * kLines + g_hcount_adjust;
+    ctx->r[2] = static_cast<uint32_t>(total_lines() - g_hcount_base) & 0x7fffffffu;
 }
-void sceDisplayGetFramePerSec(CpuContext* ctx) { ctx->f[0] = 59.94f; ctx->r[2] = 0; }
+void sceDisplayGetFramePerSec(CpuContext* ctx) { ctx->f[0] = 60000.0f / 1001.0f; ctx->r[2] = 0; }
 void sceDisplayIsForeground(CpuContext* ctx) {
-    ctx->r[2] = g_display_enabled;
+    catch_up_vblanks(ctx);
+    ctx->r[2] = g_display_enabled && g_foreground ? 1u : 0u;
 }
 
 int32_t g_brightness_level = 100;
 int32_t g_resume_mode = 0;
 
 void sceDisplayAdjustAccumulatedHcount(CpuContext* ctx) {
-    g_hcount_adjust += ctx->r[4];
+    // Despite its name this sets the count.
+    if (static_cast<int32_t>(ctx->r[4]) < 0) {
+        ctx->r[2] = ERR_INVALID_VALUE;
+        return;
+    }
+    g_hcount_base = total_lines() - ctx->r[4];
     ctx->r[2] = 0;
 }
 void sceDisplayGetBrightness(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_brightness_level));
-    }
-    ctx->r[2] = 0;
+    write_results(ctx, {{ctx->r[4], static_cast<uint32_t>(g_brightness_level)}, {ctx->r[5], 0u}});
 }
 void sceDisplaySetBrightness(CpuContext* ctx) {
     set_display_brightness(static_cast<int32_t>(ctx->r[4]));
     ctx->r[2] = 0;
 }
 void sceDisplayGetResumeMode(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_resume_mode));
-    }
-    ctx->r[2] = 0;
+    write_results(ctx, {{ctx->r[4], static_cast<uint32_t>(g_resume_mode)}});
 }
 void sceDisplaySetResumeMode(CpuContext* ctx) {
     g_resume_mode = static_cast<int32_t>(ctx->r[4]);
@@ -290,16 +381,25 @@ void sceDisplaySetHoldMode(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceDisplayIsVsync(CpuContext* ctx) {
-    sceDisplayIsVblank(ctx);
+    const uint32_t line = current_line();
+    ctx->r[2] = line >= kVsyncLine && line < kBlankLines ? 1u : 0u;
 }
 void wait_vblanks_multi(CpuContext* ctx, bool callbacks) {
-    const uint32_t count = ctx->r[4] > 0 ? ctx->r[4] : 1u;
-    if (guest_runtime_active()) {
-        wait_vblanks(ctx, count, callbacks);
+    const auto count = static_cast<int32_t>(ctx->r[4]);
+    if (count <= 0) {
+        ctx->r[2] = ERR_INVALID_VALUE;
         return;
     }
-    g_display.vblank_count += count;
-    g_blank_start = ScanClock::now();
+    if (guest_runtime_active()) {
+        catch_up_vblanks(ctx);
+        // Counts from the thread's last vblank wait, so a slow frame does not add a vblank.
+        const int64_t passed = g_display.vblank_count - guest_last_vblank();
+        wait_vblanks(ctx, static_cast<uint32_t>(std::max<int64_t>(count - passed, 1)), callbacks);
+        return;
+    }
+    g_display.vblank_count += static_cast<uint32_t>(count);
+    g_frame_start = display_clock();
+    g_frame_lines += static_cast<uint64_t>(count) * kLines;
     ctx->r[2] = 0;
 }
 void sceDisplayWaitVblankStartMulti(CpuContext* ctx) { wait_vblanks_multi(ctx, false); }
@@ -309,9 +409,9 @@ void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { wait_vblanks_multi(ctx,
 
 void service_vblanks(CpuContext* ctx) { catch_up_vblanks(ctx); }
 uint64_t us_until_vblank() {
-    const auto left = std::chrono::duration_cast<std::chrono::microseconds>(
-        g_blank_start + std::chrono::microseconds(16683) - ScanClock::now());
-    return left.count() > 0 ? static_cast<uint64_t>(left.count()) : 0u;
+    const uint64_t now = display_clock();
+    const uint64_t next = g_frame_start + kFrame;
+    return next > now ? (next - now + 2u) / 3u : 0u;
 }
 const DisplayState& get_display_state() { return g_display; }
 int32_t get_display_brightness() { return g_brightness_level; }
@@ -354,8 +454,8 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplayGetMode", &sceDisplayGetMode, true);
     reg.register_by_name("sceDisplay", "sceDisplaySetFrameBuf", &sceDisplaySetFrameBuf, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetFrameBuf", &sceDisplayGetFrameBuf, true);
-    reg.register_by_name("sceDisplay", "sceDisplayWaitVblank", &sceDisplayWaitVblankStart, true);
-    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankCB", &sceDisplayWaitVblankStartCB, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblank", &sceDisplayWaitVblank, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankCB", &sceDisplayWaitVblankCB, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStart", &sceDisplayWaitVblankStart, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartCB", &sceDisplayWaitVblankStartCB, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetCurrentHcount", &sceDisplayGetCurrentHcount, true);

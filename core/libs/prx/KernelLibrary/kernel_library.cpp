@@ -4,8 +4,8 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
-#include <algorithm>
 #include <cstdint>
+#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -17,8 +17,6 @@ namespace {
 // sceKernelCpuSuspendIntr returns the previous state and ResumeIntr restores
 // it (see PSPSDK pspkernel.h documentation for these exports).
 // ---------------------------------------------------------------------------
-bool g_intr_enabled = true;
-uint32_t g_intr_suspend_depth = 0;
 
 struct IntrHandlerState {
     uint32_t handler = 0;
@@ -27,22 +25,60 @@ struct IntrHandlerState {
 };
 std::unordered_map<uint32_t, IntrHandlerState> g_intr_handlers;
 
+// Codes from PSPSDK's public pspkerror.h.
+constexpr uint32_t ERR_ILLEGAL_INTRCODE = 0x80020065u;
+constexpr uint32_t ERR_FOUND_HANDLER = 0x80020067u;
+constexpr uint32_t ERR_NOTFOUND_HANDLER = 0x80020068u;
+
+constexpr uint32_t kGeInterrupt = 25;
+constexpr uint32_t kInterruptCount = 67;
+constexpr uint32_t kSubInterruptCount = 32;
+constexpr uint32_t kUserSubInterruptCount = 16; // the rest belongs to the kernel
+
 struct SubIntrState {
     uint32_t handler = 0;
     uint32_t arg = 0;
-    bool enabled = true;
+    bool enabled = false; // may be set before a handler is registered
     bool suspended = false;
     bool occurred = false;
+
+    bool active() const { return handler != 0 && enabled && !suspended; }
 };
-std::unordered_map<uint32_t, SubIntrState> g_sub_intr_handlers;
+std::map<uint32_t, SubIntrState> g_sub_intr_handlers; // by sub_intr_key
 uint32_t g_user_intr_stack = 0;
 uint32_t g_user_intr_stack_size = 0;
 
 uint32_t sub_intr_key(uint32_t intno, uint32_t subno) { return (intno << 8) | (subno & 0xffu); }
 
+/// Why an interrupt takes no user handlers, or 0 for the two that do. As recorded on
+/// hardware; some interrupts give one code for registering and the other for releasing.
+uint32_t interrupt_error(uint32_t intno, bool release) {
+    if (intno == kGeInterrupt || intno == kVblankInterrupt) return 0u;
+    if (intno >= kInterruptCount) return ERR_ILLEGAL_INTRCODE;
+    switch (intno) {
+    case 4: case 6: case 21:
+        return release ? ERR_NOTFOUND_HANDLER : ERR_ILLEGAL_INTRCODE;
+    case 7: case 10: case 12: case 15: case 16: case 17: case 18: case 19: case 20: case 22:
+    case 23: case 24: case 26: case 31: case 36: case 50: case 56: case 57: case 58: case 59:
+    case 60: case 61: case 65:
+        return ERR_ILLEGAL_INTRCODE;
+    default:
+        return ERR_NOTFOUND_HANDLER;
+    }
+}
+
+/// The sub-interrupt in $a0/$a1, or nullptr with the error in $v0.
+SubIntrState* find_sub_interrupt(CpuContext* ctx) {
+    if (ctx->r[4] >= kInterruptCount || ctx->r[5] >= kSubInterruptCount) {
+        ctx->r[2] = ERR_ILLEGAL_INTRCODE;
+        return nullptr;
+    }
+    ctx->r[2] = 0u;
+    return &g_sub_intr_handlers[sub_intr_key(ctx->r[4], ctx->r[5])];
+}
+
 void cpu_resume_intr(CpuContext* ctx) {
-    g_intr_enabled = (ctx->r[4] != 0);
-    g_intr_suspend_depth = g_intr_enabled ? 0u : 1u;
+    g_interrupts_enabled = (ctx->r[4] & 1u) != 0;
     ctx->r[2] = 0u;
     guest_reschedule();
 }
@@ -105,95 +141,100 @@ void sceKernelReturnFromTimerHandler(CpuContext* ctx) { ctx->r[2] = 0u; }
 // InterruptManagerForKernel by sce_kernel_drivers.cpp).
 // ---------------------------------------------------------------------------
 void sceKernelCpuSuspendIntr(CpuContext* ctx) {
-    const uint32_t previous = g_intr_enabled ? 1u : 0u;
-    g_intr_enabled = false;
-    g_intr_suspend_depth = previous ? 1u : (g_intr_suspend_depth + 1u);
-    ctx->r[2] = previous;
+    ctx->r[2] = g_interrupts_enabled ? 1u : 0u;
+    g_interrupts_enabled = false;
 }
 
 void sceKernelCpuResumeIntr(CpuContext* ctx) { cpu_resume_intr(ctx); }
 void sceKernelCpuResumeIntrWithSync(CpuContext* ctx) { cpu_resume_intr(ctx); }
 
-void sceKernelIsCpuIntrEnable(CpuContext* ctx) { ctx->r[2] = g_intr_enabled ? 1u : 0u; }
-void sceKernelIsCpuIntrSuspended(CpuContext* ctx) { ctx->r[2] = g_intr_suspend_depth > 0 ? 1u : 0u; }
+void sceKernelIsCpuIntrEnable(CpuContext* ctx) { ctx->r[2] = g_interrupts_enabled ? 1u : 0u; }
+/// Tells whether the state returned by sceKernelCpuSuspendIntr stands for "suspended".
+void sceKernelIsCpuIntrSuspended(CpuContext* ctx) { ctx->r[2] = ctx->r[4] == 0u ? 1u : 0u; }
 
 void sceKernelIsIntrContext(CpuContext* ctx) {
-    // Handlers run in guest context, never in a host interrupt context.
-    ctx->r[2] = (g_intr_suspend_depth > 0 && !g_intr_enabled) ? 1u : 0u;
+    ctx->r[2] = guest_in_interrupt() ? 1u : 0u;
+}
+
+/// The registered handler of the interrupt in $a0, or nullptr with the error in $v0.
+IntrHandlerState* find_interrupt(CpuContext* ctx) {
+    const auto it = g_intr_handlers.find(ctx->r[4]);
+    ctx->r[2] = ctx->r[4] >= kInterruptCount  ? ERR_ILLEGAL_INTRCODE
+                : it == g_intr_handlers.end() ? ERR_NOTFOUND_HANDLER
+                                              : 0u;
+    return ctx->r[2] == 0u ? &it->second : nullptr;
 }
 
 void sceKernelDisableIntr(CpuContext* ctx) {
-    auto& h = g_intr_handlers[ctx->r[4]];
-    h.enabled = false;
-    ctx->r[2] = 0u;
+    if (IntrHandlerState* const state = find_interrupt(ctx)) state->enabled = false;
 }
 
 void sceKernelEnableIntr(CpuContext* ctx) {
-    auto& h = g_intr_handlers[ctx->r[4]];
-    h.enabled = true;
-    ctx->r[2] = 0u;
+    if (IntrHandlerState* const state = find_interrupt(ctx)) state->enabled = true;
 }
 
 void sceKernelRegisterIntrHandler(CpuContext* ctx) {
-    IntrHandlerState h;
-    h.handler = ctx->r[6];
-    h.arg = ctx->r[7];
-    h.enabled = true;
-    g_intr_handlers[ctx->r[4]] = h;
-    ctx->r[2] = 0u;
+    if (ctx->r[4] >= kInterruptCount || ctx->r[6] == 0) {
+        ctx->r[2] = ERR_ILLEGAL_INTRCODE;
+        return;
+    }
+    const bool added = g_intr_handlers.try_emplace(ctx->r[4], IntrHandlerState{ctx->r[6], ctx->r[7], true}).second;
+    ctx->r[2] = added ? 0u : ERR_FOUND_HANDLER;
 }
 
 void sceKernelReleaseIntrHandler(CpuContext* ctx) {
-    g_intr_handlers.erase(ctx->r[4]);
-    ctx->r[2] = 0u;
+    if (find_interrupt(ctx)) g_intr_handlers.erase(ctx->r[4]);
 }
 
 void sceKernelRegisterSubIntrHandler(CpuContext* ctx) {
-    SubIntrState h;
-    h.handler = ctx->r[6];
-    h.arg = ctx->r[7];
-    h.enabled = true;
-    h.suspended = false;
-    g_sub_intr_handlers[sub_intr_key(ctx->r[4], ctx->r[5])] = h;
-    ctx->r[2] = 0u;
+    const uint32_t intno = ctx->r[4], subno = ctx->r[5];
+    ctx->r[2] = interrupt_error(intno, false);
+    if (ctx->r[2] != 0u) return;
+    if (subno >= kUserSubInterruptCount) {
+        // The kernel's own vblank handlers.
+        const bool taken = (subno >= 18 && subno <= 20) || (subno >= 24 && subno <= 26);
+        ctx->r[2] = taken ? ERR_FOUND_HANDLER : ERR_ILLEGAL_INTRCODE;
+        return;
+    }
+    SubIntrState& state = g_sub_intr_handlers[sub_intr_key(intno, subno)];
+    if (state.handler != 0) {
+        ctx->r[2] = ERR_FOUND_HANDLER;
+        return;
+    }
+    state.handler = ctx->r[6];
+    state.arg = ctx->r[7];
+    state.occurred = false;
 }
 
 void sceKernelReleaseSubIntrHandler(CpuContext* ctx) {
-    g_sub_intr_handlers.erase(sub_intr_key(ctx->r[4], ctx->r[5]));
-    ctx->r[2] = 0u;
+    ctx->r[2] = interrupt_error(ctx->r[4], true);
+    if (ctx->r[2] != 0u) return;
+    SubIntrState* const state = find_sub_interrupt(ctx);
+    if (!state) return;
+    if (state->handler == 0) {
+        ctx->r[2] = ERR_NOTFOUND_HANDLER;
+        return;
+    }
+    *state = {}; // also disables it
 }
 
 void sceKernelEnableSubIntr(CpuContext* ctx) {
-    auto it = g_sub_intr_handlers.find(sub_intr_key(ctx->r[4], ctx->r[5]));
-    if (it != g_sub_intr_handlers.end()) {
-        it->second.enabled = true;
-        it->second.suspended = false;
+    if (SubIntrState* const state = find_sub_interrupt(ctx)) {
+        state->enabled = true;
+        state->suspended = false;
     }
-    ctx->r[2] = 0u;
 }
 
 void sceKernelDisableSubIntr(CpuContext* ctx) {
-    auto it = g_sub_intr_handlers.find(sub_intr_key(ctx->r[4], ctx->r[5]));
-    if (it != g_sub_intr_handlers.end()) {
-        it->second.enabled = false;
-    }
-    ctx->r[2] = 0u;
+    if (SubIntrState* const state = find_sub_interrupt(ctx)) state->enabled = false;
 }
 
 void sceKernelSuspendSubIntr(CpuContext* ctx) {
-    auto it = g_sub_intr_handlers.find(sub_intr_key(ctx->r[4], ctx->r[5]));
-    if (it != g_sub_intr_handlers.end()) {
-        it->second.suspended = true;
-    }
-    ctx->r[2] = 0u;
+    if (SubIntrState* const state = find_sub_interrupt(ctx)) state->suspended = true;
 }
 
 void sceKernelResumeSubIntr(CpuContext* ctx) {
-    auto it = g_sub_intr_handlers.find(sub_intr_key(ctx->r[4], ctx->r[5]));
-    if (it != g_sub_intr_handlers.end()) {
-        it->second.suspended = false;
-    }
-    ctx->r[2] = 0u;
+    if (SubIntrState* const state = find_sub_interrupt(ctx)) state->suspended = false;
 }
 
 void sceKernelIsSubInterruptOccurred(CpuContext* ctx) {
@@ -271,32 +312,27 @@ void reg_interrupt_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("InterruptManagerForKernel", "sceKernelUnlockLwMutex", &sceKernelUnlockLwMutex, true);
 }
 
-bool cpu_interrupts_enabled() { return g_intr_enabled; }
+bool cpu_interrupts_enabled() { return g_interrupts_enabled; }
 void enable_cpu_interrupts() {
-    g_intr_enabled = true;
-    g_intr_suspend_depth = 0;
+    g_interrupts_enabled = true;
 }
+void reset_sub_interrupts() { g_sub_intr_handlers.clear(); }
 
 bool has_sub_interrupt_handler(uint32_t interrupt) {
-    for (const auto& [key, state] : g_sub_intr_handlers) {
-        if ((key & ~0xffu) == sub_intr_key(interrupt, 0) && state.handler != 0 && state.enabled && !state.suspended)
-            return true;
+    for (uint32_t sub = 0; sub < kSubInterruptCount; ++sub) {
+        const auto it = g_sub_intr_handlers.find(sub_intr_key(interrupt, sub));
+        if (it != g_sub_intr_handlers.end() && it->second.active()) return true;
     }
     return false;
 }
 
 void raise_sub_interrupts(CpuContext* ctx, uint32_t interrupt) {
-    std::vector<uint32_t> keys; // handlers may register or release handlers
-    for (const auto& [key, state] : g_sub_intr_handlers) {
-        if ((key & ~0xffu) == sub_intr_key(interrupt, 0) && state.handler != 0 && state.enabled && !state.suspended)
-            keys.push_back(key);
-    }
-    std::sort(keys.begin(), keys.end());
-    for (const uint32_t key : keys) {
-        const auto it = g_sub_intr_handlers.find(key);
-        if (it == g_sub_intr_handlers.end()) continue;
+    // Looked up one by one: a handler can enable, disable or release the later ones.
+    for (uint32_t sub = 0; sub < kSubInterruptCount; ++sub) {
+        const auto it = g_sub_intr_handlers.find(sub_intr_key(interrupt, sub));
+        if (it == g_sub_intr_handlers.end() || !it->second.active()) continue;
         it->second.occurred = true;
-        call_guest_interrupt(ctx, it->second.handler, key & 0xffu, it->second.arg);
+        call_guest_interrupt(ctx, it->second.handler, sub, it->second.arg);
     }
 }
 

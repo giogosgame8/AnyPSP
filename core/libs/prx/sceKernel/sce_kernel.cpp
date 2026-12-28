@@ -283,6 +283,7 @@ struct ThreadState {
     bool started = false;
     bool delayed_before = false; // the first short delay behaves differently
     int32_t callback_depth = 0;
+    uint32_t last_vblank = 0; // at which its last vblank wait ended
     uint64_t run_clocks = 0;
 
     /// Status as ReferThreadStatus shows it.
@@ -3795,6 +3796,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);
     sysmem::allocate(kInterruptPartition, sysmem::Placement::High, kInterruptStackSize);
     enable_cpu_interrupts();
+    reset_sub_interrupts();
     set_poll_handler(&guest_poll);
     g_guest_running = true;
 
@@ -3851,7 +3853,11 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
 }
 
 bool guest_runtime_active() { return g_guest_running; }
+bool guest_in_interrupt() { return g_interrupt_depth != 0; }
+uint32_t guest_wait_error() { return wait_context_error(); }
 void guest_reschedule() { guest_wake(); }
+
+uint32_t& guest_last_vblank() { return current_thread().last_vblank; }
 
 bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
     if (!g_guest_running) return false;
@@ -3859,6 +3865,10 @@ bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
     ctx->r[4] = get_display_state().vblank_count + count;
     guest_wait(ctx, &wait_vblank_try, 0, TM_WAIT_DELAY, callbacks);
     const uint32_t result = ctx->r[2];
+    if (result == TM_OK) {
+        guest_last_vblank() = get_display_state().vblank_count;
+        host_sleep_until_us(tm_now_us() + 13u); // the switch to a waiting thread, as measured
+    }
     ctx->r = args;
     ctx->r[2] = result;
     return true;

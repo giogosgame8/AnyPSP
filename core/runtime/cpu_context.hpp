@@ -11,6 +11,9 @@ class NidRegistry;
 
 namespace anypsp {
 
+/// The interrupt enable flag that mfic/mtic and sceKernelCpuSuspendIntr share.
+inline bool g_interrupts_enabled = true;
+
 class GuestMemory;
 class DispatchTable;
 class DiagnosticsReporter;

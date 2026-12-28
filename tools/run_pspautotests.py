@@ -19,9 +19,11 @@ import argparse
 import collections
 import concurrent.futures
 import difflib
+import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +31,8 @@ from pathlib import Path
 
 SUITE_URL = "https://github.com/hrydgard/pspautotests.git"
 SUITE_COMMIT = "59f23c0"
+# Compilers must not make the computer unusable. Tests themselves run at normal priority.
+LOW_PRIORITY = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -86,15 +90,28 @@ def compile_flags(args: argparse.Namespace) -> list[str]:
     return [args.cxx, "-std=c++20", args.opt, f"-I{REPO / 'core'}"]
 
 
-def header_digest(args: argparse.Namespace) -> bytes:
-    """Hash of everything but the generated code that decides what an object file contains."""
+def compiler_digest(args: argparse.Namespace) -> bytes:
+    """Hash of the compiler and its options."""
     digest = hashlib.sha256("\0".join(compile_flags(args)).encode())
     version = subprocess.run([compile_flags(args)[0]] + ([] if args.msvc else ["--version"]),
                              capture_output=True, env=args.env)
     digest.update(version.stdout + version.stderr)
-    for header in sorted((REPO / "core").rglob("*.hpp")):
-        digest.update(header.relative_to(REPO).as_posix().encode() + header.read_bytes())
     return digest.digest()
+
+
+@functools.lru_cache(maxsize=None)
+def included_headers(path: Path) -> frozenset[Path]:
+    """The project headers a file includes, directly or through other headers."""
+    found: set[Path] = set()
+    todo = [path]
+    while todo:
+        text = todo.pop().read_text(encoding="utf-8")
+        for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.MULTILINE):
+            header = REPO / "core" / name
+            if header.exists() and header not in found:
+                found.add(header)
+                todo.append(header)
+    return frozenset(found)
 
 
 def compile_command(args: argparse.Namespace, work: Path, source: str) -> list[str]:
@@ -126,7 +143,7 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
         with open(work / log, "wb") as out:
             try:
                 return subprocess.run(command, stdout=out, stderr=out, timeout=timeout,
-                                      env=args.env).returncode == 0
+                                      env=args.env, creationflags=LOW_PRIORITY).returncode == 0
             except subprocess.TimeoutExpired:
                 return False
 
@@ -135,8 +152,12 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
     app = work / ("app.exe" if args.msvc else "app")
     # The generated code of a test rarely changes, so its object files are kept by content.
     for generated in ("recomp_funcs.cpp", "main.cpp"):
-        digest = hashlib.sha256(args.header_digest + (work / "recomp_funcs.hpp").read_bytes()
-                                + (work / generated).read_bytes()).hexdigest()
+        key = hashlib.sha256(args.compiler_digest + (work / "recomp_funcs.hpp").read_bytes()
+                             + (work / generated).read_bytes())
+        for header in sorted(included_headers(work / "recomp_funcs.hpp")
+                             | included_headers(work / generated)):
+            key.update(header.as_posix().encode() + header.read_bytes())
+        digest = key.hexdigest()
         cached = args.cache / f"{digest}.o"
         built = (work / generated).with_suffix(".o")
         if not cached.exists():
@@ -195,8 +216,8 @@ def main() -> int:
     parser.add_argument("--build", type=Path, default=REPO / "build")
     parser.add_argument("--suite", type=Path, default=REPO / "build" / "pspautotests")
     parser.add_argument("--work", type=Path, default=REPO / "build" / "pspautotests-run")
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
-                        help="tests to compile at the same time")
+    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 1) * 3 // 4),
+                        help="tests to compile at the same time; the default leaves cores free")
     parser.add_argument("--run-jobs", type=int, default=max(1, (os.cpu_count() or 1) // 4),
                         help="tests to run at the same time; timing tests need idle cores")
     parser.add_argument("--timeout", type=int, default=15, help="seconds a test may run")
@@ -223,12 +244,15 @@ def main() -> int:
         libs = sorted(args.build.rglob("libanypsp_*.a"))
     args.cache = args.work.with_name(args.work.name + "-objects")
     args.cache.mkdir(parents=True, exist_ok=True)
-    args.header_digest = header_digest(args)
+    args.compiler_digest = compiler_digest(args)
     names = find_tests(args.suite, args.filters)
     results: dict[str, str] = {}
     # Programs start only after all compilers have finished: many tests measure time.
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        for name, failure in zip(names, pool.map(lambda n: build_test(n, args, recomp, libs), names)):
+        builds = pool.map(lambda n: build_test(n, args, recomp, libs), names)
+        for count, (name, failure) in enumerate(zip(names, builds), 1):
+            if count % 25 == 0 or count == len(names):
+                print(f"Built {count} of {len(names)}", flush=True)
             if failure:
                 results[name] = failure
                 print(f"{failure:8} {name}", flush=True)

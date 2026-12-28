@@ -357,11 +357,11 @@ void interrupt_tests(TmFixture& f) {
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrEnable"), 1u);
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelCpuSuspendIntr"), 1u);
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrEnable"), 0u);
-    EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrSuspended"), 1u);
+    EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrSuspended", 0u), 1u);
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelCpuSuspendIntr"), 0u);
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelCpuResumeIntr", 1u), 0u);
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrEnable"), 1u);
-    EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrSuspended"), 0u);
+    EXPECT_EQ(f.call("Kernel_Library", "sceKernelIsCpuIntrSuspended", 1u), 0u);
 
     // InterruptManagerForKernel aliases resolve to the same real handlers.
     const auto* kl_suspend = f.entry("Kernel_Library", "sceKernelCpuSuspendIntr");
@@ -374,20 +374,20 @@ void interrupt_tests(TmFixture& f) {
     EXPECT_TRUE(kl_tid && imk_tid && kl_tid->handler == imk_tid->handler);
 
     // Sub-interrupt table + QueryIntrHandlerInfo.
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelRegisterSubIntrHandler", 1u, 2u, 0x0890beefu, 0x55u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelRegisterSubIntrHandler", 30u, 2u, 0x0890beefu, 0x55u), 0u);
     for (uint32_t off = 0; off < 16; off += 4) m.write_u32(kInfo + off, 0u);
-    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 1u, 2u, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 0), 1u);
+    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 30u, 2u, kInfo), 0u);
+    EXPECT_EQ(m.read_u32(kInfo + 0), 30u);
     EXPECT_EQ(m.read_u32(kInfo + 4), 2u);
     EXPECT_EQ(m.read_u32(kInfo + 8), 0x0890beefu);
     EXPECT_EQ(m.read_u32(kInfo + 12), 0x55u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelSuspendSubIntr", 1u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelIsSubInterruptOccurred", 1u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelResumeSubIntr", 1u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelDisableSubIntr", 1u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelEnableSubIntr", 1u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelReleaseSubIntrHandler", 1u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 1u, 2u, kInfo), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelSuspendSubIntr", 30u, 2u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelIsSubInterruptOccurred", 30u, 2u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelResumeSubIntr", 30u, 2u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelDisableSubIntr", 30u, 2u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelEnableSubIntr", 30u, 2u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "sceKernelReleaseSubIntrHandler", 30u, 2u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 30u, 2u, kInfo), 0u);
     EXPECT_EQ(m.read_u32(kInfo + 8), 0u);
 
     // Top-level interrupt handler registration via InterruptManagerForKernel.
@@ -400,6 +400,33 @@ void interrupt_tests(TmFixture& f) {
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelReleaseIntrHandler", 4u), 0u);
     EXPECT_EQ(f.call("InterruptManager", "sceKernelRegisterUserSpaceIntrStack", 0x08950000u, 0x1000u), 0u);
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelIsIntrContext"), 0u);
+
+    // Error codes as recorded on hardware (pspautotests intr/registersub, releasesub, enablesub).
+    constexpr uint32_t kIllegalCode = 0x80020065u, kTaken = 0x80020067u, kNotFound = 0x80020068u;
+    const auto sub = [&](const char* name, uint32_t intr, uint32_t number, uint32_t handler = 0u) {
+        return f.call("InterruptManager", name, intr, number, handler, 0u);
+    };
+    const char* const reg = "sceKernelRegisterSubIntrHandler";
+    const char* const release = "sceKernelReleaseSubIntrHandler";
+    EXPECT_EQ(sub(reg, 0xffffffffu, 0u, 0x08900000u), kIllegalCode);
+    EXPECT_EQ(sub(reg, 0u, 0u, 0x08900000u), kNotFound);
+    EXPECT_EQ(sub(reg, 4u, 0u, 0x08900000u), kIllegalCode);
+    EXPECT_EQ(sub(release, 4u, 0u), kNotFound);
+    EXPECT_EQ(sub(reg, 67u, 0u, 0x08900000u), kIllegalCode);
+    EXPECT_EQ(sub(reg, 30u, 16u, 0x08900000u), kIllegalCode);
+    EXPECT_EQ(sub(reg, 30u, 18u, 0x08900000u), kTaken);
+    EXPECT_EQ(sub(release, 30u, 18u), kNotFound);
+    EXPECT_EQ(sub(release, 30u, 32u), kIllegalCode);
+    EXPECT_EQ(sub(reg, 30u, 1u, 0u), 0u); // accepted, but nothing is registered
+    EXPECT_EQ(sub(release, 30u, 1u), kNotFound);
+    EXPECT_EQ(sub(reg, 30u, 1u, 0x08900000u), 0u);
+    EXPECT_EQ(sub(reg, 30u, 1u, 0x08900000u), kTaken);
+    EXPECT_EQ(sub(release, 30u, 1u), 0u);
+    EXPECT_EQ(sub(release, 30u, 1u), kNotFound);
+    EXPECT_EQ(sub("sceKernelEnableSubIntr", 70u, 1u), kIllegalCode);
+    EXPECT_EQ(sub("sceKernelEnableSubIntr", 30u, 70u), kIllegalCode);
+    EXPECT_EQ(sub("sceKernelEnableSubIntr", 30u, 3u), 0u);
+    EXPECT_EQ(sub("sceKernelDisableSubIntr", 30u, 3u), 0u);
 }
 
 void utility_tests(TmFixture& f) {

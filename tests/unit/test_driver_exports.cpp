@@ -103,11 +103,13 @@ void run_driver_export_tests() {
     const auto frames = call(display, 0x21F912F4u);
     EXPECT_EQ(call(display, 0x2B4FF881u), 0u);
     EXPECT_EQ(call(display, 0x34E00E94u), frames + 1);
-    const auto before = call(display, 0x2F06E30Bu);
-    EXPECT_EQ(call(display, 0x575B0CC5u, 7), 0u);
-    EXPECT_EQ(call(display, 0xD9E92E8Bu), before + 7);
-    EXPECT_EQ(call(display, 0x2F4E7DF1u, static_cast<uint32_t>(-7)), 0u);
-    EXPECT_EQ(call(display, 0x55ABAE06u), before);
+    // "Adjust" sets the count (pspautotests display/hcount), which then goes on by a line
+    // every 58 us.
+    EXPECT_EQ(call(display, 0x575B0CC5u, 100000), 0u);
+    const auto lines = call(display, 0xD9E92E8Bu);
+    EXPECT_TRUE(lines >= 100000u && lines < 110000u);
+    EXPECT_EQ(call(display, 0x2F4E7DF1u, static_cast<uint32_t>(-7)), 0x800001feu);
+    EXPECT_TRUE(call(display, 0x55ABAE06u) >= lines);
 
     constexpr auto remote = "sceHprm_driver";
     prx::set_remote_sample({true, true, true, 2, 0x10});

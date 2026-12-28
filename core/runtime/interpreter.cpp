@@ -260,9 +260,10 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
                        ((ctx->r[d.rt] & 0x00FF0000u) >> 8) | ((ctx->r[d.rt] & 0xFF000000u) >> 24);
         break;
     case mips::Op::Mfic:
-        ctx->r[d.rt] = 1u; // Interrupts enabled (virtualized user-mode)
+        ctx->r[d.rt] = g_interrupts_enabled ? 1u : 0u;
         break;
     case mips::Op::Mtic:
+        g_interrupts_enabled = (ctx->r[d.rt] & 1u) != 0;
         break;
     case mips::Op::FpuMfc1: {
         uint32_t bits = 0;
