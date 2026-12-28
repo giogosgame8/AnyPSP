@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iomanip>
 #include <sstream>
+#include <utility>
 
 namespace anypsp {
 
@@ -17,6 +18,12 @@ uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
     if (m >= VRAM_BASE && m + size <= static_cast<uint64_t>(VRAM_BASE) + VRAM_SIZE) {
         return vram_.data() + static_cast<size_t>(m - VRAM_BASE);
     }
+    if (m >= VRAM_BASE + VRAM_SIZE && m + size <= VRAM_BASE + 4ull * VRAM_SIZE) {
+        // The second mirror repeats VRAM, the others keep the order only within 32 bytes.
+        const auto offset = static_cast<uint32_t>(m - VRAM_BASE);
+        const bool plain = offset / VRAM_SIZE == 2u && offset % VRAM_SIZE + size <= VRAM_SIZE;
+        if (plain || (offset & 31u) + size <= 32u) return vram_.data() + vram_mirror_offset(offset);
+    }
     if (m >= SCRATCHPAD_BASE && m + size <= static_cast<uint64_t>(SCRATCHPAD_BASE) + SCRATCHPAD_SIZE) {
         return scratchpad_.data() + static_cast<size_t>(m - SCRATCHPAD_BASE);
     }
@@ -25,6 +32,27 @@ uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
         << std::setfill('0') << addr << " (size=" << std::dec << size << ")";
     throw MemoryAccessError(addr, oss.str());
 }
+
+/// Finds the byte of VRAM that an address in one of its mirrors stands for. The mirrors at
+/// 0x04200000 and 0x04600000 show depth buffers in other orders.
+uint32_t GuestMemory::vram_mirror_offset(uint32_t offset) const {
+    const uint32_t mirror = offset / VRAM_SIZE, width = vram_translation_;
+    offset %= VRAM_SIZE;
+    if (mirror == 0u || mirror == 2u) return offset;
+    if (width == 0u) {
+        const uint32_t bits = offset & 0x600u;
+        return mirror == 1u || bits == 0u || bits == 0x600u ? offset ^ 0x600u : offset;
+    }
+    if (mirror == 1u) return offset ^ (width * 8u + 0x40u);
+    // Bits 6 and up of the column moved down by one, and bit 5 took their place at the top.
+    const uint32_t columns = width - 0x20u;
+    const uint32_t top = width / 2u;
+    const uint32_t inside = offset & columns;
+    offset = (offset & ~columns) | ((inside & (top - 0x20u)) << 1) | ((inside & top) ? 0x20u : 0u);
+    return offset ^ (width * 8u + 0x40u);
+}
+
+uint32_t GuestMemory::set_vram_translation(uint32_t width) { return std::exchange(vram_translation_, width); }
 
 uint8_t* GuestMemory::host_ptr(uint32_t addr, size_t size) { return translate(addr, size); }
 const uint8_t* GuestMemory::host_ptr(uint32_t addr, size_t size) const {

@@ -5,6 +5,10 @@
 
 #include <cstdint>
 
+namespace anypsp {
+struct CpuContext;
+}
+
 namespace anypsp::prx {
 
 /// Overrides the GE backend used by sceGeListEnQueue (pass nullptr to restore default software rasterizer).
@@ -15,5 +19,12 @@ gpu::SoftwareGeBackend& default_ge_backend();
 
 /// Changes the handlers of a registered GE callback, for lists already using it too.
 void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func);
+
+/// Signals and ends of lists wait here while the program has interrupts disabled.
+bool ge_interrupt_pending();
+void run_ge_interrupts(CpuContext* ctx);
+
+/// Forgets all lists and callbacks, as before a program starts.
+void reset_ge();
 
 } // namespace anypsp::prx

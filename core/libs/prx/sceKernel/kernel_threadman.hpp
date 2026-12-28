@@ -105,7 +105,8 @@ constexpr uint32_t kGuestWouldBlock = 0xffffb10cu;
 
 /// Calls the non-blocking `attempt` and, while it returns kGuestWouldBlock in $v0, blocks the
 /// current guest thread. Waiting threads are served first in, first out, each time one calls
-/// guest_reschedule(). $a0 must be 0.
+/// guest_reschedule(). $a0 names what is waited for: 0, or a negative number for a queue of its
+/// own; queues with lower numbers are served first.
 void guest_wait_for(CpuContext* ctx, void (*attempt)(CpuContext*));
 
 /// Number of the vblank at which the current thread's last vblank wait ended.

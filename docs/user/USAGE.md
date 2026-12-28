@@ -59,6 +59,14 @@ itself after about two seconds, except when it asks to delete something.
 Saves are in `ms0/PSP/SAVEDATA` in the root folder. They are not encrypted, so they cannot be
 exchanged with a real PSP or with other emulators.
 
+## Saving a Picture
+Set `ANYPSP_SAVE_FRAME=<vblank>:<file>` to write the picture shown at that vblank (60 per second) as a BMP file and end the
+program. It works without a window, for example to compare what a program draws before and after a change:
+
+```bash
+ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
+```
+
 ## Running Diagnostics
 
 ```bash

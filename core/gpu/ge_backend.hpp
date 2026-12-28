@@ -11,7 +11,11 @@ enum class GeCmd : uint8_t {
     Vaddr = 0x01,
     Iaddr = 0x02,
     Prim = 0x04,
+    Bezier = 0x05,
+    Spline = 0x06,
+    BoundingBox = 0x07,
     Jump = 0x08,
+    BoundingJump = 0x09,
     Call = 0x0A,
     Ret = 0x0B,
     End = 0x0C,
@@ -20,6 +24,7 @@ enum class GeCmd : uint8_t {
     Base = 0x10,
     VertexType = 0x12,
     OffsetAddr = 0x13,
+    Origin = 0x14,
     Region1 = 0x15,
     Region2 = 0x16,
     TextureMapEnable = 0x1E,
@@ -79,6 +84,10 @@ public:
     virtual void on_command(const GeCommand& cmd) = 0;
     virtual void on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
                          uint32_t iaddr) = 0;
+    /// Bezier or spline surface; `data` is the command's payload with the number of control points.
+    virtual void on_curve(bool /*spline*/, uint32_t /*data*/, uint32_t /*vaddr*/, uint32_t /*iaddr*/) {}
+    /// Returns false when all the vertices are outside of the picture on the same side.
+    virtual bool on_bounding_box(uint32_t /*vertex_count*/, uint32_t /*vaddr*/, uint32_t /*iaddr*/) { return true; }
     virtual void on_finish() = 0;
 };
 

@@ -327,6 +327,50 @@ void module_tests() {
     std::filesystem::remove_all(root);
 }
 
+uint32_t g_sdk_version = 0, g_list = 0;
+
+/// Lets the list continue, as a handler does that added more drawing to it.
+void on_ge_signal(CpuContext* ctx) {
+    EXPECT_EQ(call(ctx, "sceGe_user", "sceGeListUpdateStallAddr", {g_list, 0u}), 0u);
+}
+
+void signal_main(CpuContext* ctx) {
+    const auto ge = [&](const char* name, std::vector<uint32_t> args) {
+        return call(ctx, "sceGe_user", name, std::move(args));
+    };
+    call(ctx, "SysMemUserForUser", "sceKernelSetCompiledSdkVersion", {g_sdk_version});
+    const uint32_t callbacks[4] = {kCallback, 0u, 0u, 0u};
+    ctx->mem->write_block(kScratch, callbacks, sizeof(callbacks));
+    const uint32_t list[] = {0u, 0x0E010001u, 0x0C000000u, 0u, 0x0F000000u, 0x0C000000u}; // SUSPEND signal
+    constexpr uint32_t start_address = kScratch + 0x100u;
+    ctx->mem->write_block(start_address, list, sizeof(list));
+    const uint32_t id = ge("sceGeSetCallback", {kScratch});
+    g_list = ge("sceGeListEnQueue", {start_address, start_address, id, 0u});
+    EXPECT_EQ(ge("sceGeListUpdateStallAddr", {g_list, start_address + 12u}), 0u);
+    const uint32_t finished = ge("sceGeDrawSync", {1u}) == 0u ? 1u : 0u;
+    if (finished == 0u) EXPECT_EQ(ge("sceGeListUpdateStallAddr", {g_list, 0u}), 0u);
+    EXPECT_EQ(ge("sceGeDrawSync", {0u}), 0u);
+    call(ctx, "SysMemUserForUser", "sceKernelSetCompiledSdkVersion", {0u});
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {finished});
+}
+
+/// Whether a stall address set by a signal handler reaches the GE depends on the SDK version.
+void ge_signal_tests() {
+    for (const auto& [version, arrives] : {std::pair{0u, 1}, {0x01000010u, 0}, {0x06060010u, 1}}) {
+        g_sdk_version = version;
+        anypsp::GuestMemory mem;
+        anypsp::DispatchTable table;
+        table.register_function(kRoot, &signal_main);
+        table.register_function(kCallback, &on_ge_signal);
+        CpuContext ctx;
+        ctx.mem = &mem;
+        ctx.nids = g_nids;
+        ctx.dispatch_table = &table;
+        ctx.r[29] = 0x09FFFF00u;
+        EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), arrives);
+    }
+}
+
 void sysclib_tests() {
     anypsp::GuestMemory mem;
     CpuContext ctx;
@@ -556,7 +600,8 @@ void ge_target_tests() {
     EXPECT_EQ(mem.read_u32(color), 0x00112233u);
     EXPECT_EQ(mem.read_u32(color + (7u * 512u + 7u) * 4u), 0x00112233u);
     EXPECT_EQ(mem.read_u32(color + 8u * 4u), 0u);
-    EXPECT_EQ(mem.read_u16(depth), 100u);
+    // The mirror at 0x04600000 shows the depth buffer in plain rows.
+    EXPECT_EQ(mem.read_u16(depth + 0x00600000u), 100u);
     EXPECT_EQ(state.vaddr, vertices + 24u);
     anypsp::gpu::resume_ge_display_list(state, list + 16u * 4u, read, ge);
     EXPECT_EQ(mem.read_u32(color), 0x00112233u); // hidden behind the cleared depth
@@ -564,7 +609,7 @@ void ge_target_tests() {
     anypsp::gpu::resume_ge_display_list(state, 0, read, ge);
     EXPECT_TRUE(state.finished);
     EXPECT_EQ(mem.read_u32(color) & 0xFFFFFFu, 0x0000FFu); // depth <: visible
-    EXPECT_EQ(mem.read_u16(depth), 50u);
+    EXPECT_EQ(mem.read_u16(depth + 0x00600000u), 50u);
 }
 
 } // namespace
@@ -575,6 +620,7 @@ void run_guest_runtime_tests() {
     anypsp::nid::NidRegistry nids;
     anypsp::prx::register_all_prx_modules(nids);
     g_nids = &nids;
+    ge_signal_tests();
     sysclib_tests();
     kernel_alias_and_heap_tests();
     sas_vag_tests();
