@@ -5,6 +5,7 @@
 2. Recompiles it to C++20 using `anypsp-recomp`.
 3. Compiles the generated C++20 project linking against AnyPSP runtime & PRX libs.
 4. Executes the native binary and verifies stdout and exit code 0.
+5. Does the same with a program that draws, and compares points of the picture it shows.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -146,15 +148,21 @@ def build_test_elf(out_path: Path) -> None:
 
     seg[0x160:0x160 + len(msg)] = msg
 
+    write_elf(out_path, seg, base, base + 0x0E0, 0x0A0, 0xC0)
+
+
+def write_elf(out_path: Path, seg: bytearray, base: int, entry: int, text: int, text_size: int) -> None:
+    """An ELF file with one segment, whose code starts at offset `text`."""
     shstr = b"\x00.rodata.sceModuleInfo\x00.shstrtab\x00.text\x00"
-    elf = bytearray(0x400)
-    sections = 0x340
+    names = 0x100 + len(seg)
+    sections = names + 0x40
+    elf = bytearray(sections + 4 * 40)
     # ELF header
     elf[0:4] = b"\x7fELF"
     elf[4] = 1  # ELFCLASS32
     elf[5] = 1  # ELFDATA2LSB
     elf[6] = 1  # EV_CURRENT
-    struct.pack_into("<HHII", elf, 16, 2, 8, 1, base + 0x0E0)
+    struct.pack_into("<HHII", elf, 16, 2, 8, 1, entry)
     struct.pack_into("<II", elf, 28, 0x40, sections)
     struct.pack_into("<HHHHHH", elf, 40, 52, 32, 1, 40, 4, 2)
 
@@ -164,14 +172,140 @@ def build_test_elf(out_path: Path) -> None:
     # Shdr[1]: .rodata.sceModuleInfo
     struct.pack_into("<IIIIIIIIII", elf, sections + 40, 1, 1, 2, base, 0x100, 52, 0, 0, 4, 0)
     # Shdr[2]: .shstrtab
-    struct.pack_into("<IIIIIIIIII", elf, sections + 80, 23, 3, 0, 0, 0x300, len(shstr), 0, 0, 1, 0)
-
-    # Shdr[3]: .text, from the helper function on. Only its code is recompiled.
-    struct.pack_into("<IIIIIIIIII", elf, sections + 120, 33, 1, 6, base + 0x0A0, 0x1A0, 0xC0, 0, 0, 4, 0)
+    struct.pack_into("<IIIIIIIIII", elf, sections + 80, 23, 3, 0, 0, names, len(shstr), 0, 0, 1, 0)
+    # Shdr[3]: .text. Only its code is recompiled.
+    struct.pack_into("<IIIIIIIIII", elf, sections + 120, 33, 1, 6, base + text, 0x100 + text, text_size, 0, 0, 4, 0)
 
     elf[0x100:0x100 + len(seg)] = seg
-    elf[0x300:0x300 + len(shstr)] = shstr
+    elf[names:names + len(shstr)] = shstr
     out_path.write_bytes(elf)
+
+
+WHITE, RED, GREEN, BLUE = 0xFFFFFFFF, 0xFF0000FF, 0xFF00FF00, 0xFFFF0000
+BACKGROUND, PALE = 0xFF402010, 0x80FFFFFF
+TRIANGLE = ((300, 140, RED), (400, 40, GREEN), (460, 240, BLUE))
+
+
+def mix(*parts: tuple[float, int]) -> int:
+    """The sum of colors, each times its share."""
+    return sum(round(sum(share * (color >> shift & 0xFF) for share, color in parts)) << shift for shift in (0, 8, 16))
+
+
+def triangle_color(x: int, y: int) -> int:
+    """The color of a pixel of TRIANGLE: each corner counts as much as the area on its other side."""
+    def area(a: tuple, b: tuple, c: tuple) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    a, b, c = TRIANGLE
+    middle = (x + 0.5, y + 0.5)
+    parts = ((area(middle, b, c), a[2]), (area(a, middle, c), b[2]), (area(a, b, middle), c[2]))
+    return mix(*((part / area(a, b, c), color) for part, color in parts))
+
+
+# Points of the picture and their color (0xBBGGRR).
+HALF = mix((128 / 255, PALE), (127 / 255, BACKGROUND))
+PICTURE_POINTS = {
+    (2, 2): BACKGROUND, (479, 271): BACKGROUND, (239, 100): BACKGROUND, (300, 60): BACKGROUND,
+    (20, 20): RED, (99, 99): RED, (100, 100): BACKGROUND,                 # square
+    (120, 20): HALF, (199, 99): HALF, (200, 100): BACKGROUND,             # half transparent square
+    (221, 21): RED, (229, 21): GREEN, (221, 29): BLUE, (229, 29): WHITE,  # texture, 8 pixels per texel
+    **{point: triangle_color(*point) for point in ((310, 135), (380, 62), (390, 130), (450, 225))},
+}
+
+
+def build_picture_elf(out_path: Path) -> None:
+    """A program that draws one picture with the GE and shows it for good."""
+    base = 0x08900000
+    stubs, names, nids, stub_code, code, ge_list, vertices, texture = (
+        0x040, 0x080, 0x0C0, 0x100, 0x140, 0x200, 0x300, 0x500)
+    libraries = {
+        "sceGe_user": ["sceGeListEnQueue", "sceGeDrawSync"],
+        "sceDisplay": ["sceDisplaySetMode", "sceDisplaySetFrameBuf", "sceDisplayWaitVblankStart"],
+    }
+    seg = bytearray(0x600)
+    struct.pack_into("<HH", seg, 0, 0, 0x0101)
+    seg[4:4 + 7] = b"Picture"
+    struct.pack_into("<II", seg, 0x02C, base + stubs, base + stubs + 20 * len(libraries))
+    address: dict[str, int] = {}
+    for library, functions in libraries.items():
+        struct.pack_into("<IIBBHII", seg, stubs, base + names, 0, 5, 0, len(functions),
+                         base + nids, base + stub_code)
+        seg[names:names + len(library)] = library.encode("ascii")
+        for function in functions:
+            struct.pack_into("<I", seg, nids, compute_nid(function))
+            struct.pack_into("<II", seg, stub_code, asm_jr(31), 0)
+            address[function] = base + stub_code
+            nids, stub_code = nids + 4, stub_code + 8
+        stubs, names = stubs + 20, names + 0x20
+
+    def call(function: str, *values: int) -> list[int]:
+        words = []
+        for register, value in enumerate(values, 4):
+            words += [asm_lui(register, value >> 16), asm_ori(register, register, value & 0xFFFF)]
+        return [*words, asm_jal(address[function]), 0]
+
+    program = [
+        *call("sceGeListEnQueue", base + ge_list, 0, 0xFFFFFFFF, 0),
+        *call("sceGeDrawSync", 0),
+        *call("sceDisplaySetMode", 0, 480, 272),
+        *call("sceDisplaySetFrameBuf", 0x04000000, 512, 3, 1),
+        *call("sceDisplayWaitVblankStart"),
+        asm_bne(29, 0, -3), 0,  # again and again
+        asm_jr(31), 0,
+    ]
+    struct.pack_into(f"<{len(program)}I", seg, code, *program)
+
+    commands = [
+        0x9C000000, 0x9D040200, 0xD2000003,            # picture at the start of video memory, 512 wide, 8888
+        0xD4000000, 0xD5000000 | 271 << 10 | 479,      # draw everywhere on the screen
+        0x50000001, 0x10080000,                        # blend colors between corners, base address
+    ]
+    data = bytearray()
+
+    def draw(shape: int, *corners: tuple[int, int, int]) -> None:
+        commands.extend([0x12800000 | 2 << 7 | 7 << 2, 0x01000000 | (base + vertices + len(data)) & 0xFFFFFF,
+                         0x04000000 | shape << 16 | len(corners)])
+        for x, y, color in corners:
+            data.extend(struct.pack("<I4H", color, x, y, 0, 0))
+
+    triangles, sprites = 3, 6
+    draw(sprites, (0, 0, BACKGROUND), (480, 272, BACKGROUND))
+    draw(sprites, (20, 20, RED), (100, 100, RED))
+    commands += [0x21000001, 0xDF000032]               # blend: source alpha, 1 - source alpha
+    draw(sprites, (120, 20, PALE), (200, 100, PALE))
+    commands += [0x21000000]
+    draw(triangles, *TRIANGLE)
+    texture_address = base + texture
+    commands += [
+        0x1E000001, 0xC2000000, 0xC3000003,            # texture, not swizzled, 8888
+        0xA0000000 | texture_address & 0xFFFFFF, 0xA8000000 | texture_address >> 24 << 16 | 4,
+        0xB8000101, 0xC6000000, 0xC9000003, 0xCB000000,  # 2x2, nearest, replaces the color
+        0x12800000 | 2 << 7 | 2, 0x01000000 | (base + vertices + len(data)) & 0xFFFFFF,
+        0x04000000 | sprites << 16 | 2,
+    ]
+    data += struct.pack("<5H", 0, 0, 220, 20, 0) + struct.pack("<5H", 2, 2, 236, 36, 0)
+    commands += [0x0F000000, 0x0C000000]
+    assert ge_list + len(commands) * 4 <= vertices and vertices + len(data) <= texture
+    struct.pack_into(f"<{len(commands)}I", seg, ge_list, *commands)
+    seg[vertices:vertices + len(data)] = data
+    struct.pack_into("<8I", seg, texture, RED, GREEN, 0, 0, BLUE, WHITE, 0, 0)
+
+    write_elf(out_path, seg, base, base + code, code, len(program) * 4)
+
+
+def check_picture(path: Path) -> list[str]:
+    """Compares a saved picture with PICTURE_POINTS. Blended colors may be off by 2."""
+    data = path.read_bytes()
+    width, height = struct.unpack_from("<ii", data, 18)
+    if (width, height) != (480, 272):
+        return [f"the picture has {width}x{height} pixels"]
+    wrong = []
+    for (x, y), expected in PICTURE_POINTS.items():
+        blue, green, red = data[54 + ((height - 1 - y) * width + x) * 4:][:3]
+        want = (expected & 0xFF, expected >> 8 & 0xFF, expected >> 16 & 0xFF)
+        if any(abs(a - b) > 2 for a, b in zip((red, green, blue), want)):
+            wrong.append(f"({x}, {y}) is {(red, green, blue)} instead of {want}")
+    return wrong
 
 
 def main() -> int:
@@ -180,67 +314,58 @@ def main() -> int:
     parser.add_argument("--source-dir", required=True)
     parser.add_argument("--build-dir", required=True)
     parser.add_argument("--config", default="Release")
+    parser.add_argument("--keep-picture", type=Path, help="copy the picture to this BMP file")
     args = parser.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="anypsp_e2e_"))
     try:
-        elf_path = tmp / "synthetic.elf"
-        gen_dir = tmp / "gen"
+        programs = {"hello": build_test_elf, "picture": build_picture_elf}
         build_dir = tmp / "build"
-        build_test_elf(elf_path)
-
-        subprocess.run(
-            [args.recomp, str(elf_path), "--out", str(gen_dir), "--emit-report"],
-            check=True,
-        )
-
-        # Write a tiny CMakeLists that builds against the already-built source tree
-        # with tests disabled for speed.
+        # Write a tiny CMakeLists that builds against the source tree with tests disabled for speed.
         cmake_txt = f"""cmake_minimum_required(VERSION 3.22)
 project(AnyPSPE2E LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(ANYPSP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("{Path(args.source_dir).as_posix()}" anypsp_core)
-file(GLOB sources "${{CMAKE_CURRENT_SOURCE_DIR}}/*.cpp")
-add_executable(recompiled_app ${{sources}})
-target_include_directories(recompiled_app PRIVATE "${{CMAKE_CURRENT_SOURCE_DIR}}")
-target_link_libraries(recompiled_app PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp_gpu anypsp_mips)
 """
-        (gen_dir / "CMakeLists.txt").write_text(cmake_txt, encoding="utf-8")
+        for name, build_elf in programs.items():
+            build_elf(tmp / f"{name}.elf")
+            subprocess.run([args.recomp, str(tmp / f"{name}.elf"), "--out", str(tmp / name), "--emit-report"],
+                           check=True)
+            cmake_txt += f"""file(GLOB sources "${{CMAKE_CURRENT_SOURCE_DIR}}/{name}/*.cpp")
+add_executable({name} ${{sources}})
+target_include_directories({name} PRIVATE "${{CMAKE_CURRENT_SOURCE_DIR}}/{name}")
+target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp_gpu anypsp_mips)
+"""
+        (tmp / "CMakeLists.txt").write_text(cmake_txt, encoding="utf-8")
+        subprocess.run(["cmake", "-S", str(tmp), "-B", str(build_dir)], check=True)
+        subprocess.run(["cmake", "--build", str(build_dir), "--config", args.config, "--target", *programs,
+                        "--parallel"], check=True)
 
-        subprocess.run(
-            ["cmake", "-S", str(gen_dir), "-B", str(build_dir)],
-            check=True,
-        )
-        subprocess.run(
-            ["cmake", "--build", str(build_dir), "--config", args.config, "--target", "recompiled_app",
-             "--parallel"],
-            check=True,
-        )
+        def run(name: str, *options: str, **variables: str) -> str:
+            places = [build_dir / args.config, build_dir]
+            exe = next(p for d in places for p in (d / f"{name}.exe", d / name) if p.is_file())
+            return subprocess.run([str(exe), *options], capture_output=True, text=True, check=True, cwd=tmp,
+                                  timeout=60, env=dict(os.environ, **variables)).stdout
 
-        candidates = [
-            build_dir / args.config / "recompiled_app.exe",
-            build_dir / args.config / "recompiled_app",
-            build_dir / "recompiled_app.exe",
-            build_dir / "recompiled_app",
-        ]
-        exe = next((p for p in candidates if p.exists()), None)
-        if exe is None:
-            print(f"Could not find compiled executable in {build_dir}", file=sys.stderr)
-            return 1
-
-        report = tmp / "run.json"
-        res = subprocess.run([str(exe), "--report", str(report)], capture_output=True, text=True, check=True)
-        print("E2E stdout:", repr(res.stdout))
-        if "Hello from AnyPSP!" not in res.stdout:
-            print("Expected 'Hello from AnyPSP!' in stdout!", file=sys.stderr)
-            return 1
-        interpreted = json.loads(report.read_text(encoding="utf-8"))["interpreted"]
-        if interpreted:
-            print(f"This was not recompiled: {interpreted}", file=sys.stderr)
-            return 1
-        return 0
+        errors = []
+        output = run("hello", "--report", str(tmp / "hello.json"))
+        print("E2E stdout:", repr(output))
+        if "Hello from AnyPSP!" not in output:
+            errors.append("Expected 'Hello from AnyPSP!' in stdout!")
+        run("picture", "--report", str(tmp / "picture.json"), "--max-vblanks", "5")
+        for name in programs:
+            interpreted = json.loads((tmp / f"{name}.json").read_text(encoding="utf-8"))["interpreted"]
+            if interpreted:
+                errors.append(f"This was not recompiled in {name}: {interpreted}")
+        run("picture", ANYPSP_SAVE_FRAME="5:picture.bmp")
+        if args.keep_picture:
+            shutil.copyfile(tmp / "picture.bmp", args.keep_picture)
+        errors += [f"Picture: {error}" for error in check_picture(tmp / "picture.bmp")]
+        for error in errors:
+            print(f"Error: {error}", file=sys.stderr)
+        return 1 if errors else 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

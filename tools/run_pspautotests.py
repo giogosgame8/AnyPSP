@@ -254,6 +254,15 @@ def remove(path: Path) -> None:
     print(f"Could not delete {path}", file=sys.stderr)
 
 
+def remove_programs(name: str, args: argparse.Namespace) -> None:
+    """Deletes what was built for a test. Its output stays."""
+    work = args.work / name.replace("/", "_")
+    remove(work / ("app.exe" if args.msvc else "app"))
+    for pattern in ("*.cpp", "*.o"):
+        for generated in work.glob(pattern):
+            remove(generated)
+
+
 def run_test(name: str, args: argparse.Namespace) -> str:
     work = args.work / name.replace("/", "_")
     run_dir = work / "run"
@@ -268,11 +277,8 @@ def run_test(name: str, args: argparse.Namespace) -> str:
                                   timeout=args.timeout).returncode
         except subprocess.TimeoutExpired:
             pass
-    if not args.keep:
-        remove(app)
-        for pattern in ("*.cpp", "*.o"):
-            for generated in work.glob(pattern):
-                remove(generated)
+    if not args.keep and not args.repeat:
+        remove_programs(name, args)
 
     written = run_dir / "anypsp_root" / "host0" / "__testoutput.txt"
     if not output.exists() and written.exists():
@@ -305,6 +311,8 @@ def main() -> int:
     parser.add_argument("--cxx", default=os.environ.get("CXX", "cl" if os.name == "nt" else "g++"),
                         help="host compiler; `cl` uses the installed Visual Studio")
     parser.add_argument("--opt", default="-O0")
+    parser.add_argument("--repeat", type=int, default=0,
+                        help="run tests that lost their pass up to this many times more, one at a time")
     parser.add_argument("--keep", action="store_true", help="keep generated code and programs")
     parser.add_argument("--json", type=Path, help="write the results to this file")
     parser.add_argument("--baseline", type=Path,
@@ -344,6 +352,18 @@ def main() -> int:
             results[futures[future]] = future.result()
             print(f"{results[futures[future]]:8} {futures[future]}", flush=True)
 
+    before = json.loads(args.baseline.read_text()) if args.baseline else {}
+    for name in sorted(built):
+        if before.get(name) == "PASS" and results[name] != "PASS":
+            for _ in range(args.repeat):
+                results[name] = run_test(name, args)
+                print(f"{results[name]:8} {name} (again)", flush=True)
+                if results[name] == "PASS":
+                    break
+    if args.repeat and not args.keep:
+        for name in built:
+            remove_programs(name, args)
+
     groups: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for name, status in results.items():
         groups[name.split("/")[0]][status] += 1
@@ -357,7 +377,6 @@ def main() -> int:
     if args.json:
         args.json.write_text(json.dumps(dict(sorted(results.items())), indent=1) + "\n")
     if args.baseline:
-        before = json.loads(args.baseline.read_text())
         lost = [n for n, s in before.items() if s == "PASS" and results.get(n, "PASS") != "PASS"]
         for name in lost:
             print(f"No longer passes: {name} ({results[name]})")

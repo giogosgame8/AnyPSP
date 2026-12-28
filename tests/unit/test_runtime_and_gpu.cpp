@@ -1523,7 +1523,6 @@ void run_runtime_and_gpu_tests() {
         EXPECT_TRUE(rest1 > 0u && rest1 <= 256u);
         a_rest2->handler(&ctx);
         EXPECT_TRUE(ctx.r[2] > 0u && ctx.r[2] <= rest1);
-        anypsp::host_clock_resume();
 
         // ChangeChannelConfig rejects invalid format and allows valid changes while idle.
         const auto* a_cfg = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioChangeChannelConfig"));
@@ -1567,13 +1566,12 @@ void run_runtime_and_gpu_tests() {
         a_vol->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0x8026000Bu); // volume out of range
 
-        const auto t0 = std::chrono::steady_clock::now();
+        const uint64_t t0 = anypsp::host_now_us();
         ctx.r[4] = 3u; ctx.r[5] = static_cast<uint32_t>(-1); ctx.r[6] = 0x08908400u;
         a_out_block->handler(&ctx);
-        const double elapsed_ms =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const uint64_t elapsed = anypsp::host_now_us() - t0;
         EXPECT_EQ(ctx.r[2], 1024u);
-        EXPECT_TRUE(elapsed_ms >= 10.0);
+        EXPECT_TRUE(elapsed >= 20'000u && elapsed < 30'000u);
         EXPECT_EQ(observed_frames, 1024u);
         EXPECT_EQ(observed[0], 4000);
         EXPECT_EQ(observed[1], -1000);
@@ -1581,10 +1579,11 @@ void run_runtime_and_gpu_tests() {
         EXPECT_TRUE(ast.channels[3].rest_frames > 0u);
 
         // After waiting for the queued buffer, the virtual clock has consumed it.
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        anypsp::host_sleep_until_us(anypsp::host_now_us() + 60'000u);
         ast = get_audio_state();
         EXPECT_EQ(ast.channels[3].rest_frames, 0u);
         EXPECT_TRUE(ast.frames_played_total >= 2048u);
+        anypsp::host_clock_resume();
 
         // SetFrequency validates 44.1/48 kHz and updates the output rate.
         ctx.r[4] = 12345u;

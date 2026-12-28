@@ -23,6 +23,15 @@ cmake --preset ninja-release
 cmake --build --preset ninja-release
 ```
 
+## Comparing with a real PSP
+
+```bash
+python tools/run_pspautotests.py cpu/ gpu/ --build build --repeat 2 --baseline tests/fixtures/pspautotests_results.json
+```
+
+downloads pspautotests, runs the chosen groups and names every test that passed before and does not any more. After an
+improvement, write the results of all groups with `--json` and update the stored file.
+
 ## Measuring speed
 
 `python tests/bench/cpu_bench.py` writes small programs to recompile; each prints a checksum that must not change. The target

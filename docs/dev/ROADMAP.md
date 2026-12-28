@@ -243,8 +243,10 @@ the tests above say; all three have been dealt with.
 22. [ ] **Starting another program.** `sceKernelLoadExec` (`modules/loadexec`): collections and demos start a second executable.
 23. [ ] **Time as on the PSP.** Kernel calls and disc reads take no time. Some games wait for loading threads in an order that depends
     on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
-24. [ ] **Test programs beyond pspautotests.** Homebrew games with free licenses, run to a fixed frame and compared as pictures, in
-    CI on Windows and Linux. Then commercial games that contributors own: only a table of results goes into the repository,
+24. [ ] **Test programs beyond pspautotests.** Done 2026-12-29: the integration test also recompiles a program of its own that draws,
+    and compares points of the picture on Windows and Linux. A CI job on Linux compares recordings (`cpu`, `gpu`, `font`, `jpeg`,
+    `video` and small groups) with `tests/fixtures/pspautotests_results.json`; it only warns until the differences between Linux and
+    Windows are known. Left: homebrew games with free licenses, run to a fixed frame and compared as pictures. Then commercial games that contributors own: only a table of results goes into the repository,
     never files or code made from them. First homebrew results (2026-12-28, copies that a contributor had on their memory stick; each ran
     for 2,400 frames without a crash, only the first screens were looked at and nobody has played them yet):
 

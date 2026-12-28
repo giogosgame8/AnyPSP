@@ -293,11 +293,18 @@ void fpu_tests() {
 uint32_t random_number(std::mt19937& random) {
     static constexpr uint32_t kSpecial[] = {0, 0x80000000, 0x7F800000, 0xFF800000, 0x7F800001, 0xFFC12345, 1,
                                             0x807FFFFF, 0x00800000, 0x7F7FFFFF, 0x3F800000};
-    const uint32_t bits = random(), kind = random() % 16u;
+    const auto bits = static_cast<uint32_t>(random()), kind = static_cast<uint32_t>(random() % 16u);
     if (kind == 0u) return kSpecial[bits % std::size(kSpecial)];
-    const uint32_t exponent = kind == 1u ? 1u + random() % 3u : kind == 2u ? 60u + random() % 8u
-                              : kind == 3u ? 188u + random() % 8u : 115u + random() % 24u;
+    const auto spread = static_cast<uint32_t>(random());
+    const uint32_t exponent = kind == 1u ? 1u + spread % 3u : kind == 2u ? 60u + spread % 8u
+                              : kind == 3u ? 188u + spread % 8u : 115u + spread % 24u;
     return (bits & 0x807FFFFFu) | (exponent << 23);
+}
+
+float random_factor(std::mt19937& random) {
+    // The generator returns 64 bits on some systems.
+    const auto bits = static_cast<uint32_t>(random()), exponent = 110u + static_cast<uint32_t>(random() % 40u);
+    return std::bit_cast<float>((bits & 0x807FFFFFu) | (exponent << 23));
 }
 
 /// The sum of four products step by step, as an independent check of the fast version.
@@ -322,7 +329,7 @@ template <uint32_t Raw> void compare_with_executor(std::mt19937& random) {
     bool same = true;
     for (int i = 0; i < 50; ++i) {
         for (float& v : a->vf) v = std::bit_cast<float>(random_number(random));
-        if (i % 8 == 0) a->vfpu.pfxs = random() & 0xFFFFFu; // the next instruction sets it back
+        if (i % 8 == 0) a->vfpu.pfxs = static_cast<uint32_t>(random() & 0xFFFFFu); // the next instruction sets it back
         b->vf = a->vf;
         b->vfpu = a->vfpu;
         anypsp::vfpu::execute(a.get(), Raw);
@@ -351,8 +358,8 @@ void fast_tests() {
     for (int i = 0; i < 2000; ++i) {
         std::array<float, 4> a, b;
         for (size_t k = 0; k < 4; ++k) {
-            a[k] = std::bit_cast<float>((random() & 0x807FFFFFu) | ((110u + random() % 40u) << 23));
-            b[k] = std::bit_cast<float>((random() & 0x807FFFFFu) | ((110u + random() % 40u) << 23));
+            a[k] = random_factor(random);
+            b[k] = random_factor(random);
         }
         if (i % 4 == 0) b[2] = -a[0] * b[0] / a[2]; // nearly cancels
         Vfpu v;
