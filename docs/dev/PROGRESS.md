@@ -11,12 +11,12 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 30223 | 4429 | 5253 | 20541 | **14.65%** |
+| **PRX NIDs** | 30257 | 4583 | 5133 | 20541 | **15.15%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 5253 safe/offline stubs, 2202 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
 ## PRX Library Breakdown
 
@@ -36,26 +36,26 @@ Of the 5253 safe/offline stubs, 2202 are handlers whose entire body only writes 
 | `Kernel_Library` | 19 | 17 | 1 | 1 | 89.5% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
 | `LoadCoreForKernel` | 88 | 31 | 49 | 8 | 35.2% |
-| `LoadExecForKernel` | 219 | 1 | 24 | 194 | 0.5% |
-| `LoadExecForUser` | 7 | 3 | 4 | 0 | 42.9% |
+| `LoadExecForKernel` | 219 | 4 | 21 | 194 | 1.8% |
+| `LoadExecForUser` | 7 | 4 | 3 | 0 | 57.1% |
 | `ModuleMgrForKernel` | 149 | 63 | 34 | 52 | 42.3% |
 | `ModuleMgrForUser` | 22 | 7 | 15 | 0 | 31.8% |
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
 | `StdioForKernel` | 19 | 10 | 9 | 0 | 52.6% |
 | `StdioForUser` | 11 | 4 | 7 | 0 | 36.4% |
-| `SysMemForKernel` | 282 | 84 | 133 | 65 | 29.8% |
+| `SysMemForKernel` | 294 | 96 | 133 | 65 | 32.6% |
 | `SysMemUserForUser` | 31 | 8 | 23 | 0 | 25.8% |
 | `SysTimerForKernel` | 18 | 18 | 0 | 0 | 100.0% |
-| `SysclibForKernel` | 44 | 17 | 27 | 0 | 38.6% |
+| `SysclibForKernel` | 44 | 38 | 6 | 0 | 86.4% |
 | `SysclibForUser` | 6 | 0 | 6 | 0 | 0.0% |
 | `SystemCtrlForKernel` | 69 | 0 | 34 | 35 | 0.0% |
 | `SystemCtrlForUser` | 53 | 0 | 25 | 28 | 0.0% |
 | `SystemCtrlPrivate` | 2 | 0 | 0 | 2 | 0.0% |
-| `ThreadManForKernel` | 150 | 73 | 76 | 1 | 48.7% |
+| `ThreadManForKernel` | 150 | 138 | 11 | 1 | 92.0% |
 | `ThreadManForUser` | 159 | 155 | 4 | 0 | 97.5% |
 | `Uart4ForKernel` | 10 | 7 | 3 | 0 | 70.0% |
-| `UtilsForKernel` | 77 | 20 | 55 | 2 | 26.0% |
-| `UtilsForUser` | 48 | 11 | 37 | 0 | 22.9% |
+| `UtilsForKernel` | 91 | 34 | 55 | 2 | 37.4% |
+| `UtilsForUser` | 56 | 19 | 37 | 0 | 33.9% |
 | `VersionSpoofer` | 1 | 0 | 0 | 1 | 0.0% |
 | `VshCtrlLib` | 6 | 0 | 0 | 6 | 0.0% |
 | `content_browser` | 2509 | 0 | 0 | 2509 | 0.0% |
@@ -145,9 +145,9 @@ Of the 5253 safe/offline stubs, 2202 are handlers whose entire body only writes 
 | `sceG729` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceG729_driver` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceGameUpdate` | 7 | 0 | 6 | 1 | 0.0% |
-| `sceGe_driver` | 165 | 133 | 32 | 0 | 80.6% |
+| `sceGe_driver` | 165 | 135 | 30 | 0 | 81.8% |
 | `sceGe_lazy` | 1 | 0 | 0 | 1 | 0.0% |
-| `sceGe_user` | 19 | 13 | 6 | 0 | 68.4% |
+| `sceGe_user` | 19 | 15 | 4 | 0 | 79.0% |
 | `sceGpio_driver` | 31 | 31 | 0 | 0 | 100.0% |
 | `sceHIDSvc_driver` | 12 | 0 | 0 | 12 | 0.0% |
 | `sceHVAuth` | 3 | 0 | 3 | 0 | 0.0% |
@@ -301,7 +301,7 @@ Of the 5253 safe/offline stubs, 2202 are handlers whose entire body only writes 
 | `sceRtc` | 51 | 43 | 3 | 5 | 84.3% |
 | `sceRtc_driver` | 377 | 323 | 14 | 40 | 85.7% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
-| `sceSasCore` | 32 | 3 | 29 | 0 | 9.4% |
+| `sceSasCore` | 32 | 29 | 3 | 0 | 90.6% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceSemawm` | 50 | 0 | 0 | 50 | 0.0% |
 | `sceSfmt19937` | 6 | 6 | 0 | 0 | 100.0% |

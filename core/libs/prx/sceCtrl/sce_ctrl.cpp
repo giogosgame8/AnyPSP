@@ -145,7 +145,10 @@ void read_ctrl_latch(CpuContext* ctx, bool peek) {
     ctx->r[2] = g_latch_count;
     if (!peek) g_latch_make = g_latch_break = g_latch_press = g_latch_release = g_latch_count = 0;
 }
-void sceCtrlReadLatch(CpuContext* ctx) { read_ctrl_latch(ctx, false); }
+void sceCtrlReadLatch(CpuContext* ctx) {
+    on_ctrl_poll_tick(ctx);
+    read_ctrl_latch(ctx, false);
+}
 
 int32_t g_extra_samples = 0;
 uint32_t g_button_intercept = 0;

@@ -32,6 +32,14 @@
 - [x] `tools/progress.py` lambda blind spot fixed: the 4 inline-lambda handlers in `sce_kernel.cpp` are now named locals and counted
 - [x] `tools/progress.py` no longer counts constant-return handlers as real: registrations are replayed in `register_all_prx_modules` order, alias helpers (`lookup_user_handler`, `vt_alias`) inherit their target's class, and handlers whose entire body only writes constants / halts are reclassified from Green to Yellow (**2,539** constant-return stubs found; headline real coverage 6,699 → 4,160, 22.14% → 13.77%)
 - [x] Stateful kernel/utility batch: `ThreadManForUser` rewritten with real thread/sema/event-flag/mutex/LwMutex/VTimer/alarm/FPL/VPL/Mbx/MsgPipe/callback state (**155 / 159** real; TLS pool and `_sceKernelReturnFrom*` remain documented stubs); `Kernel_Library` (**17 / 19**) and `InterruptManager` (**9 / 9**) model CPU interrupt enable/suspend depth, top-level + sub-interrupt handler tables and `QueryIntrHandlerInfo`; `InterruptManagerForKernel` (**57 / 147**) and `IoFileMgrForKernel` (**24 / 67**) now alias those real handlers (Io exports share the VFS with `IoFileMgrForUser`); `sceUtility` (**39 / 104**) has per-dialog headless status machines (InitStart -> RUNNING -> Update -> FINISHED -> ShutdownStart -> NONE) and module load/unload bookkeeping. Headline: 30,223 declared / **4,429 real (14.65%)** / 5,253 offline (2,202 constant-return) / 20,541 pending raw NIDs; unit tests 3,177 checks / 0 failures
+- [x] Real program bring-up (2026-12-28): programs built with the public PSPSDK toolchain run natively, including all 33 `gu` graphics samples tried from the SDK (`font`, `speed`, `splinesurface` and `zbufferfog` still show an empty scene). This needed:
+  - Guest threads on their own stacks with priorities, blocking waits, timeouts, callbacks, alarms, vblank interrupts and a program exit that really stops (`run_guest_main`)
+  - Arguments 5-8 read from `$t0`-`$t3` (PSP EABI) instead of the stack in `sceIoLseek`, `sceMpeg`, `sceMp3`, `sceParseHttp`, `sceDeflt` and `__udivmoddi4`
+  - Float branches (`bc1f`/`bc1t`), which the emitter had turned into `if (false)`; FPU instructions and `switch` jump tables are now translated natively
+  - The interpreter stopping at the end of a function it was entered in the middle of
+  - A software GE that draws into the guest's own color/depth buffers: depth/stencil/alpha/color tests, clear mode, culling, blending, logic ops, fog, lighting, skinning, morphing, texture matrix/environment mapping, swizzled/paletted/DXT textures, block transfers, signals and finish callbacks
+- [x] `sceSasCore` mixer (**29 / 32** real): VAG and PCM voices, pitch, ADSR envelopes, noise/square/triangle waves, pause/end flags. Reverb settings are stored but not synthesized; ATRAC3 voices are not decoded
+- [x] `ThreadManForKernel` (**138 / 150**) shares the `ThreadManForUser` handlers; `SysclibForKernel` (**38 / 44**) string/memory/printf functions; `SysMemForKernel` heaps; `UtilsForKernel` gzip/deflate
 - [x] 162 / 162 decoded MIPS + FPU + VFPU opcodes executed by the interpreter
 
 ## v0.2.0 - Bring-up & VFPU
@@ -55,6 +63,10 @@ Capture facts (own PSP, ARK-4/PRO, plain-text `vsh_trace.log`):
 - Exports: 143 libraries / 4,857 unique NIDs - **100.00%** registered (3,360 already covered + 104 stateful `sceVshHw` handlers + 245 aliases + 1,148 pending)
 
 Next opportunities, in priority order:
+- [ ] VFPU: many vector instructions still decode to a generic opcode and VFPU branches (`bvf`/`bvt`) are not decoded, so the "162 / 162 opcodes" figure does not mean full VFPU support. Most commercial games depend on it
+- [ ] GE: bezier/spline patches, bounding-box jumps, mipmaps and dithering
+- [ ] A guest thread that spins without calling the kernel is never preempted
+- [ ] VTimer handlers are stored but not fired
 - [ ] Implement stateful handlers for the 663 pending imports. Largest groups: `scePaf` 270, `vsh` 49, `sceVshBridge` 43, `sceUmdMan_driver` 35, `sceMgr_driver` 32, `SysMemForKernel` 31, `sceAta_driver` 27, `sceMgVideo_driver` 24, `sceMSAudio_driver` 22, `sceVshCommonGui` 19, `sceVshCommonUtil` 19
 - [ ] Upgrade the remaining **30 import aliases** + **33 export aliases** that still resolve to `*_ok`-style safe stubs. Imports: `LoadCoreForKernel` 14 (module load/link/register/lock, executable probing), `InterruptManagerForKernel` 5 (handler callbacks, syscall RA/query), `ModuleMgrForKernel` 4 (reboot phases, search by name), `sceSyscon_driver` 4 (clock/alarm registers), `SysMemForKernel` 3 (UID function dispatch, memmove-with-fill). Exports: `SysMemForKernel` 11 (memory-size handles, UID function lookup/call, API evaluation, size-lock memory), `(syslib)` 5 (module_start/stop/reboot), `InterruptManagerForKernel` 4 (sub-interrupt handler info, context hooks, unsupported handler), `LoadCoreForKernel` 4, `InitForKernel` 3, `sceUmd` 3 (wait/cancel drive stat), `ModuleMgrForKernel` 1, `IoFileMgrForKernel` 1 (FD debug info), `sceSyscon_driver` 1 (battery info)
 - [ ] Implement the 1,148 pending export NIDs (VSH-internal module APIs; 661 are `scePaf`) with real semantics where public documentation exists; keep the rest honestly pending

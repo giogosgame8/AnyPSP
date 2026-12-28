@@ -1,6 +1,7 @@
 #include "libs/prx/sceAudio/sce_audio.hpp"
 
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -123,7 +124,7 @@ public:
         if (owner != VirtualOwner::Vaudio && ch.rest_frames) return 0x80268002u;
         while (ch.rest_frames) {
             drain_virtual_locked();
-            cv_.wait_for(lock, std::chrono::milliseconds(1));
+            wait_for_playback(lock);
         }
         ch = Channel{};
         virtual_owner_ = VirtualOwner::None;
@@ -166,7 +167,7 @@ public:
                 ensure_device_locked();
                 if (!ch.reserved || virtual_owner_ != owner) return kErrNotInit;
                 if (!ch.rest_frames && ring_count_ + frames <= kRingFrames) break;
-                cv_.wait_for(lock, std::chrono::milliseconds(1));
+                wait_for_playback(lock);
             }
             std::vector<int16_t> input(static_cast<size_t>(count) * 2u, 0);
             if (address) {
@@ -361,7 +362,7 @@ public:
                     if (channels_[channel].rest_frames == 0 && ring_count_ + frames <= kRingFrames) {
                         break;
                     }
-                    cv_.wait_for(lock, std::chrono::milliseconds(1));
+                    wait_for_playback(lock);
                 }
             } else {
                 drain_virtual_locked();
@@ -500,6 +501,18 @@ private:
 
     // No host device: consume the ring at the configured sample rate in real time so
     // rest lengths and blocking calls behave like real playback.
+    /// Waits about a millisecond for the ring to drain. Inside a running program
+    /// this blocks only the calling guest thread, so the others keep going.
+    void wait_for_playback(std::unique_lock<std::mutex>& lock) {
+        if (guest_runtime_active()) {
+            lock.unlock();
+            const bool waited = guest_delay_us(nullptr, 1000);
+            lock.lock();
+            if (waited) return;
+        }
+        cv_.wait_for(lock, std::chrono::milliseconds(1));
+    }
+
     void drain_virtual_locked() {
         if (device_active_) return;
         const auto now = std::chrono::steady_clock::now();

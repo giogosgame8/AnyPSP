@@ -26,6 +26,7 @@
    - `DispatchTable`: maps guest addresses to compiled native function pointers with fallback to the Allegrex interpreter (or fail-loud diagnostics under `--strict`).
    - `DiagnosticsReporter`: structured JSON run/crash report emitter.
    - `Scheduler`: cooperative thread metadata scaffold.
+   - `Fiber`: a native stack per guest thread. `prx::run_guest_main()` (in `sceKernel`) runs the highest-priority ready thread until it blocks, exits or wakes a more important one.
 
 6. **`core/libs/prx`**
    - Native HLE modules registered by NID: `sceKernel`, `sceIo`, `sceDisplay`, `sceGe`, `sceCtrl`, `sceAudio`, `sceMedia`.

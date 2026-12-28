@@ -21,6 +21,25 @@ Generates:
 - `CMakeLists.txt` — build file linking against `anypsp_runtime` and `anypsp_prx`
 - `recomp_report.json` (when `--emit-report` is passed) — summary of discovered functions, imports, and unimplemented/fallback instructions
 
+Use the decrypted `.prx` (the `DATA.PSP` inside an `EBOOT.PBP`) or a decrypted `.elf`.
+
+Build and run the generated project:
+
+```bash
+cmake -S recomp_out -B recomp_out/build -DANYPSP_SOURCE_DIR=<path to AnyPSP> -DANYPSP_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build recomp_out/build --config Release
+./recomp_out/build/recompiled_app
+```
+
+Options of the generated program:
+
+| Option | Effect |
+|--------|--------|
+| `--root <dir>` | Folder that holds `ms0/` and `disc0/` (default: `anypsp_root`, created if missing) |
+| `--window` | Show the screen in a window (Windows only) |
+| `--dump-frame <file.ppm>` | Save one frame as an image |
+| `--max-vblanks <n>` | Exit after `n` screen refreshes |
+
 ## Running Diagnostics
 
 ```bash

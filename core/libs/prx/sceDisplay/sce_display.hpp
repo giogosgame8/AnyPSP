@@ -9,6 +9,11 @@ struct CpuContext;
 
 namespace anypsp::prx {
 
+/// Processes vblanks that are due, including their interrupt handlers.
+void service_vblanks(CpuContext* ctx);
+/// Microseconds until the next vblank.
+uint64_t us_until_vblank();
+
 struct DisplayState {
     int32_t mode = 0;
     int32_t width = 480;

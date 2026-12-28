@@ -4,6 +4,7 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -267,6 +268,29 @@ void reg_interrupt_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("InterruptManagerForKernel", "sceKernelTryLockLwMutex", &sceKernelTryLockLwMutex, true);
     reg.register_by_name("InterruptManagerForKernel", "sceKernelTryLockLwMutex_600", &sceKernelTryLockLwMutex600, true);
     reg.register_by_name("InterruptManagerForKernel", "sceKernelUnlockLwMutex", &sceKernelUnlockLwMutex, true);
+}
+
+bool has_sub_interrupt_handler(uint32_t interrupt) {
+    for (const auto& [key, state] : g_sub_intr_handlers) {
+        if ((key & ~0xffu) == sub_intr_key(interrupt, 0) && state.handler != 0 && state.enabled && !state.suspended)
+            return true;
+    }
+    return false;
+}
+
+void raise_sub_interrupts(CpuContext* ctx, uint32_t interrupt) {
+    std::vector<uint32_t> keys; // handlers may register or release handlers
+    for (const auto& [key, state] : g_sub_intr_handlers) {
+        if ((key & ~0xffu) == sub_intr_key(interrupt, 0) && state.handler != 0 && state.enabled && !state.suspended)
+            keys.push_back(key);
+    }
+    std::sort(keys.begin(), keys.end());
+    for (const uint32_t key : keys) {
+        const auto it = g_sub_intr_handlers.find(key);
+        if (it == g_sub_intr_handlers.end()) continue;
+        it->second.occurred = true;
+        call_guest_interrupt(ctx, it->second.handler, key & 0xffu, it->second.arg);
+    }
 }
 
 void register_kernel_library(nid::NidRegistry& reg) {

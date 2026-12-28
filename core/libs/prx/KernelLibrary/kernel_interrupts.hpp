@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace anypsp {
 struct CpuContext;
 }
@@ -27,5 +29,13 @@ void sceKernelResumeSubIntr(CpuContext* ctx);
 void sceKernelIsSubInterruptOccurred(CpuContext* ctx);
 void sceKernelRegisterUserSpaceIntrStack(CpuContext* ctx);
 void QueryIntrHandlerInfo(CpuContext* ctx);
+
+constexpr uint32_t kVblankInterrupt = 30; // PSP_VBLANK_INT
+
+/// True if an enabled sub-interrupt handler is waiting for `interrupt`.
+bool has_sub_interrupt_handler(uint32_t interrupt);
+
+/// Runs the enabled handlers of `interrupt` as handler(sub, arg).
+void raise_sub_interrupts(CpuContext* ctx, uint32_t interrupt);
 
 } // namespace anypsp::prx

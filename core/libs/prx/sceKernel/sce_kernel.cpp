@@ -1,4 +1,6 @@
+#include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
@@ -339,6 +341,16 @@ int32_t wait_for_guest_thread() {
         run_due_alarms();
         if (const int32_t uid = pick_guest_thread()) return uid;
         std::optional<uint64_t> next = next_alarm_time();
+        if (!g_dispatch_disabled && has_sub_interrupt_handler(kVblankInterrupt)) {
+            const uint64_t wait = us_until_vblank();
+            if (wait == 0) {
+                service_vblanks(guest_tasks().at(g_root_thread)->ctx);
+                ++g_wake_generation;
+                continue;
+            }
+            const uint64_t vblank = tm_now_us() + wait;
+            if (!next || vblank < *next) next = vblank;
+        }
         for (const auto& [uid, task] : guest_tasks()) {
             const auto info = g_threads.find(uid);
             if (task->done || !task->deadline || info == g_threads.end() || info->second.suspended) continue;

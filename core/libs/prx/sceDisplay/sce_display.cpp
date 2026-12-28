@@ -1,5 +1,6 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
+#include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
@@ -149,6 +150,7 @@ void catch_up_vblanks(CpuContext* ctx) {
     if (elapsed < kPeriod) return;
     const auto missed = elapsed / kPeriod;
     g_display.vblank_count += static_cast<uint32_t>(missed - 1);
+    g_blank_start = ScanClock::now(); // handlers may look at the display clock
     vblank_reached(ctx);
     g_blank_start = ScanClock::now() - (elapsed - missed * kPeriod);
 }
@@ -236,6 +238,7 @@ void vblank_reached(CpuContext* ctx) {
         std::exit(0);
     }
     g_blank_start = ScanClock::now();
+    if (guest_runtime_active()) raise_sub_interrupts(ctx, kVblankInterrupt);
 }
 
 void sceDisplayGetCurrentHcount(CpuContext* ctx) {
@@ -305,6 +308,12 @@ void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankSta
 
 } // namespace
 
+void service_vblanks(CpuContext* ctx) { catch_up_vblanks(ctx); }
+uint64_t us_until_vblank() {
+    const auto left = std::chrono::duration_cast<std::chrono::microseconds>(
+        g_blank_start + std::chrono::microseconds(16683) - ScanClock::now());
+    return left.count() > 0 ? static_cast<uint64_t>(left.count()) : 0u;
+}
 const DisplayState& get_display_state() { return g_display; }
 int32_t get_display_brightness() { return g_brightness_level; }
 void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(percent, 0, 100); }
@@ -317,6 +326,10 @@ void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint3
 }
 
 void on_ctrl_poll_tick(CpuContext* ctx) {
+    if (guest_runtime_active()) {
+        catch_up_vblanks(ctx); // keeps input and the window alive without vsync waits
+        return;
+    }
     if (g_dump_ppm_path.empty() && g_max_vblanks == 0) return;
     if (g_display.vblank_count > 0) return; // app uses real vblanks
     static uint32_t g_ctrl_polls = 0;
