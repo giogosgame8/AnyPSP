@@ -2,6 +2,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "gpu/ge_parser.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -20,6 +21,16 @@ struct GeListState {
     gpu::GeParserState parser;
     uint32_t stall_addr = 0;
     int32_t status = 1; // PSP_GE_LIST_QUEUED
+    int32_t callback = 0;
+    uint32_t finish_token = 0;
+};
+
+// Handlers registered through sceGeSetCallback (PspGeCallbackData).
+struct GeCallbacks {
+    uint32_t signal_func = 0;
+    uint32_t signal_arg = 0;
+    uint32_t finish_func = 0;
+    uint32_t finish_arg = 0;
 };
 
 constexpr int32_t kListDone = 0;
@@ -33,14 +44,29 @@ gpu::GeBackend* g_active_backend = &g_default_sw_backend;
 int32_t g_next_list_id = 1;
 std::unordered_map<int32_t, GeListState> g_ge_lists;
 std::deque<int32_t> g_pending_lists;
+bool g_processing_lists = false;
+std::unordered_map<int32_t, GeCallbacks> g_ge_callbacks;
+int32_t g_next_callback_id = 0;
 std::array<uint32_t, 256> g_command_registers{};
 
 class TrackedGeBackend final : public gpu::GeBackend {
 public:
-    explicit TrackedGeBackend(gpu::GeBackend& backend) : backend_(backend) {}
+    TrackedGeBackend(gpu::GeBackend& backend, CpuContext* ctx, GeListState& list)
+        : backend_(backend), ctx_(ctx), list_(list) {}
     void on_command(const gpu::GeCommand& cmd) override {
         g_command_registers[cmd.opcode] = (static_cast<uint32_t>(cmd.opcode) << 24) | cmd.data;
         backend_.on_command(cmd);
+        const auto op = static_cast<gpu::GeCmd>(cmd.opcode);
+        if (op == gpu::GeCmd::Finish) {
+            list_.finish_token = cmd.data & 0xFFFFu;
+        } else if (op == gpu::GeCmd::Signal) {
+            const uint32_t behavior = (cmd.data >> 16) & 0xFFu;
+            const auto it = g_ge_callbacks.find(list_.callback);
+            if (behavior >= 1u && behavior <= 3u && it != g_ge_callbacks.end()) {
+                const GeCallbacks cb = it->second;
+                call_guest_interrupt(ctx_, cb.signal_func, cmd.data & 0xFFFFu, cb.signal_arg, cmd.addr);
+            }
+        }
     }
     void on_prim(uint32_t type, uint32_t count, uint32_t vaddr, uint32_t iaddr) override {
         backend_.on_prim(type, count, vaddr, iaddr);
@@ -48,11 +74,14 @@ public:
     void on_finish() override { backend_.on_finish(); }
 private:
     gpu::GeBackend& backend_;
+    CpuContext* ctx_;
+    GeListState& list_;
 };
 
 void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
     if (g_active_backend != &g_default_sw_backend || !ctx || !ctx->mem) return;
     if (g_default_sw_backend.pixels_written() <= prev_written) return;
+    if (g_default_sw_backend.renders_to_memory()) return; // already in the guest's buffer
     const auto& ds = get_display_state();
     const uint32_t w = std::min(g_default_sw_backend.width(),
                                 static_cast<uint32_t>(std::max(1, ds.width)));
@@ -107,9 +136,16 @@ void run_ge_slice(CpuContext* ctx, int32_t qid) {
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
         g_default_sw_backend.set_memory_reader(reader);
+        g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {
+            try {
+                return mem->host_ptr(addr, size);
+            } catch (const MemoryAccessError&) {
+                return nullptr;
+            }
+        });
     }
     st.status = kListDrawing;
-    TrackedGeBackend tracked(*g_active_backend);
+    TrackedGeBackend tracked(*g_active_backend, ctx, st);
     gpu::resume_ge_display_list(st.parser, st.stall_addr, reader, tracked);
     if (st.parser.finished) st.status = kListDone;
     else if (gpu::reached_stall(st.parser.next_pc, st.stall_addr)) st.status = kListStalled;
@@ -122,10 +158,22 @@ void run_ge_slice(CpuContext* ctx, int32_t qid) {
                      g_default_sw_backend.prims_received());
     }
     flush_sw_backend_to_vram(ctx, prev_written);
+    if (st.parser.finished) {
+        if (const auto cb = g_ge_callbacks.find(st.callback); cb != g_ge_callbacks.end()) {
+            const GeCallbacks handlers = cb->second;
+            call_guest_interrupt(ctx, handlers.finish_func, st.finish_token, handlers.finish_arg, st.parser.next_pc);
+        }
+    }
 }
 
 // Rendering is synchronous. A stalled list keeps its place until its stall is updated.
 void process_ge_queue(CpuContext* ctx) {
+    // Signal and finish handlers may queue more lists; the outer call runs them.
+    if (g_processing_lists) return;
+    struct Guard {
+        Guard() { g_processing_lists = true; }
+        ~Guard() { g_processing_lists = false; }
+    } guard;
     while (!g_pending_lists.empty()) {
         const int32_t qid = g_pending_lists.front();
         run_ge_slice(ctx, qid);
@@ -148,13 +196,19 @@ void enqueue_ge_list(CpuContext* ctx, bool at_head) {
         std::fprintf(stderr, "[TRACE_GFX] sceGeListEnQueue(qid=%d list=0x%08X, stall=0x%08X)\n",
                      qid, list_addr, stall_addr);
     }
+    // Finished lists only matter for a late sceGeListSync; keep the recent ones.
+    std::erase_if(g_ge_lists, [qid](const auto& entry) {
+        return entry.first < qid - 64 && (entry.second.status == kListDone || entry.second.status == kListCancelled);
+    });
     auto& list = g_ge_lists[qid];
+    list.callback = static_cast<int32_t>(ctx->r[6]);
     list.parser.next_pc = list_addr;
     list.stall_addr = stall_addr;
     if (at_head && !g_pending_lists.empty()) g_pending_lists.insert(g_pending_lists.begin() + 1, qid);
     else g_pending_lists.push_back(qid);
     process_ge_queue(ctx);
     ctx->r[2] = static_cast<uint32_t>(qid);
+    guest_reschedule();
 }
 
 void sceGeListEnQueue(CpuContext* ctx) { enqueue_ge_list(ctx, false); }
@@ -189,9 +243,28 @@ void sceGeListUpdateStallAddr(CpuContext* ctx) {
     it->second.stall_addr = stall;
     process_ge_queue(ctx);
     ctx->r[2] = 0;
+    guest_reschedule();
 }
-void sceGeSetCallback(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceGeUnsetCallback(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeSetCallback(CpuContext* ctx) {
+    const uint32_t data = ctx->r[4];
+    if (!ctx->mem || !data || (data & 3u)) { ctx->r[2] = 0x80000103u; return; }
+    GeCallbacks cb;
+    try {
+        cb.signal_func = ctx->mem->read_u32(data);
+        cb.signal_arg = ctx->mem->read_u32(data + 4);
+        cb.finish_func = ctx->mem->read_u32(data + 8);
+        cb.finish_arg = ctx->mem->read_u32(data + 12);
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = 0x80000103u;
+        return;
+    }
+    const int32_t id = g_next_callback_id++;
+    g_ge_callbacks[id] = cb;
+    ctx->r[2] = static_cast<uint32_t>(id);
+}
+void sceGeUnsetCallback(CpuContext* ctx) {
+    ctx->r[2] = g_ge_callbacks.erase(static_cast<int32_t>(ctx->r[4])) ? 0u : kInvalidId;
+}
 void sceGeGetCmd(CpuContext* ctx) {
     ctx->r[2] = ctx->r[4] < g_command_registers.size() ? g_command_registers[ctx->r[4]] : 0;
 }

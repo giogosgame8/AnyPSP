@@ -1,4 +1,5 @@
 #include "runtime/interpreter.hpp"
+#include "runtime/fpu.hpp"
 #include "libs/nid/nid_registry.hpp"
 #include "mips/decoder.hpp"
 #include "runtime/diagnostics.hpp"
@@ -317,27 +318,11 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         ctx->f[d.sa] = static_cast<float>(i);
         break;
     }
-    case mips::Op::FpuCvtWS:
-    case mips::Op::FpuRoundWS: {
-        const int32_t i = static_cast<int32_t>(std::lrintf(ctx->f[d.rd]));
-        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
-        break;
-    }
-    case mips::Op::FpuTruncWS: {
-        const int32_t i = static_cast<int32_t>(std::truncf(ctx->f[d.rd]));
-        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
-        break;
-    }
-    case mips::Op::FpuCeilWS: {
-        const int32_t i = static_cast<int32_t>(std::ceilf(ctx->f[d.rd]));
-        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
-        break;
-    }
-    case mips::Op::FpuFloorWS: {
-        const int32_t i = static_cast<int32_t>(std::floorf(ctx->f[d.rd]));
-        std::memcpy(&ctx->f[d.sa], &i, sizeof(i));
-        break;
-    }
+    case mips::Op::FpuCvtWS: ctx->f[d.sa] = fpu_cvt_w(ctx, ctx->f[d.rd]); break;
+    case mips::Op::FpuRoundWS: ctx->f[d.sa] = fpu_int_bits(::rintf(ctx->f[d.rd])); break;
+    case mips::Op::FpuTruncWS: ctx->f[d.sa] = fpu_int_bits(::truncf(ctx->f[d.rd])); break;
+    case mips::Op::FpuCeilWS: ctx->f[d.sa] = fpu_int_bits(::ceilf(ctx->f[d.rd])); break;
+    case mips::Op::FpuFloorWS: ctx->f[d.sa] = fpu_int_bits(::floorf(ctx->f[d.rd])); break;
     case mips::Op::FpuCUnS:
     case mips::Op::FpuCEqS:
     case mips::Op::FpuCOltS:
@@ -361,8 +346,7 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
         case mips::Op::FpuCUleS: cc = unord || (fs <= ft); break;
         default: break;
         }
-        if (cc) ctx->fcr31 |= 0x00800000u;
-        else ctx->fcr31 &= ~0x00800000u;
+        set_fpu_condition(ctx, cc);
         break;
     }
     case mips::Op::VfpuLvq:
@@ -695,7 +679,6 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
 
 void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
     uint32_t pc = start_pc;
-    const uint32_t saved_ra = ctx->r[31];
     int call_depth = 0;
     uint32_t ring[16]{};
     uint32_t ring_i = 0;
@@ -779,9 +762,10 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                     pc = next_pc;
                     continue;
                 }
-                if (next_pc == saved_ra) {
-                    return;
-                }
+                // The interpreted function is returning. $ra need not match its value
+                // on entry: when recompiled code falls back in the middle of a
+                // function, that function restores the real $ra from its stack.
+                return;
             }
             if (d.op == mips::Op::Jal) {
                 if (ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr) {

@@ -13,6 +13,6 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc);
 void handle_syscall(CpuContext* ctx, uint32_t code);
 
 /// Runs the fallback MIPS Allegrex interpreter starting at `start_pc`.
-void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps = 1000000);
+void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps = UINT64_MAX);
 
 } // namespace anypsp

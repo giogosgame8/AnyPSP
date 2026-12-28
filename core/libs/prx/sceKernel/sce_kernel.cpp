@@ -301,6 +301,8 @@ GuestTask* guest_task(int32_t uid) {
 }
 
 void fire_pending_callbacks(CpuContext* ctx);
+void run_due_alarms();
+std::optional<uint64_t> next_alarm_time();
 
 uint32_t would_block(uint32_t single_threaded_result) {
     return g_guest_running ? TM_WOULD_BLOCK : single_threaded_result;
@@ -334,8 +336,9 @@ int32_t pick_guest_thread(int32_t limit = INT32_MAX) {
 /// Like pick_guest_thread, but sleeps until the next timeout if all threads wait.
 int32_t wait_for_guest_thread() {
     for (;;) {
+        run_due_alarms();
         if (const int32_t uid = pick_guest_thread()) return uid;
-        std::optional<uint64_t> next;
+        std::optional<uint64_t> next = next_alarm_time();
         for (const auto& [uid, task] : guest_tasks()) {
             const auto info = g_threads.find(uid);
             if (task->done || !task->deadline || info == g_threads.end() || info->second.suspended) continue;
@@ -395,6 +398,7 @@ void block_guest_thread(std::optional<uint64_t> deadline, int32_t wait_type, int
 void guest_wake() {
     ++g_wake_generation;
     if (!g_guest_running || g_dispatch_disabled) return;
+    run_due_alarms();
     GuestTask* self = guest_task(g_current_thread);
     if (!self || self->done) return;
     if (const int32_t next = pick_guest_thread(current_thread().priority)) {
@@ -2879,6 +2883,36 @@ void sceKernelSetSysClockAlarm(CpuContext* ctx) {
     set_alarm_common(ctx, delay);
 }
 
+std::optional<uint64_t> next_alarm_time() {
+    std::optional<uint64_t> next;
+    for (const auto& [id, alarm] : g_alarms) {
+        if (alarm.handler != 0 && (!next || alarm.schedule < *next)) next = alarm.schedule;
+    }
+    return next;
+}
+
+/// Runs expired alarm handlers. A handler returns the delay in microseconds until
+/// its next call, or 0 to delete the alarm.
+void run_due_alarms() {
+    if (g_alarms.empty() || !g_guest_running || g_dispatch_disabled) return;
+    CpuContext* ctx = guest_tasks().at(g_root_thread)->ctx;
+    const uint64_t now = tm_now_us();
+    std::vector<int32_t> due;
+    for (const auto& [id, alarm] : g_alarms) {
+        if (alarm.handler != 0 && alarm.schedule <= now) due.push_back(id);
+    }
+    for (const int32_t id : due) {
+        const auto it = g_alarms.find(id);
+        if (it == g_alarms.end()) continue;
+        const uint32_t again = call_guest_interrupt(ctx, it->second.handler, it->second.common);
+        ++g_wake_generation;
+        const auto after = g_alarms.find(id);
+        if (after == g_alarms.end()) continue;
+        if (again == 0) g_alarms.erase(after);
+        else after->second.schedule += again;
+    }
+}
+
 void sceKernelCancelAlarm(CpuContext* ctx) {
     ensure_tm();
     auto it = g_alarms.find(static_cast<int32_t>(ctx->r[4]));
@@ -3076,6 +3110,7 @@ void tm_exit_game(CpuContext* ctx) {
 int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
     g_threads.clear();
+    g_alarms.clear();
     ensure_tm();
     g_dispatch_disabled = 0;
     g_guest_exiting = g_guest_stalled = false;
@@ -3136,6 +3171,34 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     stop();
     if (failure) std::rethrow_exception(failure);
     return g_guest_exit_status;
+}
+
+bool guest_runtime_active() { return g_guest_running; }
+void guest_reschedule() { guest_wake(); }
+
+uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0, uint32_t a1, uint32_t a2) {
+    if (func == 0 || !ctx || !ctx->dispatch_table) return 0;
+    struct Restore {
+        CpuContext* ctx;
+        CpuContext saved;
+        int32_t dispatch_disabled;
+        ~Restore() {
+            // Keep the vector's storage: outer dispatch() frames refer to it.
+            auto call_stack = std::move(ctx->call_stack);
+            const bool halted = ctx->halted;
+            *ctx = saved;
+            ctx->call_stack = std::move(call_stack);
+            ctx->halted = halted;
+            g_dispatch_disabled = dispatch_disabled;
+        }
+    } restore{ctx, *ctx, g_dispatch_disabled};
+    g_dispatch_disabled = 1;
+    ctx->r[4] = a0;
+    ctx->r[5] = a1;
+    ctx->r[6] = a2;
+    ctx->r[31] = 0;
+    anypsp::dispatch(ctx, func);
+    return ctx->r[2];
 }
 
 bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks) {

@@ -1,4 +1,7 @@
 #include "gpu/ge_parser.hpp"
+#include "gpu/software_rasterizer.hpp"
+
+#include <utility>
 
 #include <vector>
 
@@ -53,6 +56,9 @@ void resume_ge_display_list(
         case GeCmd::OffsetAddr:
             state.offset_addr = data << 8;
             break;
+        case GeCmd::VertexType:
+            state.vertex_type = data;
+            break;
         case GeCmd::Vaddr:
             state.vaddr = (state.base_addr | data) + state.offset_addr;
             break;
@@ -63,6 +69,13 @@ void resume_ge_display_list(
             const uint32_t prim_type = (data >> 16) & 0x07u;
             const uint32_t count = data & 0xFFFFu;
             backend.on_prim(prim_type, count, state.vaddr, state.iaddr);
+            // The GE moves on to the next vertex/index, so consecutive PRIMs may
+            // omit VADDR/IADDR.
+            if (const uint32_t index_fmt = (state.vertex_type >> 11) & 3u; index_fmt != 0u) {
+                state.iaddr += count << (index_fmt - 1u);
+            } else {
+                state.vaddr += count * ge_vertex_size(state.vertex_type);
+            }
             break;
         }
         case GeCmd::TextureMapEnable:
@@ -113,7 +126,26 @@ void resume_ge_display_list(
         case GeCmd::Finish:
             backend.on_finish();
             break;
+        case GeCmd::Signal:
+            state.signal = cmd;
+            break;
         case GeCmd::End:
+            // END after SIGNAL is the signal's operand, not the end of the list.
+            if (state.signal.opcode != 0u && state.signal.addr + 4u == cmd.addr) {
+                const uint32_t behavior = (state.signal.data >> 16) & 0xFFu;
+                const uint32_t target = (((state.signal.data & 0xFFFFu) << 16) | (data & 0xFFFFu)) & ~3u;
+                state.signal = {};
+                if (behavior == 0x10u) { // jump
+                    pc = target;
+                } else if (behavior == 0x11u) { // call
+                    state.call_stack.push_back(pc);
+                    pc = target;
+                } else if (behavior == 0x12u && !state.call_stack.empty()) { // return
+                    pc = state.call_stack.back();
+                    state.call_stack.pop_back();
+                }
+                break;
+            }
             state.finished = true;
             state.next_pc = pc;
             return;

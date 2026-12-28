@@ -34,6 +34,9 @@ uint32_t decode_rgba4444(uint16_t raw);
 /// start position (bits 16-20, in 16-entry units), wrapping inside the 1 KiB CLUT buffer.
 uint32_t transform_clut_index(uint32_t index, uint32_t clut_format);
 
+/// Bytes per vertex (including all morph targets) for a VERTEXTYPE value.
+uint32_t ge_vertex_size(uint32_t vertex_type);
+
 struct GeVertex {
     float x = 0.0f;
     float y = 0.0f;
@@ -42,15 +45,26 @@ struct GeVertex {
     float u = 0.0f; // normalized texture coordinate (S)
     float v = 0.0f; // normalized texture coordinate (T)
     float inv_w = 1.0f; // reciprocal clip W for perspective-correct UV interpolation
+    float nx = 0.0f;
+    float ny = 0.0f;
+    float nz = 0.0f;
+    bool has_color = true; // false: use the material color
 };
 
-/// Headless software rasterizer backend (default PSP resolution: 480x272 RGBA8888).
+/// Software GE renderer. With set_host_memory() and a FRAMEBUFPTR command it draws
+/// into the guest's own color/depth buffers in VRAM; otherwise it draws into an
+/// internal RGBA8888 surface (default PSP resolution: 480x272).
 class SoftwareGeBackend final : public GeBackend {
 public:
     explicit SoftwareGeBackend(uint32_t width = 480, uint32_t height = 272);
 
     /// Supplies a guest-memory word reader so on_prim() can decode real vertex/index buffers.
     void set_memory_reader(std::function<uint32_t(uint32_t)> read_u32);
+
+    /// Gives direct access to guest memory. The callback returns nullptr for ranges
+    /// that are not mapped.
+    void set_host_memory(std::function<uint8_t*(uint32_t, size_t)> host);
+    bool renders_to_memory() const { return host_ && target_bound_; }
 
     void on_command(const GeCommand& cmd) override;
     void on_prim(uint32_t prim_type, uint32_t vertex_count, uint32_t vaddr,
@@ -93,9 +107,54 @@ public:
     const std::array<float, 16>& proj_matrix() const { return proj_mtx_; }
 
 private:
-    bool read_vertex(uint32_t addr, GeVertex& out, uint32_t& stride_bytes) const;
-    void transform_and_draw_triangle_3d(const GeVertex& v0, const GeVertex& v1, const GeVertex& v2);
-    uint32_t vertex_stride() const;
+    struct ClipVertex {
+        float x = 0, y = 0, z = 0, w = 1;
+        float u = 0, v = 0, q = 1;
+        float fog = 1;
+        std::array<float, 4> color{};
+        std::array<float, 3> specular{};
+    };
+    /// Texture coordinates are premultiplied by q for perspective correction.
+    struct ScreenVertex {
+        float x = 0, y = 0, z = 0;
+        float u = 0, v = 0, q = 1;
+        float fog = 1;
+        std::array<float, 4> color{};
+        std::array<float, 3> specular{};
+    };
+    struct Target {
+        uint8_t* color = nullptr; // null: internal surface
+        uint8_t* depth = nullptr;
+        uint32_t color_stride = 0; // bytes
+        uint32_t depth_stride = 0; // bytes
+        uint32_t format = 3;
+        int32_t columns = 0;
+        int32_t rows = 0;
+    };
+
+    bool fetch(uint32_t addr, void* dst, size_t size) const;
+    float reg_float(uint32_t index) const;
+    bool shade_mode_set() const { return has_3d_transform_ && target_bound_; }
+    uint32_t clut_address() const;
+    void transfer_block();
+    void bind_target();
+    bool read_vertex(uint32_t addr, GeVertex& out) const;
+    void light_vertex(const GeVertex& in, const std::array<float, 3>& world, const std::array<float, 3>& normal,
+                      ClipVertex& out) const;
+    ClipVertex to_clip(const GeVertex& in) const;
+    ScreenVertex to_screen(const ClipVertex& c) const;
+    ScreenVertex from_through(const GeVertex& in) const;
+    static ScreenVertex blend_vertices(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
+                                       float wa, float wb, float wc);
+    void clip_triangle(const ClipVertex (&in)[3]);
+    void fill_triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c, bool cull);
+    void fill_sprite(const ScreenVertex& a, const ScreenVertex& b);
+    void fill_line(const ScreenVertex& a, const ScreenVertex& b);
+    void draw_fragment(int32_t x, int32_t y, const ScreenVertex& f, bool linear);
+    void write_pixel(int32_t x, int32_t y, float z, uint32_t src);
+    bool uses_texture_coordinates() const;
+    bool use_linear_filter(float uv_area, float pixel_area) const;
+    bool sample_texture(float u, float v, bool linear, uint32_t& rgba) const;
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
     bool decode_texture();
 
@@ -105,13 +164,19 @@ private:
     uint32_t frames_finished_ = 0;
     uint32_t pixels_written_ = 0;
     uint32_t vertex_type_ = 0;
+    uint32_t bone_idx_ = 0;
     uint32_t world_idx_ = 0;
     uint32_t view_idx_ = 0;
     uint32_t proj_idx_ = 0;
+    uint32_t texgen_idx_ = 0;
+    std::array<uint32_t, 256> regs_{}; // last 24-bit payload of every GE command
+    std::array<float, 96> bone_mtx_{};
     std::array<float, 12> world_mtx_{};
     std::array<float, 12> view_mtx_{};
+    std::array<float, 12> texgen_mtx_{};
     std::array<float, 16> proj_mtx_{};
     bool has_3d_transform_ = false;
+    bool through_ = false; // current primitive uses screen coordinates
     float vp_x_scale_ = 240.0f;
     float vp_y_scale_ = -136.0f;
     float vp_z_scale_ = 0.5f;
@@ -120,10 +185,13 @@ private:
     float vp_z_pos_ = 0.5f;
     float offset_x_ = 1808.0f;
     float offset_y_ = 1912.0f;
-    uint32_t tex_func_ = 0; // 0=modulate, 1=decal, 2=blend, 3=replace, 4=add
     std::function<uint32_t(uint32_t)> read_u32_;
+    std::function<uint8_t*(uint32_t, size_t)> host_;
     std::vector<uint32_t> fb_;
     std::vector<float> z_buf_;
+    Target target_;
+    bool target_bound_ = false;
+    bool depth_bound_ = false;
     bool blend_enabled_ = false;
     bool z_test_enabled_ = false;
     int32_t scissor_x0_ = 0;
@@ -131,24 +199,14 @@ private:
     int32_t scissor_x1_ = 479;
     int32_t scissor_y1_ = 271;
 
-    // GE texture state (mip level 0).
+    std::array<uint8_t, 1024> clut_ram_{};
+    bool clut_loaded_ = false;
     bool texture_enabled_ = false;
-    uint32_t texaddr0_ = 0;      // TEXADDR0 low 24 bits (16-byte aligned)
-    uint32_t texbufwidth0_ = 0;  // TEXBUFWIDTH0 raw: buf width | address upper bits << 16
-    uint32_t texsize0_ = 0;      // TEXSIZE0 raw: log2(width) | log2(height) << 8
-    uint32_t texformat_ = 0;     // TEXFORMAT bits 0-3
-    uint32_t clutaddr_ = 0;      // CLUTADDR low 24 bits (16-byte aligned)
-    uint32_t clutaddrupper_ = 0; // CLUTADDRUPPER raw (address upper bits << 16)
-    uint32_t clutformat_ = 0;    // CLUTFORMAT raw (bits 0-1 = palette format)
-    uint32_t texwrap_ = 0;       // bit 0 = clamp S, bit 8 = clamp T
-    uint32_t texfilter_ = 0;     // raw (nearest sampling only)
-    uint32_t texmode_ = 0;       // raw (linear texture layout only)
-    uint32_t texmapmode_ = 0;    // raw (explicit UVs only)
     bool texture_dirty_ = true;
     bool texture_valid_ = false;
     uint32_t texture_width_ = 0;
     uint32_t texture_height_ = 0;
-    std::vector<uint32_t> texture_rgba_;
+    std::vector<uint32_t> texture_rgba_; // mip level 0
 };
 
 } // namespace anypsp::gpu

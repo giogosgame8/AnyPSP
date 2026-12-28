@@ -644,7 +644,7 @@ void run_runtime_and_gpu_tests() {
             p[0] = uv8_corners[i][0];
             p[1] = uv8_corners[i][1];
             const uint32_t col = 0xFFFFFFFFu;
-            std::memcpy(p + 2, &col, 4);
+            std::memcpy(p + 4, &col, 4); // colors are 4-byte aligned
             const float pos[3] = {static_cast<float>((i == 1 || i == 3) ? 64 : 0),
                                   static_cast<float>((i >= 2) ? 64 : 0), 0.0f};
             std::memcpy(p + 8, pos, 12);
@@ -2103,7 +2103,7 @@ void run_runtime_and_gpu_tests() {
         mem.write_block(0x0890F700u, &v8, sizeof(v8));
         const std::vector<uint32_t> v8_dl = {
             0x10080000u,
-            0x1200009Cu, // col=8888 (7<<2=0x1C) | pos=s8 (1<<7=0x80) = 0x9C
+            0x1280009Cu, // through | col=8888 (7<<2=0x1C) | pos=s8 (1<<7=0x80)
             0x0190F700u,
             0x04000001u, // GU_POINTS, 1 vert
             0x0F000000u,
@@ -2133,7 +2133,7 @@ void run_runtime_and_gpu_tests() {
         mem.write_block(0x0890F880u, rect, sizeof(rect));
         const std::vector<uint32_t> inc_dl = {
             0x10080000u,
-            0x1200011Cu, // col=8888 (0x1C) | pos=s16 (2<<7=0x100) = 0x11C
+            0x1280011Cu, // through | col=8888 (0x1C) | pos=s16 (2<<7=0x100)
             0x0190F880u,
             0x04060002u, // GU_SPRITES, 2 verts
             0x0F000000u,

@@ -56,6 +56,51 @@ bool in_exec_ranges(const std::vector<ExecRange>& ranges, uint32_t addr) {
     return false;
 }
 
+/// Recovers the targets of a compiled `switch`: a bounds check, then
+/// `lw $r, lo(table + index * 4); jr $r`. Returns nothing if the pattern does not
+/// match; the generated code then dispatches at run time.
+std::set<uint32_t> find_jump_table(const loader::LoadedElf& elf, const std::vector<ExecRange>& ranges,
+                                   uint32_t function_start, uint32_t jr_pc, uint8_t jr_reg) {
+    constexpr uint32_t kWindow = 32;     // instructions to look back
+    constexpr uint32_t kMaxCases = 1024;
+    enum { kFindLoad, kFindAdd, kFindBase, kDone } state = kFindLoad;
+    uint32_t offset = 0, table = 0, cases = 0;
+    std::set<uint8_t> base{jr_reg};
+    for (uint32_t back = 1; back <= kWindow && jr_pc - back * 4u >= function_start; ++back) {
+        const uint32_t pc = jr_pc - back * 4u;
+        uint32_t raw = 0;
+        if (!elf.read_u32(pc, raw)) break;
+        const auto insn = mips::decode(raw, pc);
+        if (insn.op == mips::Op::Sltiu && cases == 0) {
+            cases = static_cast<uint32_t>(insn.simm);
+        } else if (state == kFindLoad && insn.op == mips::Op::Lw && insn.rt == jr_reg) {
+            offset = static_cast<uint32_t>(insn.simm);
+            base = {insn.rs};
+            state = kFindAdd;
+        } else if (state == kFindAdd && insn.op == mips::Op::Addu && base.count(insn.rd) != 0) {
+            base = {insn.rs, insn.rt};
+            state = kFindBase;
+        } else if (state == kFindBase && insn.op == mips::Op::Sll && base.count(insn.rd) != 0) {
+            base.erase(insn.rd);
+        } else if (state == kFindBase && insn.op == mips::Op::Addiu && base.count(insn.rt) != 0) {
+            offset += static_cast<uint32_t>(insn.simm);
+            base = {insn.rs};
+        } else if (state == kFindBase && insn.op == mips::Op::Lui && base.count(insn.rt) != 0) {
+            table = (static_cast<uint32_t>(insn.imm) << 16) + offset;
+            state = kDone;
+        }
+        if (state == kDone && cases != 0) break;
+    }
+    std::set<uint32_t> targets;
+    if (state != kDone || cases == 0 || cases > kMaxCases) return targets;
+    for (uint32_t i = 0; i < cases; ++i) {
+        uint32_t target = 0;
+        if (!elf.read_u32(table + i * 4u, target) || (target & 3u) != 0 || !in_exec_ranges(ranges, target)) return {};
+        targets.insert(target);
+    }
+    return targets;
+}
+
 } // namespace
 
 CfgResult analyze_cfg(const loader::LoadedElf& elf) {
@@ -227,6 +272,13 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
                             pc += 8;
                             continue;
                         }
+                        const auto targets = find_jump_table(elf, exec_ranges, start, pc, insn.rs);
+                        for (const uint32_t tgt : targets) {
+                            if (tgt < start || discovered_starts.count(tgt) != 0) continue;
+                            fn.internal_labels.insert(tgt);
+                            bb_queue.push(tgt);
+                        }
+                        if (!targets.empty()) fn.jump_tables[pc] = targets;
                         break;
                     }
                     // Conditional branch

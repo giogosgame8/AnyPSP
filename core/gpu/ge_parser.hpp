@@ -12,10 +12,12 @@ struct GeParserState {
     uint32_t base_addr = 0;
     uint32_t offset_addr = 0;
     uint32_t vaddr = 0;
+    uint32_t vertex_type = 0;
     uint32_t iaddr = 0;
     uint32_t commands_executed = 0;
     bool finished = false;
     uint32_t next_pc = 0;
+    GeCommand signal; // last SIGNAL, still waiting for its END operand
     std::vector<uint32_t> call_stack;
 
     // Texture state for mip level 0, accumulated from GE texture commands.

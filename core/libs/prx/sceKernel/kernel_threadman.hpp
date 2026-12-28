@@ -34,6 +34,18 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end = 0);
 /// guest runtime is active (the caller then decides how to wait).
 bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks = false);
 
+/// True while run_guest_main() is executing a program.
+bool guest_runtime_active();
+
+/// Calls a guest interrupt/callback handler on the current context. Registers
+/// are preserved and no thread switch happens before the handler returns.
+/// Returns the handler's $v0.
+uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0 = 0, uint32_t a1 = 0,
+                              uint32_t a2 = 0);
+
+/// Lets a higher-priority thread that became runnable take over.
+void guest_reschedule();
+
 // True when the ThreadMan subsystem has been initialised by any handler.
 bool tm_initialized();
 

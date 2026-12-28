@@ -138,7 +138,23 @@ void sceDisplayGetMode(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+void vblank_reached(CpuContext* ctx);
+
+/// Advances the vblank counter to match elapsed time, so programs that flip or
+/// poll without waiting for vblank still see it move and still get presented.
+void catch_up_vblanks(CpuContext* ctx) {
+    if (!guest_runtime_active()) return;
+    constexpr auto kPeriod = std::chrono::microseconds(16683);
+    const auto elapsed = ScanClock::now() - g_blank_start;
+    if (elapsed < kPeriod) return;
+    const auto missed = elapsed / kPeriod;
+    g_display.vblank_count += static_cast<uint32_t>(missed - 1);
+    vblank_reached(ctx);
+    g_blank_start = ScanClock::now() - (elapsed - missed * kPeriod);
+}
+
 void sceDisplaySetFrameBuf(CpuContext* ctx) {
+    catch_up_vblanks(ctx);
     g_display.fb_addr = ctx->r[4];
     g_display.buffer_width = static_cast<int32_t>(ctx->r[5]);
     g_display.pixel_format = static_cast<int32_t>(ctx->r[6]);
@@ -204,6 +220,11 @@ void sceDisplayWaitVblankStart(CpuContext* ctx) {
         ctx->r[2] = 0;
         return;
     }
+    vblank_reached(ctx);
+    ctx->r[2] = 0;
+}
+
+void vblank_reached(CpuContext* ctx) {
     ++g_display.vblank_count;
     present_current_frame(ctx);
     if (!g_dump_ppm_path.empty() && !g_dumped_frame && g_display.vblank_count >= g_dump_after_vblanks) {
@@ -215,14 +236,16 @@ void sceDisplayWaitVblankStart(CpuContext* ctx) {
         std::exit(0);
     }
     g_blank_start = ScanClock::now();
-    ctx->r[2] = 0;
 }
 
 void sceDisplayGetCurrentHcount(CpuContext* ctx) {
     ctx->r[2] = current_line();
 }
 
-void sceDisplayGetVcount(CpuContext* ctx) { ctx->r[2] = g_display.vblank_count; }
+void sceDisplayGetVcount(CpuContext* ctx) {
+    catch_up_vblanks(ctx);
+    ctx->r[2] = g_display.vblank_count;
+}
 void sceDisplayIsVblank(CpuContext* ctx) {
     ctx->r[2] = current_line() >= kVisibleLines;
 }
@@ -270,6 +293,10 @@ void sceDisplayIsVsync(CpuContext* ctx) {
 }
 void sceDisplayWaitVblankStartMulti(CpuContext* ctx) {
     const uint32_t count = ctx->r[4] > 0 ? ctx->r[4] : 1u;
+    if (guest_runtime_active()) {
+        for (uint32_t i = 0; i < count; ++i) sceDisplayWaitVblankStart(ctx);
+        return;
+    }
     g_display.vblank_count += count;
     g_blank_start = ScanClock::now();
     ctx->r[2] = 0;

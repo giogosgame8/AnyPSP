@@ -18,6 +18,7 @@ struct DiscoveredFunction {
     std::string import_library;
     uint32_t import_nid = 0;
     std::set<uint32_t> internal_labels;
+    std::map<uint32_t, std::set<uint32_t>> jump_tables; // `jr $reg` address -> case targets
 };
 
 struct CfgResult {
