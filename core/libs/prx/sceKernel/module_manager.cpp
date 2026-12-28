@@ -539,6 +539,7 @@ void register_module_manager(nid::NidRegistry& reg) {
     reg.register_by_name("ModuleMgrForUser", "sceKernelStopUnloadSelfModule", &sceKernelStopUnloadSelfModule, true);
     reg.register_handler("ModuleMgrForUser", 0xF2D8D1B4u, "sceKernelLoadModuleNpDrm", &sceKernelLoadModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModule", &sceKernelLoadModule, true);
+    reg.register_handler("ModuleMgrForKernel", 0x939E4270u, "sceKernelLoadModuleForKernel", &sceKernelLoadModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleVSH", &sceKernelLoadModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelStartModule", &sceKernelStartModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelUnloadModule", &sceKernelUnloadModule, true);

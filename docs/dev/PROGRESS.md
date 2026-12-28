@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35860 | 10532 | 4631 | 20697 | **29.37%** |
+| **PRX NIDs** | 35860 | 10545 | 4618 | 20697 | **29.41%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4631 safe/offline stubs, 1776 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4618 safe/offline stubs, 1763 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10532 real NIDs belong to **2381 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10545 real NIDs belong to **2388 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -38,8 +38,8 @@ The 10532 real NIDs belong to **2381 distinct functions** (library + name). Firm
 | `InitForKernel` | 47 | 5 | 13 | 29 | 10.6% |
 | `InterruptManager` | 10 | 10 | 0 | 0 | 100.0% |
 | `InterruptManagerForKernel` | 285 | 203 | 26 | 56 | 71.2% |
-| `IoFileMgrForKernel` | 96 | 68 | 20 | 8 | 70.8% |
-| `IoFileMgrForUser` | 37 | 32 | 5 | 0 | 86.5% |
+| `IoFileMgrForKernel` | 96 | 69 | 19 | 8 | 71.9% |
+| `IoFileMgrForUser` | 37 | 34 | 3 | 0 | 91.9% |
 | `KDebugForKernel` | 183 | 167 | 15 | 1 | 91.3% |
 | `KModule` | 1 | 0 | 0 | 1 | 0.0% |
 | `KUBridge` | 19 | 13 | 1 | 5 | 68.4% |
@@ -48,7 +48,7 @@ The 10532 real NIDs belong to **2381 distinct functions** (library + name). Firm
 | `LoadCoreForKernel` | 174 | 122 | 49 | 3 | 70.1% |
 | `LoadExecForKernel` | 222 | 12 | 21 | 189 | 5.4% |
 | `LoadExecForUser` | 8 | 5 | 2 | 1 | 62.5% |
-| `ModuleMgrForKernel` | 366 | 81 | 241 | 44 | 22.1% |
+| `ModuleMgrForKernel` | 366 | 82 | 240 | 44 | 22.4% |
 | `ModuleMgrForUser` | 22 | 16 | 6 | 0 | 72.7% |
 | `PSPCompat` | 1 | 0 | 0 | 1 | 0.0% |
 | `Plutonium` | 4 | 0 | 0 | 4 | 0.0% |
@@ -358,12 +358,12 @@ The 10532 real NIDs belong to **2381 distinct functions** (library + name). Firm
 | `sceSysreg_driver` | 1179 | 983 | 98 | 98 | 83.4% |
 | `sceTmdlcd_driver` | 72 | 0 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 10 | 4 | 0.0% |
-| `sceUmd` | 322 | 286 | 31 | 5 | 88.8% |
+| `sceUmd` | 322 | 294 | 23 | 5 | 91.3% |
 | `sceUmd9660_driver` | 81 | 0 | 8 | 73 | 0.0% |
 | `sceUmdCacheUser` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUmdCache_driver` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceUmdMan_driver` | 296 | 2 | 120 | 174 | 0.7% |
-| `sceUmdUser` | 18 | 12 | 6 | 0 | 66.7% |
+| `sceUmdUser` | 18 | 13 | 5 | 0 | 72.2% |
 | `sceUsb` | 19 | 6 | 5 | 8 | 31.6% |
 | `sceUsb1Seg` | 210 | 0 | 22 | 188 | 0.0% |
 | `sceUsb1Seg_driver` | 210 | 0 | 22 | 188 | 0.0% |

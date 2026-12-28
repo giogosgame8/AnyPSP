@@ -67,6 +67,22 @@ uint32_t run_guest_thread_and_wait(CpuContext* ctx, const GuestThreadSpec& spec,
 void exit_guest_thread(CpuContext* ctx, uint32_t exit_status);
 void exit_guest_program(CpuContext* ctx, uint32_t exit_status);
 
+/// Starts a kernel thread that runs a host function with `argument` in $a0 and deletes itself.
+/// A thread with a better priority than the caller's runs at once.
+void start_kernel_thread(CpuContext* ctx, const char* name, void (*function)(CpuContext*), uint32_t argument,
+                         int32_t priority);
+void exit_kernel_thread(CpuContext* ctx);
+int32_t current_thread_priority();
+
+/// Event flags for the kernel's own use. Waiting ends when any of `bits` is set; it returns 0 or
+/// an error. A `timeout_us` of 0 means no timeout.
+uint32_t create_kernel_flag(const char* name, uint32_t pattern);
+bool kernel_flag_exists(uint32_t id, const char* name);
+void delete_kernel_flag(CpuContext* ctx, uint32_t id);
+void change_kernel_flag(CpuContext* ctx, uint32_t id, uint32_t pattern);
+uint32_t wait_kernel_flag(CpuContext* ctx, uint32_t id, uint32_t bits, uint32_t timeout_us, bool callbacks);
+void cancel_kernel_flag_waits(CpuContext* ctx, uint32_t id, uint32_t pattern);
+
 /// SDK version the program has set, 0 before that.
 uint32_t compiled_sdk_version();
 void tm_set_compiled_sdk_version(CpuContext* ctx);

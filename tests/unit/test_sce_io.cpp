@@ -6,9 +6,121 @@
 #include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <stdexcept>
 #include <string>
+
+namespace {
+
+constexpr size_t kSector = 2048;
+
+/// Directory record of an ISO 9660 disc.
+std::string disc_record(const std::string& name, uint32_t sector, uint32_t size, bool directory) {
+    std::string record(33 + name.size() + (name.size() + 1) % 2, '\0');
+    record[0] = static_cast<char>(record.size());
+    for (int i = 0; i < 4; ++i) {
+        record[2 + i] = static_cast<char>(sector >> (8 * i));
+        record[10 + i] = static_cast<char>(size >> (8 * i));
+    }
+    record[18] = 108; // 2008-02-03
+    record[19] = 2;
+    record[20] = 3;
+    record[25] = directory ? 2 : 0;
+    record[32] = static_cast<char>(name.size());
+    record.replace(33, name.size(), name);
+    return record;
+}
+
+/// A disc with the file GAME/DATA.BIN of 3000 bytes in sector 20.
+std::string make_disc() {
+    std::string disc(22 * kSector, '\0');
+    const auto put = [&](size_t sector, const std::string& data) { disc.replace(sector * kSector, data.size(), data); };
+    const std::string self(1, '\0'), parent(1, '\1');
+    std::string volume = "\1CD001\1";
+    volume.resize(156);
+    put(16, volume + disc_record(self, 18, kSector, true));
+    put(18, disc_record(self, 18, kSector, true) + disc_record(parent, 18, kSector, true) +
+                disc_record("GAME", 19, kSector, true));
+    put(19, disc_record(self, 19, kSector, true) + disc_record(parent, 18, kSector, true) +
+                disc_record("DATA.BIN;1", 20, 3000, false));
+    std::string data(3000, '\0');
+    for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<char>(i * 7 + i / 256);
+    put(20, data);
+    return disc;
+}
+
+/// The same disc as a CSO file. Even blocks are stored as they are, odd ones as deflate data.
+std::string make_compressed_disc(const std::string& disc) {
+    const auto le32 = [](uint32_t value) {
+        std::string out;
+        for (int i = 0; i < 4; ++i) out += static_cast<char>(value >> (8 * i));
+        return out;
+    };
+    const uint32_t blocks = static_cast<uint32_t>(disc.size() / kSector);
+    uint32_t offset = 24 + (blocks + 1) * 4;
+    std::string index, data;
+    for (uint32_t i = 0; i < blocks; ++i) {
+        const bool stored = i % 2 == 0;
+        index += le32(offset | (stored ? 0x80000000u : 0u));
+        // An uncompressed deflate block: final, length 0x0800 and its complement.
+        const std::string block = (stored ? std::string() : std::string("\x01\x00\x08\xff\xf7", 5)) +
+                                  disc.substr(i * kSector, kSector);
+        data += block;
+        offset += static_cast<uint32_t>(block.size());
+    }
+    return "CISO" + le32(24) + le32(static_cast<uint32_t>(disc.size())) + le32(0) + le32(kSector) + le32(1) + index +
+           le32(offset) + data;
+}
+
+void write_file(const std::filesystem::path& path, const std::string& data) {
+    std::ofstream(path, std::ios::binary).write(data.data(), static_cast<std::streamsize>(data.size()));
+}
+
+template <typename Call, typename PutPath>
+void disc_tests(anypsp::GuestMemory& mem, Call call, PutPath put_path, const std::string& disc) {
+    constexpr uint32_t path = 0x08900000u, buf = 0x08901000u, stat = 0x08902000u;
+    put_path("disc0:/game/data.bin");
+    EXPECT_EQ(call("sceIoGetstat", path, stat, 0u), 0u);
+    EXPECT_EQ(mem.read_u32(stat + 8), 3000u);
+    EXPECT_EQ(mem.read_u32(stat + 64), 20u);
+    EXPECT_EQ(mem.read_u16(stat + 16), 2008u);
+    EXPECT_EQ(call("sceIoOpen", path, 2u, 0u), 0x8001001Eu); // a disc cannot be written
+    uint32_t fd = call("sceIoOpen", path, 1u, 0u);
+    EXPECT_EQ(call("sceIoLseek32", fd, 2000u, 0u), 2000u);
+    EXPECT_EQ(call("sceIoRead", fd, buf, 0x1000u), 1000u); // across sectors, up to the end
+    EXPECT_EQ(mem.read_cstr(buf, 1), disc.substr(20 * kSector + 2000, 1));
+    EXPECT_TRUE(std::equal(mem.host_ptr(buf, 1000), mem.host_ptr(buf, 1000) + 1000,
+                           reinterpret_cast<const uint8_t*>(disc.data()) + 20 * kSector + 2000));
+    EXPECT_EQ(call("sceIoRead", fd, buf, 16u), 0u);
+    EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
+    // By sector, and the raw disc counted in sectors.
+    put_path("disc0:/sce_lbn0x14_size0x10");
+    fd = call("sceIoOpen", path, 1u, 0u);
+    EXPECT_EQ(call("sceIoRead", fd, buf, 0x100u), 0x10u);
+    EXPECT_EQ(mem.read_u8(buf + 1), 7u);
+    EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
+    put_path("umd0:");
+    fd = call("sceIoOpen", path, 1u, 0u);
+    EXPECT_EQ(call("sceIoLseek32", fd, 0u, 2u), 22u);
+    EXPECT_EQ(call("sceIoLseek32", fd, 16u, 0u), 16u);
+    EXPECT_EQ(call("sceIoRead", fd, buf, 1u), 1u);
+    EXPECT_EQ(mem.read_cstr(buf + 1, 5), std::string("CD001"));
+    EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
+    put_path("disc0:/GAME");
+    EXPECT_EQ(call("sceIoOpen", path, 1u, 0u), 0x8001000Du);
+    const uint32_t dir = call("sceIoDopen", path, 0u, 0u);
+    EXPECT_EQ(call("sceIoDread", dir, stat, 0u), 1u);
+    EXPECT_EQ(mem.read_cstr(stat + 88), std::string("DATA.BIN"));
+    EXPECT_EQ(call("sceIoDread", dir, stat, 0u), 0u);
+    EXPECT_EQ(call("sceIoDclose", dir, 0u, 0u), 0u);
+    put_path("disc0:/GAME/NONE");
+    EXPECT_EQ(call("sceIoOpen", path, 1u, 0u), 0x80010002u);
+}
+
+} // namespace
 
 void run_sce_io_tests() {
     namespace fs = std::filesystem;
@@ -82,7 +194,7 @@ void run_sce_io_tests() {
     EXPECT_EQ(mem.read_u32(stat), fd);
     EXPECT_EQ(call("sceIoReadAsync", fd, buf, 3), 0u);
     EXPECT_EQ(call("sceIoReadAsync", fd, buf, 1), 0x80020329u);
-    EXPECT_EQ(call("sceIoPollAsync", fd, 0), 0x8001000Eu);
+    EXPECT_EQ(call("sceIoPollAsync", fd, 0), 0x800200D3u);
     EXPECT_EQ(call("sceIoWaitAsync", fd, stat), 0u);
     EXPECT_EQ(mem.read_u32(stat), 3u);
     EXPECT_EQ(mem.read_cstr(buf, 3), std::string("XYc"));
@@ -149,8 +261,10 @@ void run_sce_io_tests() {
     EXPECT_TRUE(dir < 0x80000000u);
     mem.write_u32(stat + 344, 0x12345678u);
     EXPECT_TRUE(call("sceIoDread", dir, 0) >= 0x80000000u);
-    EXPECT_EQ(call("sceIoDread", dir, stat), 1u);
-    EXPECT_EQ(mem.read_cstr(stat + 88), std::string("song.mp3"));
+    for (const char* name : {".", "..", "song.mp3"}) {
+        EXPECT_EQ(call("sceIoDread", dir, stat), 1u);
+        EXPECT_EQ(mem.read_cstr(stat + 88), std::string(name));
+    }
     EXPECT_EQ(mem.read_u32(stat + 344), 0x12345678u);
     EXPECT_EQ(call("sceIoDread", dir, stat), 0u);
     EXPECT_EQ(call("sceIoDclose", dir), 0u);
@@ -159,6 +273,33 @@ void run_sce_io_tests() {
     EXPECT_EQ(path_call("sceIoRemove", "ms0:/Music/song.mp3"), 0u);
     EXPECT_EQ(path_call("sceIoRmdir", "ms0:/Music"), 0u);
     EXPECT_EQ(path_call("sceIoRemove", "ms0:/track.bin"), 0u);
+
+    // Files are found without regard to case and by the short names of the memory stick.
+    fd = open("ms0:/A long name.text", 0x202);
+    EXPECT_EQ(call("sceIoClose", fd), 0u);
+    for (const char* name : {"ms0:/a LONG name.TEXT", "ms0:/ALONGN~1.TEX"}) {
+        fd = open(name, 1);
+        EXPECT_TRUE(fd < 0x80000000u);
+        EXPECT_EQ(call("sceIoClose", fd), 0u);
+    }
+    EXPECT_EQ(open("ms0:/ALONGN~2.TEX", 1), 0x80010002u);
+    EXPECT_EQ(open("nodevice:/file", 1), 0x80020321u);
+
+    const std::string disc = make_disc();
+    write_file(root / "disc0.iso", disc);
+    write_file(root / "other.cso", make_compressed_disc(disc));
+    write_file(root / "bad.iso", std::string(40000, 'x'));
+    write_file(root / "short.cso", make_compressed_disc(disc).substr(0, 60));
+    anypsp::prx::set_vfs_root(root.string()); // takes disc0.iso
+    disc_tests(mem, call, put_path, disc);
+    anypsp::prx::set_disc_image((root / "other.cso").string());
+    disc_tests(mem, call, put_path, disc);
+    for (const char* name : {"bad.iso", "short.cso", "missing.iso"}) {
+        bool refused = false;
+        try { anypsp::prx::set_disc_image((root / name).string()); }
+        catch (const std::runtime_error&) { refused = true; }
+        EXPECT_TRUE(refused);
+    }
     anypsp::prx::set_vfs_root({});
     std::error_code ec;
     fs::remove_all(root, ec);

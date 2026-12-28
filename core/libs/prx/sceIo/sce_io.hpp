@@ -6,11 +6,15 @@
 
 namespace anypsp::prx {
 
-/// Sets the sandboxed host directory backing `ms0:/` and `disc0:/` paths.
+/// Sets the host directory that holds a folder for each device (`ms0`, `disc0`, ...). An image
+/// `disc0.iso` or `disc0.cso` in it takes the place of the `disc0` folder.
 void set_vfs_root(const std::string& host_dir);
 
 /// Returns the current sandboxed host root directory.
 std::string get_vfs_root();
+
+/// Uses an ISO or CSO image as the disc. Throws std::runtime_error when it cannot be read.
+void set_disc_image(const std::string& image);
 
 /// Resets open VFS file handles (useful in unit tests).
 void reset_vfs_handles();

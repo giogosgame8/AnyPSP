@@ -81,6 +81,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceFirmwareNids/sce_extra_exports.cpp
     core/libs/prx/sceFirmwareNids/sce_firmware_nids.cpp
     core/libs/prx/sceKernel/sce_kernel.cpp
+    core/libs/prx/sceIo/disc_image.cpp
     core/libs/prx/sceIo/sce_io.cpp
     core/libs/prx/sceDisplay/sce_display.cpp
     core/libs/prx/sceGe/sce_ge.cpp

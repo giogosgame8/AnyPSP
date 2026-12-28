@@ -114,6 +114,52 @@ def included_headers(path: Path) -> frozenset[Path]:
     return frozenset(found)
 
 
+def disc_record(name: bytes, sector: int, size: int, folder: bool) -> bytes:
+    both = lambda value, width: value.to_bytes(width, "little") + value.to_bytes(width, "big")
+    record = (b"\0" + both(sector, 4) + both(size, 4) + bytes([108, 1, 1, 0, 0, 0, 0, 2 if folder else 0, 0, 0])
+              + both(1, 2) + bytes([len(name)]) + name)
+    record += b"\0" * (1 - len(record) % 2)
+    return bytes([len(record) + 1]) + record
+
+
+def make_disc(suite: Path) -> bytes:
+    """A small ISO 9660 image laid out like the disc of the recorded results.
+
+    The suite's own image is a different one. All files are empty except PARAM.SFO, whose
+    contents are in the source of the test that reads it.
+    """
+    source = (suite / "tests" / "umd" / "raw_access" / "raw_access.c").read_text(encoding="latin-1")
+    table = source[source.index("dataRef[472] ="):]
+    param = bytes(int(value, 16) for value in re.findall(r"0x([0-9A-F]{2})\b", table[:table.index("};")]))
+    sector = 2048
+    root, game, empty, param_sector = 23, 24, 25, 26
+
+    def folder(own: int, parent: int, entries: list[bytes]) -> bytes:
+        return b"".join([disc_record(b"\0", own, sector, True), disc_record(b"\1", parent, sector, True), *entries])
+
+    volume = bytearray(sector)
+    volume[:7] = b"\x01CD001\x01"
+    volume[156:190] = disc_record(b"\0", root, sector, True)
+    sectors = {
+        16: volume,
+        17: b"\xffCD001\x01",
+        root: folder(root, root, [disc_record(b"PSP_GAME", game, sector, True)]),
+        game: folder(game, root, [
+            disc_record(b"ICON0.PNG;1", empty, 0, False),
+            disc_record(b"PARAM.SFO;1", param_sector, len(param), False),
+            disc_record(b"PIC1.PNG;1", empty, 0, False),
+            disc_record(b"SYSDIR", empty, sector, True),
+            disc_record(b"USRDIR", empty, sector, True),
+        ]),
+        empty: folder(empty, game, []),
+        param_sector: param,
+    }
+    image = bytearray(sector * (max(sectors) + 1))
+    for number, data in sectors.items():
+        image[number * sector:number * sector + len(data)] = data
+    return bytes(image)
+
+
 def compile_command(args: argparse.Namespace, work: Path, source: str) -> list[str]:
     if args.msvc:
         return [*compile_flags(args), f"/I{work}", "/c", str(work / source),
@@ -138,14 +184,18 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
     run_dir = work / "run"
     (run_dir / "anypsp_root" / "host0").mkdir(parents=True)
     source = args.suite / "tests" / name
-    # The other modules of a test are next to the program, which AnyPSP starts from this path.
+    # The files of a test are next to the program, which AnyPSP starts from this path.
     program_dir = run_dir / "anypsp_root" / "ms0" / "PSP" / "GAME" / "HOMEBREW"
     host_dir = run_dir / "anypsp_root" / "host0" / "tests" / Path(name).parent
-    for module in source.parent.glob("*.prx"):
-        if module.stem != source.name:
-            for folder in (program_dir, host_dir):
-                folder.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(module, folder / module.name)
+    for folder in (program_dir, host_dir):
+        shutil.copytree(source.parent, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.iso"))
+    # Some tests in subfolders use the modules of the folder above.
+    if len(Path(name).parts) > 3:
+        host_dir.parent.mkdir(parents=True, exist_ok=True)
+        for module in source.parent.parent.glob("*.prx"):
+            shutil.copyfile(module, host_dir.parent / module.name)
+    if name.startswith("umd/"):
+        (run_dir / "anypsp_root" / "disc0.iso").write_bytes(make_disc(args.suite))
 
     def step(command: list[str], log: str, timeout: int) -> bool:
         with open(work / log, "wb") as out:

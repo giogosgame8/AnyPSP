@@ -329,7 +329,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0x853A6C16u, "sceKernelLoadModuleForLoadExecVSHDiscEmu", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x896C15B6u, "sceKernelLoadModuleForLoadExecVSHDiscUpdater", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x92EDEBD0u, "sceKernelLoadModuleForLoadExecVSHDiscDebug", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x939E4270u, "sceKernelLoadModuleForKernel", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x9F3AD1E9u, "sceKernelLoadModuleBufferForExitGame", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xA40EC254u, "sceKernelSetNpDrmGetModuleKeyFunction", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xA6E8C1F5u, "sceKernelRebootPhaseForKernel", &wc_ok, true);

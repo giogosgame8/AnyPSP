@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="980" height="7054" viewBox="0 0 980 7054"><rect width="980" height="7054" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
 <text x="20" y="34" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="700">Status</text>
-<g transform="translate(20,48)"><rect width="48" height="24" rx="3" fill="#30363d"/><rect x="48" width="114" height="24" rx="3" fill="#2ea043"/><rect x="48" width="4" height="24" fill="#2ea043"/><text x="24.0" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Real</text><text x="105.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">10532 (29.37%)</text></g>
-<g transform="translate(190,48)"><rect width="79" height="24" rx="3" fill="#30363d"/><rect x="79" width="44" height="24" rx="3" fill="#2ea043"/><rect x="79" width="4" height="24" fill="#2ea043"/><text x="39.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Functions</text><text x="101.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">2381</text></g>
-<g transform="translate(321,48)"><rect width="51" height="24" rx="3" fill="#30363d"/><rect x="51" width="44" height="24" rx="3" fill="#d29922"/><rect x="51" width="4" height="24" fill="#d29922"/><text x="25.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Stubs</text><text x="73.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">4631</text></g>
+<g transform="translate(20,48)"><rect width="48" height="24" rx="3" fill="#30363d"/><rect x="48" width="114" height="24" rx="3" fill="#2ea043"/><rect x="48" width="4" height="24" fill="#2ea043"/><text x="24.0" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Real</text><text x="105.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">10545 (29.41%)</text></g>
+<g transform="translate(190,48)"><rect width="79" height="24" rx="3" fill="#30363d"/><rect x="79" width="44" height="24" rx="3" fill="#2ea043"/><rect x="79" width="4" height="24" fill="#2ea043"/><text x="39.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Functions</text><text x="101.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">2388</text></g>
+<g transform="translate(321,48)"><rect width="51" height="24" rx="3" fill="#30363d"/><rect x="51" width="44" height="24" rx="3" fill="#d29922"/><rect x="51" width="4" height="24" fill="#d29922"/><text x="25.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Stubs</text><text x="73.0" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">4618</text></g>
 <g transform="translate(424,48)"><rect width="65" height="24" rx="3" fill="#30363d"/><rect x="65" width="51" height="24" rx="3" fill="#6e7681"/><rect x="65" width="4" height="24" fill="#6e7681"/><text x="32.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Pending</text><text x="90.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">20697</text></g>
 <g transform="translate(548,48)"><rect width="65" height="24" rx="3" fill="#30363d"/><rect x="65" width="65" height="24" rx="3" fill="#2ea043"/><rect x="65" width="4" height="24" fill="#2ea043"/><text x="32.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">Opcodes</text><text x="97.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">232/232</text></g>
 <g transform="translate(686,48)"><rect width="65" height="24" rx="3" fill="#30363d"/><rect x="65" width="51" height="24" rx="3" fill="#2ea043"/><rect x="65" width="4" height="24" fill="#2ea043"/><text x="32.5" y="16" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" text-anchor="middle">GE cmds</text><text x="90.5" y="16" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">58/58</text></g>
 <rect x="20" y="84" width="10" height="10" rx="2" fill="#3fb950"/><text x="35" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Real / stateful body</text><rect x="150" y="84" width="10" height="10" rx="2" fill="#d29922"/><text x="165" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Safe / offline / constant-return stub</text><rect x="410" y="84" width="10" height="10" rx="2" fill="#484f58"/><text x="425" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Not implemented (most known only by NID)</text>
-<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12">Real implementations: 29.37% (10532/35860 NIDs, 2381 functions) · Stubs: 4631 (1776 constant-return) · Pending: 20697 across 403 libraries</text>
-<text x="20" y="138" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Large system libraries (20+ NIDs): 30.19% real (10353/34293, +3938 stubs)</text>
+<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12">Real implementations: 29.41% (10545/35860 NIDs, 2388 functions) · Stubs: 4618 (1763 constant-return) · Pending: 20697 across 403 libraries</text>
+<text x="20" y="138" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Large system libraries (20+ NIDs): 30.22% real (10365/34293, +3926 stubs)</text>
 <rect x="20.0" y="148.0" width="313.3" height="68.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.3" y="168.3" width="1.5" height="1.5" rx="0.8" fill="#3fb950"/>
 <rect x="26.0" y="168.3" width="1.5" height="1.5" rx="0.8" fill="#3fb950"/>
@@ -19186,7 +19186,7 @@
 <rect x="186.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#3fb950"/>
 <rect x="192.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#3fb950"/>
 <rect x="198.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#3fb950"/>
-<rect x="204.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#d29922"/>
+<rect x="204.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#3fb950"/>
 <rect x="210.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#d29922"/>
 <rect x="216.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#d29922"/>
 <rect x="222.2" y="582.1" width="4.8" height="4.3" rx="0.8" fill="#d29922"/>
@@ -19471,7 +19471,7 @@
 <rect x="60.5" y="615.1" width="4.8" height="4.3" rx="0.8" fill="#484f58"/>
 <rect x="66.5" y="615.1" width="4.8" height="4.3" rx="0.8" fill="#484f58"/>
 <rect x="72.5" y="615.1" width="4.8" height="4.3" rx="0.8" fill="#484f58"/>
-<text x="26.0" y="570.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">ModuleMgrForKernel</text><text x="327.3" y="570.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">81/366 (22%)</text>
+<text x="26.0" y="570.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">ModuleMgrForKernel</text><text x="327.3" y="570.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">82/366 (22%)</text>
 <rect x="333.3" y="556.0" width="313.3" height="68.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="337.9" y="576.6" width="4.9" height="4.3" rx="0.8" fill="#3fb950"/>
 <rect x="344.0" y="576.6" width="4.9" height="4.3" rx="0.8" fill="#3fb950"/>
@@ -20799,14 +20799,14 @@
 <rect x="611.5" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
 <rect x="617.8" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
 <rect x="624.2" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
-<rect x="630.5" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="636.9" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="337.9" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="344.3" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="350.7" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="357.0" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="363.4" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
-<rect x="369.7" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
+<rect x="630.5" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="636.9" y="676.0" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="337.9" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="344.3" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="350.7" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="357.0" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="363.4" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
+<rect x="369.7" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#3fb950"/>
 <rect x="376.1" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
 <rect x="382.5" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
 <rect x="388.8" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#d29922"/>
@@ -20835,7 +20835,7 @@
 <rect x="535.1" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#484f58"/>
 <rect x="541.5" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#484f58"/>
 <rect x="547.9" y="682.3" width="5.2" height="5.1" rx="0.8" fill="#484f58"/>
-<text x="339.3" y="638.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUmd</text><text x="640.7" y="638.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">286/322 (89%)</text>
+<text x="339.3" y="638.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUmd</text><text x="640.7" y="638.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">294/322 (91%)</text>
 <rect x="646.7" y="624.0" width="313.3" height="68.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="651.3" y="644.6" width="5.4" height="5.1" rx="0.8" fill="#3fb950"/>
 <rect x="657.9" y="644.6" width="5.4" height="5.1" rx="0.8" fill="#3fb950"/>
@@ -29839,7 +29839,7 @@
 <rect x="490.6" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#3fb950"/>
 <rect x="502.3" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#3fb950"/>
 <rect x="514.1" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#3fb950"/>
-<rect x="525.8" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#d29922"/>
+<rect x="525.8" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#3fb950"/>
 <rect x="537.6" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#d29922"/>
 <rect x="549.3" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#d29922"/>
 <rect x="561.1" y="1754.6" width="10.5" height="9.8" rx="0.8" fill="#d29922"/>
@@ -29867,7 +29867,7 @@
 <rect x="514.1" y="1765.6" width="10.5" height="9.8" rx="0.8" fill="#484f58"/>
 <rect x="525.8" y="1765.6" width="10.5" height="9.8" rx="0.8" fill="#484f58"/>
 <rect x="537.6" y="1765.6" width="10.5" height="9.8" rx="0.8" fill="#484f58"/>
-<text x="339.3" y="1726.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">IoFileMgrForKernel</text><text x="640.7" y="1726.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">68/96 (71%)</text>
+<text x="339.3" y="1726.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">IoFileMgrForKernel</text><text x="640.7" y="1726.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">69/96 (72%)</text>
 <rect x="646.7" y="1712.0" width="313.3" height="68.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="651.3" y="1732.6" width="10.5" height="9.8" rx="0.8" fill="#484f58"/>
 <rect x="663.0" y="1732.6" width="10.5" height="9.8" rx="0.8" fill="#484f58"/>
@@ -33182,12 +33182,12 @@
 <rect x="866.8" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#3fb950"/>
 <rect x="884.8" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#3fb950"/>
 <rect x="902.7" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#3fb950"/>
-<rect x="920.7" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
-<rect x="938.6" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
+<rect x="920.7" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#3fb950"/>
+<rect x="938.6" y="2903.3" width="16.8" height="13.5" rx="0.8" fill="#3fb950"/>
 <rect x="651.3" y="2917.9" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
 <rect x="669.2" y="2917.9" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
 <rect x="687.2" y="2917.9" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
-<text x="652.7" y="2882.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">IoFileMgrForUser</text><text x="954.0" y="2882.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">32/37 (86%)</text>
+<text x="652.7" y="2882.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">IoFileMgrForUser</text><text x="954.0" y="2882.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">34/37 (92%)</text>
 <rect x="20.0" y="2936.0" width="313.3" height="68.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="2956.6" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
 <rect x="42.6" y="2956.6" width="16.8" height="13.5" rx="0.8" fill="#d29922"/>
@@ -34650,7 +34650,7 @@
 <rect x="803.9" y="4066.6" width="24.2" height="20.8" rx="0.8" fill="#484f58"/>
 <rect x="829.4" y="4066.6" width="24.2" height="20.8" rx="0.8" fill="#484f58"/>
 <text x="652.7" y="4038.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">stargate</text><text x="954.0" y="4038.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">0/20 (0%)</text>
-<text x="20" y="4116" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Medium system libraries (5–19 NIDs): 11.57% real (154/1331, +586 stubs)</text>
+<text x="20" y="4116" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="600">Medium system libraries (5–19 NIDs): 11.65% real (155/1331, +585 stubs)</text>
 <rect x="20.0" y="4126.0" width="235.0" height="52.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="24.6" y="4146.6" width="16.3" height="12.8" rx="0.8" fill="#3fb950"/>
 <rect x="42.1" y="4146.6" width="16.3" height="12.8" rx="0.8" fill="#3fb950"/>
@@ -35032,13 +35032,13 @@
 <rect x="651.8" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#3fb950"/>
 <rect x="669.2" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#3fb950"/>
 <rect x="686.7" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#3fb950"/>
-<rect x="704.1" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#d29922"/>
+<rect x="704.1" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#3fb950"/>
 <rect x="494.6" y="4368.6" width="16.3" height="12.8" rx="0.8" fill="#d29922"/>
 <rect x="512.1" y="4368.6" width="16.3" height="12.8" rx="0.8" fill="#d29922"/>
 <rect x="529.5" y="4368.6" width="16.3" height="12.8" rx="0.8" fill="#d29922"/>
 <rect x="547.0" y="4368.6" width="16.3" height="12.8" rx="0.8" fill="#d29922"/>
 <rect x="564.4" y="4368.6" width="16.3" height="12.8" rx="0.8" fill="#d29922"/>
-<text x="496.0" y="4348.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUmdUser</text><text x="719.0" y="4348.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">12/18 (67%)</text>
+<text x="496.0" y="4348.0" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="600">sceUmdUser</text><text x="719.0" y="4348.0" fill="#8b949e" font-family="Segoe UI,Arial,sans-serif" font-size="10" text-anchor="end">13/18 (72%)</text>
 <rect x="725.0" y="4334.0" width="235.0" height="52.0" fill="#161b22" stroke="#0d1117" stroke-width="2"/>
 <rect x="729.6" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#484f58"/>
 <rect x="747.1" y="4354.6" width="16.3" height="12.8" rx="0.8" fill="#484f58"/>

@@ -13,17 +13,17 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, after task 8, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after task 9, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 140 | 25 | 0 | 0 |
+| `threads` | 165 | 10 | 135 | 142 | 23 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
 | `display` | 13 | | | 9 | 4 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
-| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 4 | 33 | 2 | 0 |
-| **Total** | **308** | **15** | **177** | **221** | **80** | **7** | **0** |
+| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 23 | 14 | 2 | 0 |
+| **Total** | **308** | **15** | **177** | **242** | **59** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -35,7 +35,8 @@ python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ 
 ```
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
-microseconds and can fail when the computer is busy. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
+microseconds and can fail when the computer is busy (after task 9 it was: `ctrl/vblank`, `display/isstate`,
+`display/multiphase` and `display/waitcontext` are counted as passes, as they pass in quieter runs). Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
 `utility`, `net`, `jpeg` and `me` have not been run; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
@@ -66,20 +67,19 @@ details; the tasks below are ordered by what stops programs from running, not by
    kernel is still preempted by timers, vblanks and better threads. What still differs in `threads`:
    - Tests that measure how long kernel calls take (`costs`, `callcosts` (stops with an error), `alarmcosts`, `handoff`, `preemptsyscall`,
      `scheduling`, `vblankwake`, `combos`): calls cost no emulated time here.
-   - `callbacks/afterwait` needs real `sceUmdWaitDriveStat*` waits (task 9); `callbacks/noncbwait` needs
-     `sceGe*Sync` to wait for a stalled list (task 11).
+   - `callbacks/noncbwait` needs `sceGe*Sync` to wait for a stalled list (task 11).
    - `threads/create` expects stacks above 0x0A000000 (recorded on a console with more memory); `profiler`
-     and `scheduling/dispatch` (asynchronous file calls) are open.
+     and `scheduling/dispatch` are open.
    - Small differences not looked into yet: `alarm/set`, `events/wait`, `semaphores/wait`, `mbx/receive`, `msgpipe/data`,
      `scheduling/delaylen`, `scheduling/preemptuser`,
-     `scheduling/syscallkinds` (stops with an error), `threads/kernel/priority`, `threads/threadmanidtype`,
+     `scheduling/syscallkinds` (stops with an error), `threads/kernel/priority`,
      `tls/delete`, `vpl/allocate`, `vpl/memory`. `mbx/receive` passed for a while and now reports 3 ms left instead of 4.
 6. [x] **Argument checks and error codes.** `ThreadManForUser`, `intr`, `display`, `sysmem` (with kernel heaps that grow and the
    partitions a kernel program may use), `ctrl` (samples per vblank or cycle, waits for the next one), `power` (clock steps, the
    volatile memory lock) and `dmac` follow the recorded results. Calls that wait refuse to do so in handlers and with
    interrupts or dispatching disabled. What still differs:
-   - `intr/waits`: asynchronous file results (task 9) and `sceAudioSRCOutputBlocking`. `intr/delays`: file calls in
-     handlers, and the same checks in `sceSasCore`, `sceAtrac3plus` and `sceMpeg` (tasks 9, 12, 13).
+   - `intr/waits`: `sceAudioSRCOutputBlocking`. `intr/delays`: the same checks in `sceSasCore`, `sceAtrac3plus`
+     and `sceMpeg` (tasks 12, 13).
    - `sysmem/partition` and `sysmem/sysmem` depend on what else was loaded on the recording console (free gaps, the length of
      the program's path). `vblanklen`, `vblankphase` and `hcountwrap` measure microseconds; so does `hcount`,
      which passed before and failed on a busy computer during task 8 (to be repeated on an idle one).
@@ -95,8 +95,15 @@ details; the tasks below are ordered by what stops programs from running, not by
    - `sceKernelLoadExec` does not start another program (`modules/loadexec`), and imported variables are not linked.
    - `modules/unresolved` calls a function that no library has. The PSP returns an error there; AnyPSP stops and reports it,
      since it cannot tell such a function from one that it still lacks.
-9. [ ] **Disc and file access.** Read `disc0:` from an ISO/CSO of the user's own disc (today it is a plain folder); sector
-   reads, `sceIoIoctl`/`sceIoDevctl`, default working directory, and the `sceUmd` waits, which return at once today.
+9. [x] **Disc and file access.** `disc_image.cpp` reads ISO and CSO images of the user's own disc (`--disc <file>`, or
+   `disc0.iso`/`disc0.cso` in the root folder), by file, by sector and as raw `umd0:`/`umd1:` device. Asynchronous calls run in the
+   background with priorities and callbacks, `sceIoIoctl`/`sceIoDevctl` answer for the disc and the memory stick, programs
+   start in their own folder, and `sceUmd` has a drive state that programs can wait for. All 6 `umd` and 12 of 15 `io` tests pass.
+   No commercial disc has been tried. What is still open:
+   - `io/iodrv` adds a device driver of its own (`sceIoAddDrv`), which is not supported. `io/directory` and `io/io` differ in
+     how files had been copied to the recording console.
+   - `sceIoAssign` has no effect, and file calls take the time of a fast memory stick, not of a disc.
+   - The `umd` tests run with a small generated image. Disc commands that no test uses follow public homebrew documentation.
 10. [ ] **Save data.** `sceUtilitySavedata*` runs through its dialog states but never reads or writes a save. Implement
     load, save, list, sizes and `PARAM.SFO`; then the message dialog result and on-screen keyboard text.
 

@@ -1252,7 +1252,12 @@ void run_runtime_and_gpu_tests() {
     // sceUmd & sceUtility
     const auto* umd_act = nids.lookup("sceUmdUser", anypsp::nid::compute_nid("sceUmdActivate"));
     const auto* umd_stat = nids.lookup("sceUmdUser", anypsp::nid::compute_nid("sceUmdGetDriveStat"));
+    const char disc_name[] = "disc0:";
+    mem.write_block(0x08907000u, disc_name, sizeof disc_name);
+    ctx.r[4] = 1u;
+    ctx.r[5] = 0x08907000u;
     umd_act->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
     umd_stat->handler(&ctx);
     EXPECT_EQ(ctx.r[2], 0x32u);
 
@@ -3133,11 +3138,10 @@ void run_runtime_and_gpu_tests() {
                             load_ms6->implemented);
                 ctx.r[4] = 0x08927000u; ctx.r[5] = 0u; ctx.r[6] = 0u;
                 load_for_kernel->handler(&ctx);
-                const uint32_t id1 = ctx.r[2];
-                EXPECT_TRUE(id1 >= 100u);
+                EXPECT_TRUE(ctx.r[2] >= 0x80000000u); // there is no such file
                 load_buffer_for_kernel->handler(&ctx);
                 const uint32_t id2 = ctx.r[2];
-                EXPECT_TRUE(id2 > id1);
+                EXPECT_TRUE(id2 >= 100u);
                 load_ms6->handler(&ctx);
                 EXPECT_TRUE(ctx.r[2] > id2);
             }

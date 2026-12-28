@@ -36,6 +36,7 @@ Options of the generated program:
 | Option | Effect |
 |--------|--------|
 | `--root <dir>` | Folder that holds `ms0/` and `disc0/` (default: `anypsp_root`, created if missing) |
+| `--disc <file>` | Use an ISO or CSO image of your own disc as `disc0:`. `disc0.iso` or `disc0.cso` in the root folder is used without this option |
 | `--window` | Show the screen in a window (Windows only) |
 | `--dump-frame <file.ppm>` | Save one frame as an image |
 | `--max-vblanks <n>` | Exit after `n` screen refreshes |

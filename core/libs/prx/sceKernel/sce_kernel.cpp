@@ -4041,6 +4041,105 @@ void exit_guest_program(CpuContext* ctx, uint32_t exit_status) {
     guest_exit();
 }
 
+void start_kernel_thread(CpuContext* ctx, const char* name, void (*function)(CpuContext*), uint32_t argument,
+                         int32_t priority) {
+    ensure_tm();
+    // Host functions get addresses in the kernel's memory, where no program has code.
+    constexpr uint32_t kFirstEntry = 0x88000000u;
+    static std::vector<void (*)(CpuContext*)> functions;
+    const auto known = std::find(functions.begin(), functions.end(), function);
+    const uint32_t entry = kFirstEntry + static_cast<uint32_t>(known - functions.begin()) * 4u;
+    if (known == functions.end()) functions.push_back(function);
+    if (!ctx->dispatch_table->lookup(entry)) ctx->dispatch_table->register_function(entry, function);
+
+    constexpr uint32_t kKernelPartition = 1, kStackSize = 0x800;
+    ThreadState created;
+    created.name = name;
+    created.entry = entry;
+    created.init_priority = created.priority = priority;
+    created.stack_size = kStackSize;
+    created.stack_addr = sysmem::allocate(kKernelPartition, sysmem::Placement::High, kStackSize);
+    if (created.stack_addr == 0) throw std::runtime_error("no memory for a kernel thread");
+    const int32_t uid = created.uid = next_uid();
+    ThreadState& thread = g_threads[uid] = std::move(created);
+    const auto registers = ctx->r;
+    guest_start_thread(ctx, thread, argument, 0u);
+    if (interrupts_blocked()) {
+        g_reschedule = true;
+    } else {
+        g_dispatch_disabled = 0;
+        if (priority < current_thread().priority) {
+            current_thread().status = TM_THREAD_READY;
+            switch_guest_thread(uid);
+        }
+    }
+    ctx->r = registers;
+}
+
+void exit_kernel_thread(CpuContext* ctx) {
+    ctx->r[4] = 0;
+    sceKernelExitDeleteThread(ctx);
+}
+
+int32_t current_thread_priority() {
+    ensure_tm();
+    return current_thread().priority;
+}
+
+uint32_t create_kernel_flag(const char* name, uint32_t pattern) {
+    ensure_tm();
+    EventFlagState flag;
+    flag.name = name;
+    flag.attr = TM_EVENT_ATTR_MULTI;
+    flag.init_pattern = flag.pattern = pattern;
+    const int32_t id = next_uid();
+    g_eflags[id] = std::move(flag);
+    return static_cast<uint32_t>(id);
+}
+
+namespace {
+void call_with(CpuContext* ctx, void (*function)(CpuContext*), uint32_t a0, uint32_t a1, uint32_t a2) {
+    const auto registers = ctx->r;
+    ctx->r[4] = a0, ctx->r[5] = a1, ctx->r[6] = a2;
+    function(ctx);
+    ctx->r = registers;
+}
+} // namespace
+
+bool kernel_flag_exists(uint32_t id, const char* name) {
+    const auto it = g_eflags.find(static_cast<int32_t>(id));
+    return it != g_eflags.end() && it->second.name == name;
+}
+
+void delete_kernel_flag(CpuContext* ctx, uint32_t id) { call_with(ctx, &sceKernelDeleteEventFlag, id, 0, 0); }
+
+void change_kernel_flag(CpuContext* ctx, uint32_t id, uint32_t pattern) {
+    if (const auto it = g_eflags.find(static_cast<int32_t>(id)); it != g_eflags.end()) {
+        it->second.pattern = 0;
+        call_with(ctx, &sceKernelSetEventFlag, id, pattern, 0);
+    }
+}
+
+void cancel_kernel_flag_waits(CpuContext* ctx, uint32_t id, uint32_t pattern) {
+    call_with(ctx, &sceKernelCancelEventFlag, id, pattern, 0);
+}
+
+uint32_t wait_kernel_flag(CpuContext* ctx, uint32_t id, uint32_t bits, uint32_t timeout_us, bool callbacks) {
+    const auto registers = ctx->r;
+    ctx->r[29] -= 0x40u; // room for the timeout, out of the way of callbacks
+    const uint32_t timeout = ctx->r[29] + 0x20u;
+    if (timeout_us != 0) ctx->mem->write_u32(timeout, timeout_us);
+    ctx->r[4] = id;
+    ctx->r[5] = bits;
+    ctx->r[6] = TM_EVENT_WAITOR;
+    ctx->r[7] = 0;
+    ctx->r[8] = timeout_us != 0 ? timeout : 0u;
+    event_flag_wait(ctx, callbacks);
+    const uint32_t result = ctx->r[2];
+    ctx->r = registers;
+    return result;
+}
+
 uint32_t compiled_sdk_version() { return g_compiled_sdk_version; }
 void tm_set_compiled_sdk_version(CpuContext* ctx) { sceKernelSetCompiledSdkVersion(ctx); }
 

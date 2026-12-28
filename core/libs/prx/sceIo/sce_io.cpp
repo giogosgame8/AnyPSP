@@ -1,5 +1,7 @@
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/disc_image.hpp"
+#include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -14,10 +16,14 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <iostream>
+#include <map>
 #include <memory>
-#include <unordered_set>
+#include <optional>
+#include <set>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #ifdef _WIN32
@@ -65,22 +71,64 @@ constexpr uint32_t SCE_KERNEL_ERROR_NOASYNC = 0x8002032Au;
 constexpr uint32_t SCE_KERNEL_ERROR_UNSUP = 0x80020325u;
 constexpr uint32_t SCE_KERNEL_ERROR_MFILE = 0x80020320u;
 
-struct OpenFile {
-    std::fstream stream;
-    bool readable = false;
-    bool writable = false;
+constexpr uint32_t SCE_ERRNO_EROFS = 0x8001001Eu;
+constexpr uint32_t SCE_KERNEL_ERROR_UNKNOWN_SEMID = 0x80020199u;
+constexpr uint32_t SCE_KERNEL_ERROR_XDEV = 0x80020322u;
+constexpr uint32_t SCE_KERNEL_ERROR_NODEV = 0x80020321u;
+constexpr uint32_t SCE_KERNEL_ERROR_INVALID_WHENCE = 0x80020324u;
+constexpr uint32_t SCE_KERNEL_ERROR_ILLEGAL_ADDR = 0x800200D3u;
+constexpr uint32_t SCE_KERNEL_ERROR_ILLEGAL_ARGUMENT = 0x800200D2u;
+constexpr uint32_t SCE_KERNEL_ERROR_PRIV_REQUIRED = 0x800200D1u;
+constexpr uint32_t SCE_KERNEL_ERROR_ILLEGAL_PRIORITY = 0x80020193u;
+constexpr uint32_t SCE_KERNEL_ERROR_ILLEGAL_CONTEXT = 0x80020064u;
+
+/// An operation that runs on a thread of its own while the program goes on.
+struct AsyncOperation {
+    std::function<int64_t(CpuContext*)> work;
+    uint64_t duration_us = 0;
+    int32_t fd = -1;
+    uint32_t flag = 0; // event flag that is set at the end
+    bool started = false;
+    bool done = false;
+    bool closes = false; // the descriptor is free once the result is collected
+    int64_t result = 0;
 };
 
+struct OpenFile {
+    enum class Kind { Host, Disc, Sectors, Terminal, Storage, None };
+    Kind kind = Kind::None;
+    std::fstream stream; // Host
+    fs::path path;
+    bool readable = false;
+    bool writable = false;
+    bool append = false;
+    bool debug_link = false;   // host0: the development cable, writes to it do not wait
+    uint32_t first_sector = 0; // Disc
+    uint64_t size = 0;         // Disc: bytes, Sectors: sectors
+    int64_t position = 0;
+    std::shared_ptr<AsyncOperation> operation;
+    int32_t async_priority = -1;  // set by the program, -1 = follow the caller
+    int32_t first_priority = 0;   // of the thread that started the first operation
+    uint32_t callback = 0, callback_argument = 0;
+};
+
+constexpr const char* kProgramFolder = "PSP/GAME/HOMEBREW";
 std::string g_vfs_root;
+std::unique_ptr<DiscImage> g_disc;
 std::string g_current_device = "ms0";
-std::unordered_map<std::string, fs::path> g_working_dirs;
-std::unordered_map<int32_t, std::unique_ptr<OpenFile>> g_files;
-std::unordered_map<int32_t, int64_t> g_async_results;
-std::unordered_set<int32_t> g_async_close;
+std::unordered_map<std::string, std::string> g_working_dirs; // below the device's root
+std::map<int32_t, std::unique_ptr<OpenFile>> g_files;
+std::unordered_map<uint32_t, std::shared_ptr<AsyncOperation>> g_operations;
+int32_t g_default_async_priority = -1;
+
+OpenFile* find_file(int32_t fd) {
+    const auto it = g_files.find(fd);
+    return it == g_files.end() ? nullptr : it->second.get();
+}
 
 int32_t available_fd() {
     for (int32_t fd = 3; fd < 64; ++fd) {
-        if (!g_files.contains(fd) && !g_async_results.contains(fd)) return fd;
+        if (!g_files.contains(fd)) return fd;
     }
     return -1;
 }
@@ -102,42 +150,175 @@ bool within_path(const fs::path& root, const fs::path& path) {
     return true;
 }
 
-bool resolve_guest_path(std::string guest_path, fs::path& out_path, std::string* out_device = nullptr) {
-    if (g_vfs_root.empty()) return false;
+/// What a guest path stands for.
+struct Location {
+    enum class Kind { Host, Disc, RawDisc, Terminal, Storage };
+    Kind kind = Kind::Host;
+    std::string device;
+    std::string inside; // path below the device's root, without . and ..
+    fs::path host;      // Kind::Host
+    bool is_root() const { return inside.empty(); }
+};
+
+/// The device behind a name, or nothing when the PSP has no such device.
+std::optional<Location> find_device(const std::string& name) {
+    Location location;
+    location.device = name;
+    if (name == "ms0" || name == "host0" || name == "flash0" || name == "flash1") return location;
+    if (name == "fatms0" || name == "fatms") {
+        location.device = "ms0";
+    } else if (name == "disc0") {
+        if (g_disc) location.kind = Location::Kind::Disc;
+    } else if (name == "umd" || name == "umd0" || name == "umd1") {
+        location.device = "disc0";
+        if (g_disc) location.kind = Location::Kind::RawDisc;
+    } else if (name.starts_with("tty")) {
+        location.kind = Location::Kind::Terminal;
+    } else if (name.starts_with("msstor")) {
+        location.kind = Location::Kind::Storage;
+    } else {
+        return std::nullopt;
+    }
+    return location;
+}
+
+/// The name of 8 + 3 characters that the FAT file system of a memory stick gives to a file.
+/// `number` tells apart files whose names begin alike.
+std::string short_name(const std::string& name, uint32_t number) {
+    if (name == "." || name == "..") return name;
+    constexpr size_t kBase = 8, kExtension = 3;
+    const auto dot = name.rfind('.');
+    const bool has_extension = dot != std::string::npos && dot != 0;
+    bool changed = false;
+    const auto convert = [&](const std::string& text) {
+        std::string out;
+        for (const char c : text) {
+            const bool lower = c >= 'a' && c <= 'z';
+            if (c == ' ' || c == '.') { changed = true; continue; }
+            const bool allowed = std::string_view("+,;=[]").find(c) == std::string_view::npos;
+            changed = changed || !allowed || (lower && has_extension);
+            out += !allowed ? '_' : lower ? static_cast<char>(c - 32) : c;
+        }
+        return out;
+    };
+    std::string base = convert(has_extension ? name.substr(0, dot) : name);
+    std::string extension = has_extension ? convert(name.substr(dot + 1)) : "";
+    if (base.size() > kBase || extension.size() > kExtension) changed = true;
+    if (changed) {
+        const std::string tail = "~" + std::to_string(number);
+        base = base.substr(0, std::min(base.size(), kBase - tail.size())) + tail;
+    }
+    return base + (extension.empty() ? "" : "." + extension.substr(0, kExtension));
+}
+
+struct NamedEntry {
+    std::string name, short_name;
+    fs::path path;
+};
+
+/// The files of a host directory by name, with their short names.
+std::vector<NamedEntry> named_entries(const fs::path& directory, std::error_code& ec) {
+    std::vector<NamedEntry> entries;
+    for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().u8string();
+        entries.push_back({std::string(name.begin(), name.end()), "", it->path()});
+    }
+    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    std::set<std::string> used;
+    for (auto& entry : entries) {
+        uint32_t number = 1;
+        do {
+            entry.short_name = short_name(entry.name, number++);
+        } while (!used.insert(entry.short_name).second && number < 100000);
+    }
+    return entries;
+}
+
+/// The path of a file in a directory. The PSP ignores case and also knows files by short names.
+fs::path find_entry(const fs::path& directory, const std::string& name) {
+    const fs::path exact = directory / fs::path(std::u8string(name.begin(), name.end()));
+    std::error_code ec;
+    if (fs::exists(exact, ec) || !fs::is_directory(directory, ec)) return exact;
+    const auto same = [&](const std::string& other) {
+        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+        return std::equal(name.begin(), name.end(), other.begin(), other.end(),
+                          [&](char a, char b) { return lower(a) == lower(b); });
+    };
+    const auto entries = named_entries(directory, ec);
+    for (const auto& entry : entries) {
+        if (same(entry.name)) return entry.path;
+    }
+    for (const auto& entry : entries) {
+        if (same(entry.short_name)) return entry.path;
+    }
+    return exact;
+}
+
+/// Finds out what a guest path stands for. Returns 0 or an error.
+uint32_t locate(std::string guest_path, Location& location) {
+    if (g_vfs_root.empty()) return SCE_ERRNO_EACCES;
     std::replace(guest_path.begin(), guest_path.end(), '\\', '/');
     std::string device = g_current_device;
-    bool explicit_device = false;
-    const auto colon = guest_path.find(':');
-    if (colon != std::string::npos) {
+    if (const auto colon = guest_path.find(':'); colon != std::string::npos) {
         device = guest_path.substr(0, colon);
-        if (device != "ms0" && device != "disc0" && device != "host0") return false;
         guest_path.erase(0, colon + 1);
-        explicit_device = true;
+    } else {
+        // Without a device a path starts from the working directory, even one that begins with a
+        // slash. The C library of programs adds the device itself.
+        guest_path.insert(0, g_working_dirs[device] + "/");
     }
-    const bool absolute = explicit_device || (!guest_path.empty() && guest_path.front() == '/');
-    while (!guest_path.empty() && guest_path.front() == '/') guest_path.erase(0, 1);
+    const auto found = find_device(device);
+    if (!found) return SCE_KERNEL_ERROR_NODEV;
+    location = *found;
+    std::vector<std::string> parts;
+    for (size_t at = 0; at < guest_path.size();) {
+        const size_t end = std::min(guest_path.find('/', at), guest_path.size());
+        const std::string part = guest_path.substr(at, end - at);
+        at = end + 1;
+        if (part.empty() || part == ".") continue;
+        if (part != "..") {
+            parts.push_back(part);
+        } else if (parts.empty()) {
+            return SCE_ERRNO_EACCES; // above the root
+        } else {
+            parts.pop_back();
+        }
+    }
+    for (const auto& part : parts) location.inside += (location.inside.empty() ? "" : "/") + part;
+    if (location.kind != Location::Kind::Host) return 0;
+
+    // The path must stay in the device's folder, also when there are links.
     std::error_code ec;
-    const auto base = fs::weakly_canonical(fs::path(g_vfs_root), ec);
-    if (ec) return false;
-    const auto root = fs::weakly_canonical(base / device, ec);
-    if (ec || !within_path(base, root)) return false;
-    const auto cwd = g_working_dirs.find(device);
-    const auto start = absolute || cwd == g_working_dirs.end() ? root : cwd->second;
-    const std::u8string utf8(guest_path.begin(), guest_path.end());
-    fs::path candidate;
-    try { candidate = fs::weakly_canonical(start / fs::path(utf8), ec); }
-    catch (const fs::filesystem_error&) { return false; }
-    if (ec || !within_path(root, candidate)) return false;
-    out_path = candidate;
-    if (out_device) *out_device = device;
+    const auto root = fs::weakly_canonical(fs::path(g_vfs_root) / location.device, ec);
+    if (ec) return SCE_ERRNO_EACCES;
+    try {
+        fs::path path = root;
+        for (const auto& part : parts) path = find_entry(path, part);
+        location.host = parts.empty() ? root : fs::weakly_canonical(path, ec);
+    }
+    catch (const fs::filesystem_error&) { return SCE_ERRNO_EACCES; }
+    return ec || !within_path(root, location.host) ? SCE_ERRNO_EACCES : 0u;
+}
+
+/// Reads the path argument at `addr`. Returns false with the error in $v0.
+bool locate_argument(CpuContext* ctx, uint32_t addr, Location& location) {
+    std::string guest_path;
+    if (!read_guest_path(ctx, addr, guest_path)) return false;
+    if (const uint32_t error = locate(guest_path, location)) { ctx->r[2] = error; return false; }
     return true;
 }
 
-bool resolve_guest_arg(CpuContext* ctx, uint32_t addr, fs::path& path, std::string* device = nullptr) {
-    std::string guest_path;
-    if (!read_guest_path(ctx, addr, guest_path)) return false;
-    if (!resolve_guest_path(guest_path, path, device)) { ctx->r[2] = SCE_ERRNO_EACCES; return false; }
+/// The same for calls that change files, which only work in folders of the host.
+bool locate_writable(CpuContext* ctx, uint32_t addr, Location& location) {
+    if (!locate_argument(ctx, addr, location)) return false;
+    if (location.kind != Location::Kind::Host) { ctx->r[2] = SCE_KERNEL_ERROR_UNSUP; return false; }
     return true;
+}
+
+bool is_open(const fs::path& path) {
+    return std::any_of(g_files.begin(), g_files.end(), [&](const auto& entry) {
+        return entry.second->kind == OpenFile::Kind::Host && entry.second->path == path;
+    });
 }
 
 uint32_t io_error(const std::error_code& ec) {
@@ -213,8 +394,7 @@ bool file_stat(const fs::path& path, StatBytes& b) {
     const bool dir = (s.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     const bool link = (s.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
     type = link ? 0x4000u : (dir ? 0x1000u : 0x2000u);
-    perms = (s.dwFileAttributes & FILE_ATTRIBUTE_READONLY) ? (dir ? 0555u : 0444u)
-                                                          : (dir ? 0777u : 0666u);
+    perms = (s.dwFileAttributes & FILE_ATTRIBUTE_READONLY) ? 0555u : 0777u; // FAT knows no others
     size = dir ? 0 : (static_cast<uint64_t>(s.nFileSizeHigh) << 32) | s.nFileSizeLow;
     put_filetime(b, 16, s.ftCreationTime);
     put_filetime(b, 32, s.ftLastAccessTime);
@@ -223,7 +403,7 @@ bool file_stat(const fs::path& path, StatBytes& b) {
     struct stat s{};
     if (::lstat(path.c_str(), &s) != 0) return false;
     type = S_ISLNK(s.st_mode) ? 0x4000u : (S_ISDIR(s.st_mode) ? 0x1000u : 0x2000u);
-    perms = static_cast<uint32_t>(s.st_mode) & 0777u;
+    perms = (s.st_mode & 0222u) ? 0777u : 0555u; // FAT knows no others
     size = S_ISDIR(s.st_mode) ? 0 : static_cast<uint64_t>(s.st_size);
 #ifdef __APPLE__
     put_timespec(b, 16, s.st_birthtimespec);
@@ -243,241 +423,468 @@ bool file_stat(const fs::path& path, StatBytes& b) {
     return true;
 }
 
-void sceIoOpen(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    std::string guest_path;
-    if (!read_guest_path(ctx, ctx->r[4], guest_path)) return;
-    const int32_t fd = available_fd();
-    if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
-    const int32_t flags = static_cast<int32_t>(ctx->r[5]);
-    const int32_t access = flags & PSP_O_RDWR;
-    const bool r = access == PSP_O_RDONLY || access == PSP_O_RDWR;
-    const bool w = access == PSP_O_WRONLY || access == PSP_O_RDWR;
-    if ((!r && !w) || ((flags & (PSP_O_TRUNC | PSP_O_APPEND)) && !w)) {
-        ctx->r[2] = SCE_ERRNO_EINVAL; return;
+void disc_stat(const DiscImage::Entry& entry, StatBytes& b) {
+    b.fill(0);
+    put32(b, 0, entry.is_directory ? 0x116Du : 0x216Du);
+    put32(b, 4, entry.is_directory ? 0x10u : 0x20u);
+    put32(b, 8, entry.size);
+    const auto& t = entry.recorded;
+    for (const size_t p : {16, 32, 48}) put_date(b, p, 1900 + t[0], t[1], t[2], t[3], t[4], t[5], 0);
+    put32(b, 64, entry.sector); // programs use it to open files by sector
+}
+
+/// Time a device needs for an operation. The numbers are of the order of a memory stick's; the
+/// disc is quicker here than a real one.
+uint64_t device_time(uint64_t bytes) { return 50u + bytes / 10u; }
+
+/// Lets other threads run while the device works.
+void device_wait(CpuContext* ctx, uint64_t bytes = 0) {
+    if (guest_runtime_active() && guest_wait_error() == 0) guest_delay_us(ctx, device_time(bytes));
+}
+
+/// Checks a buffer argument. Returns 0 or an error.
+uint32_t buffer_error(CpuContext* ctx, uint32_t addr, uint32_t size) {
+    if (addr == 0) return SCE_ERRNO_EINVAL;
+    if (addr >= 0x80000000u || size >= 0x80000000u) return SCE_KERNEL_ERROR_ILLEGAL_ADDR;
+    try { ctx->mem->host_ptr(addr, std::max(size, 1u)); }
+    catch (const MemoryAccessError&) { return SCE_KERNEL_ERROR_ILLEGAL_ADDR; }
+    return 0;
+}
+
+int64_t as_result(uint32_t error) { return static_cast<int32_t>(error); }
+
+uint64_t file_size(OpenFile& file) {
+    if (file.kind != OpenFile::Kind::Host) return file.size;
+    file.stream.clear();
+    file.stream.seekg(0, std::ios::end);
+    return static_cast<uint64_t>(static_cast<std::streamoff>(file.stream.tellg()));
+}
+
+int64_t read_file(CpuContext* ctx, OpenFile& file, uint32_t addr, uint32_t size) {
+    if (file.kind == OpenFile::Kind::Terminal || file.kind == OpenFile::Kind::Storage) return 0;
+    const uint64_t unit = file.kind == OpenFile::Kind::Sectors ? DiscImage::kSectorSize : 1u;
+    const uint64_t total = file_size(file);
+    const uint64_t position = static_cast<uint64_t>(file.position);
+    const uint64_t count = position >= total ? 0u : std::min<uint64_t>(size, total - position);
+    if (count == 0) return 0;
+    uint8_t* out;
+    try { out = ctx->mem->host_ptr(addr, static_cast<size_t>(count * unit)); }
+    catch (const MemoryAccessError&) { return as_result(SCE_KERNEL_ERROR_ILLEGAL_ADDR); }
+    if (file.kind == OpenFile::Kind::Host) {
+        file.stream.seekg(static_cast<std::streamoff>(position));
+        file.stream.read(reinterpret_cast<char*>(out), static_cast<std::streamsize>(count));
+        if (file.stream.bad()) return as_result(SCE_ERRNO_EIO);
+    } else {
+        const uint64_t start = static_cast<uint64_t>(file.first_sector) * DiscImage::kSectorSize;
+        try { g_disc->read(start + position * unit, out, static_cast<size_t>(count * unit)); }
+        catch (const std::runtime_error&) { return as_result(SCE_ERRNO_EIO); }
     }
-    fs::path path;
-    if (!resolve_guest_path(guest_path, path)) { ctx->r[2] = SCE_ERRNO_EACCES; return; }
+    file.position += static_cast<int64_t>(count);
+    return static_cast<int64_t>(count);
+}
+
+uint32_t read_rest(OpenFile& file, std::vector<uint8_t>& data) {
+    if (file.kind != OpenFile::Kind::Host && file.kind != OpenFile::Kind::Disc) return SCE_KERNEL_ERROR_UNSUP;
+    const uint64_t total = file_size(file), position = static_cast<uint64_t>(file.position);
+    data.resize(position < total ? static_cast<size_t>(total - position) : 0u);
+    if (file.kind == OpenFile::Kind::Host) {
+        file.stream.seekg(static_cast<std::streamoff>(position));
+        file.stream.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        if (!file.stream) return SCE_ERRNO_EIO;
+    } else {
+        try { g_disc->read(uint64_t{file.first_sector} * DiscImage::kSectorSize + position, data.data(), data.size()); }
+        catch (const std::runtime_error&) { return SCE_ERRNO_EIO; }
+    }
+    file.position += static_cast<int64_t>(data.size());
+    return 0;
+}
+
+int64_t write_file(CpuContext* ctx, OpenFile& file, uint32_t addr, uint32_t size) {
+    const char* data = reinterpret_cast<const char*>(ctx->mem->host_ptr(addr, std::max(size, 1u)));
+    if (file.kind == OpenFile::Kind::Terminal) {
+        std::cout.write(data, size).flush();
+        return size;
+    }
+    if (size == 0) return 0;
+    if (file.append) file.position = static_cast<int64_t>(file_size(file));
+    file.stream.clear();
+    file.stream.seekp(static_cast<std::streamoff>(file.position));
+    if (!file.stream.write(data, size).flush()) return as_result(SCE_ERRNO_EIO);
+    file.position += size;
+    return size;
+}
+
+int64_t seek_file(OpenFile& file, int64_t offset, int32_t whence) {
+    if (whence < PSP_SEEK_SET || whence > PSP_SEEK_END) return as_result(SCE_KERNEL_ERROR_INVALID_WHENCE);
+    constexpr int64_t kLargest = 0xFFFFFFFF;
+    if (offset > kLargest || offset < -kLargest) return as_result(SCE_ERRNO_EINVAL);
+    const int64_t base = whence == PSP_SEEK_SET   ? 0
+                         : whence == PSP_SEEK_CUR ? file.position
+                                                  : static_cast<int64_t>(file_size(file));
+    if (base + offset < 0 || base + offset > kLargest) return as_result(SCE_ERRNO_EINVAL);
+    return file.position = base + offset;
+}
+
+/// Files of the disc can be named by their place: sce_lbn0x<sector>_size0x<bytes>.
+bool parse_sector_name(const std::string& name, uint32_t& sector, uint32_t& size) {
+    constexpr std::string_view kStart = "sce_lbn", kSize = "_size";
+    const auto middle = name.find(kSize);
+    if (!name.starts_with(kStart) || middle == std::string::npos) return false;
+    sector = static_cast<uint32_t>(std::strtoul(name.c_str() + kStart.size(), nullptr, 0));
+    size = static_cast<uint32_t>(std::strtoul(name.c_str() + middle + kSize.size(), nullptr, 0));
+    return true;
+}
+
+uint32_t open_disc_file(const Location& location, bool write, OpenFile& file) {
+    if (write) return SCE_ERRNO_EROFS;
+    file.kind = OpenFile::Kind::Disc;
+    if (location.kind == Location::Kind::RawDisc) {
+        // The device itself is read in sectors, a file name on it in bytes.
+        if (location.is_root()) file.kind = OpenFile::Kind::Sectors;
+        file.size = location.is_root() ? g_disc->sector_count() : g_disc->size();
+        return 0;
+    }
+    uint32_t sector = 0, size = 0;
+    if (parse_sector_name(location.inside, sector, size)) {
+        if (sector >= g_disc->sector_count()) return SCE_ERRNO_ENOENT;
+        file.first_sector = sector;
+        file.size = size;
+        return 0;
+    }
+    try {
+        const auto entry = g_disc->find(location.inside);
+        if (!entry) return SCE_ERRNO_ENOENT;
+        if (entry->is_directory) return SCE_ERRNO_EACCES;
+        file.first_sector = entry->sector;
+        file.size = entry->size;
+    } catch (const std::runtime_error&) {
+        return SCE_ERRNO_EIO;
+    }
+    return 0;
+}
+
+/// Opens a file. Returns 0 or an error.
+uint32_t open_file(const Location& location, int32_t flags, OpenFile& file) {
+    const int32_t access = flags & PSP_O_RDWR;
+    const bool r = (access & PSP_O_RDONLY) != 0, w = (access & PSP_O_WRONLY) != 0;
+    file.readable = r;
+    file.writable = w;
+    if (location.kind == Location::Kind::Terminal || location.kind == Location::Kind::Storage) {
+        file.kind = location.kind == Location::Kind::Terminal ? OpenFile::Kind::Terminal : OpenFile::Kind::Storage;
+        return 0;
+    }
+    if ((!r && !w) || ((flags & (PSP_O_TRUNC | PSP_O_APPEND)) && !w)) return SCE_ERRNO_EINVAL;
+    if (location.kind != Location::Kind::Host) return open_disc_file(location, w, file);
+    if (location.device == "disc0" && w) return SCE_ERRNO_EROFS;
     if (flags & PSP_O_CREAT) {
-        const int error = create_exclusive(path);
+        const int error = create_exclusive(location.host);
         if (error && (error != EEXIST || (flags & PSP_O_EXCL))) {
-            ctx->r[2] = io_error(std::error_code(error, std::generic_category())); return;
+            return io_error(std::error_code(error, std::generic_category()));
         }
     }
     std::error_code ec;
-    if (!fs::is_regular_file(path, ec)) {
-        ctx->r[2] = ec ? io_error(ec) : SCE_ERRNO_EACCES; return;
+    if (!fs::is_regular_file(location.host, ec)) return ec ? io_error(ec) : SCE_ERRNO_EACCES;
+    if (flags & PSP_O_TRUNC) {
+        fs::resize_file(location.host, 0, ec);
+        if (ec) return io_error(ec);
     }
-    if ((flags & PSP_O_TRUNC) && (flags & PSP_O_APPEND)) {
-        fs::resize_file(path, 0, ec);
-        if (ec) { ctx->r[2] = io_error(ec); return; }
-    }
-    // Opening an ostream alone truncates the file. Use a bidirectional host
-    // stream for non-truncating writes and enforce guest access separately.
-    std::ios::openmode mode = std::ios::binary;
-    if (w) {
-        if (flags & PSP_O_APPEND) {
-            mode |= std::ios::out | std::ios::app;
-            if (r) mode |= std::ios::in;
-        } else if (flags & PSP_O_TRUNC) {
-            mode |= std::ios::out | std::ios::trunc;
-            if (r) mode |= std::ios::in;
-        } else {
-            mode |= std::ios::in | std::ios::out;
-        }
-    } else {
-        mode |= std::ios::in;
-    }
-    auto f = std::make_unique<OpenFile>();
-    f->readable = r;
-    f->writable = w;
-    f->stream.open(path, mode);
-    if (!f->stream.is_open()) { ctx->r[2] = SCE_ERRNO_EACCES; return; }
-    g_files[fd] = std::move(f);
-    ctx->r[2] = static_cast<uint32_t>(fd);
+    // Opening an ostream alone truncates the file, so writers open it for reading as well and
+    // guest access is checked separately.
+    const auto mode = std::ios::binary | std::ios::in | (w ? std::ios::out : std::ios::openmode{});
+    file.stream.open(location.host, mode);
+    if (!file.stream.is_open()) return SCE_ERRNO_EACCES;
+    file.kind = OpenFile::Kind::Host;
+    file.path = location.host;
+    file.append = (flags & PSP_O_APPEND) != 0;
+    file.debug_link = location.device == "host0";
+    return 0;
 }
+
+/// Errors of calls that are not possible in interrupt handlers.
+bool in_handler(CpuContext* ctx) {
+    if (!guest_in_interrupt()) return false;
+    ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_CONTEXT;
+    return true;
+}
+
+/// Calls that block refuse to do so in handlers and with interrupts or dispatching disabled.
+bool cannot_wait(CpuContext* ctx) {
+    const uint32_t error = guest_wait_error();
+    if (error) ctx->r[2] = error;
+    return error != 0;
+}
+
+/// Finds an open file with no operation under way, or sets the error.
+OpenFile* idle_file(CpuContext* ctx, int32_t fd) {
+    OpenFile* file = find_file(fd);
+    if (file && !file->operation) return file;
+    ctx->r[2] = file ? SCE_KERNEL_ERROR_ASYNC_BUSY : SCE_KERNEL_ERROR_BADF;
+    return nullptr;
+}
+
+void sceIoOpen(CpuContext* ctx) {
+    std::string guest_path;
+    Location location;
+    if (cannot_wait(ctx) || !read_guest_path(ctx, ctx->r[4], guest_path)) return;
+    const int32_t fd = available_fd();
+    if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
+    uint32_t error = locate(guest_path, location);
+    auto file = std::make_unique<OpenFile>();
+    if (!error) error = open_file(location, static_cast<int32_t>(ctx->r[5]), *file);
+    if (!error) g_files[fd] = std::move(file);
+    if (location.kind != Location::Kind::Terminal && location.kind != Location::Kind::Storage) device_wait(ctx);
+    ctx->r[2] = error ? error : static_cast<uint32_t>(fd);
+}
+
+/// True for programs that set an SDK version for which closing and result pointers are checked.
+bool strict_async() { return compiled_sdk_version() > 0x02060010u; }
 
 void sceIoClose(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
-    auto it = g_files.find(fd);
-    if (it != g_files.end()) { g_files.erase(it); ctx->r[2] = 0; return; }
-    ctx->r[2] = (fd >= 0 && fd <= 2) ? 0u : SCE_KERNEL_ERROR_BADF;
+    if (in_handler(ctx)) return;
+    if (fd >= 0 && fd <= 2) { ctx->r[2] = 0; return; }
+    OpenFile* file = find_file(fd);
+    if (!file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (file->operation && strict_async()) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
+    if (cannot_wait(ctx)) return;
+    // Older programs may close a file in the middle of an operation. One that has not begun is
+    // dropped, otherwise closing waits for its end.
+    while (file && file->operation && file->operation->started && !file->operation->done) {
+        guest_delay_us(ctx, 50);
+        file = find_file(fd);
+    }
+    if (file && file->operation) {
+        const uint32_t flag = file->operation->flag;
+        std::erase_if(g_operations, [&](const auto& entry) { return entry.second == file->operation; });
+        g_files.erase(fd);
+        delete_kernel_flag(ctx, flag);
+    } else {
+        g_files.erase(fd);
+    }
+    ctx->r[2] = 0;
 }
 
 void sceIoRead(CpuContext* ctx) {
-    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
-    const uint32_t size = ctx->r[6];
-    auto it = g_files.find(fd);
-    if (it == g_files.end() || !it->second->readable) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
-    if (const uint32_t error = guest_wait_error()) { ctx->r[2] = error; return; }
-    if (!size) { ctx->r[2] = 0; return; }
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    uint8_t* buf;
-    try { buf = ctx->mem->host_ptr(ctx->r[5], size); }
-    catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    auto& stream = it->second->stream;
-    if (stream.eof()) stream.clear();
-    stream.read(reinterpret_cast<char*>(buf), static_cast<std::streamsize>(size));
-    ctx->r[2] = stream.bad() ? SCE_ERRNO_EIO : static_cast<uint32_t>(stream.gcount());
+    OpenFile* file = idle_file(ctx, static_cast<int32_t>(ctx->r[4]));
+    if (!file) return;
+    if (!file->readable) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (cannot_wait(ctx)) return;
+    if (const uint32_t error = buffer_error(ctx, ctx->r[5], ctx->r[6])) { ctx->r[2] = error; return; }
+    const int64_t result = read_file(ctx, *file, ctx->r[5], ctx->r[6]);
+    device_wait(ctx, result > 0 ? static_cast<uint64_t>(result) : 0u);
+    ctx->r[2] = static_cast<uint32_t>(result);
 }
 
 void sceIoWrite(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
     const uint32_t size = ctx->r[6];
-    auto it = g_files.find(fd);
-    const bool stdio = fd == 1 || fd == 2;
-    if (!stdio && (it == g_files.end() || !it->second->writable)) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
-    if (const uint32_t error = stdio ? 0u : guest_wait_error()) { ctx->r[2] = error; return; }
-    if (!size) { ctx->r[2] = 0; return; }
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    const uint8_t* buf;
-    try { buf = ctx->mem->host_ptr(ctx->r[5], size); }
-    catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    std::ostream& stream = stdio ? (fd == 1 ? std::cout : std::cerr) : it->second->stream;
-    if (stream.eof()) stream.clear();
-    stream.write(reinterpret_cast<const char*>(buf), static_cast<std::streamsize>(size));
-    stream.flush();
-    ctx->r[2] = stream ? size : SCE_ERRNO_EIO;
+    if (fd == 1 || fd == 2) {
+        ctx->r[2] = size ? buffer_error(ctx, ctx->r[5], size) : 0u;
+        if (ctx->r[2] != 0 || size == 0) return;
+        std::ostream& stream = fd == 1 ? std::cout : std::cerr;
+        stream.write(reinterpret_cast<const char*>(ctx->mem->host_ptr(ctx->r[5], size)), size).flush();
+        ctx->r[2] = size;
+        return;
+    }
+    OpenFile* file = idle_file(ctx, fd);
+    if (!file) return;
+    if (!file->writable) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (cannot_wait(ctx)) return;
+    if (const uint32_t error = buffer_error(ctx, ctx->r[5], size)) { ctx->r[2] = error; return; }
+    const int64_t result = write_file(ctx, *file, ctx->r[5], size);
+    if (file->kind == OpenFile::Kind::Host && !file->debug_link) device_wait(ctx, size);
+    ctx->r[2] = static_cast<uint32_t>(result);
 }
 
-int64_t seek_file(int32_t fd, int64_t offset, int32_t whence, uint32_t& error) {
-    if (g_async_results.contains(fd)) { error = SCE_KERNEL_ERROR_ASYNC_BUSY; return -1; }
-    auto it = g_files.find(fd);
-    if (it == g_files.end()) { error = SCE_KERNEL_ERROR_BADF; return -1; }
-    if (whence < PSP_SEEK_SET || whence > PSP_SEEK_END) { error = SCE_ERRNO_EINVAL; return -1; }
-    auto& f = *it->second;
-    const auto dir = whence == PSP_SEEK_SET ? std::ios::beg :
-                     whence == PSP_SEEK_CUR ? std::ios::cur : std::ios::end;
-    f.stream.clear();
-    if (f.readable) f.stream.seekg(static_cast<std::streamoff>(offset), dir);
-    else f.stream.seekp(static_cast<std::streamoff>(offset), dir);
-    if (!f.stream) { f.stream.clear(); error = SCE_ERRNO_EINVAL; return -1; }
-    const auto pos = f.readable ? f.stream.tellg() : f.stream.tellp();
-    if (pos == std::streampos(-1)) { error = SCE_ERRNO_EIO; return -1; }
-    error = 0;
-    return static_cast<int64_t>(static_cast<std::streamoff>(pos));
+/// The PSP's EABI passes arguments 5-8 in $t0-$t3; the 64-bit offset takes $a2:$a3.
+int64_t offset_argument(const CpuContext* ctx) {
+    return std::bit_cast<int64_t>(static_cast<uint64_t>(ctx->r[6]) | (static_cast<uint64_t>(ctx->r[7]) << 32));
 }
 
 void sceIoLseek(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; ctx->r[3] = 0xFFFFFFFFu; return; }
-    // The PSP's EABI passes arguments 5-8 in $t0-$t3; the 64-bit offset takes $a2:$a3.
-    const int32_t whence = static_cast<int32_t>(ctx->r[8]);
-    const uint64_t bits = static_cast<uint64_t>(ctx->r[6]) | (static_cast<uint64_t>(ctx->r[7]) << 32);
-    uint32_t error;
-    const int64_t pos = seek_file(static_cast<int32_t>(ctx->r[4]), std::bit_cast<int64_t>(bits), whence, error);
-    const uint64_t result = error ? static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(error)))
-                                  : static_cast<uint64_t>(pos);
+    const OpenFile* idle = idle_file(ctx, static_cast<int32_t>(ctx->r[4]));
+    const int64_t result = idle ? seek_file(*find_file(static_cast<int32_t>(ctx->r[4])), offset_argument(ctx),
+                                            static_cast<int32_t>(ctx->r[8]))
+                                : as_result(ctx->r[2]);
     ctx->r[2] = static_cast<uint32_t>(result);
-    ctx->r[3] = static_cast<uint32_t>(result >> 32);
+    ctx->r[3] = static_cast<uint32_t>(static_cast<uint64_t>(result) >> 32);
+}
+
+void sceIoLseek32(CpuContext* ctx) {
+    OpenFile* file = idle_file(ctx, static_cast<int32_t>(ctx->r[4]));
+    if (!file) return;
+    ctx->r[2] = static_cast<uint32_t>(
+        seek_file(*file, static_cast<int32_t>(ctx->r[5]), static_cast<int32_t>(ctx->r[6])));
+}
+
+uint32_t disc_error(const Location& location, std::optional<DiscImage::Entry>& entry) {
+    try { entry = g_disc->find(location.inside); }
+    catch (const std::runtime_error&) { return SCE_ERRNO_EIO; }
+    return entry ? 0u : SCE_ERRNO_ENOENT;
 }
 
 void sceIoGetstat(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path path;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path)) return;
+    Location location;
+    if (!locate_argument(ctx, ctx->r[4], location)) return;
+    device_wait(ctx);
     StatBytes stat;
-    if (!file_stat(path, stat)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
-    try { ctx->mem->write_block(ctx->r[5], stat.data(), stat.size()); }
+    // The memory stick's driver leaves the private words alone.
+    size_t written = 64;
+    if (location.kind == Location::Kind::Host) {
+        if (location.is_root() && location.device == "ms0") { ctx->r[2] = SCE_ERRNO_EINVAL; return; }
+        if (!file_stat(location.host, stat)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
+    } else if (location.kind == Location::Kind::Disc) {
+        std::optional<DiscImage::Entry> entry;
+        if (const uint32_t error = disc_error(location, entry)) { ctx->r[2] = error; return; }
+        disc_stat(*entry, stat);
+        written = 68;
+    } else {
+        ctx->r[2] = SCE_KERNEL_ERROR_UNSUP;
+        return;
+    }
+    try { ctx->mem->write_block(ctx->r[5], stat.data(), written); }
     catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
     ctx->r[2] = 0;
 }
 
 void sceIoRemove(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path path;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path)) return;
+    Location location;
+    if (!locate_writable(ctx, ctx->r[4], location)) return;
+    device_wait(ctx);
     std::error_code ec;
-    const auto status = fs::status(path, ec);
-    if (ec) { ctx->r[2] = io_error(ec); return; }
+    const auto status = fs::status(location.host, ec);
     if (!fs::exists(status)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
-    if (fs::is_directory(status)) { ctx->r[2] = SCE_ERRNO_EACCES; return; }
-    const bool removed = fs::remove(path, ec);
+    if (fs::is_directory(status) || is_open(location.host)) { ctx->r[2] = SCE_ERRNO_EACCES; return; }
+    const bool removed = fs::remove(location.host, ec);
     ctx->r[2] = ec ? io_error(ec) : (removed ? 0u : SCE_ERRNO_ENOENT);
 }
 
 void sceIoMkdir(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path path;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path)) return;
+    Location location;
+    if (!locate_writable(ctx, ctx->r[4], location)) return;
+    device_wait(ctx);
+    if (location.is_root()) { ctx->r[2] = SCE_ERRNO_EINVAL; return; }
     std::error_code ec;
-    const bool created = fs::create_directory(path, ec);
+    if (fs::exists(location.host, ec)) { ctx->r[2] = SCE_ERRNO_EEXIST; return; }
+    const bool created = fs::create_directory(location.host, ec);
     ctx->r[2] = ec ? io_error(ec) : (created ? 0u : SCE_ERRNO_EEXIST);
 }
 
 void sceIoRmdir(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path path;
-    std::string device;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path, &device)) return;
+    Location location;
+    if (!locate_writable(ctx, ctx->r[4], location)) return;
+    device_wait(ctx);
     std::error_code ec;
-    const auto status = fs::status(path, ec);
-    if (ec) { ctx->r[2] = io_error(ec); return; }
+    const auto status = fs::status(location.host, ec);
     if (!fs::exists(status)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
-    if (!fs::is_directory(status)) { ctx->r[2] = SCE_ERRNO_ENOTDIR; return; }
-    const auto root = fs::weakly_canonical(fs::path(g_vfs_root) / device, ec);
-    if (ec || path == root) { ctx->r[2] = SCE_ERRNO_EACCES; return; }
-    const bool removed = fs::remove(path, ec);
+    if (!fs::is_directory(status) || location.is_root() || !fs::is_empty(location.host, ec) || ec) {
+        ctx->r[2] = SCE_ERRNO_EACCES;
+        return;
+    }
+    const bool removed = fs::remove(location.host, ec);
     ctx->r[2] = ec ? io_error(ec) : (removed ? 0u : SCE_ERRNO_ENOENT);
 }
 
-void sceIoRename(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path old_path, new_path;
-    std::string old_device, new_device;
-    if (!resolve_guest_arg(ctx, ctx->r[4], old_path, &old_device) ||
-        !resolve_guest_arg(ctx, ctx->r[5], new_path, &new_device)) return;
+uint32_t move_file(const fs::path& from, const fs::path& to) {
     std::error_code ec;
-    const auto old_root = fs::weakly_canonical(fs::path(g_vfs_root) / old_device, ec);
-    if (ec || old_path == old_root || old_device != new_device) { ctx->r[2] = SCE_ERRNO_EACCES; return; }
-    fs::rename(old_path, new_path, ec);
-    ctx->r[2] = ec ? io_error(ec) : 0u;
+    if (!fs::exists(from, ec)) return SCE_ERRNO_ENOENT;
+    if (fs::exists(to, ec)) return SCE_ERRNO_EEXIST;
+    if (is_open(from)) return SCE_ERRNO_EACCES;
+    fs::rename(from, to, ec);
+    return ec ? io_error(ec) : 0u;
+}
+
+/// Gives a file a new name in its directory. Any directory in the new name is ignored.
+void sceIoRename(CpuContext* ctx) {
+    Location from, to;
+    if (!locate_writable(ctx, ctx->r[4], from) || !locate_writable(ctx, ctx->r[5], to)) return;
+    if (from.is_root() || to.is_root()) { ctx->r[2] = SCE_ERRNO_EINVAL; return; }
+    if (from.device != to.device) { ctx->r[2] = SCE_KERNEL_ERROR_XDEV; return; }
+    device_wait(ctx);
+    const bool wildcard = (from.inside + to.inside).find_first_of("*?") != std::string::npos;
+    ctx->r[2] = wildcard ? SCE_ERRNO_EINVAL : move_file(from.host, from.host.parent_path() / to.host.filename());
 }
 
 struct OpenDir {
-    std::vector<fs::path> entries;
+    struct Entry {
+        std::string name, short_name; // only the memory stick has short names
+        StatBytes stat{};
+    };
+    std::vector<Entry> entries;
     size_t cursor = 0;
 };
 int32_t g_next_dfd = 1;
 std::unordered_map<int32_t, OpenDir> g_dirs;
 
-void sceIoDopen(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path path;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path)) return;
-    std::error_code ec;
-    if (!fs::is_directory(path, ec)) { ctx->r[2] = ec ? io_error(ec) : SCE_ERRNO_ENOTDIR; return; }
-    OpenDir d;
-    for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
-        d.entries.push_back(it->path());
+uint32_t list_directory(const Location& location, OpenDir& dir) {
+    StatBytes stat;
+    if (location.kind == Location::Kind::Disc) {
+        std::optional<DiscImage::Entry> entry;
+        if (const uint32_t error = disc_error(location, entry)) return error;
+        if (!entry->is_directory) return SCE_ERRNO_ENOTDIR;
+        try {
+            for (const auto& child : g_disc->list(*entry)) {
+                disc_stat(child, stat);
+                dir.entries.push_back({child.name, "", stat});
+            }
+        } catch (const std::runtime_error&) {
+            return SCE_ERRNO_EIO;
+        }
+        return 0;
     }
-    if (ec) { ctx->r[2] = io_error(ec); return; }
+    if (location.kind != Location::Kind::Host) return SCE_KERNEL_ERROR_UNSUP;
+    std::error_code ec;
+    const bool memory_stick = location.device == "ms0";
+    const auto add = [&](const std::string& name, const std::string& short_name, const fs::path& path) {
+        if (file_stat(path, stat)) dir.entries.push_back({name, memory_stick ? short_name : "", stat});
+    };
+    if (location.is_root() && !fs::exists(location.host, ec)) return 0; // nothing stored there
+    if (!fs::is_directory(location.host, ec)) return ec ? io_error(ec) : SCE_ERRNO_ENOTDIR;
+    if (!location.is_root() && location.device != "disc0") {
+        add(".", ".", location.host);
+        add("..", "..", location.host.parent_path());
+    }
+    for (const auto& entry : named_entries(location.host, ec)) add(entry.name, entry.short_name, entry.path);
+    return ec ? io_error(ec) : 0u;
+}
+
+/// Writes both names of a file to the block that the program's d_private points to.
+void put_private_names(CpuContext* ctx, uint32_t block, const OpenDir::Entry& entry) {
+    if (block == 0 || entry.short_name.empty()) return;
+    // From SDK 3.08 the block starts with its size and has more room for the short name.
+    const bool sized = compiled_sdk_version() >= 0x03080000u;
+    const uint32_t first = block + (sized ? 4u : 0u);
+    try {
+        ctx->mem->write_block(first, entry.short_name.c_str(), entry.short_name.size() + 1);
+        ctx->mem->write_block(first + (sized ? 16u : 13u), entry.name.c_str(), entry.name.size() + 1);
+    } catch (const MemoryAccessError&) {
+        // Many programs leave the pointer uninitialised.
+    }
+}
+
+void sceIoDopen(CpuContext* ctx) {
+    Location location;
+    if (!locate_argument(ctx, ctx->r[4], location)) return;
+    OpenDir dir;
+    if (const uint32_t error = list_directory(location, dir)) { ctx->r[2] = error; return; }
     const int32_t dfd = g_next_dfd++;
-    g_dirs[dfd] = std::move(d);
+    g_dirs[dfd] = std::move(dir);
     ctx->r[2] = static_cast<uint32_t>(dfd);
 }
 
 void sceIoDread(CpuContext* ctx) {
-    const int32_t dfd = static_cast<int32_t>(ctx->r[4]);
-    auto it = g_dirs.find(dfd);
+    const auto it = g_dirs.find(static_cast<int32_t>(ctx->r[4]));
     if (it == g_dirs.end()) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
-    if (it->second.cursor >= it->second.entries.size()) { ctx->r[2] = 0; return; }
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
     uint8_t* dest;
     try { dest = ctx->mem->host_ptr(ctx->r[5], 344); }
     catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    const auto& path = it->second.entries[it->second.cursor];
-    StatBytes stat;
-    if (!file_stat(path, stat)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
-    const auto name = path.filename().u8string();
-    const size_t n = std::min<size_t>(name.size(), 255);
-    std::memcpy(dest, stat.data(), stat.size());
+    OpenDir& dir = it->second;
     std::memset(dest + 88, 0, 256);
-    std::memcpy(dest + 88, name.data(), n);
-    // d_private and the final dummy word belong to the caller.
-    ++it->second.cursor;
+    if (dir.cursor >= dir.entries.size()) { ctx->r[2] = 0; return; }
+    const auto& entry = dir.entries[dir.cursor++];
+    std::memcpy(dest, entry.stat.data(), entry.stat.size());
+    std::memcpy(dest + 88, entry.name.data(), std::min<size_t>(entry.name.size(), 255));
+    put_private_names(ctx, ctx->mem->read_u32(ctx->r[5] + 344), entry);
     ctx->r[2] = 1;
 }
 
@@ -485,109 +892,380 @@ void sceIoDclose(CpuContext* ctx) {
     ctx->r[2] = g_dirs.erase(static_cast<int32_t>(ctx->r[4])) ? 0u : SCE_KERNEL_ERROR_BADF;
 }
 
+/// Only remembers the directory: whether it exists shows when it is used.
 void sceIoChdir(CpuContext* ctx) {
-    if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    fs::path path;
-    std::string device;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path, &device)) return;
-    std::error_code ec;
-    if (!fs::is_directory(path, ec)) { ctx->r[2] = ec ? io_error(ec) : SCE_ERRNO_ENOTDIR; return; }
-    g_current_device = device;
-    g_working_dirs[device] = path;
+    std::string guest_path;
+    Location location;
     ctx->r[2] = 0;
+    if (!read_guest_path(ctx, ctx->r[4], guest_path)) {
+        if (ctx->r[2] == SCE_ERRNO_ENOENT) ctx->r[2] = 0; // an empty path changes nothing
+        return;
+    }
+    if (const uint32_t error = locate(guest_path, location)) { ctx->r[2] = error; return; }
+    g_current_device = location.device;
+    g_working_dirs[location.device] = location.inside;
 }
 void sceIoAssign(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceIoUnassign(CpuContext* ctx) { ctx->r[2] = 0; }
 
-void sceIoLseek32(CpuContext* ctx) {
-    uint32_t error;
-    const int64_t pos = seek_file(static_cast<int32_t>(ctx->r[4]), static_cast<int32_t>(ctx->r[5]),
-                                  static_cast<int32_t>(ctx->r[6]), error);
-    ctx->r[2] = error ? error : static_cast<uint32_t>(pos);
-}
-
-// Operations complete synchronously on the host. Results remain pending
-// until collected, matching the guest descriptor lifecycle.
-bool async_ready(CpuContext* ctx, int32_t fd, bool read = false, bool write = false) {
-    if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return false; }
-    const auto it = g_files.find(fd);
-    if (it == g_files.end() || (read && !it->second->readable) || (write && !it->second->writable)) {
-        ctx->r[2] = SCE_KERNEL_ERROR_BADF; return false;
+/// Body of the thread that carries out an operation.
+void run_operation(CpuContext* ctx) {
+    const auto it = g_operations.find(ctx->r[4]);
+    if (it != g_operations.end()) {
+        const auto operation = it->second;
+        g_operations.erase(it);
+        operation->started = true;
+        guest_delay_us(ctx, operation->duration_us);
+        operation->result = operation->work(ctx);
+        operation->done = true;
+        const OpenFile* file = find_file(operation->fd);
+        const uint32_t callback = file ? file->callback : 0u;
+        const uint32_t argument = file ? file->callback_argument : 0u;
+        if (!operation->closes) notify_kernel_callback(callback, argument);
+        change_kernel_flag(ctx, operation->flag, 1u);
+        if (operation->closes) notify_kernel_callback(callback, argument);
     }
-    return true;
+    exit_kernel_thread(ctx);
 }
 
-void sceIoReadAsync(CpuContext* ctx) {
-    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (!async_ready(ctx, fd, true)) return;
-    sceIoRead(ctx);
-    g_async_results[fd] = static_cast<int32_t>(ctx->r[2]);
+/// Starts an operation on an open file. The result stays until the program collects it.
+void start_operation(CpuContext* ctx, int32_t fd, uint64_t duration, std::function<int64_t(CpuContext*)> work,
+                     bool closes = false) {
+    OpenFile& file = *find_file(fd);
+    auto operation = std::make_shared<AsyncOperation>();
+    operation->work = std::move(work);
+    operation->duration_us = duration;
+    operation->fd = fd;
+    operation->closes = closes;
+    file.operation = operation;
     ctx->r[2] = 0;
-}
-
-void collect_async(CpuContext* ctx, uint32_t addr) {
-    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    auto it = g_async_results.find(fd);
-    if (it == g_async_results.end()) {
-        ctx->r[2] = g_files.contains(fd) ? SCE_KERNEL_ERROR_NOASYNC : SCE_KERNEL_ERROR_BADF;
+    if (!guest_runtime_active()) {
+        operation->result = operation->work(ctx);
+        operation->done = true;
+        ctx->r[2] = 0;
         return;
     }
-    if (!ctx->mem || !addr) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    const uint64_t value = static_cast<uint64_t>(it->second);
-    const uint32_t words[2] = {static_cast<uint32_t>(value), static_cast<uint32_t>(value >> 32)};
-    // Write explicitly in guest byte order.
-    try {
-        uint8_t* p = ctx->mem->host_ptr(addr, 8);
-        for (size_t i = 0; i < 8; ++i) p[i] = static_cast<uint8_t>(words[i / 4] >> ((i % 4) * 8));
-    } catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
-    g_async_results.erase(it);
-    if (g_async_close.erase(fd)) g_files.erase(fd);
+    operation->flag = create_kernel_flag("SceIoAsync", 0u);
+    const int32_t caller = current_thread_priority();
+    if (file.first_priority == 0) file.first_priority = caller;
+    int32_t priority = file.async_priority != -1 ? file.async_priority : g_default_async_priority;
+    if (priority == -1) priority = strict_async() ? caller : file.first_priority;
+    static uint32_t next = 0;
+    g_operations[++next] = operation;
+    start_kernel_thread(ctx, "SceIoAsync", &run_operation, next, priority);
+}
+
+/// Gives the result of a file's operation to the program and waits for it if asked to.
+void collect_async(CpuContext* ctx, uint32_t addr, bool wait, bool callbacks) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    if (in_handler(ctx)) return;
+    if (buffer_error(ctx, addr, 8)) { ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR; return; }
+    OpenFile* file = find_file(fd);
+    if (!file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    const auto operation = file->operation;
+    if (!operation) { ctx->r[2] = SCE_KERNEL_ERROR_NOASYNC; return; }
+    if (!operation->done && !wait) { ctx->r[2] = 1; return; }
+    if (guest_runtime_active() && (!operation->done || (callbacks && guest_wait_error() == 0))) {
+        if (const uint32_t error = wait_kernel_flag(ctx, operation->flag, 1u, 0u, callbacks)) {
+            ctx->r[2] = error;
+            return;
+        }
+    }
+    const uint64_t value = static_cast<uint64_t>(operation->result);
+    ctx->mem->write_u32(addr, static_cast<uint32_t>(value));
+    ctx->mem->write_u32(addr + 4u, static_cast<uint32_t>(value >> 32));
+    file = find_file(fd);
+    if (file && file->operation == operation) {
+        file->operation.reset();
+        if (operation->closes) g_files.erase(fd);
+        if (operation->flag) delete_kernel_flag(ctx, operation->flag);
+    } else if (!file) {
+        ctx->r[2] = SCE_KERNEL_ERROR_UNKNOWN_SEMID; // closed meanwhile
+        return;
+    }
     ctx->r[2] = 0;
 }
 
-void sceIoPollAsync(CpuContext* ctx) { collect_async(ctx, ctx->r[5]); }
-void sceIoWaitAsync(CpuContext* ctx) { sceIoPollAsync(ctx); }
-void sceIoChangeAsyncPriority(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceIoOpenAsync(CpuContext* ctx) {
-    if (!ctx->r[4]) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
-    sceIoOpen(ctx);
-    const uint32_t result = ctx->r[2];
-    if (result & 0x80000000u) {
-        const int32_t fd = available_fd();
-        if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
-        g_async_results[fd] = static_cast<int32_t>(result);
-        g_async_close.insert(fd);
-        ctx->r[2] = static_cast<uint32_t>(fd);
-    } else {
-        g_async_results[static_cast<int32_t>(result)] = result;
+void sceIoPollAsync(CpuContext* ctx) { collect_async(ctx, ctx->r[5], false, false); }
+void sceIoWaitAsync(CpuContext* ctx) { collect_async(ctx, ctx->r[5], true, false); }
+void sceIoWaitAsyncCB(CpuContext* ctx) { collect_async(ctx, ctx->r[5], true, true); }
+// sceIoGetAsyncStat(file, poll, result)
+void sceIoGetAsyncStat(CpuContext* ctx) { collect_async(ctx, ctx->r[6], ctx->r[5] == 0, false); }
+
+void sceIoChangeAsyncPriority(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]), priority = static_cast<int32_t>(ctx->r[5]);
+    OpenFile* file = find_file(fd);
+    if (fd != -1 && !file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (priority != -1 && (priority < 8 || priority > 119)) {
+        ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_PRIORITY;
+        return;
     }
-}
-void sceIoWriteAsync(CpuContext* ctx) {
-    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (!async_ready(ctx, fd, false, true)) return;
-    sceIoWrite(ctx);
-    g_async_results[fd] = static_cast<int32_t>(ctx->r[2]);
+    if (fd == -1) {
+        g_default_async_priority = priority;
+    } else {
+        file->async_priority = priority;
+        if (priority == -1) file->first_priority = current_thread_priority();
+    }
     ctx->r[2] = 0;
 }
+
+void sceIoOpenAsync(CpuContext* ctx) {
+    std::string guest_path;
+    Location location;
+    if (in_handler(ctx) || !read_guest_path(ctx, ctx->r[4], guest_path)) return;
+    const uint32_t error = locate(guest_path, location);
+    if (error == SCE_KERNEL_ERROR_NODEV) { ctx->r[2] = error; return; }
+    const int32_t fd = available_fd();
+    if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
+    const int32_t flags = static_cast<int32_t>(ctx->r[5]);
+    g_files[fd] = std::make_unique<OpenFile>();
+    start_operation(ctx, fd, device_time(0), [=](CpuContext*) -> int64_t {
+        OpenFile* file = find_file(fd);
+        if (!file) return as_result(SCE_KERNEL_ERROR_BADF);
+        const uint32_t result = error ? error : open_file(location, flags, *file);
+        if (result) file->operation->closes = true;
+        return result ? as_result(result) : fd;
+    });
+    ctx->r[2] = static_cast<uint32_t>(fd);
+}
+
+void transfer_async(CpuContext* ctx, bool write) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    const uint32_t addr = ctx->r[5], size = ctx->r[6];
+    const OpenFile* file = in_handler(ctx) ? nullptr : idle_file(ctx, fd);
+    if (!file) return;
+    if (!(write ? file->writable : file->readable)) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (const uint32_t error = buffer_error(ctx, addr, size)) { ctx->r[2] = error; return; }
+    const uint64_t bytes = file->kind == OpenFile::Kind::Sectors ? uint64_t{size} * DiscImage::kSectorSize : size;
+    start_operation(ctx, fd, device_time(bytes), [=](CpuContext* worker) -> int64_t {
+        OpenFile* open = find_file(fd);
+        if (!open) return as_result(SCE_KERNEL_ERROR_BADF);
+        return write ? write_file(worker, *open, addr, size) : read_file(worker, *open, addr, size);
+    });
+}
+void sceIoReadAsync(CpuContext* ctx) { transfer_async(ctx, false); }
+void sceIoWriteAsync(CpuContext* ctx) { transfer_async(ctx, true); }
+
+void seek_async(CpuContext* ctx, int64_t offset, int32_t whence) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    if (in_handler(ctx) || !idle_file(ctx, fd)) return;
+    start_operation(ctx, fd, device_time(0), [=](CpuContext*) -> int64_t {
+        OpenFile* file = find_file(fd);
+        return file ? seek_file(*file, offset, whence) : as_result(SCE_KERNEL_ERROR_BADF);
+    });
+}
+void sceIoLseekAsync(CpuContext* ctx) { seek_async(ctx, offset_argument(ctx), static_cast<int32_t>(ctx->r[8])); }
+void sceIoLseek32Async(CpuContext* ctx) {
+    seek_async(ctx, static_cast<int32_t>(ctx->r[5]), static_cast<int32_t>(ctx->r[6]));
+}
+
 void sceIoCloseAsync(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (!async_ready(ctx, fd)) return;
-    g_async_results[fd] = 0;
-    g_async_close.insert(fd);
-    ctx->r[2] = 0;
+    if (in_handler(ctx) || !idle_file(ctx, fd)) return;
+    start_operation(ctx, fd, device_time(0), [](CpuContext*) -> int64_t { return 0; }, true);
 }
-void sceIoIoctl(CpuContext* ctx) { ctx->r[2] = 0; }
+
+void put_output(CpuContext* ctx, uint32_t addr, uint32_t value) { ctx->mem->write_u32(addr, value); }
+
+struct ControlArguments {
+    uint32_t command = 0, in = 0, in_size = 0, out = 0, out_size = 0;
+};
+
+// Commands of files on the disc. Numbers and layouts are the ones public homebrew uses.
+int64_t control_file(CpuContext* ctx, int32_t fd, const ControlArguments& a) {
+    OpenFile* file = find_file(fd);
+    if (!file) return as_result(SCE_KERNEL_ERROR_BADF);
+    const auto output = [&](uint32_t value) {
+        if (a.out == 0 || a.out_size < 4u) return as_result(SCE_ERRNO_EINVAL);
+        put_output(ctx, a.out, value);
+        return int64_t{0};
+    };
+    if (file->kind == OpenFile::Kind::Storage) {
+        constexpr uint32_t kErrBadSize = 0x80220183u;
+        constexpr uint32_t kIsInserted = 0x02125008u, kIsProtected = 0x02125009u;
+        if (a.command != kIsInserted && a.command != kIsProtected) return as_result(SCE_KERNEL_ERROR_UNSUP);
+        return a.out_size < 4u ? as_result(kErrBadSize) : output(a.command == kIsInserted ? 1u : 0u);
+    }
+    if (file->kind != OpenFile::Kind::Disc && file->kind != OpenFile::Kind::Sectors) {
+        return as_result(SCE_KERNEL_ERROR_UNSUP);
+    }
+    struct SeekArguments {
+        int64_t offset = 0;
+        uint32_t reserved = 0, whence = 0;
+    };
+    const auto seek = [&]() -> int64_t {
+        SeekArguments seek_to;
+        if (a.in == 0 || a.in_size < sizeof seek_to) return as_result(SCE_ERRNO_EINVAL);
+        ctx->mem->read_block(a.in, &seek_to, sizeof seek_to);
+        const int64_t result = seek_file(*file, seek_to.offset, static_cast<int32_t>(seek_to.whence));
+        return result < 0 ? result : 0;
+    };
+    const auto read = [&](uint32_t unit) -> int64_t {
+        if (a.in == 0 || a.in_size < 4u) return as_result(SCE_ERRNO_EINVAL);
+        const uint32_t count = ctx->mem->read_u32(a.in);
+        if (count > a.out_size) return as_result(SCE_ERRNO_EINVAL);
+        if (const uint32_t error = buffer_error(ctx, a.out, count * unit)) return as_result(error);
+        return read_file(ctx, *file, a.out, count);
+    };
+    switch (a.command) {
+    case 0x01020001u: // the sector that describes the disc
+        if (a.out_size < DiscImage::kSectorSize || buffer_error(ctx, a.out, DiscImage::kSectorSize)) {
+            return as_result(SCE_ERRNO_EINVAL);
+        }
+        g_disc->read(16ull * DiscImage::kSectorSize, ctx->mem->host_ptr(a.out, DiscImage::kSectorSize),
+                     DiscImage::kSectorSize);
+        return 0;
+    case 0x01020003u: return output(DiscImage::kSectorSize);
+    case 0x01020004u: // position in the file
+    case 0x01D20001u: // position on the disc in sectors
+        return output(static_cast<uint32_t>(file->position));
+    case 0x01020006u: return output(file->first_sector);
+    case 0x01020007u:
+        if (a.out == 0 || a.out_size < 8u) return as_result(SCE_ERRNO_EINVAL);
+        put_output(ctx, a.out, static_cast<uint32_t>(file->size));
+        put_output(ctx, a.out + 4u, static_cast<uint32_t>(file->size >> 32));
+        return 0;
+    case 0x01010005u:
+    case 0x01F100A6u: return seek();
+    case 0x01030008u: return read(1u);
+    case 0x01F30003u: return read(file->kind == OpenFile::Kind::Sectors ? DiscImage::kSectorSize : 1u);
+    default: return as_result(SCE_KERNEL_ERROR_UNSUP);
+    }
+}
+
+ControlArguments control_arguments(const CpuContext* ctx) {
+    return {ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8], ctx->r[9]};
+}
+
+void sceIoIoctl(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    if (!idle_file(ctx, fd)) return;
+    ctx->r[2] = static_cast<uint32_t>(control_file(ctx, fd, control_arguments(ctx)));
+}
+
+void sceIoIoctlAsync(CpuContext* ctx) {
+    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
+    const ControlArguments arguments = control_arguments(ctx);
+    if (in_handler(ctx) || !idle_file(ctx, fd)) return;
+    start_operation(ctx, fd, device_time(arguments.out_size),
+                    [=](CpuContext* worker) { return control_file(worker, fd, arguments); });
+}
+
+/// Moves a file or directory: {old name, new name}, both without the device.
+uint32_t move_command(CpuContext* ctx, const ControlArguments& a) {
+    if (a.in == 0 || a.in_size != 8u) return SCE_ERRNO_EINVAL;
+    const uint32_t names[2] = {ctx->mem->read_u32(a.in), ctx->mem->read_u32(a.in + 4u)};
+    Location places[2];
+    for (int i = 0; i < 2; ++i) {
+        if (names[i] == 0) return SCE_ERRNO_EINVAL;
+        const std::string name = ctx->mem->read_cstr(names[i]);
+        if (name.find(':') != std::string::npos) return SCE_ERRNO_EINVAL;
+        if (const uint32_t error = locate("ms0:/" + name, places[i])) return error;
+        if (places[i].is_root()) return SCE_ERRNO_EINVAL;
+    }
+    return move_file(places[0].host, places[1].host);
+}
+
+/// Writes the size of the memory stick to the structure the argument points to.
+uint32_t free_space_command(CpuContext* ctx, const ControlArguments& a) {
+    if (a.in == 0 || a.in_size < 4u) return SCE_ERRNO_EINVAL;
+    const uint32_t out = ctx->mem->read_u32(a.in);
+    if (buffer_error(ctx, out, 20)) return SCE_ERRNO_EINVAL;
+    constexpr uint32_t kSector = 512, kSectorsPerCluster = 64;
+    constexpr uint64_t kCluster = uint64_t{kSector} * kSectorsPerCluster;
+    constexpr uint64_t kLargest = 0x80000000ull; // programs count bytes in 32 bits
+    std::error_code ec;
+    const auto space = fs::space(fs::path(g_vfs_root) / "ms0", ec);
+    const uint64_t available = ec ? 0u : std::min<uint64_t>(space.available, kLargest - kCluster);
+    const uint32_t free = static_cast<uint32_t>(available / kCluster);
+    put_output(ctx, out, static_cast<uint32_t>(kLargest / kCluster));
+    put_output(ctx, out + 4u, free);
+    put_output(ctx, out + 8u, free);
+    put_output(ctx, out + 12u, kSector);
+    put_output(ctx, out + 16u, kSectorsPerCluster);
+    return 0;
+}
+
+uint32_t memory_stick_command(CpuContext* ctx, const ControlArguments& a) {
+    constexpr uint32_t kErrBadArgument = 0x80220081u, kInserted = 1u;
+    const auto output = [&](uint32_t value) {
+        if (a.out == 0 || a.out_size < 4u) return SCE_ERRNO_EINVAL;
+        put_output(ctx, a.out, value);
+        return 0u;
+    };
+    switch (a.command) {
+    case 0x02015804u:   // tell a callback when the stick is inserted or removed
+    case 0x02415821u: { // the same for the file system
+        if (a.in == 0 || a.in_size < 4u || !kernel_callback_exists(ctx->mem->read_u32(a.in))) return kErrBadArgument;
+        notify_kernel_callback(ctx->mem->read_u32(a.in), kInserted);
+        return 0;
+    }
+    case 0x02015805u:
+    case 0x02415822u: return 0; // forget the callback: there are no more events
+    case 0x02025801u: { constexpr uint32_t kDriverReady = 4; return output(kDriverReady); }
+    case 0x02025806u:
+    case 0x02425823u: return output(kInserted);
+    case 0x0201580Bu: return a.in == 0 || a.in_size < 20u ? kErrBadArgument : 0u;
+    case 0x02425818u: return free_space_command(ctx, a);
+    case 0x02415830u: return move_command(ctx, a);
+    case 0x0240D81Eu:
+    case 0x0241D813u: return SCE_KERNEL_ERROR_PRIV_REQUIRED;
+    default: return SCE_KERNEL_ERROR_UNSUP;
+    }
+}
+
+uint32_t disc_command(CpuContext* ctx, const ControlArguments& a) {
+    const auto output = [&](uint32_t offset, uint32_t value) {
+        if (a.out == 0 || a.out_size < offset + 4u) return SCE_ERRNO_EINVAL;
+        put_output(ctx, a.out + offset, value);
+        return 0u;
+    };
+    switch (a.command) {
+    case 0x01F20001u: { constexpr uint32_t kGameDisc = 0x10; return output(4, kGameDisc); }
+    case 0x01F20002u: // last sector
+        return g_disc ? output(0, g_disc->sector_count() - 1u) : SCE_KERNEL_ERROR_UNSUP;
+    case 0x01F100A3u:                          // seek
+    case 0x01F100A4u: return 0;                // read ahead
+    case 0x01F300A5u: return output(0, 1u);    // read ahead and give an id for the request
+    case 0x01F300A7u:                          // wait for that request, ask for it, cancel it
+    case 0x01F300A8u:
+    case 0x01F300A9u: return 0;
+    default: return SCE_KERNEL_ERROR_UNSUP;
+    }
+}
+
 /// Test programs print through command 2 of the "emulator:" device. The output is kept
 /// only when ANYPSP_TEST_OUTPUT names a file, as tools/run_pspautotests.py does.
 void sceIoDevctl(CpuContext* ctx) {
-    const uint32_t size = ctx->r[7];
-    const char* path = std::getenv("ANYPSP_TEST_OUTPUT");
-    if (path != nullptr && ctx->r[5] == 2u && size != 0u &&
-        ctx->mem->read_cstr(ctx->r[4]).find("emulator:") != std::string::npos) {
-        std::ofstream out(path, std::ios::binary | std::ios::app);
-        out.write(reinterpret_cast<const char*>(ctx->mem->host_ptr(ctx->r[6], size)), size);
+    std::string name;
+    if (!read_guest_path(ctx, ctx->r[4], name)) return;
+    const ControlArguments arguments = control_arguments(ctx);
+    if (name.find("emulator:") != std::string::npos) {
+        const char* path = std::getenv("ANYPSP_TEST_OUTPUT");
+        if (path != nullptr && arguments.command == 2u && arguments.in_size != 0u) {
+            std::ofstream out(path, std::ios::binary | std::ios::app);
+            out.write(reinterpret_cast<const char*>(ctx->mem->host_ptr(arguments.in, arguments.in_size)),
+                      arguments.in_size);
+        }
+        ctx->r[2] = 0;
+        return;
     }
-    ctx->r[2] = 0;
+    const std::string device = name.substr(0, name.find(':'));
+    if (device.starts_with("flashfat")) {
+        constexpr uint32_t kFlush = 0x5802u;
+        ctx->r[2] = arguments.command == kFlush ? 0u : SCE_KERNEL_ERROR_UNSUP;
+    } else if (device.starts_with("msstor")) {
+        constexpr uint32_t kDeviceType = 0x02125802u, kMemoryStick = 0x40u, kErrBadCommand = 0x80220183u;
+        const bool valid = arguments.command == kDeviceType && arguments.out != 0 && arguments.out_size >= 4u;
+        if (valid) put_output(ctx, arguments.out, kMemoryStick);
+        ctx->r[2] = valid ? 0u : kErrBadCommand;
+    } else if (device == "ms0" || device.starts_with("fatms") || device.starts_with("mscmhc")) {
+        ctx->r[2] = memory_stick_command(ctx, arguments);
+    } else if (device == "disc0" || device.starts_with("umd")) {
+        ctx->r[2] = disc_command(ctx, arguments);
+    } else {
+        ctx->r[2] = find_device(device) ? SCE_KERNEL_ERROR_UNSUP : SCE_KERNEL_ERROR_NODEV;
+    }
 }
 void sceIoSync(CpuContext* ctx) { ctx->r[2] = 0; }
 
@@ -620,8 +1298,9 @@ FILETIME to_filetime(const FileTimestamp& t) {
 
 void sceIoChstat(CpuContext* ctx) {
     constexpr uint32_t mode = 1, attr = 2, size = 4, ctime = 8, atime = 16, mtime = 32, private_data = 64;
-    fs::path path;
-    if (!resolve_guest_arg(ctx, ctx->r[4], path)) return;
+    Location location;
+    if (!locate_writable(ctx, ctx->r[4], location)) return;
+    const fs::path& path = location.host;
     const uint32_t bits = ctx->r[6];
     if (bits & ~127u) { ctx->r[2] = SCE_ERRNO_EINVAL; return; }
     if (bits & private_data) { ctx->r[2] = SCE_KERNEL_ERROR_UNSUP; return; }
@@ -694,14 +1373,9 @@ void sceIoChstat(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-std::unordered_map<int32_t, int32_t> g_async_callbacks;
-
 void sceIoCancel(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     ctx->r[2] = g_files.contains(fd) ? 0x80020325u : SCE_KERNEL_ERROR_BADF;
-}
-void sceIoGetAsyncStat(CpuContext* ctx) {
-    collect_async(ctx, ctx->r[6]); // fd, poll, result pointer
 }
 void sceIoGetDevType(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
@@ -723,52 +1397,44 @@ void sceIoGetFdList(CpuContext* ctx) {
     }
     ctx->r[2] = static_cast<uint32_t>(std::min(total, max_count));
 }
-void sceIoIoctlAsync(CpuContext* ctx) {
-    g_async_results[static_cast<int32_t>(ctx->r[4])] = 0;
-    ctx->r[2] = 0;
-}
-void sceIoLseek32Async(CpuContext* ctx) {
-    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (!async_ready(ctx, fd)) return;
-    sceIoLseek32(ctx);
-    g_async_results[fd] = static_cast<int64_t>(static_cast<int32_t>(ctx->r[2]));
-    ctx->r[2] = 0;
-}
-void sceIoLseekAsync(CpuContext* ctx) {
-    const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (!async_ready(ctx, fd)) return;
-    sceIoLseek(ctx);
-    const uint64_t bits = static_cast<uint64_t>(ctx->r[2]) |
-                          (static_cast<uint64_t>(ctx->r[3]) << 32);
-    g_async_results[fd] = std::bit_cast<int64_t>(bits);
-    ctx->r[2] = 0;
-}
 void sceIoSetAsyncCallback(CpuContext* ctx) {
-    g_async_callbacks[static_cast<int32_t>(ctx->r[4])] = static_cast<int32_t>(ctx->r[5]);
+    OpenFile* file = find_file(static_cast<int32_t>(ctx->r[4]));
+    if (!file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (!kernel_callback_exists(ctx->r[5])) { ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ARGUMENT; return; }
+    file->callback = ctx->r[5];
+    file->callback_argument = ctx->r[6];
     ctx->r[2] = 0;
 }
-void sceIoWaitAsyncCB(CpuContext* ctx) { sceIoPollAsync(ctx); }
 
 } // namespace
 
 void set_vfs_root(const std::string& host_dir) {
     reset_vfs_handles();
     g_vfs_root = host_dir;
-    if (!host_dir.empty()) {
-        std::error_code ec;
-        fs::create_directories(fs::path(host_dir) / "ms0", ec);
+    g_disc.reset();
+    if (host_dir.empty()) return;
+    // The folders every formatted memory stick has, and the one the program starts from.
+    std::error_code ec;
+    fs::create_directories(fs::path(host_dir) / "ms0" / "PSP" / "SAVEDATA", ec);
+    fs::create_directories(fs::path(host_dir) / "ms0" / kProgramFolder, ec);
+    for (const char* name : {"disc0.iso", "disc0.cso"}) {
+        const auto image = fs::path(host_dir) / name;
+        if (!g_disc && fs::is_regular_file(image, ec)) set_disc_image(image.string());
     }
 }
 std::string get_vfs_root() { return g_vfs_root; }
+void set_disc_image(const std::string& image) {
+    g_disc = image.empty() ? nullptr : std::make_unique<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
+}
 void reset_vfs_handles() {
     g_files.clear();
     g_dirs.clear();
-    g_async_results.clear();
-    g_async_close.clear();
-    g_async_callbacks.clear();
+    g_operations.clear();
+    g_default_async_priority = -1;
     g_next_dfd = 1;
     g_current_device = "ms0";
     g_working_dirs.clear();
+    g_working_dirs["ms0"] = kProgramFolder;
 }
 
 bool vfs_is_valid_fd(int32_t fd) {
@@ -777,35 +1443,21 @@ bool vfs_is_valid_fd(int32_t fd) {
 }
 
 uint32_t vfs_read_file(const std::string& guest_path, std::vector<uint8_t>& data) {
-    fs::path path;
     if (guest_path.empty()) return SCE_ERRNO_ENOENT;
-    if (!resolve_guest_path(guest_path, path)) return SCE_ERRNO_EACCES;
-    std::error_code ec;
-    if (!fs::exists(path, ec)) return SCE_ERRNO_ENOENT;
-    std::ifstream file(path, std::ios::binary);
-    if (!fs::is_regular_file(path, ec) || !file) return SCE_ERRNO_EACCES;
-    data.assign(std::istreambuf_iterator<char>(file), {});
-    return file.bad() ? SCE_ERRNO_EIO : 0u;
+    Location location;
+    OpenFile file;
+    if (const uint32_t error = locate(guest_path, location)) return error;
+    if (const uint32_t error = open_file(location, PSP_O_RDONLY, file)) return error;
+    return read_rest(file, data);
 }
 
 uint32_t vfs_read_rest(int32_t fd, std::vector<uint8_t>& data) {
-    const auto it = g_files.find(fd);
-    if (it == g_files.end() || !it->second->readable) return SCE_KERNEL_ERROR_BADF;
-    auto& stream = it->second->stream;
-    data.assign(std::istreambuf_iterator<char>(stream), {});
-    const bool failed = stream.bad();
-    stream.clear();
-    return failed ? SCE_ERRNO_EIO : 0u;
+    OpenFile* file = find_file(fd);
+    if (!file || !file->readable) return SCE_KERNEL_ERROR_BADF;
+    return file->operation ? SCE_KERNEL_ERROR_ASYNC_BUSY : read_rest(*file, data);
 }
 
-bool vfs_close_fd(int32_t fd) {
-    auto it = g_files.find(fd);
-    if (it == g_files.end()) return false;
-    g_files.erase(it);
-    g_async_results.erase(fd);
-    g_async_close.erase(fd);
-    return true;
-}
+bool vfs_close_fd(int32_t fd) { return g_files.erase(fd) != 0; }
 
 namespace {
 void io_kernel_stub(CpuContext* ctx) { ctx->r[2] = 0; }
