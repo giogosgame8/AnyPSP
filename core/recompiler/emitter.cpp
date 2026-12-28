@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -473,28 +475,44 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     std::ostringstream hpp;
     hpp << "#pragma once\n\n"
         << "#include \"runtime/cpu_context.hpp\"\n\n"
-        << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table);\n\n";
+        << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table);\n"
+        << "void anypsp_register_inner_entries(anypsp::DispatchTable& table);\n\n";
     for (const auto& [addr, fn] : cfg.functions) {
         hpp << "void " << fn.name << "(anypsp::CpuContext* ctx);\n";
     }
-    write_text_file(out_dir / "recomp_funcs.hpp", hpp.str());
 
     // 2. Source
     SourceFiles files(out_dir);
     std::ostringstream& cpp = files.text();
+    const auto checksum = [&](uint32_t start, uint32_t end) {
+        std::vector<uint8_t> code;
+        for (uint32_t at = start; at < end; at += 4u) {
+            uint32_t word = 0;
+            elf.read_u32(at, word);
+            for (int shift = 0; shift < 32; shift += 8) code.push_back(static_cast<uint8_t>(word >> shift));
+        }
+        return code_checksum(code);
+    };
+    // A function that jumps over others is only written up to the first of them.
+    const auto code_end = [&](const DiscoveredFunction& fn) {
+        const auto next = cfg.functions.upper_bound(fn.start);
+        return next == cfg.functions.end() ? fn.end : std::min(fn.end, next->first);
+    };
+    // Jumps forward cannot be part of a loop without others, so they become calls.
+    const auto jump_away = [&](uint32_t from, uint32_t target) {
+        const auto it = target > from ? cfg.functions.find(target) : cfg.functions.end();
+        return (it != cfg.functions.end() ? it->second.name + "(ctx);" : "anypsp::jump(ctx, " + hex32(target) + ");") +
+               " return;";
+    };
+    // Written at the end, when all entries are known.
+    std::ostringstream entries;
     cpp << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table) {\n"
         << "    struct Entry { uint32_t address, size; uint64_t checksum; anypsp::GuestFunc function; };\n"
         << "    static const Entry entries[] = {\n";
     for (const auto& [addr, fn] : cfg.functions) {
         // Import stubs are not code of the program: the PSP rewrites them when it loads it.
-        const uint32_t size = fn.is_import_stub ? 0u : fn.end - fn.start;
-        std::vector<uint8_t> code;
-        for (uint32_t at = 0; at < size; at += 4u) {
-            uint32_t word = 0;
-            elf.read_u32(addr + at, word);
-            for (int shift = 0; shift < 32; shift += 8) code.push_back(static_cast<uint8_t>(word >> shift));
-        }
-        cpp << "        {" << hex32(addr) << ", " << size << "u, " << (size != 0u ? code_checksum(code) : 0u) << "u, &"
+        const uint32_t size = fn.is_import_stub ? 0u : code_end(fn) - fn.start;
+        cpp << "        {" << hex32(addr) << ", " << size << "u, " << (size != 0u ? checksum(addr, code_end(fn)) : 0u) << "u, &"
             << fn.name << "},\n";
     }
     cpp << "        {0, 0, 0, nullptr}};\n"
@@ -502,6 +520,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         << "        if (e->size != 0u) table.register_code(e->address, e->size, e->checksum, e->function);\n"
         << "        else table.register_function(e->address, e->function);\n"
         << "    }\n"
+        << "    anypsp_register_inner_entries(table);\n"
         << "}\n\n";
 
     std::unordered_set<uint32_t> setjmps;
@@ -519,7 +538,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 << "    if (ctx->nids) {\n"
                 << "        static const auto* const e = ctx->nids->lookup(\"" << fn.import_library
                 << "\", " << hex32(fn.import_nid) << ");\n"
-                << "        if (e && e->handler && e->implemented) { e->handler(ctx); ctx->r[0] = 0; return; }\n"
+                << "        if (e && e->handler && e->implemented) {\n"
+                << "            ++e->calls; e->handler(ctx); ctx->r[0] = 0; return; }\n"
                 << "    }\n"
                 << "    anypsp::call_guest_import(ctx, \"" << fn.import_library << "\", "
                 << hex32(fn.import_nid) << ");\n"
@@ -559,6 +579,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
             }
             scan += scan_insn.has_delay_slot ? 8u : 4u;
         }
+        std::vector<uint32_t> inner; // the entries that have a label
+        std::copy_if(fn.entries.begin(), fn.entries.end(), std::back_inserter(inner),
+                     [&](uint32_t pc) { return emitted_labels.count(pc) != 0; });
         std::erase_if(links, [&](uint32_t pc) {
             uint32_t raw = 0;
             return !elf.read_u32(pc, raw) || emitted_labels.count(pc + 8) == 0 ||
@@ -566,13 +589,16 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         });
 
         cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
-            << (resume_points.empty() ? "void " + fn.name + "(anypsp::CpuContext* ctx) {\n"
+            << (resume_points.empty() && inner.empty() ? "void " + fn.name + "(anypsp::CpuContext* ctx) {\n"
                                       : "static void " + fn.name + "_from(anypsp::CpuContext* ctx, uint32_t resume) {\n")
-            << "    if (anypsp::code_replaced && anypsp::run_replaced_code(ctx, " << hex32(fn.start) << ")) return;\n"
+            << "    if (" << (resume_points.empty() && inner.empty() ? "" : "resume == 0u && ")
+            << "anypsp::code_replaced && anypsp::run_replaced_code(ctx, " << hex32(fn.start) << ")) return;\n"
             << "    ctx->r[0] = 0;\n";
-        if (!resume_points.empty()) {
+        if (!resume_points.empty() || !inner.empty()) {
+            std::set<uint32_t> starts(resume_points.begin(), resume_points.end());
+            starts.insert(inner.begin(), inner.end());
             cpp << "    switch (resume) {\n";
-            for (const uint32_t at : resume_points) {
+            for (const uint32_t at : starts) {
                 cpp << "    case " << hex32(at) << ": goto " << label_name(at) << ";\n";
             }
             cpp << "    default: break;\n    }\n";
@@ -580,8 +606,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
 
         for (uint32_t pc = fn.start; pc < fn.end; ) {
             if (pc != fn.start && cfg.functions.count(pc) != 0) {
-                cpp << "    anypsp::dispatch(ctx, " << hex32(pc) << ");\n"
-                    << "    return;\n";
+                cpp << "    " << cfg.functions.at(pc).name << "(ctx);\n    return;\n";
                 break;
             }
             if (emitted_labels.count(pc) != 0) {
@@ -608,7 +633,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                     }
                     auto it = cfg.functions.find(target);
                     if (it != cfg.functions.end()) {
-                        cpp << "    " << it->second.name << "(ctx);\n";
+                        cpp << (it->second.is_import_stub ? "    " + it->second.name + "(ctx);\n"
+                                                          : "    anypsp::call(ctx, &" + it->second.name + ");\n");
                     } else {
                         cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n";
                     }
@@ -626,16 +652,18 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         }
                         cpp << "      return; }\n";
                     } else {
+                        std::set<uint32_t> targets(inner.begin(), inner.end());
                         const auto cases = fn.jump_tables.find(pc);
-                        if (cases != fn.jump_tables.end()) {
+                        if (cases != fn.jump_tables.end()) targets.insert(cases->second.begin(), cases->second.end());
+                        std::erase_if(targets, [&](uint32_t target) { return emitted_labels.count(target) == 0; });
+                        if (!targets.empty()) {
                             cpp << "      switch (_tgt) {\n";
-                            for (const uint32_t target : cases->second) {
-                                if (emitted_labels.count(target) == 0) continue;
+                            for (const uint32_t target : targets) {
                                 cpp << "      case " << hex32(target) << ": goto " << label_name(target) << ";\n";
                             }
                             cpp << "      default: break; }\n";
                         }
-                        cpp << "      anypsp::dispatch(ctx, _tgt); return; }\n";
+                        cpp << "      anypsp::jump(ctx, _tgt); return; }\n";
                     }
                 } else if (insn.op == mips::Op::Jalr) {
                     cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "] & ~3u;\n";
@@ -655,8 +683,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         cpp << "    " << (target <= pc ? "anypsp::poll(ctx); " : "") << "goto "
                             << label_name(target) << ";\n";
                     } else {
-                        cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n"
-                            << "    return;\n";
+                        cpp << "    " << jump_away(pc, target) << "\n";
                     }
                 } else {
                     const uint32_t target = insn.branch_target();
@@ -665,8 +692,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                                        (!insn.is_call || std::find(links.begin(), links.end(), pc) != links.end());
                     const std::string jump = local
                         ? (target <= pc ? "anypsp::poll(ctx); goto " : "goto ") + label_name(target) + ";"
-                        : "anypsp::dispatch(ctx, " + hex32(target) + ");" +
-                              (insn.is_call ? "" : " return;");
+                        : insn.is_call ? "anypsp::dispatch(ctx, " + hex32(target) + ");" : jump_away(pc, target);
                     const std::string delay = delay_code.empty() ? "" : delay_code + " ";
                     cpp << "    { const bool _taken = (" << cond << ");\n";
                     // The link register is written whether or not the branch is taken.
@@ -706,10 +732,21 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 << "        }\n"
                 << "    }\n"
                 << "}\n\n";
+        } else if (!inner.empty()) {
+            cpp << "void " << fn.name << "(anypsp::CpuContext* ctx) { " << fn.name << "_from(ctx, 0); }\n\n";
+        }
+        for (const uint32_t at : inner) {
+            const std::string name = "entry" + label_name(at).substr(1);
+            hpp << "void " << name << "(anypsp::CpuContext* ctx);\n";
+            cpp << "void " << name << "(anypsp::CpuContext* ctx) { " << fn.name << "_from(ctx, " << hex32(at) << "); }\n\n";
+            entries << "    table.register_code(" << hex32(at) << ", " << code_end(fn) - at << "u, " << checksum(at, code_end(fn)) << "u, &"
+                    << name << ");\n";
         }
         files.end_function();
     }
+    cpp << "void anypsp_register_inner_entries([[maybe_unused]] anypsp::DispatchTable& table) {\n" << entries.str() << "}\n";
     files.finish();
+    write_text_file(out_dir / "recomp_funcs.hpp", hpp.str());
 
     // 3. main.cpp bootstrap
     std::ostringstream main_cpp;
@@ -718,6 +755,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "#include \"runtime/cpu_context.hpp\"\n"
              << "#include \"runtime/dispatch.hpp\"\n"
              << "#include \"runtime/guest_memory.hpp\"\n"
+             << "#include \"runtime/run_report.hpp\"\n"
              << "#include \"runtime/win32_window.hpp\"\n"
              << "#include \"libs/nid/nid_registry.hpp\"\n"
              << "#include \"libs/prx/prx_registry.hpp\"\n"
@@ -737,6 +775,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    const char* disc_image = "
              << (options.disc_image.empty() ? "nullptr" : cpp_string(options.disc_image))
              << "; // an ISO or CSO file instead of disc0/\n"
+             << "    const char* report_path = \"\";\n"
              << "    uint32_t max_vblanks = 0;\n"
              << "    for (int i = 1; i < argc; ++i) {\n"
              << "        if (std::strcmp(argv[i], \"--window\") == 0) use_window = true;\n"
@@ -744,6 +783,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        else if (std::strcmp(argv[i], \"--disc\") == 0 && i + 1 < argc) disc_image = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--confirm-deletes\") == 0) anypsp::prx::set_confirm_deletes(true);\n"
              << "        else if (std::strcmp(argv[i], \"--osk-text\") == 0 && i + 1 < argc) anypsp::prx::set_osk_text(argv[++i]);\n"
+             << "        else if (std::strcmp(argv[i], \"--report\") == 0 && i + 1 < argc) report_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--dump-frame\") == 0 && i + 1 < argc) dump_frame_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--max-vblanks\") == 0 && i + 1 < argc) max_vblanks = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));\n"
              << "    }\n"
@@ -768,7 +808,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::nid::NidRegistry nids;\n"
              << "    anypsp::DispatchTable dispatch;\n"
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
-             << "    anypsp_register_recompiled_functions(dispatch);\n\n";
+             << "    anypsp_register_recompiled_functions(dispatch);\n"
+             << "    const anypsp::RunReport report(report_path, nids, dispatch);\n\n";
 
     main_cpp << "    anypsp::CpuContext ctx;\n"
              << "    try {\n";

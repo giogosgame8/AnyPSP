@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@ struct DiscoveredFunction {
     uint32_t import_nid = 0;
     std::set<uint32_t> internal_labels;
     std::map<uint32_t, std::set<uint32_t>> jump_tables; // `jr $reg` address -> case targets
+    std::set<uint32_t> entries; // addresses inside of it that the program jumps to from elsewhere
 };
 
 struct CfgResult {
@@ -28,6 +30,8 @@ struct CfgResult {
     size_t vfpu_opcodes = 0;
 };
 
-CfgResult analyze_cfg(const loader::LoadedElf& elf);
+/// Finds the functions of a program. `known_entries` are addresses that the program was seen to
+/// call, from the report of an earlier run.
+CfgResult analyze_cfg(const loader::LoadedElf& elf, std::span<const uint32_t> known_entries = {});
 
 } // namespace anypsp::recompiler

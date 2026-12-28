@@ -175,7 +175,7 @@ void save_requested_frame(CpuContext* ctx) {
         std::fclose(file);
     }
     std::fflush(nullptr);
-    std::_Exit(0);
+    std::exit(0);
 }
 
 void present_current_frame(CpuContext* ctx) {

@@ -681,6 +681,46 @@ void longjmp_tests() {
 }
 
 /// A program as large as a game's must not end up in one source file.
+/// Functions that only data, separate halves of an address, or a jump over another function lead to.
+void function_search_tests() {
+    constexpr uint32_t base = 0x08804000u;
+    const std::vector<uint32_t> words = {
+        // 00: starts with half of the address 0x08804058, then branches over the next function
+        0x3C020880u, 0x00000000u, 0x24424058u, // lui $v0, 0x0880; nop; addiu $v0, $v0, 0x4058
+        0x0E20100Au, 0x00000000u,              // 0C jal 0x28; nop
+        0x1000000Au, 0x00000000u,              // 14 b 0x40; nop
+        0x00000000u, 0x00000000u, 0x00000000u,
+        0x24020001u, 0x24020002u,              // 28: a function; 2C is reached by a jump from 48
+        0x03E00008u, 0x00000000u, 0x00000000u, 0x00000000u,
+        0x24020003u, 0x00000000u,              // 40: the rest of the first function
+        0x0A20100Bu, 0x00000000u,              // 48 j 0x2C; nop
+        0x03E00008u, 0x00000000u,              // 50: nothing leads here
+        0x03E00008u, 0x24020004u,              // 58: only its address in two halves
+        0x03E00008u, 0x24020005u,              // 60: only the pointer in the data
+        0x00000001u, 0x03E00008u, 0x00000000u, // 68: starts with something that is not an instruction
+    };
+    const std::vector<uint32_t> data = {base + 0x60u, 12345u, base + 0x40u};
+    anypsp::loader::LoadedElf elf;
+    for (const auto* content : {&words, &data}) {
+        anypsp::loader::Segment segment;
+        segment.type = 1;
+        segment.vaddr = content == &words ? base : base + 0x1000u;
+        segment.flags = content == &words ? 5u : 6u;
+        segment.filesz = segment.memsz = static_cast<uint32_t>(content->size() * 4u);
+        const auto* bytes = reinterpret_cast<const uint8_t*>(content->data());
+        segment.data.assign(bytes, bytes + segment.filesz);
+        elf.segments.push_back(std::move(segment));
+    }
+    elf.entry_point = base;
+    auto cfg = anypsp::recompiler::analyze_cfg(elf);
+    for (const uint32_t start : {0x00u, 0x28u, 0x40u, 0x50u, 0x58u, 0x60u}) EXPECT_EQ(cfg.functions.count(base + start), 1u);
+    EXPECT_EQ(cfg.functions.count(base + 0x68u), 0u);
+    EXPECT_EQ(cfg.functions.at(base + 0x28u).entries.count(base + 0x2Cu), 1u);
+    const uint32_t seen = base + 0x68u;
+    cfg = anypsp::recompiler::analyze_cfg(elf, {&seen, 1});
+    EXPECT_EQ(cfg.functions.count(seen), 1u);
+}
+
 void large_program_tests() {
     constexpr uint32_t base = 0x08804000u, functions = 6000;
     std::vector<uint32_t> words;
@@ -796,6 +836,7 @@ void run_guest_runtime_tests() {
     control_flow_tests();
     replaced_code_tests();
     longjmp_tests();
+    function_search_tests();
     large_program_tests();
     ge_target_tests();
     g_nids = nullptr;

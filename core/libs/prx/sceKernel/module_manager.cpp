@@ -109,6 +109,7 @@ void module_import(CpuContext* ctx) {
     }
     ctx->ll_bit = false;
     if (it->second.provided) {
+        ++it->second.provided->calls;
         it->second.provided->handler(ctx);
         ctx->r[0] = 0;
         return;

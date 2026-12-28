@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace anypsp {
 
@@ -73,6 +74,15 @@ void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
 namespace {
 constexpr int32_t kPollInterval = 256;
 PollHandler g_poll_handler = nullptr;
+
+[[noreturn]] void report_missing_code(CpuContext* ctx, uint32_t guest_addr) {
+    std::ostringstream oss;
+    oss << "Indirect jump miss to uncompiled address 0x" << std::hex << std::uppercase << std::setw(8)
+        << std::setfill('0') << guest_addr;
+    if (ctx->diagnostics) ctx->diagnostics->record_error(*ctx, "indirect_jump_miss", oss.str());
+    throw std::runtime_error(oss.str());
+}
+
 } // namespace
 
 void set_poll_handler(PollHandler handler) { g_poll_handler = handler; }
@@ -86,7 +96,6 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
     if (!ctx) {
         throw std::runtime_error("dispatch called with null CpuContext");
     }
-    ctx->pc = guest_addr;
     ctx->call_stack.push_back(guest_addr);
     struct CallStackGuard {
         std::vector<uint32_t>& stack;
@@ -95,25 +104,19 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
         }
     } guard{ctx->call_stack};
 
-    if (ctx->dispatch_table) {
-        if (GuestFunc fn = ctx->dispatch_table->lookup(guest_addr)) {
+    for (;;) {
+        ctx->pc = guest_addr;
+        if (const GuestFunc fn = ctx->dispatch_table ? ctx->dispatch_table->lookup(guest_addr) : nullptr) {
             fn(ctx);
-            return;
+        } else {
+            if (ctx->strict_mode) report_missing_code(ctx, guest_addr);
+            if (ctx->dispatch_table) ctx->dispatch_table->count_interpreted(guest_addr);
+            run_interpreter(ctx, guest_addr); // until the code returns
         }
+        if (ctx->jump_target == 0u) return;
+        guest_addr = std::exchange(ctx->jump_target, 0u);
+        if (!ctx->call_stack.empty()) ctx->call_stack.back() = guest_addr;
     }
-
-    if (ctx->strict_mode) {
-        std::ostringstream oss;
-        oss << "Indirect jump miss to uncompiled address 0x" << std::hex << std::uppercase
-            << std::setw(8) << std::setfill('0') << guest_addr;
-        if (ctx->diagnostics) {
-            ctx->diagnostics->record_error(*ctx, "indirect_jump_miss", oss.str());
-        }
-        throw std::runtime_error(oss.str());
-    }
-
-    // Fallback to Allegrex interpreter until return ($ra sentinel)
-    run_interpreter(ctx, guest_addr);
 }
 
 void guest_longjmp(CpuContext* ctx, uint32_t pc) {

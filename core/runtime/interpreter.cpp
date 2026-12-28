@@ -25,6 +25,7 @@ void handle_syscall(CpuContext* ctx, uint32_t code) {
     if (ctx->nids) {
         if (const auto* entry = ctx->nids->lookup_by_nid(code)) {
             if (entry->handler && entry->implemented) {
+                ++entry->calls;
                 entry->handler(ctx);
                 ctx->r[0] = 0;
                 return;
@@ -462,8 +463,13 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                     continue;
                 }
                 calls.push_back(ctx->r[29]);
+                if (ctx->dispatch_table) ctx->dispatch_table->count_interpreted(next_pc);
             } else if (compiled && (d.op == mips::Op::J || d.op == mips::Op::Jr)) {
                 // A tail call: the called function returns to this one's caller.
+                if (calls.empty() && next_pc != 0u) {
+                    ctx->jump_target = next_pc;
+                    return;
+                }
                 const uint32_t after = call(next_pc, 0);
                 if (after != 0u) { // a longjmp into interpreted code
                     pc = after;

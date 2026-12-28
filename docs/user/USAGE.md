@@ -51,6 +51,7 @@ Options of the generated program:
 | `--confirm-deletes` | Without a window, also confirm questions about deleting saves (otherwise they are cancelled) |
 | `--dump-frame <file.ppm>` | Save one frame as an image |
 | `--max-vblanks <n>` | Exit after `n` screen refreshes |
+| `--report <file.json>` | When the program ends, write which system functions it called and which code was interpreted |
 
 Keys in the window:
 
@@ -74,6 +75,19 @@ program. It works without a window, for example to compare what a program draws 
 
 ```bash
 ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
+```
+
+## Finding Out What a Program Still Needs
+```bash
+./my_program --report run.json
+python tools/run_report.py run.json
+```
+
+The second command lists the functions the program called that are only stubs. When it says that places in the code were
+interpreted, which is slower, recompile the program with what the run found:
+
+```bash
+anypsp-recomp input.elf --out ./recomp_out --entries run.json
 ```
 
 ## Running Diagnostics

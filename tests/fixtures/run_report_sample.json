@@ -1,0 +1,9 @@
+{
+  "functions": [
+    {"library": "sceDisplay", "nid": "0x984C27E7", "name": "sceDisplayWaitVblankStart", "calls": 60},
+    {"library": "sceCtrl", "nid": "0x1F803938", "name": "sceCtrlReadBufferPositive", "calls": 60}
+  ],
+  "interpreted": [
+    {"address": "0x08804000", "calls": 2}
+  ]
+}

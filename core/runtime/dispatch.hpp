@@ -49,7 +49,12 @@ public:
     /// Address of a guest module's function, or nothing.
     const uint32_t* find_export(std::string_view library, uint32_t nid) const;
 
+    /// Calls of code that was not recompiled, by address.
+    void count_interpreted(uint32_t guest_addr) { ++interpreted_[guest_addr]; }
+    const std::unordered_map<uint32_t, uint64_t>& interpreted() const { return interpreted_; }
+
 private:
+    std::unordered_map<uint32_t, uint64_t> interpreted_;
     struct Code {
         uint32_t address, size;
         uint64_t checksum;
@@ -100,6 +105,21 @@ void run_poll_handler(CpuContext* ctx);
 
 inline void poll(CpuContext* ctx) {
     if (--ctx->poll_budget < 0) [[unlikely]] run_poll_handler(ctx);
+}
+
+/// A jump from one recompiled function to another, which returns to the caller of the first. The
+/// first function returns after this, and call() or dispatch() goes on at the target, because a
+/// loop that extends over several functions would otherwise fill the native stack.
+inline void jump(CpuContext* ctx, uint32_t guest_addr) {
+    poll(ctx);
+    if (guest_addr != 0u) [[likely]] ctx->jump_target = guest_addr;
+    else dispatch(ctx, guest_addr); // reports it
+}
+
+/// Calls a recompiled function, and those it jumps to.
+inline void call(CpuContext* ctx, GuestFunc function) {
+    function(ctx);
+    if (ctx->jump_target != 0u) [[unlikely]] dispatch(ctx, std::exchange(ctx->jump_target, 0u));
 }
 
 } // namespace anypsp

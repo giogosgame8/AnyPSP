@@ -77,6 +77,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/diagnostics.cpp
     core/runtime/fpu.cpp
     core/runtime/interpreter.cpp
+    core/runtime/run_report.cpp
     core/runtime/vfpu.cpp
     core/runtime/fiber.cpp
     core/runtime/host_sleep.cpp
@@ -255,6 +256,12 @@ if(ANYPSP_BUILD_TESTS)
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/progress.py
                 --json
+        )
+        add_test(
+            NAME anypsp_run_report_cli
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_report.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/run_report_sample.json
         )
         add_test(
             NAME anypsp_vsh_trace_cli

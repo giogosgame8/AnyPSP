@@ -21,6 +21,7 @@ struct NidEntry {
     std::string name;
     NidHandler handler = nullptr;
     bool implemented = false;
+    mutable uint64_t calls = 0; ///< by the program, for the run report
 };
 
 class NidRegistry {

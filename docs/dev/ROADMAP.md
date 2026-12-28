@@ -163,26 +163,35 @@ Found on 2026-12-28 by comparing AnyPSP with what other PSP recompilers needed f
 ([Yakumo](https://github.com/TeamGDB/Yakumo), [PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp),
 [psprism](https://github.com/anthonyhfm/psprism), [PSPLLR](https://github.com/mstan/pspllr),
 [psprecomp](https://github.com/sp00nznet/psprecomp)) and by reading our own code. The first three stop **every** large game, whatever
-the tests above say.
+the tests above say; all three have been dealt with.
 
-15. [ ] **Programs of the size of a game.** `emitter.cpp` writes all code into one `recomp_funcs.cpp` and all data as text into
-    `main.cpp`. A 0.5 MB test program gives 4 MB of C++ in one file; a game has 5 to 15 times as much code, which no compiler takes in
-    one piece.
-    - Split the functions over many files that compile in parallel; put the program's data into a binary file beside the executable.
-    - Test with a generated program of about 400,000 instructions; record build time, memory and executable size here.
-16. [ ] **Code that changes while the program runs.** Many games load parts of their code (overlays) over older ones. The dispatch
-    table keeps the native function of the old code, so the wrong code would run.
-    - Notice it: remember a checksum of the code each function was made from, and check it after `sceKernelIcacheInvalidate*`,
-      `sceKernelDcacheWritebackInvalidate*`, file reads and module loads that touch code. Changed code runs in the interpreter.
-    - Then make it fast: recompile overlays and a game's own PRX modules ahead of time into libraries, and pick the one whose
+15. [x] **Programs of the size of a game.** (done 2026-12-28)
+    - The functions go into files of about 1 MB (`recomp_funcs_2.cpp`, ...) that compile in parallel, the data into arrays of
+      64-bit words. A generated program of 428,000 instructions: 0.5 s to recompile, 15 s to compile with `/O2`, 9.3 MB executable.
+    - `setjmp`/`longjmp` work: recompiled functions are native ones, so `longjmp` throws an exception that ends in the function
+      that called `setjmp`. Lua and other libraries need it.
+16. [ ] **Code that changes while the program runs.** Many games load parts of their code (overlays) over older ones.
+    - [x] Notice it (2026-12-28): `DispatchTable::check_code` compares checksums after `sceKernelIcacheInvalidate*`. Changed code runs
+      in the interpreter until the old code is back.
+    - [ ] Then make it fast: recompile overlays and a game's own PRX modules ahead of time into libraries, and pick the one whose
       checksum matches what is in memory. Until then all module code is interpreted (task 8).
-17. [ ] **Start from the user's own disc or EBOOT.PBP.** `anypsp-recomp game.iso` should find `PSP_GAME/SYSDIR`, take whichever of
-    `BOOT.BIN` and `EBOOT.BIN` is a plain ELF, use the title of `PARAM.SFO`, and pass the image on as `disc0:`. Encrypted
-    files get a clear message: decryption keys stay out of the project, so the user has to supply a decrypted file.
-18. [ ] **Finding all functions of a stripped program.** Games carry no symbols. Functions that are only reached through tables,
-    C++ vtables or callbacks are now found by relocations and prologues; what is missed runs in the interpreter. Count at the end
-    of a run which addresses were interpreted, let the recompiler read that list as extra entry points, and allow jumps into the
-    middle of a function.
+17. [x] **Start from the user's own disc or EBOOT.PBP.** (done 2026-12-28) `anypsp-recomp` takes the program out of an ISO or CSO image
+    (`EBOOT.BIN` or `BOOT.BIN`, whichever is a plain ELF) or a PBP file. A program from a disc uses the image as `disc0:` and starts
+    in `PSP_GAME/USRDIR`; the window shows the title of `PARAM.SFO`. Encrypted files get a clear message: decryption keys stay out
+    of the project, so the user has to supply a decrypted file. Not tried with a commercial disc yet.
+18. [x] **Finding all functions of a stripped program.** (done 2026-12-28) Functions are also found through pointers in data, addresses that the
+    code puts together, jumps past other functions, and gaps between functions. Jumps into the middle of a function work, and
+    loops over several functions no longer fill the native stack. `--report run.json` lists what a run interpreted, and
+    `anypsp-recomp --entries run.json` recompiles it. Calls of interpreted code in the first 5 seconds:
+
+    | Program | Before | After |
+    |---------|-------:|------:|
+    | DDLC-LOVE | 38,768 | 97 |
+    | Geometry Dash | 28,602 | 2 |
+    | Plants vs. Zombies | 6,172 | 0 |
+    | iDaft | 3,564 | 1 |
+    | Bloxorz | 51 | 0 |
+    | Shottrik | 35 | 0 |
 19. [ ] **Fonts.** `sceLibFont` (22 of 28) keeps handles but has no glyphs, so games that use the system font show empty text.
     Draw glyphs from a freely licensed font (Latin, Japanese); Sony's `.pgf` files stay out of the project, but the user's own can
     be read. The 23 `font` tests give the metrics.
@@ -195,9 +204,21 @@ the tests above say.
     on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
 24. [ ] **Test programs beyond pspautotests.** Homebrew games with free licenses, run to a fixed frame and compared as pictures, in
     CI on Windows and Linux. Then commercial games that contributors own: only a table of results goes into the repository,
-    never files or code made from them.
-25. [ ] **Help with missing things.** A run should end with a short report: functions called that are stubs, addresses interpreted,
-    GE commands ignored. `docs/dev/DIAGNOSTICS.md` has the format; the generated program does not write it yet.
+    never files or code made from them. First homebrew results (2026-12-28, copies that a contributor had on their memory stick; each ran
+    for 2,400 frames without a crash, only the first screens were looked at and nobody has played them yet):
+
+    | Program | Seen so far |
+    |---------|-------------|
+    | Shottrik | Language menu is right |
+    | Plants vs. Zombies (homebrew remake) | Main menu is right |
+    | DDLC-LOVE | Language menu is right |
+    | Geometry Dash (homebrew remake) | Loading screen |
+    | Bloxorz, iDaft, The noose | Draw a picture |
+    | Minecraft: Story Mode demake | Its own error message, the copy was incomplete |
+    | Buckshot | Only part of a ring is drawn; to be checked |
+25. [ ] **Help with missing things.** `--report run.json` writes the functions called and the addresses interpreted;
+    `tools/run_report.py run.json` tells which of them are stubs (2026-12-28). Still missing: GE commands that were ignored, and the
+    report in the format of `docs/dev/DIAGNOSTICS.md` when a program stops with an error.
 
 ### Milestone F - Replace the stubs, most needed first
 `PROGRESS.md` counts 25,221 NIDs without a real implementation. That number is misleading. Compared with the functions that PPSSPP,

@@ -3,9 +3,15 @@
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
 
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -14,11 +20,24 @@ std::string utf8(const std::filesystem::path& path) {
     return {text.begin(), text.end()};
 }
 
+/// The addresses in the part `interpreted` of a report that a recompiled program wrote.
+std::vector<uint32_t> interpreted_addresses(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error(std::string("Cannot open the report ") + path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    static const std::string kKey = "\"address\": \"";
+    std::vector<uint32_t> addresses;
+    for (size_t at = text.find(kKey); at != std::string::npos; at = text.find(kKey, at + 1u)) {
+        addresses.push_back(static_cast<uint32_t>(std::strtoul(text.c_str() + at + kKey.size(), nullptr, 16)));
+    }
+    return addresses;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>]\n";
+        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json>]\n";
         return 1;
     }
 
@@ -27,6 +46,7 @@ int main(int argc, char** argv) {
     bool inspect = false;
     bool emit_report = false;
     uint32_t reloc_base = 0;
+    std::vector<uint32_t> entries;
 
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -38,6 +58,8 @@ int main(int argc, char** argv) {
             out_dir = argv[++i];
         } else if (arg == "--reloc-base" && i + 1 < argc) {
             reloc_base = static_cast<uint32_t>(std::stoul(argv[++i], nullptr, 0));
+        } else if (arg == "--entries" && i + 1 < argc) {
+            entries = interpreted_addresses(argv[++i]);
         } else {
             std::cerr << "Unknown or incomplete argument: " << arg << "\n";
             return 1;
@@ -71,7 +93,7 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        const auto cfg = anypsp::recompiler::analyze_cfg(elf);
+        const auto cfg = anypsp::recompiler::analyze_cfg(elf, entries);
         const auto summary = anypsp::recompiler::emit_cpp_project(
             elf, cfg,
             {out_dir, emit_report, input_path, program.title,

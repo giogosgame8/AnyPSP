@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35858 | 10637 | 4537 | 20684 | **29.66%** |
+| **PRX NIDs** | 35858 | 10645 | 4530 | 20683 | **29.69%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4537 safe/offline stubs, 1692 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4530 safe/offline stubs, 1685 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10637 real NIDs belong to **2472 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10645 real NIDs belong to **2480 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -42,10 +42,10 @@ The 10637 real NIDs belong to **2472 distinct functions** (library + name). Firm
 | `IoFileMgrForUser` | 37 | 34 | 3 | 0 | 91.9% |
 | `KDebugForKernel` | 183 | 167 | 15 | 1 | 91.3% |
 | `KModule` | 1 | 0 | 0 | 1 | 0.0% |
-| `KUBridge` | 19 | 13 | 1 | 5 | 68.4% |
+| `KUBridge` | 19 | 14 | 1 | 4 | 73.7% |
 | `Kernel_Library` | 19 | 18 | 1 | 0 | 94.7% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
-| `LoadCoreForKernel` | 174 | 122 | 49 | 3 | 70.1% |
+| `LoadCoreForKernel` | 174 | 123 | 48 | 3 | 70.7% |
 | `LoadExecForKernel` | 222 | 12 | 21 | 189 | 5.4% |
 | `LoadExecForUser` | 8 | 5 | 2 | 1 | 62.5% |
 | `ModuleMgrForKernel` | 366 | 82 | 240 | 44 | 22.4% |
@@ -69,8 +69,8 @@ The 10637 real NIDs belong to **2472 distinct functions** (library + name). Firm
 | `USBHostFS` | 10 | 0 | 0 | 10 | 0.0% |
 | `USBHostFS_driver` | 10 | 0 | 0 | 10 | 0.0% |
 | `Uart4ForKernel` | 10 | 7 | 3 | 0 | 70.0% |
-| `UtilsForKernel` | 77 | 39 | 36 | 2 | 50.6% |
-| `UtilsForUser` | 48 | 23 | 25 | 0 | 47.9% |
+| `UtilsForKernel` | 77 | 42 | 33 | 2 | 54.5% |
+| `UtilsForUser` | 48 | 26 | 22 | 0 | 54.2% |
 | `VersionSpoofer` | 1 | 0 | 0 | 1 | 0.0% |
 | `VitaPopsForKernel` | 1 | 0 | 0 | 1 | 0.0% |
 | `VitaPopsForUser` | 4 | 0 | 0 | 4 | 0.0% |
