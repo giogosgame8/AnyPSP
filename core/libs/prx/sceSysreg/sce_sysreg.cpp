@@ -335,6 +335,16 @@ void register_sce_sysreg_wave_b(nid::NidRegistry& reg) {
     reg.register_handler("sceSysreg_driver", 0xE0490613u, "sceSysregUsbhostResetDisable", &sysreg_rst_dis, true);
     reg.register_handler("sceSysreg_driver", 0xE40DC039u, "sceSysregAtahddResetEnable", &sysreg_rst_en, true);
     reg.register_handler("sceSysreg_driver", 0xF450CD9Fu, "sceSysregMsifD1Open", &sysreg_ok, true);
+    // 2026-12-28: SHA-1 NID family - SHA-1(name) == NID exactly for each
+    // (verified). Same functions as the sysreg_ok siblings registered above
+    // (e.g. sceSysregMsifD1Open also at 0xF450CD9F); psplibdoc had listed
+    // these NIDs as placeholders. Promoted from sce_pspsdk_extended.cpp.
+    reg.register_handler("sceSysreg_driver", 0x2112E686u, "sceSysregMsifD1Open", &sysreg_ok, true);
+    reg.register_handler("sceSysreg_driver", 0x55B18B84u, "sceSysregMsifD1PullDown", &sysreg_ok, true);
+    reg.register_handler("sceSysreg_driver", 0x7B9E9A53u, "sceSysregMsifInsPullUp", &sysreg_ok, true);
+    reg.register_handler("sceSysreg_driver", 0x7BDF0556u, "sceSysregMsifInsOpen", &sysreg_ok, true);
+    reg.register_handler("sceSysreg_driver", 0x8D0FED1Eu, "sceSysregUsbDplusPullUp", &sysreg_ok, true);
+    reg.register_handler("sceSysreg_driver", 0xA46E9CA8u, "sceSysregUsbDplusOpen", &sysreg_ok, true);
 }
 
 } // namespace anypsp::prx

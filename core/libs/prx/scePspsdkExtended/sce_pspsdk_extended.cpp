@@ -50,8 +50,13 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceHprm_driver (17 pending APIs)
     // sceHttp (29 pending APIs)
     reg.register_handler("sceHttp", 0xA909F2AEu, "sceHttp_A909F2AE", &pspsdk_pending_stub, false);
-    reg.register_handler("sceHttp", 0xCC920C12u, "sceHttp_CC920C12", &pspsdk_pending_stub, false);
-    reg.register_handler("sceHttp", 0xD29163DAu, "sceHttp_D29163DA", &pspsdk_pending_stub, false);
+    // 2026-12-28 name resolution: SHA-1(sceHttpEnableNagle)=0xCC920C12 and
+    // SHA-1(sceHttpDisableNagle)=0xD29163DA match these NIDs exactly, and the
+    // PPSSPP sceHttp HLE table (sceHttp.cpp:849-850) lists the same NID->name
+    // pairs (nullptr handlers there - unimplemented even in the reference).
+    // Names confirmed; behavior still unknown, so these stay pending.
+    reg.register_handler("sceHttp", 0xCC920C12u, "sceHttpEnableNagle", &pspsdk_pending_stub, false);
+    reg.register_handler("sceHttp", 0xD29163DAu, "sceHttpDisableNagle", &pspsdk_pending_stub, false);
     // sceIdStorage_driver (19 pending APIs)
     // sceImpose (6 pending APIs)
     reg.register_handler("sceImpose", 0xA9884B00u, "sceImpose_A9884B00", &pspsdk_pending_stub, false);
@@ -133,12 +138,13 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceSyscon_driver (115 pending APIs)
     reg.register_handler("sceSyscon_driver", 0x9C4E3CA9u, "sceSyscon_driver_9C4E3CA9", &pspsdk_pending_stub, false);
     // sceSysreg_driver (143 pending APIs)
-    reg.register_handler("sceSysreg_driver", 0x2112E686u, "sceSysreg_driver_2112E686", &pspsdk_pending_stub, false);
-    reg.register_handler("sceSysreg_driver", 0x55B18B84u, "sceSysreg_driver_55B18B84", &pspsdk_pending_stub, false);
-    reg.register_handler("sceSysreg_driver", 0x7B9E9A53u, "sceSysreg_driver_7B9E9A53", &pspsdk_pending_stub, false);
-    reg.register_handler("sceSysreg_driver", 0x7BDF0556u, "sceSysreg_driver_7BDF0556", &pspsdk_pending_stub, false);
-    reg.register_handler("sceSysreg_driver", 0x8D0FED1Eu, "sceSysreg_driver_8D0FED1E", &pspsdk_pending_stub, false);
-    reg.register_handler("sceSysreg_driver", 0xA46E9CA8u, "sceSysreg_driver_A46E9CA8", &pspsdk_pending_stub, false);
+    // 2026-12-28: six of these pending NIDs got SHA-1-verified names
+    // (SHA-1(name) == NID exactly): MsifD1Open 0x2112E686, MsifD1PullDown
+    // 0x55B18B84, MsifInsPullUp 0x7B9E9A53, MsifInsOpen 0x7BDF0556,
+    // UsbDplusPullUp 0x8D0FED1E, UsbDplusOpen 0xA46E9CA8. Each has a real
+    // sysreg_ok sibling handler in sce_sysreg.cpp, so the pending stubs were
+    // removed here and the real bindings added there (registered after this
+    // file in prx_registry.cpp).
     // sceUmd (35 pending APIs)
     // sceUsbAcc_driver (2 pending APIs)
     // sceUsbAcc_internal (5 pending APIs)
