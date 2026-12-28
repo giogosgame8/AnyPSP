@@ -180,7 +180,7 @@ void sc_digital_key(CpuContext* ctx) { if (ctx->mem && ctx->r[4]) ctx->mem->writ
 
 void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     // SysMemForKernel (104 named APIs)
-    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Sixth
+    // 2026-12-27 stub-target audit (git history, "Sixth
     // milestone"): of the 14 SysMemForKernel trace aliases that resolved to
     // wc_ok, sceKernelMemmoveWithFill was promoted to sm_memmove_fill. The
     // other 13 stay safe stubs, blocked on evidence gaps: UID dispatch x4
@@ -293,7 +293,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xF77D77CBu, "sceKernelSetCompilerVersion", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xFE3CF2BCu, "sceKernelGetUsersystemLibWork", &wc_usersys_work, true);
     // ModuleMgrForKernel (41 named APIs)
-    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // 2026-12-27 stub-target audit (git history, "Seventh
     // milestone"): the five ModuleMgrForKernel aliases that resolve to wc_ok -
     // SearchModuleByName/ByAddress (export NIDs 0xD86DD11B/0x12F99392) and
     // RebootBeforeForKernel/PhaseForKernel/BeforeForUser (0x5FC3B3DA/
@@ -345,7 +345,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &mm_load, true);
     reg.register_handler("ModuleMgrForKernel", 0xF80F3C96u, "sceKernelLoadModuleBufferBootInitConfig", &mm_load, true);
     // InterruptManagerForKernel (33 named APIs)
-    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // 2026-12-27 stub-target audit (git history, "Seventh
     // milestone"): the nine aliases resolving to wc_ok - CallSubIntrHandler,
     // CallUserIntrHandler, QueryIntrHandlerInfo, QueryInterruptManCB,
     // UnSupportIntr, SaveThreadContext, ReleaseContextHooks, GetSyscallRA and
@@ -388,7 +388,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0x7EF7500Fu, "ReleaseSubIntrruptMonitor", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0xDD55A192u, "sceKernelGetSyscallRA", &wc_ok, true);
     // sceSyscon_driver (150 named APIs)
-    // 2026-12-27 stub-target audit (docs/dev/OVERNIGHT_STATUS.md, "Seventh
+    // 2026-12-27 stub-target audit (git history, "Seventh
     // milestone"): WriteClock/ReadClock/WriteAlarm/ReadAlarm/BatteryGetInfo -
     // the five sceSyscon aliases that resolve to wc_ok - stay safe stubs: no
     // uofw body, pspsyscon.h does not declare them, and the RTC register

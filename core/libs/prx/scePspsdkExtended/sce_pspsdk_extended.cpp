@@ -110,7 +110,7 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // sceNet_lib (95 pending APIs)
     // scePaf (677 pending APIs)
     // 0x503BA324 (SHA-1 of sce_paf_private_fread) moved to sce_kernel_aliases.cpp
-    // on 2026-12-27 (docs/dev/OVERNIGHT_STATUS.md, "Eighth milestone"): it is
+    // on 2026-12-27 (git history, "Eighth milestone"): it is
     // wired to the existing paf_ok safe stub instead of staying pending here.
     reg.register_handler("scePaf", 0x16033F84u, "scePaf_16033F84", &pspsdk_pending_stub, false);
     reg.register_handler("scePaf", 0x60CBB63Fu, "scePaf_60CBB63F", &pspsdk_pending_stub, false);
@@ -123,7 +123,7 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     // scePower (3 pending APIs)
     // scePower_driver (64 pending APIs)
     // 0x2875994B/0x2B51FE2F moved to sce_kernel_aliases.cpp on 2026-12-27
-    // (docs/dev/OVERNIGHT_STATUS.md, "Eighth milestone"): SHA-1-verified user-
+    // (git history, "Eighth milestone"): SHA-1-verified user-
     // mode names, PSPSDK imports the same NIDs from both scePower and
     // scePower_driver; wired to the existing ce_ok safe stubs. The fork's named
     // pending registration for 0x2875994B is superseded by the alias wiring.

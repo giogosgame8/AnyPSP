@@ -3286,7 +3286,7 @@ void run_runtime_and_gpu_tests() {
             }
         }
 
-        // 2026-12-27 PSPSDK export audit (docs/dev/OVERNIGHT_STATUS.md,
+        // 2026-12-27 PSPSDK export audit (git history,
         // "Eighth milestone"): three catalog entries whose NID<->name binding
         // is SHA-1-verified are wired to their existing safe-stub handlers.
         // scePower_driver 0x2B51FE2F/0x2875994B are the SHA-1 NIDs of
@@ -3335,7 +3335,7 @@ void run_runtime_and_gpu_tests() {
             EXPECT_TRUE(paf_fread && paf_fread->implemented);
         }
 
-        // 2026-12-28 post-merge baseline lock (docs/dev/OVERNIGHT_STATUS.md,
+        // 2026-12-28 post-merge baseline lock (git history,
         // "Tenth milestone"): firmware-observed (library, NID) pairs whose real
         // handlers were re-verified against anypsp-nid-dump.exe after the
         // community-fork merge (1e02893). The Tenth-milestone cross-library

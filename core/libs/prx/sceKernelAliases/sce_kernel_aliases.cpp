@@ -175,7 +175,7 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     h = lookup_user_handler(reg, "sceP3da", "sceP3daBridgeInit"); reg.register_handler("sceP3da_driver", 0x374500A5u, "sceP3daBridgeInit", h, true);
     h = lookup_user_handler(reg, "sceP3da", "sceP3daBridgeExit"); reg.register_handler("sceP3da_driver", 0x43F756A2u, "sceP3daBridgeExit", h, true);
     // scePaf (1 API wired to the existing real user-mode handler)
-    // 2026-12-27 PSPSDK export audit (docs/dev/OVERNIGHT_STATUS.md, "Eighth
+    // 2026-12-27 PSPSDK export audit (git history, "Eighth
     // milestone"): SHA-1("sce_paf_private_fread") = 0x503BA324 (little-endian
     // prefix, verified against five named sceMpeg imports), matching the PSPSDK
     // placeholder import scePaf_503BA324 in vsh/scePaf.S.
@@ -201,7 +201,7 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     h = lookup_user_handler(reg, "scePower", "scePowerGetWlanActivity"); reg.register_handler("scePower_driver", 0xCE2032CDu, "scePowerGetWlanActivity", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerRequestSuspendTouchAndGo"); reg.register_handler("scePower_driver", 0xD1FFF513u, "scePowerRequestSuspendTouchAndGo", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency350"); reg.register_handler("scePower_driver", 0xEBD177D6u, "scePowerSetClockFrequency350", h, true);
-    // 2026-12-27 PSPSDK export audit (docs/dev/OVERNIGHT_STATUS.md, "Eighth
+    // 2026-12-27 PSPSDK export audit (git history, "Eighth
     // milestone"): 0x2B51FE2F/0x2875994B are the SHA-1 NIDs of
     // scePowerGetWlanActivity/scePowerRequestSuspendTouchAndGo; PSPSDK imports
     // them from scePower under those names (scePower.S) and from

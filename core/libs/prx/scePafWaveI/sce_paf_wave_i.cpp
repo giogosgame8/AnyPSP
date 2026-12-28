@@ -12,7 +12,7 @@ void paf_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x07216006u, "png_get_tRNS", &paf_ok, true);
-    // 2026-12-27 name<->NID cross-reference audit (docs/dev/OVERNIGHT_STATUS.md,
+    // 2026-12-27 name<->NID cross-reference audit (git history,
     // "Ninth milestone"): psp_niddb_verified.xml lists 0x07A5F495 as
     // sce_paf_private_fputc, and SHA-1("sce_paf_private_fputc") = 0x07A5F495
     // (little-endian first-4) confirms it. vsh/scePaf.S mislabels this NID as

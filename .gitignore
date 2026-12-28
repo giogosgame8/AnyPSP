@@ -34,6 +34,7 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+opencode.json
 
 # Generated outputs & user dumps (never commit PSP binaries or keys)
 *.elf
