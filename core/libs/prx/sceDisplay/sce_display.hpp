@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace anypsp {
 class NativeWindow;
@@ -32,6 +33,9 @@ int32_t get_display_brightness();
 void set_display_brightness(int32_t percent);
 /// Optionally attach a live NativeWindow for automatic presentation & input polling on vblank.
 void set_display_window(NativeWindow* window);
+bool has_display_window();
+/// What was typed in the window since the last call, with \r, \b and escape as characters.
+std::string take_window_text();
 /// Optionally dump the guest VRAM framebuffer as a P6 PPM image after N vblanks (0 = off).
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks = 0);
 /// Fallback tick for homebrew that polls sceCtrlReadBufferPositive without calling sceDisplayWaitVblankStart.

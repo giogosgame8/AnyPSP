@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35860 | 10545 | 4618 | 20697 | **29.41%** |
+| **PRX NIDs** | 35860 | 10558 | 4618 | 20684 | **29.44%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
 Of the 4618 safe/offline stubs, 1763 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10545 real NIDs belong to **2388 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10558 real NIDs belong to **2401 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -393,7 +393,7 @@ The 10545 real NIDs belong to **2388 distinct functions** (library + name). Firm
 | `sceUsbstor_internal` | 7 | 0 | 5 | 2 | 0.0% |
 | `sceUsbstormln` | 6 | 0 | 6 | 0 | 0.0% |
 | `sceUsbstormln_driver` | 36 | 0 | 0 | 36 | 0.0% |
-| `sceUtility` | 111 | 39 | 4 | 68 | 35.1% |
+| `sceUtility` | 111 | 52 | 4 | 55 | 46.9% |
 | `sceUtility_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUtility_netparam_internal` | 22 | 0 | 7 | 15 | 0.0% |
 | `sceUtility_private` | 269 | 0 | 29 | 240 | 0.0% |

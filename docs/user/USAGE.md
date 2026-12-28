@@ -38,8 +38,26 @@ Options of the generated program:
 | `--root <dir>` | Folder that holds `ms0/` and `disc0/` (default: `anypsp_root`, created if missing) |
 | `--disc <file>` | Use an ISO or CSO image of your own disc as `disc0:`. `disc0.iso` or `disc0.cso` in the root folder is used without this option |
 | `--window` | Show the screen in a window (Windows only) |
+| `--osk-text <text>` | What the on-screen keyboard returns when there is no window to type in |
+| `--confirm-deletes` | Without a window, also confirm questions about deleting saves (otherwise they are cancelled) |
 | `--dump-frame <file.ppm>` | Save one frame as an image |
 | `--max-vblanks <n>` | Exit after `n` screen refreshes |
+
+Keys in the window:
+
+| Key | PSP button |
+|-----|------------|
+| Arrow keys | Directional pad |
+| `Z` / `X` / `A` / `S` | Cross / Circle / Square / Triangle |
+| `Q` / `W` | L / R |
+| `Enter` / `Space` | Start / Select |
+
+Messages, save lists and the on-screen keyboard appear over the picture. Type the keyboard's text on the
+computer's keyboard and confirm with `Enter`, or cancel with `Escape`. Without a window a dialog confirms
+itself after about two seconds, except when it asks to delete something.
+
+Saves are in `ms0/PSP/SAVEDATA` in the root folder. They are not encrypted, so they cannot be
+exchanged with a real PSP or with other emulators.
 
 ## Running Diagnostics
 

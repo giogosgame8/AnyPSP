@@ -17,6 +17,8 @@ public:
 
     bool is_open() const { return open_; }
     bool pump_events();
+    /// Characters typed since the last call.
+    std::string take_text();
     void present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height);
     uint32_t psp_buttons() const { return buttons_; }
 

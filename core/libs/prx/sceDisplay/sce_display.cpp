@@ -6,6 +6,7 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_sleep.hpp"
+#include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "runtime/win32_window.hpp"
 
 #include <algorithm>
@@ -139,6 +140,7 @@ void draw_frame(CpuContext* ctx) {
                 decode_fb_pixel(*ctx->mem, row_addr + x * bpp, g_display.pixel_format);
         }
     }
+    draw_dialog(g_present_buf.data(), w, h);
     g_window->present_rgba(g_present_buf.data(), w, h);
 }
 
@@ -424,6 +426,8 @@ const DisplayState& get_display_state() { return g_display; }
 int32_t get_display_brightness() { return g_brightness_level; }
 void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(percent, 0, 100); }
 void set_display_window(NativeWindow* window) { g_window = window; }
+bool has_display_window() { return g_window && g_window->is_open(); }
+std::string take_window_text() { return g_window ? g_window->take_text() : std::string(); }
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks) {
     g_dump_ppm_path = ppm_path ? ppm_path : "";
     g_dump_after_vblanks = after_vblanks;

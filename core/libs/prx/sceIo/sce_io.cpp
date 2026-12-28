@@ -423,6 +423,16 @@ bool file_stat(const fs::path& path, StatBytes& b) {
     return true;
 }
 
+/// FAT keeps the last access as a date and the last change in steps of two seconds.
+bool stick_stat(const fs::path& path, StatBytes& b) {
+    if (!file_stat(path, b)) return false;
+    put32(b, 28, 0); // microseconds
+    put32(b, 60, 0);
+    std::fill(b.begin() + 38, b.begin() + 48, uint8_t{0});
+    b[58] &= 0xfeu;
+    return true;
+}
+
 void disc_stat(const DiscImage::Entry& entry, StatBytes& b) {
     b.fill(0);
     put32(b, 0, entry.is_directory ? 0x116Du : 0x216Du);
@@ -576,6 +586,7 @@ uint32_t open_file(const Location& location, int32_t flags, OpenFile& file) {
     if ((!r && !w) || ((flags & (PSP_O_TRUNC | PSP_O_APPEND)) && !w)) return SCE_ERRNO_EINVAL;
     if (location.kind != Location::Kind::Host) return open_disc_file(location, w, file);
     if (location.device == "disc0" && w) return SCE_ERRNO_EROFS;
+    if (location.device == "ms0" && location.inside.find_first_of("*?") != std::string::npos) return SCE_ERRNO_EINVAL;
     if (flags & PSP_O_CREAT) {
         const int error = create_exclusive(location.host);
         if (error && (error != EEXIST || (flags & PSP_O_EXCL))) {
@@ -732,7 +743,7 @@ void sceIoGetstat(CpuContext* ctx) {
     size_t written = 64;
     if (location.kind == Location::Kind::Host) {
         if (location.is_root() && location.device == "ms0") { ctx->r[2] = SCE_ERRNO_EINVAL; return; }
-        if (!file_stat(location.host, stat)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
+        if (!(location.device == "ms0" ? stick_stat : file_stat)(location.host, stat)) { ctx->r[2] = SCE_ERRNO_ENOENT; return; }
     } else if (location.kind == Location::Kind::Disc) {
         std::optional<DiscImage::Entry> entry;
         if (const uint32_t error = disc_error(location, entry)) { ctx->r[2] = error; return; }
@@ -836,7 +847,7 @@ uint32_t list_directory(const Location& location, OpenDir& dir) {
     std::error_code ec;
     const bool memory_stick = location.device == "ms0";
     const auto add = [&](const std::string& name, const std::string& short_name, const fs::path& path) {
-        if (file_stat(path, stat)) dir.entries.push_back({name, memory_stick ? short_name : "", stat});
+        if ((memory_stick ? stick_stat : file_stat)(path, stat)) dir.entries.push_back({name, memory_stick ? short_name : "", stat});
     };
     if (location.is_root() && !fs::exists(location.host, ec)) return 0; // nothing stored there
     if (!fs::is_directory(location.host, ec)) return ec ? io_error(ec) : SCE_ERRNO_ENOTDIR;
@@ -1441,6 +1452,8 @@ bool vfs_is_valid_fd(int32_t fd) {
     if (fd >= 0 && fd <= 2) return true;
     return g_files.find(fd) != g_files.end();
 }
+
+bool vfs_memory_stick_stat(const fs::path& path, std::array<uint8_t, 88>& stat) { return stick_stat(path, stat); }
 
 uint32_t vfs_read_file(const std::string& guest_path, std::vector<uint8_t>& data) {
     if (guest_path.empty()) return SCE_ERRNO_ENOENT;

@@ -224,7 +224,8 @@ void run_sce_io_tests() {
     EXPECT_EQ(mem.read_u32(stat + 8), 3u);
     EXPECT_EQ(mem.read_u16(stat + 48), 2020u);
     EXPECT_EQ(mem.read_u16(stat + 52), 29u);
-    EXPECT_EQ(mem.read_u32(stat + 60), 123000u);
+    EXPECT_EQ(mem.read_u16(stat + 58), 56u);
+    EXPECT_EQ(mem.read_u32(stat + 60), 0u); // FAT keeps steps of two seconds
     mem.write_u32(stat + 4, 0x21);
     EXPECT_EQ(call("sceIoChstat", path, stat, 2), 0u);
     EXPECT_EQ(call("sceIoGetstat", path, stat), 0u);

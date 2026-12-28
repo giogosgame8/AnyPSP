@@ -43,6 +43,17 @@ sticks (sectors, sizes, seeks, insertion callbacks, free space, moving files)
 and return `0x80020325` for others. Programs cannot add their own device
 drivers (`sceIoAddDrv`), and `sceIoAssign` does nothing.
 
+## Save data
+
+`sceUtilitySavedata*` keeps each save in `ms0/PSP/SAVEDATA/<game><save>/`, with the data file, the
+pictures and `PARAM.SFO` (`param_sfo.cpp`). All 23 modes work; `savedata.cpp` has the parameter
+offsets. Error codes and sizes follow recordings from hardware (pspautotests `utility/savedata`).
+
+A PSP encrypts protected files with keys that AnyPSP does not have and must not contain. Here they
+are stored as they are. `SAVEDATA_FILE_LIST` holds the first 16 bytes of a SHA-1 over the protection
+type, the program's key and the data, so a wrong key and a damaged file are still noticed. Saves
+from a real PSP are therefore reported as damaged. Names that would leave the save folder are refused.
+
 The structure and flag definitions follow the
 [PSPSDK file I/O headers](https://pspdev.github.io/pspsdk/group__FileIO.html)
 and [SceIoStat](https://pspdev.github.io/pspsdk/structSceIoStat.html).

@@ -1,0 +1,354 @@
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceCtrl/sce_ctrl.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceUtility/dialog_screen.hpp"
+#include "libs/prx/sceUtility/param_sfo.hpp"
+#include "libs/prx/sceUtility/sce_utility.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
+#include "unit/test_framework.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+using namespace anypsp::prx;
+
+constexpr uint32_t kParam = 0x08900000u;
+constexpr uint32_t kData = 0x08910000u;
+constexpr uint32_t kList = 0x08920000u;
+constexpr uint32_t kEntries = 0x08930000u;
+constexpr uint32_t kNone = 0, kRunning = 2, kFinished = 3;
+
+struct Fixture {
+    anypsp::nid::NidRegistry nids;
+    anypsp::GuestMemory mem;
+    anypsp::CpuContext ctx;
+    fs::path root;
+
+    Fixture() {
+        register_all_prx_modules(nids);
+        ctx.mem = &mem;
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        root = fs::temp_directory_path() / ("anypsp-dialog-test-" + std::to_string(suffix));
+        set_vfs_root(root.string());
+    }
+    ~Fixture() {
+        set_vfs_root("");
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+
+    uint32_t call(const std::string& name, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
+        const auto* entry = nids.lookup("sceUtility", anypsp::nid::compute_nid("sceUtility" + name));
+        EXPECT_TRUE(entry && entry->handler);
+        if (!entry || !entry->handler) return 0xffffffffu;
+        ctx.r[4] = a;
+        ctx.r[5] = b;
+        ctx.r[6] = c;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    }
+    void clear(uint32_t addr, size_t size) { std::fill_n(mem.host_ptr(addr, size), size, uint8_t{0}); }
+    void text(uint32_t addr, const std::string& value) { mem.write_block(addr, value.c_str(), value.size() + 1); }
+
+    /// Updates a started dialog until it has finished, pressing `buttons` every other time.
+    uint32_t finish(const std::string& type, uint32_t buttons = 0) {
+        int updates = 0;
+        while (call(type + "GetStatus") == kRunning && updates < 1000) {
+            set_ctrl_state(updates++ % 2 == 1 ? buttons : 0u);
+            call(type + "Update", 1);
+        }
+        set_ctrl_state(0);
+        EXPECT_EQ(call(type + "GetStatus"), kFinished);
+        EXPECT_EQ(call(type + "ShutdownStart"), 0u);
+        EXPECT_EQ(call(type + "GetStatus"), kNone);
+        return mem.read_u32(kParam + 28);
+    }
+
+    /// Fills the parameters of a save of the made-up game TEST00001.
+    void save_param(uint32_t mode, const std::string& save, const std::string& data = "") {
+        clear(kParam, 1536);
+        mem.write_u32(kParam, 1536);
+        mem.write_u32(kParam + 8, 1);
+        mem.write_u32(kParam + 48, mode);
+        text(kParam + 60, "TEST00001");
+        text(kParam + 76, save);
+        text(kParam + 100, "DATA.BIN");
+        clear(kData, 64);
+        text(kData, data);
+        mem.write_u32(kParam + 116, kData);
+        mem.write_u32(kParam + 120, 64);
+        mem.write_u32(kParam + 124, static_cast<uint32_t>(data.size()));
+        text(kParam + 128, "Test game");
+        text(kParam + 256, "Slot " + save);
+        text(kParam + 1500, "0123456789abcde");
+    }
+    uint32_t run_save(uint32_t buttons = 0) {
+        EXPECT_EQ(call("SavedataInitStart", kParam), 0u);
+        return finish("Savedata", buttons);
+    }
+    fs::path folder(const std::string& save) const { return root / "ms0/PSP/SAVEDATA" / ("TEST00001" + save); }
+};
+
+void sfo_tests() {
+    ParamSfo sfo;
+    sfo.set_text("TITLE", "A title", 128);
+    sfo.set_number("PARENTAL_LEVEL", 5);
+    sfo.set_binary("SAVEDATA_PARAMS", {0x41, 0, 7});
+    auto bytes = sfo.serialize();
+    const auto copy = ParamSfo::parse(bytes);
+    EXPECT_TRUE(copy.has_value());
+    if (!copy) return;
+    EXPECT_EQ(copy->text("TITLE"), std::string("A title"));
+    EXPECT_EQ(copy->binary("SAVEDATA_PARAMS"), (std::vector<uint8_t>{0x41, 0, 7}));
+    EXPECT_EQ(copy->binary("PARENTAL_LEVEL"), (std::vector<uint8_t>{5, 0, 0, 0}));
+    EXPECT_EQ(copy->text("MISSING"), std::string());
+    EXPECT_EQ(copy->serialize(), bytes);
+    // No cut or changed file may be read beyond its end.
+    for (size_t size = 0; size < bytes.size(); ++size) (void)ParamSfo::parse(std::span(bytes).first(size));
+    for (size_t at = 0; at < 68; ++at) {
+        auto damaged = bytes;
+        damaged[at] = 0xff;
+        (void)ParamSfo::parse(damaged);
+    }
+    EXPECT_TRUE(!ParamSfo::parse(std::span(bytes).first(19)));
+}
+
+void savedata_tests(Fixture& f) {
+    auto& m = f.mem;
+    // Save and load without questions.
+    f.save_param(1, "A", "first");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_TRUE(fs::is_regular_file(f.folder("A") / "DATA.BIN"));
+    EXPECT_TRUE(fs::is_regular_file(f.folder("A") / "PARAM.SFO"));
+    f.save_param(0, "A");
+    f.clear(kParam + 256, 128);
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_EQ(m.read_cstr(kData), std::string("first"));
+    EXPECT_EQ(m.read_u32(kParam + 124), 5u);
+    EXPECT_EQ(m.read_cstr(kParam + 256), std::string("Slot A"));
+    f.save_param(0, "B");
+    EXPECT_EQ(f.run_save(), 0x80110307u);
+
+    // Protected files need the same key, and plain reading refuses them.
+    f.save_param(0, "A");
+    m.write_u8(kParam + 1500, 'x');
+    EXPECT_EQ(f.run_save(), 0x80110306u);
+    f.save_param(16, "A");
+    EXPECT_EQ(f.run_save(), 0x80110326u);
+    f.clear(kParam + 1500, 16);
+    m.write_u32(kParam + 48, 1);
+    EXPECT_EQ(f.run_save(), 0x80110388u);
+
+    // A second, unprotected file; both are listed.
+    f.save_param(18, "A", "plain");
+    f.text(kParam + 100, "OTHER.BIN");
+    EXPECT_EQ(f.run_save(), 0u);
+    f.save_param(12, "A");
+    f.clear(kList, 64);
+    for (uint32_t i = 0; i < 3; ++i) {
+        m.write_u32(kList + i * 4, 4);
+        m.write_u32(kList + 24 + i * 4, kEntries + i * 0x1000);
+    }
+    m.write_u32(kParam + 1528, kList);
+    EXPECT_EQ(f.run_save(), 0u);
+    const char* const files[] = {"DATA.BIN", "OTHER.BIN", "PARAM.SFO"};
+    for (uint32_t i = 0; i < 3; ++i) {
+        EXPECT_EQ(m.read_u32(kList + 12 + i * 4), 1u);
+        EXPECT_EQ(m.read_cstr(kEntries + i * 0x1000 + 64), std::string(files[i]));
+    }
+    EXPECT_EQ(m.read_u32(kEntries + 8), 5u);
+
+    // The list of saves, with wildcards.
+    f.save_param(13, "A2", "second");
+    EXPECT_EQ(f.run_save(), 0u);
+    for (const auto& [pattern, count] : {std::pair{"<>", 2u}, {"A", 1u}, {"A?", 1u}, {"A*", 2u}, {"B*", 0u}}) {
+        f.save_param(11, pattern);
+        m.write_u32(kList, 10);
+        m.write_u32(kList + 8, kEntries);
+        m.write_u32(kParam + 1524, kList);
+        EXPECT_EQ(f.run_save(), 0u);
+        EXPECT_EQ(m.read_u32(kList + 4), count);
+    }
+
+    // Sizes: three files and the folder take a cluster each.
+    f.save_param(8, "A", "12345");
+    f.clear(kList, 256);
+    m.write_u32(kParam + 1488, kList);
+    m.write_u32(kParam + 1492, kList + 64);
+    m.write_u32(kParam + 1496, kList + 128);
+    f.text(kList + 64, "TEST00001");
+    f.text(kList + 80, "A");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_EQ(m.read_u32(kList), 0x8000u);
+    EXPECT_EQ(m.read_u32(kList + 64 + 36), 4u);
+    EXPECT_EQ(m.read_cstr(kList + 64 + 44), std::string("128 KB"));
+    EXPECT_EQ(m.read_u32(kList + 128), 3u);
+
+    // The user picks the second save of a list, which then becomes the current one.
+    f.save_param(4, "");
+    f.text(kList, "A");
+    f.text(kList + 20, "A2");
+    m.write_u8(kList + 40, 0);
+    m.write_u32(kParam + 96, kList);
+    EXPECT_EQ(f.call("SavedataInitStart", kParam), 0u);
+    EXPECT_EQ(f.call("SavedataGetStatus"), kRunning);
+    set_ctrl_state(PSP_CTRL_DOWN);
+    f.call("SavedataUpdate", 1);
+    set_ctrl_state(0);
+    f.call("SavedataUpdate", 1);
+    EXPECT_EQ(f.finish("Savedata", PSP_CTRL_CROSS), 0u);
+    EXPECT_EQ(m.read_cstr(kData), std::string("second"));
+    EXPECT_EQ(m.read_cstr(kParam + 76), std::string("A2"));
+
+    // Leaving the question changes nothing.
+    f.save_param(3, "A", "newer");
+    EXPECT_EQ(f.run_save(PSP_CTRL_CIRCLE), 1u);
+    f.save_param(0, "A");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_EQ(m.read_cstr(kData), std::string("first"));
+
+    // Without a user nothing is deleted; with one it is.
+    f.save_param(10, "A2");
+    EXPECT_EQ(f.run_save(), 1u);
+    EXPECT_TRUE(fs::exists(f.folder("A2")));
+    f.save_param(13, "A3", "third");
+    EXPECT_EQ(f.run_save(), 0u);
+    f.save_param(6, "A3");
+    EXPECT_EQ(f.run_save(PSP_CTRL_CROSS), 0x80110347u);
+    EXPECT_TRUE(!fs::exists(f.folder("A3")));
+
+    // Names cannot leave the save folder.
+    std::ofstream(f.root / "ms0/keep.txt") << "x";
+    for (const char* name : {"/../../../keep", "\\..\\x", "..", "a:b"}) {
+        f.save_param(1, name, "x");
+        const uint32_t result = f.run_save();
+        EXPECT_TRUE(result == 0x80110388u || std::string(name) == "..");
+        f.save_param(10, name);
+        f.run_save();
+    }
+    f.save_param(18, "A", "x");
+    f.text(kParam + 100, "../../k.txt");
+    EXPECT_EQ(f.run_save(), 0x80110328u);
+    EXPECT_TRUE(fs::exists(f.root / "ms0/keep.txt"));
+    EXPECT_TRUE(fs::exists(f.folder("A")));
+
+    // Damaged and missing parts.
+    fs::remove(f.folder("A") / "DATA.BIN");
+    f.save_param(0, "A");
+    EXPECT_EQ(f.run_save(), 0x80110309u);
+    std::ofstream(f.folder("A") / "PARAM.SFO", std::ios::binary) << "broken";
+    f.save_param(0, "A");
+    EXPECT_EQ(f.run_save(), 0x80110306u);
+    f.save_param(20, "A2");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_TRUE(!fs::exists(f.folder("A2") / "DATA.BIN"));
+    for (const char* name : {"A", "A2"}) {
+        f.save_param(9, name);
+        EXPECT_EQ(f.run_save(), 0u);
+        EXPECT_TRUE(!fs::exists(f.folder(name)));
+        EXPECT_EQ(f.run_save(), 0x80110347u);
+    }
+}
+
+void message_param(Fixture& f, uint32_t options) {
+    f.clear(kParam, 708);
+    f.mem.write_u32(kParam, 708);
+    f.mem.write_u32(kParam + 8, 1);
+    f.mem.write_u32(kParam + 52, 1);
+    f.text(kParam + 60, "Continue?");
+    f.mem.write_u32(kParam + 572, options);
+}
+
+void dialog_tests(Fixture& f) {
+    constexpr uint32_t kInvalidStatus = 0x80110001u, kInvalidSize = 0x80110004u, kWrongType = 0x80110005u;
+    f.clear(kParam, 0x800);
+    EXPECT_EQ(f.call("MsgDialogInitStart", kParam), kInvalidSize);
+    EXPECT_EQ(f.call("HtmlViewerInitStart", kParam), kInvalidSize);
+
+    message_param(f, 0x11);
+    EXPECT_EQ(f.call("MsgDialogInitStart", kParam), 0u);
+    EXPECT_EQ(f.call("MsgDialogInitStart", kParam), kInvalidStatus);
+    EXPECT_EQ(f.call("SavedataInitStart", kParam), kInvalidStatus);
+    EXPECT_EQ(f.call("SavedataGetStatus"), kWrongType);
+    EXPECT_EQ(f.call("MsgDialogShutdownStart"), kInvalidStatus);
+    EXPECT_EQ(f.finish("MsgDialog", PSP_CTRL_CROSS), 0u);
+    EXPECT_EQ(f.mem.read_u32(kParam + 576), 1u); // yes
+    EXPECT_EQ(f.call("MsgDialogUpdate", 1), kInvalidStatus);
+
+    const auto answer = [&](uint32_t options, uint32_t button) {
+        message_param(f, options);
+        EXPECT_EQ(f.call("MsgDialogInitStart", kParam), 0u);
+        f.finish("MsgDialog", button);
+        return f.mem.read_u32(kParam + 576);
+    };
+    EXPECT_EQ(answer(0x111, PSP_CTRL_CROSS), 2u);  // "no" is the default
+    EXPECT_EQ(answer(0x11, PSP_CTRL_CIRCLE), 3u);  // back
+    EXPECT_EQ(answer(0x11, 0), 1u);                // nobody there
+    message_param(f, 0x201);
+    EXPECT_EQ(f.call("MsgDialogInitStart", kParam), 0u);
+    f.finish("MsgDialog");
+    EXPECT_EQ(f.mem.read_u32(kParam + 48), 0x80110501u);
+
+    // Dialogs without a counterpart here end as if the user had left them.
+    f.clear(kParam, 0x44);
+    f.mem.write_u32(kParam, 0x44);
+    EXPECT_EQ(f.call("NetconfInitStart", kParam), 0u);
+    EXPECT_EQ(f.finish("Netconf"), 1u);
+
+    // Keyboard: one field with room for 5 characters.
+    const auto enter = [&](const std::string& before, const std::string& typed) {
+        f.clear(kParam, 0x40);
+        f.clear(kList, 0x400);
+        f.mem.write_u32(kParam, 0x40);
+        f.mem.write_u32(kParam + 48, 1);
+        f.mem.write_u32(kParam + 52, kList);
+        f.mem.write_u32(kList + 32, kList + 0x100);
+        f.mem.write_u32(kList + 36, 6);
+        f.mem.write_u32(kList + 40, kList + 0x200);
+        for (size_t i = 0; i < before.size(); ++i) f.mem.write_u16(kList + 0x100 + static_cast<uint32_t>(i * 2), before[i]);
+        set_osk_text(typed);
+        EXPECT_EQ(f.call("OskInitStart", kParam), 0u);
+        EXPECT_EQ(f.finish("Osk"), 0u);
+        std::string result;
+        for (uint32_t at = kList + 0x200; f.mem.read_u16(at) != 0; at += 2) result += static_cast<char>(f.mem.read_u16(at));
+        return result + (f.mem.read_u32(kList + 44) == 2 ? " changed" : "");
+    };
+    EXPECT_EQ(enter("", "Anna"), std::string("Anna changed"));
+    EXPECT_EQ(enter("Bob", "Christine"), std::string("Chris changed"));
+    EXPECT_EQ(enter("Bob", ""), std::string("Bob"));
+}
+
+void drawing_tests() {
+    std::vector<uint32_t> picture(480 * 272, 0xffffffffu);
+    draw_dialog(picture.data(), 480, 272);
+    EXPECT_EQ(std::count(picture.begin(), picture.end(), 0xffffffffu), 480 * 272);
+    DialogScreen screen{"Title", std::string(3000, 'x') + "\n\xc3\xa9", std::vector<std::string>(60, "choice"), 59, "hint"};
+    show_dialog(screen);
+    draw_dialog(picture.data(), 480, 272);
+    EXPECT_TRUE(std::count(picture.begin(), picture.end(), 0xffffffffu) > 100);
+    EXPECT_EQ(picture[0], 0xff3f3f3fu);
+    hide_dialog();
+    EXPECT_EQ(answer_dialog(screen, PSP_CTRL_DOWN, true), DialogAnswer::Pending);
+    EXPECT_EQ(screen.selected, 0u);
+    EXPECT_EQ(answer_dialog(screen, PSP_CTRL_CIRCLE, false), DialogAnswer::Confirm);
+}
+
+} // namespace
+
+void run_utility_dialog_tests() {
+    sfo_tests();
+    Fixture f;
+    dialog_tests(f);
+    savedata_tests(f);
+    drawing_tests();
+}

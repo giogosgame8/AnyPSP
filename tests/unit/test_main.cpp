@@ -14,6 +14,7 @@ void run_driver_export_tests();
 void run_firmware_export_tests();
 void run_deflt_tests();
 void run_threadman_and_utility_tests();
+void run_utility_dialog_tests();
 void run_guest_runtime_tests();
 void run_paf_library_tests();
 
@@ -32,6 +33,7 @@ int main() {
     run_driver_export_tests();
     run_firmware_export_tests();
     run_threadman_and_utility_tests();
+    run_utility_dialog_tests();
     run_guest_runtime_tests();
     run_paf_library_tests();
 

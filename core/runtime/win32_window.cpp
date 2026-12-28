@@ -2,12 +2,14 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <utility>
 #include <vector>
 
 namespace anypsp {
 namespace {
 
 uint32_t g_last_buttons = 0;
+std::string g_typed;
 bool g_window_closed = false;
 
 uint32_t map_vk_to_psp(WPARAM vk) {
@@ -36,7 +38,10 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         PostQuitMessage(0);
         return 0;
     case WM_KEYDOWN:
-        g_last_buttons |= map_vk_to_psp(wp);
+        if ((lp & (1 << 30)) == 0) g_last_buttons |= map_vk_to_psp(wp); // not for repeats of a held key
+        return 0;
+    case WM_CHAR:
+        if (g_typed.size() < 256) g_typed += static_cast<char>(wp);
         return 0;
     case WM_KEYUP:
         g_last_buttons &= ~map_vk_to_psp(wp);
@@ -89,6 +94,11 @@ bool NativeWindow::pump_events() {
     return open_;
 }
 
+std::string NativeWindow::take_text() {
+    g_last_buttons = 0; // the keys were typed, not pressed as PSP buttons
+    return std::exchange(g_typed, {});
+}
+
 void NativeWindow::present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height) {
     if (!open_ || !hwnd_ || !rgba_pixels || width == 0 || height == 0) return;
     HDC hdc = GetDC(static_cast<HWND>(hwnd_));
@@ -128,6 +138,7 @@ NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string&)
     : width_(width), height_(height), open_(false) {}
 NativeWindow::~NativeWindow() = default;
 bool NativeWindow::pump_events() { return false; }
+std::string NativeWindow::take_text() { return {}; }
 void NativeWindow::present_rgba(const uint32_t*, uint32_t, uint32_t) {}
 
 } // namespace anypsp

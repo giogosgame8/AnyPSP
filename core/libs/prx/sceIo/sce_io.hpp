@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,10 @@ bool vfs_is_valid_fd(int32_t fd);
 
 /// Closes an open VFS handle. Returns false when `fd` is not open.
 bool vfs_close_fd(int32_t fd);
+
+/// Fills a SceIoStat for a host file as if it were on the memory stick. Returns false when it
+/// does not exist.
+bool vfs_memory_stick_stat(const std::filesystem::path& path, std::array<uint8_t, 88>& stat);
 
 /// Reads a whole file named by a guest path. Returns 0 or an error code.
 uint32_t vfs_read_file(const std::string& guest_path, std::vector<uint8_t>& data);

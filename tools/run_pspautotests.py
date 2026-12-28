@@ -241,7 +241,7 @@ def run_test(name: str, args: argparse.Namespace) -> str:
     code = None
     with open(work / "stdout.txt", "wb") as out, open(work / "stderr.txt", "wb") as err:
         try:
-            code = subprocess.run([str(app)], cwd=run_dir, stdout=out, stderr=err, env=env,
+            code = subprocess.run([str(app), "--confirm-deletes"], cwd=run_dir, stdout=out, stderr=err, env=env,
                                   timeout=args.timeout).returncode
         except subprocess.TimeoutExpired:
             pass

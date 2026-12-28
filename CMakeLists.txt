@@ -90,6 +90,9 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceRtc/sce_rtc.cpp
     core/libs/prx/scePower/sce_power.cpp
     core/libs/prx/sceUmd/sce_umd.cpp
+    core/libs/prx/sceUtility/dialog_screen.cpp
+    core/libs/prx/sceUtility/param_sfo.cpp
+    core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp
     core/libs/prx/sceNet/sce_net.cpp
     core/libs/prx/sceReg/sce_reg.cpp
@@ -186,6 +189,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_paf_libraries.cpp
         tests/unit/test_sce_deflt.cpp
         tests/unit/test_threadman_and_utility.cpp
+        tests/unit/test_utility_dialogs.cpp
         tests/unit/test_guest_runtime.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE

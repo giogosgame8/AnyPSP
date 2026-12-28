@@ -431,50 +431,6 @@ void interrupt_tests(TmFixture& f) {
 
 void utility_tests(TmFixture& f) {
     auto& m = f.mem;
-    // MsgDialog headless state machine: NONE -> RUNNING -> FINISHED -> NONE.
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogGetStatus"), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogInitStart", kInfo), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogGetStatus"), 2u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogUpdate", 0u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogGetStatus"), 3u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogShutdownStart"), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogGetStatus"), 0u);
-
-    // Each dialog keeps independent state.
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySavedataInitStart", kInfo), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySavedataGetStatus"), 2u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityMsgDialogGetStatus"), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySavedataUpdate", 0u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySavedataGetStatus"), 3u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySavedataShutdownStart"), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySavedataGetStatus"), 0u);
-
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityOskInitStart", kInfo), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityOskGetStatus"), 2u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityOskUpdate", 0u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityOskGetStatus"), 3u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityOskShutdownStart"), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityOskGetStatus"), 0u);
-
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityNetconfInitStart", kInfo), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityNetconfGetStatus"), 2u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityNetconfUpdate", 0u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityNetconfGetStatus"), 3u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityNetconfShutdownStart"), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityNetconfGetStatus"), 0u);
-
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityHtmlViewerInitStart", kInfo), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityHtmlViewerGetStatus"), 2u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityHtmlViewerUpdate", 0u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityHtmlViewerGetStatus"), 3u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityHtmlViewerShutdownStart"), 0u);
-
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityGameSharingInitStart", kInfo), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityGameSharingGetStatus"), 2u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityGameSharingUpdate", 0u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityGameSharingGetStatus"), 3u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityGameSharingShutdownStart"), 0u);
-
     // Module load/unload bookkeeping is idempotent and always returns OK.
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadModule", 0x0300u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadModule", 0x0300u), 0u);
@@ -497,8 +453,9 @@ void utility_tests(TmFixture& f) {
     m.write_block(0x08935000u, std::string(32, '\0').c_str(), 32);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 1u, 0x08935000u, 32u), 0u);
     EXPECT_EQ(m.read_cstr(0x08935000u), std::string("Zed"));
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 2u, 0x08935040u, 32u), 0u);
-    EXPECT_EQ(m.read_cstr(0x08935040u), std::string("AnyPSP"));
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 1u, 0x08935040u, 3u), 0x80110102u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 2u, 0x08935040u, 32u), 0x80110103u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamInt", 1u, kOut), 0x80110103u);
 
     // Offline network parameters.
     EXPECT_EQ(f.call("sceUtility", "sceUtilityCheckNetParam", 0u), 0u);

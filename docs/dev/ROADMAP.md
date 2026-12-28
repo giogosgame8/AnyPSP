@@ -13,7 +13,7 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, after task 9, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after task 10, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
@@ -23,7 +23,8 @@ recorded on real hardware.
 | `display` | 13 | | | 9 | 4 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
 | `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 23 | 14 | 2 | 0 |
-| **Total** | **308** | **15** | **177** | **242** | **59** | **7** | **0** |
+| `utility` | 28 | | | 24 | 4 | 0 | 0 |
+| **Total** | **336** | **15** | **177** | **266** | **63** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -31,13 +32,15 @@ Visual Studio, and pass `--build build-msvc`):
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ rtc/ ctrl/ display/ \
-    string/ dmac/ hash/ ccc/ misc/ power/ umd/
+    string/ dmac/ hash/ ccc/ misc/ power/ umd/ \
+    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ --timeout 120
 ```
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
-microseconds and can fail when the computer is busy (after task 9 it was: `ctrl/vblank`, `display/isstate`,
-`display/multiphase` and `display/waitcontext` are counted as passes, as they pass in quieter runs). Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
-`utility`, `net`, `jpeg` and `me` have not been run; `modules` is described in task 8. Many failures are timing or error-code
+microseconds and can fail when the computer is busy. It was during tasks 8 to 10: `ctrl/vblank`, `intr/vblank`,
+`display/isstate`, `display/multiphase` and `display/waitcontext` passed in some runs and failed in others, and are counted
+as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
+`net`, `jpeg` and `me` have not been run; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
 ### Milestone A - Correct CPU (do first)
@@ -104,8 +107,17 @@ details; the tasks below are ordered by what stops programs from running, not by
      how files had been copied to the recording console.
    - `sceIoAssign` has no effect, and file calls take the time of a fast memory stick, not of a disc.
    - The `umd` tests run with a small generated image. Disc commands that no test uses follow public homebrew documentation.
-10. [ ] **Save data.** `sceUtilitySavedata*` runs through its dialog states but never reads or writes a save. Implement
-    load, save, list, sizes and `PARAM.SFO`; then the message dialog result and on-screen keyboard text.
+10. [x] **Save data and dialogs.** `savedata.cpp` handles all 23 modes of `sceUtilitySavedata*` with files in
+    `ms0/PSP/SAVEDATA` and `PARAM.SFO`. Message dialogs return the button, the on-screen keyboard takes its text from the
+    computer's keyboard, and all dialogs share one state as on the PSP. They are drawn over the picture in the window; without
+    one they confirm themselves (see USAGE.md). 24 of the 28 `utility` tests pass. What is still open:
+    - Protected files are not encrypted, because that needs Sony's keys. Saves cannot be exchanged with a real PSP.
+    - The dialogs look nothing like Sony's. They show English text in ASCII only: other characters appear as `?`.
+    - `msgdialog/dialog` and `msgdialog/workshare` measure how much CPU time the dialog takes, `savedata/nomemstick` needs a
+      console without a memory stick, and `systemparam` expects the settings of the recording console.
+    - The network, screenshot, game sharing, sign-in and data install dialogs end as cancelled, and the browser reports too
+      little memory.
+    - No commercial game has been tried with any of this.
 
 Only decrypted programs are supported. Decryption keys and game files stay out of the project.
 

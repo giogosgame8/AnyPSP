@@ -1,12 +1,24 @@
+#include "libs/prx/sceUtility/sce_utility.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceCtrl/sce_ctrl.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceUtility/dialog_screen.hpp"
+#include "libs/prx/sceUtility/savedata.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace anypsp::prx {
 namespace {
@@ -16,74 +28,50 @@ namespace {
 std::unordered_map<uint32_t, uint32_t> g_sys_param_int;
 std::unordered_map<uint32_t, std::string> g_sys_param_str;
 
+constexpr uint32_t kErrStringTooLong = 0x80110102u;
+constexpr uint32_t kErrNoSuchParam = 0x80110103u;
+constexpr uint32_t kNickname = 1; // the only text; 2 to 10 are numbers
+
+bool is_number_param(uint32_t id) { return id > kNickname && id <= 10; }
+
+uint32_t system_param_default(uint32_t id) {
+    switch (id) {
+    case 8: return 1;  // language: English
+    case 9: return 1;  // the cross button confirms
+    case 10: return 9; // parental control level
+    default: return 0; // ad hoc channel, WLAN power save, YYYYMMDD, 24 hours, time zone, summer time
+    }
+}
+
 void sceUtilityGetSystemParamInt(CpuContext* ctx) {
     const uint32_t id = ctx->r[4];
-    const uint32_t out_addr = ctx->r[5];
-    uint32_t val = 0;
-    auto it = g_sys_param_int.find(id);
-    if (it != g_sys_param_int.end()) {
-        val = it->second;
-    } else {
-        switch (id) {
-        case 1: val = 0; break;  // Adhoc channel
-        case 2: val = 0; break;  // WLAN power save
-        case 3: val = 1; break;  // Date format (YYYY/MM/DD)
-        case 4: val = 0; break;  // Time format (24H)
-        case 5: val = 0; break;  // Timezone offset
-        case 6: val = 0; break;  // Daylight savings
-        case 8: val = 1; break;  // Language = English
-        case 9: val = 1; break;  // Confirm button = Cross
-        default: val = 0; break;
-        }
-    }
-    if (ctx->mem && out_addr != 0) {
-        try {
-            ctx->mem->write_u32(out_addr, val);
-        } catch (const MemoryAccessError&) {
-        }
-    }
+    if (!is_number_param(id)) { ctx->r[2] = kErrNoSuchParam; return; }
+    const auto it = g_sys_param_int.find(id);
+    ctx->mem->write_u32(ctx->r[5], it != g_sys_param_int.end() ? it->second : system_param_default(id));
     ctx->r[2] = 0;
 }
 
 void sceUtilityGetSystemParamString(CpuContext* ctx) {
-    const uint32_t id = ctx->r[4];
-    const uint32_t out_addr = ctx->r[5];
-    const uint32_t len = ctx->r[6];
-    if (ctx->mem && out_addr != 0 && len > 0) {
-        std::string nick = "AnyPSP";
-        auto it = g_sys_param_str.find(id);
-        if (it != g_sys_param_str.end()) {
-            nick = it->second;
-        }
-        const uint32_t copy_len =
-            (len < nick.size() + 1) ? len : static_cast<uint32_t>(nick.size() + 1);
-        try {
-            ctx->mem->write_block(out_addr, nick.c_str(), copy_len);
-        } catch (const MemoryAccessError&) {
-        }
+    if (ctx->r[4] != kNickname) { ctx->r[2] = kErrNoSuchParam; return; }
+    const auto it = g_sys_param_str.find(kNickname);
+    const std::string name = it != g_sys_param_str.end() ? it->second : "AnyPSP";
+    if (static_cast<int32_t>(ctx->r[6]) <= static_cast<int32_t>(name.size())) {
+        ctx->r[2] = kErrStringTooLong;
+        return;
     }
+    ctx->mem->write_block(ctx->r[5], name.c_str(), name.size() + 1);
     ctx->r[2] = 0;
 }
 
 void sceUtilitySetSystemParamInt(CpuContext* ctx) {
+    if (!is_number_param(ctx->r[4])) { ctx->r[2] = kErrNoSuchParam; return; }
     g_sys_param_int[ctx->r[4]] = ctx->r[5];
     ctx->r[2] = 0;
 }
 
 void sceUtilitySetSystemParamString(CpuContext* ctx) {
-    const uint32_t id = ctx->r[4];
-    std::string value;
-    auto it = g_sys_param_str.find(id);
-    if (it != g_sys_param_str.end()) {
-        value = it->second;
-    }
-    if (ctx->mem && ctx->r[5] != 0) {
-        try {
-            value = ctx->mem->read_cstr(ctx->r[5], 255);
-        } catch (const MemoryAccessError&) {
-        }
-    }
-    g_sys_param_str[id] = value;
+    if (ctx->r[4] != kNickname) { ctx->r[2] = kErrNoSuchParam; return; }
+    g_sys_param_str[kNickname] = ctx->mem->read_cstr(ctx->r[5], 127);
     ctx->r[2] = 0;
 }
 
@@ -113,68 +101,345 @@ void sceUtilityLoadUsbModule(CpuContext* ctx) { module_load(g_loaded_usb_modules
 void sceUtilityUnloadUsbModule(CpuContext* ctx) { module_unload(g_loaded_usb_modules, ctx); }
 
 // ---------------------------------------------------------------------------
-// Headless utility dialogs.
-// Per-dialog status follows the public SceUtilityDialogStatus values:
-// 0 = NONE, 1 = INIT, 2 = RUNNING, 3 = FINISHED, 4 = SHUTDOWN. InitStart arms
-// the dialog as RUNNING; each Update advances the headless dialog one step to
-// FINISHED; ShutdownStart returns it to NONE. All guest-visible status structs
-// are left untouched (no synthetic UI result data is invented).
+// Dialogs. The PSP runs one at a time, and all of them share its state: every call but
+// InitStart fails unless the program started that type last. The program calls Update once a
+// frame while the dialog runs. AnyPSP draws dialogs over the picture in its window; without a
+// window the first choice is taken after a while. Error codes and times as recorded on hardware
+// (pspautotests utility).
 // ---------------------------------------------------------------------------
-std::unordered_map<std::string, uint32_t> g_dialog_status;
+constexpr uint32_t kErrInvalidStatus = 0x80110001u;
+constexpr uint32_t kErrInvalidSize = 0x80110004u;
+constexpr uint32_t kErrWrongType = 0x80110005u;
+constexpr uint32_t kErrMessageOptions = 0x80110501u;
+constexpr uint32_t kErrMessageCode = 0x80110502u;
+constexpr uint32_t kErrNoBrowserMemory = 0x800200d9u;
+constexpr uint32_t kCancelled = 1;
 
-uint32_t& dialog_state(const char* key) { return g_dialog_status[key]; }
+constexpr uint32_t kResultOffset = 28; // in every dialog's parameters
+constexpr uint32_t kOpeningUpdates = 8;
+constexpr uint32_t kAutomaticUpdates = 120;
 
-void dialog_init(CpuContext* ctx, const char* key) {
-    dialog_state(key) = 2; // RUNNING
+enum class DialogType {
+    None, Message, Keyboard, SaveData, Network, GameSharing, Screenshot, DataInstall, Signin,
+};
+enum DialogStatus : uint32_t { StatusNone, StatusInit, StatusRunning, StatusFinished, StatusShutdown };
+
+struct Dialog {
+    DialogType type = DialogType::None;
+    DialogStatus status = StatusNone;
+    uint32_t param = 0;
+    uint32_t size = 0;
+    uint64_t ready_at = 0;    // end of StatusInit or StatusShutdown, as in host_now_us()
+    uint32_t updates = 0;     // since StatusRunning began
+    uint32_t updates_left = 0; // until the dialog has closed, 0 while it is open
+    uint32_t result = 0;
+    std::optional<uint32_t> button; // for the message dialog
+    bool cross_confirms = true;
+    uint32_t buttons = 0; // held at the last update
+    DialogScreen screen;
+    std::optional<SavedataDialog> savedata;
+    std::u16string text; // of the keyboard
+};
+Dialog g_dialog;
+std::string g_osk_text;
+bool g_confirm_deletes = false;
+
+uint32_t param_word(CpuContext* ctx, uint32_t offset) { return ctx->mem->read_u32(g_dialog.param + offset); }
+
+// Message dialog: SceUtilityMsgDialogParams.
+constexpr uint32_t kMessageResult = 48, kMessageMode = 52, kMessageError = 56, kMessageText = 60;
+constexpr uint32_t kMessageOptions = 572, kMessageButton = 576;
+constexpr uint32_t kMessageSizeV2 = 580, kMessageSizeV3 = 708;
+constexpr uint32_t kOptionYesNo = 0x10, kOptionDefaultNo = 0x100, kKnownOptions = 0x1ff;
+constexpr uint32_t kButtonYes = 1, kButtonNo = 2, kButtonBack = 3;
+
+/// Problem with what the program wants to show, or 0.
+uint32_t message_error(CpuContext* ctx) {
+    const bool is_error = param_word(ctx, kMessageMode) == 0;
+    if (g_dialog.size >= (is_error ? kMessageSizeV3 : kMessageSizeV2) &&
+        (param_word(ctx, kMessageOptions) & ~kKnownOptions) != 0) {
+        return kErrMessageOptions;
+    }
+    return is_error && static_cast<int32_t>(param_word(ctx, kMessageError)) >= 0 ? kErrMessageCode : 0u;
+}
+
+void open_message(CpuContext* ctx) {
+    Dialog& d = g_dialog;
+    if (const uint32_t error = message_error(ctx)) {
+        d.result = error;
+        d.updates_left = kOpeningUpdates + 1;
+        return;
+    }
+    ctx->mem->write_u32(d.param + kMessageResult, 0u);
+    const uint32_t options = d.size >= kMessageSizeV2 ? param_word(ctx, kMessageOptions) : 0u;
+    d.screen.title = "Message";
+    if (param_word(ctx, kMessageMode) == 0) {
+        char code[32];
+        std::snprintf(code, sizeof(code), "Error %08X", param_word(ctx, kMessageError));
+        d.screen.text = code;
+    } else {
+        d.screen.text = ctx->mem->read_cstr(d.param + kMessageText, 512);
+    }
+    d.screen.choices = {"OK"};
+    if (options & kOptionYesNo) d.screen.choices = {"Yes", "No"};
+    d.screen.selected = (options & kOptionYesNo) && (options & kOptionDefaultNo) ? 1u : 0u;
+}
+
+void close_dialog(uint32_t result) {
+    g_dialog.result = result;
+    // It closes as fast as it opened.
+    g_dialog.updates_left = std::max(1u, kOpeningUpdates - std::min(g_dialog.updates, kOpeningUpdates));
+}
+
+void message_answered(DialogAnswer answer) {
+    const bool yes_no = g_dialog.screen.choices.size() == 2;
+    g_dialog.button = answer == DialogAnswer::Cancel ? kButtonBack
+                      : (yes_no && g_dialog.screen.selected == 1 ? kButtonNo : kButtonYes);
+    close_dialog(0);
+}
+
+// On-screen keyboard: SceUtilityOskParams and its SceUtilityOskData.
+constexpr uint32_t kOskCount = 48, kOskData = 52;
+constexpr uint32_t kOskDescription = 28, kOskInText = 32, kOskOutLength = 36, kOskOutText = 40;
+constexpr uint32_t kOskResult = 44, kOskLimit = 48;
+constexpr uint32_t kOskUnchanged = 0, kOskCancelled = 1, kOskChanged = 2;
+
+std::u16string read_text16(CpuContext* ctx, uint32_t addr) {
+    std::u16string text;
+    while (addr != 0 && text.size() < 1024) {
+        const uint16_t c = ctx->mem->read_u16(addr + static_cast<uint32_t>(text.size() * 2));
+        if (c == 0) break;
+        text += static_cast<char16_t>(c);
+    }
+    return text;
+}
+
+std::string ascii(const std::u16string& text) {
+    std::string result;
+    for (const char16_t c : text) result += c < 0x7f ? static_cast<char>(c) : '?';
+    return result;
+}
+
+size_t keyboard_room(CpuContext* ctx, uint32_t data) {
+    const uint32_t length = ctx->mem->read_u32(data + kOskOutLength);
+    const uint32_t limit = ctx->mem->read_u32(data + kOskLimit);
+    const uint32_t room = length > 0 ? length - 1 : 0u;
+    return limit > 0 ? std::min(room, limit) : room;
+}
+
+void open_keyboard(CpuContext* ctx) {
+    Dialog& d = g_dialog;
+    const uint32_t data = param_word(ctx, kOskData);
+    d.text = read_text16(ctx, ctx->mem->read_u32(data + kOskInText));
+    d.screen.title = "Type the text on the computer's keyboard";
+    d.screen.hint = "Enter: confirm    Escape: cancel";
+    (void)take_window_text(); // typed before the dialog opened
+}
+
+/// Writes the entered text into every field; programs use one.
+void finish_keyboard(CpuContext* ctx, bool cancelled) {
+    const uint32_t count = param_word(ctx, kOskCount), first = param_word(ctx, kOskData);
+    for (uint32_t i = 0; i < std::min(count, 16u); ++i) {
+        const uint32_t data = first + i * 52;
+        const uint32_t out = ctx->mem->read_u32(data + kOskOutText);
+        const std::u16string before = read_text16(ctx, ctx->mem->read_u32(data + kOskInText));
+        const std::u16string text = (i == 0 ? g_dialog.text : before).substr(0, keyboard_room(ctx, data));
+        if (out != 0 && !cancelled && ctx->mem->read_u32(data + kOskOutLength) != 0) {
+            for (size_t c = 0; c <= text.size(); ++c) {
+                ctx->mem->write_u16(out + static_cast<uint32_t>(c * 2), c < text.size() ? text[c] : u'\0');
+            }
+        }
+        ctx->mem->write_u32(data + kOskResult, cancelled ? kOskCancelled : (text == before ? kOskUnchanged : kOskChanged));
+    }
+    close_dialog(cancelled ? kCancelled : 0u);
+}
+
+void update_keyboard(CpuContext* ctx, bool automatic) {
+    Dialog& d = g_dialog;
+    const uint32_t data = param_word(ctx, kOskData);
+    if (automatic) {
+        if (!g_osk_text.empty()) d.text.assign(g_osk_text.begin(), g_osk_text.end());
+        else if (d.text.empty()) d.text = u"AnyPSP";
+        finish_keyboard(ctx, false);
+        return;
+    }
+    for (const char c : take_window_text()) {
+        if (c == '\r' || c == 0x1b) { finish_keyboard(ctx, c == 0x1b); return; }
+        if (c == '\b') {
+            if (!d.text.empty()) d.text.pop_back();
+        } else if (c >= 0x20 && c < 0x7f && d.text.size() < keyboard_room(ctx, data)) {
+            d.text += static_cast<char16_t>(c);
+        }
+    }
+    d.screen.text = ascii(read_text16(ctx, ctx->mem->read_u32(data + kOskDescription))) + "\n\n" + ascii(d.text) + "_";
+}
+
+void update_open_dialog(CpuContext* ctx) {
+    Dialog& d = g_dialog;
+    const uint32_t held = get_ctrl_buttons();
+    const uint32_t pressed = held & ~std::exchange(d.buttons, held);
+    const bool automatic = !has_display_window() && d.updates >= kAutomaticUpdates;
+    switch (d.type) {
+    case DialogType::Message: {
+        auto answer = answer_dialog(d.screen, pressed, d.cross_confirms);
+        if (automatic) answer = DialogAnswer::Confirm;
+        if (answer != DialogAnswer::Pending) message_answered(answer);
+        break;
+    }
+    case DialogType::Keyboard: update_keyboard(ctx, automatic); break;
+    case DialogType::SaveData:
+        if (const auto result = d.savedata->update(ctx, pressed)) {
+            d.result = *result;
+            d.updates_left = 1;
+        }
+        return; // draws for itself
+    default: // there is no network, no store and nothing to install: as if the user had left it
+        d.result = kCancelled;
+        d.updates_left = 1;
+        return;
+    }
+    if (d.updates_left == 0) show_dialog(d.screen);
+    else hide_dialog();
+}
+
+/// Goes on to the next status when its time has come. Without guest threads time stands still.
+void refresh_dialog(CpuContext* ctx) {
+    Dialog& d = g_dialog;
+    if (guest_runtime_active() && host_now_us() < d.ready_at) return;
+    if (d.status == StatusShutdown) d.status = StatusNone;
+    if (d.status != StatusInit) return;
+    d.status = StatusRunning;
+    d.buttons = get_ctrl_buttons();
+    if (d.type == DialogType::Message) open_message(ctx);
+    if (d.type == DialogType::Keyboard) open_keyboard(ctx);
+}
+
+/// Common checks of all calls but InitStart. Returns false when $v0 already has the error.
+bool dialog_ready(CpuContext* ctx, DialogType type, std::optional<DialogStatus> needed) {
+    if (g_dialog.type == type) {
+        refresh_dialog(ctx);
+        if (!needed || g_dialog.status == *needed) return true;
+    }
+    ctx->r[2] = g_dialog.type == type ? kErrInvalidStatus : kErrWrongType;
+    return false;
+}
+
+void dialog_init(CpuContext* ctx, DialogType type, std::initializer_list<uint32_t> sizes) {
+    if (g_dialog.type != DialogType::None) refresh_dialog(ctx);
+    if (g_dialog.status != StatusNone) { ctx->r[2] = kErrInvalidStatus; return; }
+    const uint32_t param = ctx->r[4];
+    const uint32_t size = param != 0 ? ctx->mem->read_u32(param) : 0u;
+    if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) { ctx->r[2] = kErrInvalidSize; return; }
+    Dialog& d = g_dialog = Dialog{};
+    d.type = type;
+    d.status = StatusInit;
+    d.param = param;
+    d.size = size;
+    d.cross_confirms = param_word(ctx, 8) != 0;
+    d.screen.hint = d.cross_confirms ? "X: confirm    O: cancel" : "O: confirm    X: cancel";
+    if (type == DialogType::SaveData) {
+        const auto unattended = g_confirm_deletes ? Unattended::ConfirmDeletes : Unattended::Confirm;
+        d.savedata.emplace(ctx, param, has_display_window() ? Unattended::Wait : unattended);
+    }
+    const bool shows_something = type != DialogType::SaveData || d.savedata->visible();
+    d.ready_at = host_now_us() + (shows_something ? 550'000u : 20'000u);
     ctx->r[2] = 0;
 }
-void dialog_update(CpuContext* ctx, const char* key) {
-    uint32_t& s = dialog_state(key);
-    if (s == 2) {
-        s = 3; // FINISHED
+
+void dialog_update(CpuContext* ctx, DialogType type) {
+    if (!dialog_ready(ctx, type, StatusRunning)) return;
+    if (guest_runtime_active() && guest_wait_error() == 0) guest_delay_us(ctx, 50); // the dialog's threads work
+    Dialog& d = g_dialog;
+    if (d.type == type && d.status == StatusRunning) {
+        ++d.updates;
+        if (d.updates_left == 0) update_open_dialog(ctx);
+        if (d.updates_left != 0 && --d.updates_left == 0) {
+            ctx->mem->write_u32(d.param + kResultOffset, d.result);
+            if (type == DialogType::Message) {
+                ctx->mem->write_u32(d.param + kMessageResult, d.result);
+                if (d.button && d.size >= kMessageSizeV2) ctx->mem->write_u32(d.param + kMessageButton, *d.button);
+            }
+            d.status = StatusFinished;
+            hide_dialog();
+        }
     }
     ctx->r[2] = 0;
 }
-void dialog_get_status(CpuContext* ctx, const char* key) {
-    ctx->r[2] = dialog_state(key);
+
+void dialog_get_status(CpuContext* ctx, DialogType type) {
+    if (dialog_ready(ctx, type, std::nullopt)) ctx->r[2] = g_dialog.status;
 }
-void dialog_shutdown(CpuContext* ctx, const char* key) {
-    uint32_t& s = dialog_state(key);
-    if (s != 0) {
-        s = 0; // NONE
+
+void end_shutdown(CpuContext* ctx) {
+    if (g_dialog.status == StatusShutdown) g_dialog.status = StatusNone;
+    exit_kernel_thread(ctx);
+}
+
+void dialog_shutdown(CpuContext* ctx, DialogType type) {
+    if (!dialog_ready(ctx, type, StatusFinished)) return;
+    g_dialog.status = StatusShutdown;
+    g_dialog.ready_at = host_now_us() + 20'000u;
+    // A kernel thread ends a dialog that shows nothing. That is over before the program goes on
+    // when its thread is worse, otherwise once it waits for something.
+    if (type == DialogType::SaveData && !g_dialog.savedata->visible() && guest_runtime_active()) {
+        g_dialog.ready_at = UINT64_MAX;
+        start_kernel_thread(ctx, "SceUtilityShutdown", &end_shutdown, 0u, 32);
     }
     ctx->r[2] = 0;
 }
-void dialog_abort(CpuContext* ctx, const char* key) {
-    dialog_state(key) = 0;
+
+void dialog_abort(CpuContext* ctx, DialogType type) {
+    if (!dialog_ready(ctx, type, StatusRunning)) return;
+    if (g_dialog.updates_left == 0) {
+        close_dialog(0);
+        hide_dialog();
+    }
     ctx->r[2] = 0;
 }
 
-void msg_initstart(CpuContext* ctx) { dialog_init(ctx, "msg"); }
-void msg_update(CpuContext* ctx) { dialog_update(ctx, "msg"); }
-void msg_getstatus(CpuContext* ctx) { dialog_get_status(ctx, "msg"); }
-void msg_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, "msg"); }
-void msg_abort(CpuContext* ctx) { dialog_abort(ctx, "msg"); }
-void osk_initstart(CpuContext* ctx) { dialog_init(ctx, "osk"); }
-void osk_update(CpuContext* ctx) { dialog_update(ctx, "osk"); }
-void osk_getstatus(CpuContext* ctx) { dialog_get_status(ctx, "osk"); }
-void osk_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, "osk"); }
-void savedata_initstart(CpuContext* ctx) { dialog_init(ctx, "savedata"); }
-void savedata_update(CpuContext* ctx) { dialog_update(ctx, "savedata"); }
-void savedata_getstatus(CpuContext* ctx) { dialog_get_status(ctx, "savedata"); }
-void savedata_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, "savedata"); }
-void netconf_initstart(CpuContext* ctx) { dialog_init(ctx, "netconf"); }
-void netconf_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, "netconf"); }
-void netconf_update(CpuContext* ctx) { dialog_update(ctx, "netconf"); }
-void netconf_getstatus(CpuContext* ctx) { dialog_get_status(ctx, "netconf"); }
-void html_initstart(CpuContext* ctx) { dialog_init(ctx, "html"); }
-void html_update(CpuContext* ctx) { dialog_update(ctx, "html"); }
-void html_getstatus(CpuContext* ctx) { dialog_get_status(ctx, "html"); }
-void html_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, "html"); }
-void gamesharing_initstart(CpuContext* ctx) { dialog_init(ctx, "gamesharing"); }
-void gamesharing_update(CpuContext* ctx) { dialog_update(ctx, "gamesharing"); }
-void gamesharing_getstatus(CpuContext* ctx) { dialog_get_status(ctx, "gamesharing"); }
-void gamesharing_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, "gamesharing"); }
+void msg_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Message, {0x23c, 0x244, 0x2c4}); }
+void msg_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Message); }
+void msg_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Message); }
+void msg_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Message); }
+void msg_abort(CpuContext* ctx) { dialog_abort(ctx, DialogType::Message); }
+void osk_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Keyboard, {0x40, 0x44}); }
+void osk_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Keyboard); }
+void osk_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Keyboard); }
+void osk_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Keyboard); }
+void savedata_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::SaveData, {0x5c8, 0x5dc, 0x600}); }
+void savedata_update(CpuContext* ctx) { dialog_update(ctx, DialogType::SaveData); }
+void savedata_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::SaveData); }
+void savedata_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::SaveData); }
+void netconf_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Network, {0x38, 0x40, 0x44}); }
+void netconf_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Network); }
+void netconf_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Network); }
+void netconf_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Network); }
+void gamesharing_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::GameSharing, {0x50, 0x54, 0x64}); }
+void gamesharing_update(CpuContext* ctx) { dialog_update(ctx, DialogType::GameSharing); }
+void gamesharing_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::GameSharing); }
+void gamesharing_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::GameSharing); }
+void screenshot_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Screenshot, {0x1b4, 0x3a0, 0x3a4}); }
+void screenshot_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Screenshot); }
+void screenshot_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Screenshot); }
+void screenshot_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Screenshot); }
+void datainstall_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::DataInstall, {0x590, 0x598}); }
+void datainstall_update(CpuContext* ctx) { dialog_update(ctx, DialogType::DataInstall); }
+void datainstall_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::DataInstall); }
+void datainstall_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::DataInstall); }
+void datainstall_abort(CpuContext* ctx) { dialog_abort(ctx, DialogType::DataInstall); }
+void signin_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Signin, {0x40}); }
+void signin_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Signin); }
+void signin_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Signin); }
+void signin_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Signin); }
+
+// The browser is not available. A PSP gives the same error to a program that leaves it too
+// little memory, so programs expect it; the browser never becomes the current dialog.
+void html_initstart(CpuContext* ctx) {
+    const uint32_t size = ctx->r[4] != 0 ? ctx->mem->read_u32(ctx->r[4]) : 0u;
+    const bool known = size == 0x70 || size == 0x78 || size == 0x80 || size == 0x98 || size == 0xa4 || size == 0xa8;
+    ctx->r[2] = known ? kErrNoBrowserMemory : kErrInvalidSize;
+}
+void html_not_running(CpuContext* ctx) { ctx->r[2] = kErrWrongType; }
 
 // Offline network configuration checks: there is no configured network
 // profile in this runtime, so CheckNetParam/GetNetParam report the documented
@@ -187,8 +452,8 @@ void sceUtilityGetNetParam(CpuContext* ctx) {
 }
 
 // Shared stubs for the remaining niche utility dialogs (Netplay, Auth,
-// AutoConnect, DNAS, GamedataInstall, Install, NpSignin, PS3Scan, Psn,
-// RssReader/RssSubscriber, SavedataErr, Screenshot, StoreCheckout) and
+// AutoConnect, DNAS, Install, PS3Scan, Psn, RssReader/RssSubscriber,
+// SavedataErr, StoreCheckout) and
 // GetNetParamLatestID. Verdict: these are documented safe stubs, not real
 // implementations - they return OK (Init/Update/Shutdown) or FINISHED
 // (GetStatus) without maintaining per-dialog state.
@@ -196,6 +461,9 @@ void util_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void util_finished(CpuContext* ctx) { ctx->r[2] = 3; }
 
 } // namespace
+
+void set_osk_text(const std::string& text) { g_osk_text = text; }
+void set_confirm_deletes(bool confirm) { g_confirm_deletes = confirm; }
 
 void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityGetSystemParamInt", &sceUtilityGetSystemParamInt, true);
@@ -230,9 +498,9 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityNetconfUpdate", &netconf_update, true);
     reg.register_by_name("sceUtility", "sceUtilityNetconfGetStatus", &netconf_getstatus, true);
     reg.register_by_name("sceUtility", "sceUtilityHtmlViewerInitStart", &html_initstart, true);
-    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerUpdate", &html_update, true);
-    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerGetStatus", &html_getstatus, true);
-    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerShutdownStart", &html_shutdownstart, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerUpdate", &html_not_running, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerGetStatus", &html_not_running, true);
+    reg.register_by_name("sceUtility", "sceUtilityHtmlViewerShutdownStart", &html_not_running, true);
     reg.register_by_name("sceUtility", "sceUtilityGameSharingInitStart", &gamesharing_initstart, true);
     reg.register_by_name("sceUtility", "sceUtilityGameSharingUpdate", &gamesharing_update, true);
     reg.register_by_name("sceUtility", "sceUtilityGameSharingGetStatus", &gamesharing_getstatus, true);
@@ -255,20 +523,20 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityDNASUpdate", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityDNASGetStatus", &util_finished, false);
     reg.register_by_name("sceUtility", "sceUtilityDNASShutdownStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallInitStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallUpdate", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallGetStatus", &util_finished, false);
-    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallShutdownStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallAbort", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallInitStart", &datainstall_initstart, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallUpdate", &datainstall_update, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallGetStatus", &datainstall_getstatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallShutdownStart", &datainstall_shutdownstart, true);
+    reg.register_by_name("sceUtility", "sceUtilityGamedataInstallAbort", &datainstall_abort, true);
     reg.register_by_name("sceUtility", "sceUtilityGetNetParamLatestID", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityInstallInitStart", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityInstallUpdate", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityInstallGetStatus", &util_finished, false);
     reg.register_by_name("sceUtility", "sceUtilityInstallShutdownStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityNpSigninInitStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityNpSigninUpdate", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityNpSigninGetStatus", &util_finished, false);
-    reg.register_by_name("sceUtility", "sceUtilityNpSigninShutdownStart", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninInitStart", &signin_initstart, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninUpdate", &signin_update, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninGetStatus", &signin_getstatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityNpSigninShutdownStart", &signin_shutdownstart, true);
     reg.register_by_name("sceUtility", "sceUtilityPS3ScanInitStart", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityPS3ScanUpdate", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityPS3ScanGetStatus", &util_finished, false);
@@ -290,11 +558,11 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilitySavedataErrUpdate", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilitySavedataErrGetStatus", &util_finished, false);
     reg.register_by_name("sceUtility", "sceUtilitySavedataErrShutdownStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityScreenshotInitStart", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotInitStart", &screenshot_initstart, true);
     reg.register_by_name("sceUtility", "sceUtilityScreenshotContStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityScreenshotUpdate", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityScreenshotGetStatus", &util_finished, false);
-    reg.register_by_name("sceUtility", "sceUtilityScreenshotShutdownStart", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotUpdate", &screenshot_update, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotGetStatus", &screenshot_getstatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotShutdownStart", &screenshot_shutdownstart, true);
     reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutInitStart", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutUpdate", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityStoreCheckoutGetStatus", &util_finished, false);
