@@ -67,8 +67,7 @@ void run_sce_io_tests() {
     EXPECT_TRUE(call("sceIoLseek32", fd, 0, 9) >= 0x80000000u);
     EXPECT_TRUE(call("sceIoRead", fd, 0, 0xFFFFFFFFu) >= 0x80000000u);
     EXPECT_EQ(call("sceIoLseek32", fd, 0, 1), 7u);
-    ctx.r[29] = 0x08903000u;
-    mem.write_u32(ctx.r[29] + 16, 2);
+    ctx.r[8] = 2; // whence is the fifth argument: $t0 in the PSP's EABI
     ctx.r[7] = 0xFFFFFFFFu;
     EXPECT_EQ(call("sceIoLseek", fd, 0, 0xFFFFFFFDu), 4u);
     EXPECT_EQ(ctx.r[3], 0u);

@@ -113,7 +113,7 @@ void sceMpegCreate(CpuContext* ctx) {
     if (ring) ctx->mem->write_u32(ring + 40, out);
     MpegContext state;
     state.ring = ring;
-    state.frame_width = mpeg_range(ctx->mem, ctx->r[29], 20) ? ctx->mem->read_u32(ctx->r[29] + 16) : 0;
+    state.frame_width = ctx->r[8]; // fifth argument ($t0 in the PSP's EABI)
     g_mpeg_contexts[handle] = std::move(state);
     ctx->r[2] = 0;
 }
@@ -122,10 +122,8 @@ void sceMpegAvcDecode(CpuContext* ctx) {
     // The fourth argument is an output-buffer pointer, not the frame-status pointer.
     // Until a decoder is available, report failure without modifying that buffer.
     if (!mpeg_context(ctx)) { ctx->r[2] = 0xFFFFFFFFu; return; }
-    if (mpeg_range(ctx->mem, ctx->r[29], 20)) {
-        const uint32_t status = ctx->mem->read_u32(ctx->r[29] + 16);
-        if (mpeg_range(ctx->mem, status, 4)) ctx->mem->write_u32(status, 0);
-    }
+    const uint32_t status = ctx->r[8]; // fifth argument ($t0 in the PSP's EABI)
+    if (mpeg_range(ctx->mem, status, 4)) ctx->mem->write_u32(status, 0);
     ctx->r[2] = kMpegAvcDecodeFatal;
 }
 void sceMpegQueryStreamOffset(CpuContext* ctx) {
@@ -221,15 +219,14 @@ void sceMpegRingbufferQueryMemSize(CpuContext* ctx) {
 }
 void sceMpegRingbufferConstruct(CpuContext* ctx) {
     const uint32_t addr = ctx->r[4], packets = ctx->r[5], data = ctx->r[6], size = ctx->r[7];
-    if (!mpeg_range(ctx->mem, addr, 44) || !mpeg_range(ctx->mem, ctx->r[29], 24)) {
+    if (!mpeg_range(ctx->mem, addr, 44)) {
         ctx->r[2] = 0xFFFFFFFFu; return;
     }
     if (!packets || packets > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) / kPacketStorage ||
         size < packets * kPacketStorage || !mpeg_range(ctx->mem, data, size)) {
         ctx->r[2] = kMpegNoMemory; return;
     }
-    const uint32_t cb = ctx->mem->read_u32(ctx->r[29] + 16);
-    const uint32_t arg = ctx->mem->read_u32(ctx->r[29] + 20);
+    const uint32_t cb = ctx->r[8], arg = ctx->r[9]; // arguments 5-6 ($t0-$t1)
     MpegRing ring;
     ring.packets = packets; ring.data = data; ring.callback = cb; ring.callback_arg = arg;
     g_mpeg_rings[addr] = ring;

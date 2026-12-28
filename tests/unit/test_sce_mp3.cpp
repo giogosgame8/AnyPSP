@@ -146,14 +146,13 @@ void run_sce_mp3_tests() {
     call("sceMp3GetSumDecodedSample", ctx);
     EXPECT_EQ(ctx.r[2], 0x80671001u);
 
-    // Low-level decode uses its fifth argument from the guest stack.
-    constexpr uint32_t stack = 0x08901000, source = 0x08920000;
+    // Low-level decode takes its fifth argument in $t0 (PSP EABI).
+    constexpr uint32_t source = 0x08920000;
     mem.write_block(source, tone.data(), tone.size());
     ctx.r[4] = 100000; ctx.r[5] = source;
     call("sceMp3LowLevelInit", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
-    mem.write_u32(stack + 16, out + 20);
-    ctx.r[4] = 100000; ctx.r[5] = source; ctx.r[6] = out + 16; ctx.r[7] = pcm; ctx.r[29] = stack;
+    ctx.r[4] = 100000; ctx.r[5] = source; ctx.r[6] = out + 16; ctx.r[7] = pcm; ctx.r[8] = out + 20;
     call("sceMp3LowLevelDecode", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
     EXPECT_TRUE(mem.read_u32(out + 16) > 0);

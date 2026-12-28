@@ -3,14 +3,20 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
+#include "runtime/fiber.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/scheduler.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <exception>
 #include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -31,6 +37,7 @@ constexpr uint32_t TM_ERR_NO_MEMORY = 0x80020190u;
 constexpr uint32_t TM_ERR_ILLEGAL_ATTR = 0x80020191u;
 constexpr uint32_t TM_ERR_ILLEGAL_PRIORITY = 0x80020193u;
 constexpr uint32_t TM_ERR_ILLEGAL_STACK_SIZE = 0x80020194u;
+constexpr uint32_t TM_ERR_ILLEGAL_THID = 0x80020197u;
 constexpr uint32_t TM_ERR_UNKNOWN_THID = 0x80020198u;
 constexpr uint32_t TM_ERR_UNKNOWN_SEMID = 0x80020199u;
 constexpr uint32_t TM_ERR_UNKNOWN_EVFID = 0x8002019au;
@@ -43,7 +50,10 @@ constexpr uint32_t TM_ERR_UNKNOWN_TEID = 0x800201a0u;
 constexpr uint32_t TM_ERR_UNKNOWN_CBID = 0x800201a1u;
 constexpr uint32_t TM_ERR_DORMANT = 0x800201a2u;
 constexpr uint32_t TM_ERR_NOT_DORMANT = 0x800201a4u;
+constexpr uint32_t TM_ERR_CAN_NOT_WAIT = 0x800201a7u;
 constexpr uint32_t TM_ERR_WAIT_TIMEOUT = 0x800201a8u;
+constexpr uint32_t TM_ERR_RELEASE_WAIT = 0x800201aau;
+constexpr uint32_t TM_ERR_WAIT_DELETE = 0x800201b5u;
 constexpr uint32_t TM_ERR_SEMA_ZERO = 0x800201adu;
 constexpr uint32_t TM_ERR_SEMA_OVF = 0x800201aeu;
 constexpr uint32_t TM_ERR_EVF_COND = 0x800201afu;
@@ -68,10 +78,10 @@ constexpr uint32_t TM_ERR_LWMUTEX_RECURSIVE = 0x800201cfu;
 // Thread status values (PSP_THREAD_*).
 constexpr int32_t TM_THREAD_RUNNING = 1;
 constexpr int32_t TM_THREAD_READY = 2;
-constexpr int32_t TM_THREAD_WAITING = 3;
-constexpr int32_t TM_THREAD_SUSPEND = 4;
-constexpr int32_t TM_THREAD_STOPPED = 8;
-constexpr int32_t TM_THREAD_KILLED = 16;
+constexpr int32_t TM_THREAD_WAITING = 4;
+constexpr int32_t TM_THREAD_SUSPEND = 8;
+constexpr int32_t TM_THREAD_STOPPED = 16;
+constexpr int32_t TM_THREAD_KILLED = 32;
 
 // Mutex attribute: allow recursive locking (PSP_MUTEX_ATTR_ALLOW_RECURSIVE).
 constexpr uint32_t TM_MUTEX_ATTR_RECURSIVE = 0x200u;
@@ -91,6 +101,7 @@ constexpr int32_t TM_WAIT_FPL = 7;
 constexpr int32_t TM_WAIT_MPP = 8;
 constexpr int32_t TM_WAIT_THREAD_END = 9;
 constexpr int32_t TM_WAIT_EVENTHANDLER = 10;
+constexpr int32_t TM_WAIT_MUTEX = 13;
 
 // ---------------------------------------------------------------------------
 // Guest memory / clock helpers
@@ -183,6 +194,7 @@ void tm_sleep_us(uint64_t usec) {
 Scheduler g_scheduler;
 std::unordered_map<int32_t, struct ThreadState> g_threads;
 int32_t g_current_thread = 1;
+int32_t g_root_thread = 1; // the module_start thread
 int32_t g_dispatch_disabled = 0;
 
 struct ThreadState {
@@ -222,15 +234,354 @@ void ensure_tm() {
     main_thread.stack_free = 0x80000u;
     g_threads[main_thread.uid] = main_thread;
     g_current_thread = main_thread.uid;
+    g_root_thread = main_thread.uid;
 }
 
 ThreadState& current_thread() {
     ensure_tm();
     auto it = g_threads.find(g_current_thread);
     if (it == g_threads.end()) {
-        it = g_threads.find(1);
+        it = g_threads.find(g_root_thread);
     }
     return it->second;
+}
+
+// ---------------------------------------------------------------------------
+// Guest thread runtime. run_guest_main() turns it on for recompiled programs:
+// every guest thread gets its own CpuContext, guest stack and host fiber, and
+// the highest-priority runnable thread executes until it blocks, exits or wakes
+// a higher-priority thread. A blocked thread keeps a non-blocking attempt of its
+// call and retries it after any state change, so waking needs no per-object
+// wait queues. Handlers called without run_guest_main() (unit tests) keep the
+// single-threaded behavior.
+// ---------------------------------------------------------------------------
+struct GuestExit {};       // unwinds the whole program
+struct GuestThreadExit {}; // unwinds the current guest thread
+
+// Internal result of a non-blocking attempt; never visible to the guest.
+constexpr uint32_t TM_WOULD_BLOCK = 0xffffb10cu;
+
+struct GuestTask {
+    CpuContext* ctx = nullptr;
+    std::unique_ptr<CpuContext> owned_ctx;
+    std::unique_ptr<Fiber> fiber;
+    bool done = false;
+    bool blocked = false;
+    bool released = false;
+    uint64_t polled_generation = 0;
+    uint64_t ready_order = 0;
+    std::optional<uint64_t> deadline;
+};
+
+bool g_guest_running = false;
+bool g_guest_exiting = false;
+bool g_guest_stalled = false;
+int32_t g_guest_exit_status = 0;
+std::exception_ptr g_guest_failure;
+uint64_t g_wake_generation = 1;
+uint64_t g_ready_counter = 0;
+uint32_t g_heap_cursor = 0x09000000u; // grows up
+uint32_t g_heap_top = 0x09F00000u;    // guest thread stacks grow down
+std::vector<std::pair<uint32_t, uint32_t>> g_free_stacks;
+
+// Never destroyed: std::exit() may run on one of these fibers' stacks.
+std::unordered_map<int32_t, std::unique_ptr<GuestTask>>& guest_tasks() {
+    static auto* tasks = new std::unordered_map<int32_t, std::unique_ptr<GuestTask>>();
+    return *tasks;
+}
+std::vector<std::unique_ptr<GuestTask>>& dead_tasks() {
+    static auto* tasks = new std::vector<std::unique_ptr<GuestTask>>();
+    return *tasks;
+}
+
+GuestTask* guest_task(int32_t uid) {
+    if (!g_guest_running) return nullptr;
+    auto it = guest_tasks().find(uid);
+    return it == guest_tasks().end() ? nullptr : it->second.get();
+}
+
+void fire_pending_callbacks(CpuContext* ctx);
+
+uint32_t would_block(uint32_t single_threaded_result) {
+    return g_guest_running ? TM_WOULD_BLOCK : single_threaded_result;
+}
+
+/// Best runnable thread with a priority value below `limit`, or 0.
+int32_t pick_guest_thread(int32_t limit = INT32_MAX) {
+    int32_t best = 0;
+    int32_t best_priority = limit;
+    uint64_t best_order = 0;
+    const uint64_t now = tm_now_us();
+    for (const auto& [uid, task] : guest_tasks()) {
+        if (task->done) continue;
+        const auto info = g_threads.find(uid);
+        if (info == g_threads.end() || info->second.suspended) continue;
+        if (task->blocked && !task->released && task->polled_generation == g_wake_generation &&
+            !(task->deadline && *task->deadline <= now)) {
+            continue;
+        }
+        const int32_t priority = info->second.priority;
+        if (priority < best_priority ||
+            (best != 0 && priority == best_priority && task->ready_order < best_order)) {
+            best = uid;
+            best_priority = priority;
+            best_order = task->ready_order;
+        }
+    }
+    return best;
+}
+
+/// Like pick_guest_thread, but sleeps until the next timeout if all threads wait.
+int32_t wait_for_guest_thread() {
+    for (;;) {
+        if (const int32_t uid = pick_guest_thread()) return uid;
+        std::optional<uint64_t> next;
+        for (const auto& [uid, task] : guest_tasks()) {
+            const auto info = g_threads.find(uid);
+            if (task->done || !task->deadline || info == g_threads.end() || info->second.suspended) continue;
+            if (!next || *task->deadline < *next) next = task->deadline;
+        }
+        if (!next) return 0;
+        const uint64_t now = tm_now_us();
+        if (*next > now) std::this_thread::sleep_for(std::chrono::microseconds(*next - now));
+    }
+}
+
+void switch_guest_thread(int32_t uid) {
+    if (uid != g_current_thread) {
+        GuestTask& from = *guest_tasks().at(g_current_thread);
+        GuestTask& to = *guest_tasks().at(uid);
+        const auto info = g_threads.find(uid);
+        if (info != g_threads.end() && !to.done) info->second.status = TM_THREAD_RUNNING;
+        g_current_thread = uid;
+        Fiber::switch_to(*from.fiber, *to.fiber);
+        dead_tasks().clear(); // safe: this fiber is not one of them
+    } else if (const auto info = g_threads.find(uid); info != g_threads.end()) {
+        info->second.status = TM_THREAD_RUNNING;
+    }
+    if (g_current_thread == g_root_thread && (g_guest_exiting || g_guest_stalled)) throw GuestExit{};
+}
+
+/// Runs whichever thread is next. The root fiber takes over if nothing can run.
+void run_next_guest_thread() {
+    int32_t next = g_guest_exiting ? 0 : wait_for_guest_thread();
+    if (next == 0) {
+        g_guest_stalled = !g_guest_exiting;
+        next = g_root_thread;
+    }
+    switch_guest_thread(next);
+}
+
+void block_guest_thread(std::optional<uint64_t> deadline, int32_t wait_type, int32_t wait_id) {
+    GuestTask& task = *guest_task(g_current_thread);
+    auto& info = current_thread();
+    info.status = TM_THREAD_WAITING;
+    info.wait_type = wait_type;
+    info.wait_id = wait_id;
+    task.blocked = true;
+    task.deadline = deadline;
+    task.polled_generation = g_wake_generation;
+    task.ready_order = ++g_ready_counter;
+    run_next_guest_thread();
+    task.blocked = false;
+    task.deadline.reset();
+    auto& resumed = current_thread();
+    resumed.wait_type = TM_WAIT_NONE;
+    resumed.wait_id = 0;
+}
+
+/// Records a state change and lets a higher-priority thread react to it. Must be
+/// the last thing a handler does: other guest threads may run before it returns.
+void guest_wake() {
+    ++g_wake_generation;
+    if (!g_guest_running || g_dispatch_disabled) return;
+    GuestTask* self = guest_task(g_current_thread);
+    if (!self || self->done) return;
+    if (const int32_t next = pick_guest_thread(current_thread().priority)) {
+        current_thread().status = TM_THREAD_READY;
+        switch_guest_thread(next);
+    }
+}
+
+/// Moves the current thread behind its equal-priority peers.
+void guest_yield() {
+    if (!g_guest_running || g_dispatch_disabled) return;
+    guest_task(g_current_thread)->ready_order = ++g_ready_counter;
+    current_thread().status = TM_THREAD_READY;
+    run_next_guest_thread();
+}
+
+bool is_unknown_object_error(uint32_t code) {
+    return (code >= TM_ERR_UNKNOWN_THID && code <= TM_ERR_UNKNOWN_CBID) ||
+           code == TM_ERR_MUTEX_NOT_FOUND || code == TM_ERR_LWMUTEX_NOT_FOUND;
+}
+
+/// Repeats the non-blocking `attempt` until it succeeds, fails, times out or is
+/// released. `timeout_reg` holds a pointer to microseconds (0 = no timeout).
+void guest_wait(CpuContext* ctx, void (*attempt)(CpuContext*), size_t timeout_reg,
+                int32_t wait_type, bool callbacks = false) {
+    const auto args = ctx->r;
+    if (g_guest_running && callbacks) fire_pending_callbacks(ctx);
+    attempt(ctx);
+    if (ctx->r[2] != TM_WOULD_BLOCK) return;
+    if (g_dispatch_disabled) {
+        ctx->r[2] = TM_ERR_CAN_NOT_WAIT;
+        return;
+    }
+    const uint32_t timeout_addr = timeout_reg ? args[timeout_reg] : 0u;
+    std::optional<uint64_t> deadline;
+    if (timeout_addr != 0) deadline = tm_now_us() + tm_u32(ctx, timeout_addr);
+    for (;;) {
+        block_guest_thread(deadline, wait_type, static_cast<int32_t>(args[4]));
+        ctx->r = args;
+        GuestTask& task = *guest_task(g_current_thread);
+        if (task.released) {
+            task.released = false;
+            ctx->r[2] = TM_ERR_RELEASE_WAIT;
+            break;
+        }
+        if (callbacks) fire_pending_callbacks(ctx);
+        attempt(ctx);
+        if (ctx->r[2] != TM_WOULD_BLOCK) {
+            // The object existed when the wait began, so it was deleted meanwhile.
+            if (is_unknown_object_error(ctx->r[2])) ctx->r[2] = TM_ERR_WAIT_DELETE;
+            break;
+        }
+        if (deadline && tm_now_us() >= *deadline) {
+            ctx->r[2] = TM_ERR_WAIT_TIMEOUT;
+            break;
+        }
+    }
+    if (deadline) {
+        const uint64_t now = tm_now_us();
+        tm_put(ctx, timeout_addr, 0, *deadline > now ? static_cast<uint32_t>(*deadline - now) : 0u);
+    }
+}
+
+/// Suspends the current guest thread for `usec`. Returns false outside the
+/// guest runtime so the caller can fall back to a host sleep.
+bool guest_sleep(CpuContext* ctx, uint64_t usec, bool callbacks) {
+    if (!g_guest_running || g_dispatch_disabled) return false;
+    const uint64_t deadline = tm_now_us() + usec;
+    do {
+        if (callbacks) fire_pending_callbacks(ctx);
+        block_guest_thread(deadline, TM_WAIT_DELAY, 0);
+        GuestTask& task = *guest_task(g_current_thread);
+        if (std::exchange(task.released, false)) break;
+    } while (tm_now_us() < deadline);
+    return true;
+}
+
+void guest_exit() {
+    if (g_guest_running) throw GuestExit{};
+}
+void guest_thread_exit() {
+    if (g_guest_running) throw GuestThreadExit{};
+}
+
+uint32_t guest_alloc_stack(uint32_t size) {
+    for (auto it = g_free_stacks.begin(); it != g_free_stacks.end(); ++it) {
+        if (it->second != size) continue;
+        const uint32_t addr = it->first;
+        g_free_stacks.erase(it);
+        return addr;
+    }
+    if (g_heap_top < g_heap_cursor || size > g_heap_top - g_heap_cursor) return 0;
+    g_heap_top -= size;
+    return g_heap_top;
+}
+
+void guest_release_thread(const ThreadState& t) {
+    if (!g_guest_running || t.uid == g_root_thread) return;
+    if (t.stack_addr == g_heap_top) {
+        g_heap_top += t.stack_size;
+    } else {
+        g_free_stacks.emplace_back(t.stack_addr, t.stack_size);
+    }
+}
+
+void guest_kill_thread(int32_t uid) {
+    if (!g_guest_running || uid == g_root_thread || uid == g_current_thread) return;
+    guest_tasks().erase(uid);
+}
+
+/// Body of a guest thread's fiber. Ends by switching away for good.
+void run_guest_thread(int32_t uid, uint32_t entry) {
+    CpuContext* ctx = guest_task(uid)->ctx;
+    try {
+        anypsp::dispatch(ctx, entry);
+        // Returning from the entry point is the same as sceKernelExitThread(v0).
+        if (auto it = g_threads.find(uid); it != g_threads.end()) {
+            it->second.exit_status = static_cast<int32_t>(ctx->r[2]);
+        }
+    } catch (const GuestThreadExit&) {
+    } catch (const GuestExit&) {
+        g_guest_exiting = true;
+    } catch (const std::exception&) {
+        g_guest_failure = std::current_exception();
+        g_guest_exiting = true;
+        // Report the failing thread's registers from the generated main().
+        CpuContext& root = *guest_tasks().at(g_root_thread)->ctx;
+        root.r = ctx->r;
+        root.pc = ctx->pc;
+        root.call_stack = ctx->call_stack;
+    }
+    if (auto it = g_threads.find(uid); it != g_threads.end()) {
+        it->second.status = TM_THREAD_STOPPED;
+        it->second.wait_type = TM_WAIT_NONE;
+    }
+    auto node = guest_tasks().extract(uid);
+    GuestTask& self = *node.mapped();
+    self.done = true;
+    dead_tasks().push_back(std::move(node.mapped()));
+    ++g_wake_generation;
+    int32_t next = g_guest_exiting ? 0 : wait_for_guest_thread();
+    if (next == 0) {
+        g_guest_stalled = !g_guest_exiting;
+        next = g_root_thread;
+    }
+    if (const auto info = g_threads.find(next); info != g_threads.end() && !guest_tasks().at(next)->done) {
+        info->second.status = TM_THREAD_RUNNING;
+    }
+    g_current_thread = next;
+    Fiber::switch_to(*self.fiber, *guest_tasks().at(next)->fiber);
+}
+
+void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32_t argp) {
+    auto task = std::make_unique<GuestTask>();
+    task->owned_ctx = std::make_unique<CpuContext>();
+    CpuContext& c = *task->owned_ctx;
+    task->ctx = &c;
+    c.mem = ctx->mem;
+    c.nids = ctx->nids;
+    c.dispatch_table = ctx->dispatch_table;
+    c.diagnostics = ctx->diagnostics;
+    c.strict_mode = ctx->strict_mode;
+    // The kernel copies the argument block to the new stack, because the caller
+    // usually passes a pointer into its own frame.
+    uint32_t sp = t.stack_addr + t.stack_size;
+    if (arglen != 0 && argp != 0 && arglen < t.stack_size / 2u && tm_readable(ctx, argp, arglen)) {
+        std::vector<uint8_t> args(arglen);
+        ctx->mem->read_block(argp, args.data(), arglen);
+        sp -= (arglen + 15u) & ~15u;
+        ctx->mem->write_block(sp, args.data(), arglen);
+        c.r[5] = sp;
+    }
+    c.r[4] = arglen;
+    c.r[28] = ctx->r[28];
+    c.r[29] = sp - 64u;
+    c.r[31] = 0u;
+    c.pc = t.entry;
+    task->ready_order = ++g_ready_counter;
+    const int32_t uid = t.uid;
+    const uint32_t entry = t.entry;
+    task->fiber = std::make_unique<Fiber>([uid, entry] { run_guest_thread(uid, entry); });
+    t.status = TM_THREAD_READY;
+    t.started = true;
+    t.exit_status = 0;
+    t.priority = t.init_priority;
+    t.wakeup_count = 0;
+    guest_tasks()[uid] = std::move(task);
 }
 
 // ---------------------------------------------------------------------------
@@ -341,7 +692,6 @@ int32_t g_next_vpl_id = 1;
 int32_t g_next_mbx_id = 1;
 int32_t g_next_msgpipe_id = 1;
 int32_t g_next_teh_id = 1;
-uint32_t g_heap_cursor = 0x09000000u;
 
 std::unordered_map<int32_t, SemaState> g_semas;
 std::unordered_map<int32_t, EventFlagState> g_eflags;
@@ -367,12 +717,14 @@ auto tm_find(Map& map, int32_t id) {
 void sceKernelExitGame(CpuContext* ctx) {
     ctx->halted = true;
     ctx->r[2] = TM_OK;
+    guest_exit();
 }
 
 void sceKernelLoadExec(CpuContext* ctx) {
     ensure_tm();
     ctx->halted = true;
     ctx->r[2] = TM_OK;
+    guest_exit();
 }
 
 // ---------------------------------------------------------------------------
@@ -407,6 +759,13 @@ void sceKernelCreateThread(CpuContext* ctx) {
     t.stack_addr = (uid > 0 && static_cast<uint32_t>(uid) < 64u)
                        ? (0x09F00000u - static_cast<uint32_t>(uid) * 0x40000u)
                        : 0x09000000u;
+    if (g_guest_running) {
+        t.stack_addr = guest_alloc_stack(stack_size);
+        if (t.stack_addr == 0) {
+            ctx->r[2] = TM_ERR_NO_MEMORY;
+            return;
+        }
+    }
     g_threads[uid] = t;
     ctx->r[2] = static_cast<uint32_t>(uid);
 }
@@ -424,6 +783,12 @@ void sceKernelStartThread(CpuContext* ctx) {
     }
     if (it->second.status != TM_THREAD_STOPPED) {
         ctx->r[2] = TM_ERR_NOT_DORMANT;
+        return;
+    }
+    if (g_guest_running) {
+        guest_start_thread(ctx, it->second, arglen, argp);
+        ctx->r[2] = TM_OK;
+        guest_wake();
         return;
     }
     const auto* ti = g_scheduler.find_thread(thid);
@@ -479,6 +844,7 @@ void sceKernelDeleteThread(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_NOT_DORMANT;
         return;
     }
+    guest_release_thread(it->second);
     g_threads.erase(it);
     ctx->r[2] = TM_OK;
 }
@@ -490,11 +856,17 @@ void sceKernelTerminateThread(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_UNKNOWN_THID;
         return;
     }
+    if (g_guest_running && it->first == g_current_thread) {
+        ctx->r[2] = TM_ERR_ILLEGAL_THID;
+        return;
+    }
+    guest_kill_thread(it->first);
     it->second.status = TM_THREAD_STOPPED;
     it->second.exit_status = 0;
     it->second.wait_type = TM_WAIT_NONE;
     it->second.wait_id = 0;
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelTerminateDeleteThread(CpuContext* ctx) {
@@ -509,8 +881,11 @@ void sceKernelTerminateDeleteThread(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_NOT_DORMANT;
         return;
     }
+    guest_kill_thread(thid);
+    guest_release_thread(it->second);
     g_threads.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelExitThread(CpuContext* ctx) {
@@ -521,10 +896,11 @@ void sceKernelExitThread(CpuContext* ctx) {
         it->second.status = TM_THREAD_STOPPED;
         it->second.wait_type = TM_WAIT_NONE;
     }
-    if (g_current_thread == 1) {
+    ctx->r[2] = TM_OK;
+    guest_thread_exit();
+    if (g_current_thread == g_root_thread) {
         ctx->halted = true;
     }
-    ctx->r[2] = TM_OK;
 }
 
 void sceKernelExitDeleteThread(CpuContext* ctx) {
@@ -534,17 +910,19 @@ void sceKernelExitDeleteThread(CpuContext* ctx) {
     if (it != g_threads.end()) {
         it->second.exit_status = static_cast<int32_t>(ctx->r[4]);
         it->second.status = TM_THREAD_STOPPED;
-        if (cur != 1) {
+        if (cur != g_root_thread) {
+            guest_release_thread(it->second);
             g_threads.erase(it);
         }
     }
-    if (cur == 1) {
+    ctx->r[2] = TM_OK;
+    guest_thread_exit();
+    if (cur == g_root_thread) {
         ctx->halted = true;
     }
-    ctx->r[2] = TM_OK;
 }
 
-void sceKernelWaitThreadEnd(CpuContext* ctx) {
+void wait_thread_end_try(CpuContext* ctx) {
     ensure_tm();
     const int32_t thid = static_cast<int32_t>(ctx->r[4]);
     auto it = g_threads.find(thid);
@@ -553,33 +931,37 @@ void sceKernelWaitThreadEnd(CpuContext* ctx) {
         return;
     }
     if (it->second.status != TM_THREAD_STOPPED) {
-        // A real kernel would block here; the cooperative runtime has no
-        // other runnable thread to switch to, so report a wait timeout.
-        ctx->r[2] = TM_ERR_WAIT_TIMEOUT;
+        ctx->r[2] = would_block(TM_ERR_WAIT_TIMEOUT);
         return;
     }
-    ctx->r[2] = TM_OK;
+    ctx->r[2] = static_cast<uint32_t>(it->second.exit_status);
 }
 
-void sceKernelWaitThreadEndCB(CpuContext* ctx) { sceKernelWaitThreadEnd(ctx); }
+void sceKernelWaitThreadEnd(CpuContext* ctx) { guest_wait(ctx, &wait_thread_end_try, 5, TM_WAIT_THREAD_END); }
+
+void sceKernelWaitThreadEndCB(CpuContext* ctx) { guest_wait(ctx, &wait_thread_end_try, 5, TM_WAIT_THREAD_END, true); }
 
 void sceKernelGetThreadId(CpuContext* ctx) {
     ensure_tm();
     ctx->r[2] = static_cast<uint32_t>(g_current_thread);
 }
 
-void sceKernelSleepThread(CpuContext* ctx) {
+void sleep_thread_try(CpuContext* ctx) {
     ensure_tm();
     auto& cur = current_thread();
     if (cur.wakeup_count > 0) {
         --cur.wakeup_count;
     } else {
         cur.wait_type = TM_WAIT_SLEEP;
+        ctx->r[2] = would_block(TM_OK);
+        return;
     }
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelSleepThreadCB(CpuContext* ctx) { sceKernelSleepThread(ctx); }
+void sceKernelSleepThread(CpuContext* ctx) { guest_wait(ctx, &sleep_thread_try, 0, TM_WAIT_SLEEP); }
+
+void sceKernelSleepThreadCB(CpuContext* ctx) { guest_wait(ctx, &sleep_thread_try, 0, TM_WAIT_SLEEP, true); }
 
 void sceKernelWakeupThread(CpuContext* ctx) {
     ensure_tm();
@@ -597,6 +979,7 @@ void sceKernelWakeupThread(CpuContext* ctx) {
         t.wait_type = TM_WAIT_NONE;
     }
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelCancelWakeupThread(CpuContext* ctx) {
@@ -635,6 +1018,7 @@ void sceKernelResumeThread(CpuContext* ctx) {
         it->second.status = TM_THREAD_READY;
     }
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelReleaseWaitThread(CpuContext* ctx) {
@@ -648,10 +1032,12 @@ void sceKernelReleaseWaitThread(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_ILLEGAL_COUNT;
         return;
     }
+    if (auto* task = guest_task(it->first)) task->released = true;
     it->second.wait_type = TM_WAIT_NONE;
     it->second.wait_id = 0;
     it->second.status = TM_THREAD_READY;
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelChangeThreadPriority(CpuContext* ctx) {
@@ -668,6 +1054,7 @@ void sceKernelChangeThreadPriority(CpuContext* ctx) {
     }
     it->second.priority = prio;
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelChangeThreadDefaultPriority(CpuContext* ctx) {
@@ -829,11 +1216,13 @@ void sceKernelDonateWakeupThread(CpuContext* ctx) {
     }
     to->second.wakeup_count += amount;
     ctx->r[2] = static_cast<uint32_t>(amount);
+    guest_wake();
 }
 
 void sceKernelRotateThreadReadyQueue(CpuContext* ctx) {
     ensure_tm();
     ctx->r[2] = static_cast<uint32_t>(current_thread().priority);
+    guest_yield();
 }
 
 void sceKernelSuspendDispatchThread(CpuContext* ctx) {
@@ -847,24 +1236,34 @@ void sceKernelResumeDispatchThread(CpuContext* ctx) {
     ensure_tm();
     g_dispatch_disabled = (ctx->r[4] != 0) ? 1 : 0;
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelDelayThread(CpuContext* ctx) {
     ensure_tm();
-    tm_sleep_us(ctx->r[4]);
+    if (!guest_sleep(ctx, ctx->r[4], false)) tm_sleep_us(ctx->r[4]);
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelDelayThreadCB(CpuContext* ctx) { sceKernelDelayThread(ctx); }
+void sceKernelDelayThreadCB(CpuContext* ctx) {
+    ensure_tm();
+    if (!guest_sleep(ctx, ctx->r[4], true)) tm_sleep_us(ctx->r[4]);
+    ctx->r[2] = TM_OK;
+}
 
 void sceKernelDelaySysClockThread(CpuContext* ctx) {
     ensure_tm();
     const uint64_t delay = tm_read_clock(ctx, ctx->r[4]);
-    tm_sleep_us(delay);
+    if (!guest_sleep(ctx, delay, false)) tm_sleep_us(delay);
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelDelaySysClockThreadCB(CpuContext* ctx) { sceKernelDelaySysClockThread(ctx); }
+void sceKernelDelaySysClockThreadCB(CpuContext* ctx) {
+    ensure_tm();
+    const uint64_t delay = tm_read_clock(ctx, ctx->r[4]);
+    if (!guest_sleep(ctx, delay, true)) tm_sleep_us(delay);
+    ctx->r[2] = TM_OK;
+}
 
 void sceKernelGetThreadmanIdList(CpuContext* ctx) {
     ensure_tm();
@@ -978,9 +1377,10 @@ void sceKernelDeleteSema(CpuContext* ctx) {
     }
     g_semas.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
-void sceKernelWaitSema(CpuContext* ctx) {
+void wait_sema_try(CpuContext* ctx) {
     ensure_tm();
     auto it = g_semas.find(static_cast<int32_t>(ctx->r[4]));
     if (it == g_semas.end()) {
@@ -997,12 +1397,12 @@ void sceKernelWaitSema(CpuContext* ctx) {
         ctx->r[2] = TM_OK;
         return;
     }
-    // Would block in a multi-threaded kernel. With no runnable peer to switch
-    // to, a blocking wait cannot make progress; report a wait timeout.
-    ctx->r[2] = TM_ERR_WAIT_TIMEOUT;
+    ctx->r[2] = would_block(TM_ERR_WAIT_TIMEOUT);
 }
 
-void sceKernelWaitSemaCB(CpuContext* ctx) { sceKernelWaitSema(ctx); }
+void sceKernelWaitSema(CpuContext* ctx) { guest_wait(ctx, &wait_sema_try, 6, TM_WAIT_SEMA); }
+
+void sceKernelWaitSemaCB(CpuContext* ctx) { guest_wait(ctx, &wait_sema_try, 6, TM_WAIT_SEMA, true); }
 
 void sceKernelPollSema(CpuContext* ctx) {
     ensure_tm();
@@ -1043,6 +1443,7 @@ void sceKernelSignalSema(CpuContext* ctx) {
     }
     it->second.count = static_cast<int32_t>(next);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelCancelSema(CpuContext* ctx) {
@@ -1106,6 +1507,7 @@ void sceKernelDeleteEventFlag(CpuContext* ctx) {
     }
     g_eflags.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelSetEventFlag(CpuContext* ctx) {
@@ -1117,6 +1519,7 @@ void sceKernelSetEventFlag(CpuContext* ctx) {
     }
     it->second.pattern |= ctx->r[5];
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelClearEventFlag(CpuContext* ctx) {
@@ -1146,7 +1549,7 @@ void event_flag_wait(CpuContext* ctx, bool poll) {
     const bool match = is_or ? ((pattern & bits) != 0u) : ((pattern & bits) == bits);
     tm_put(ctx, ctx->r[7], 0, pattern);
     if (!match) {
-        ctx->r[2] = poll ? TM_ERR_EVF_COND : TM_OK;
+        ctx->r[2] = poll ? TM_ERR_EVF_COND : would_block(TM_OK);
         return;
     }
     if (clear) {
@@ -1155,8 +1558,12 @@ void event_flag_wait(CpuContext* ctx, bool poll) {
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelWaitEventFlag(CpuContext* ctx) { event_flag_wait(ctx, false); }
-void sceKernelWaitEventFlagCB(CpuContext* ctx) { event_flag_wait(ctx, false); }
+void sceKernelWaitEventFlag(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { event_flag_wait(c, false); }, 8, TM_WAIT_EVENTFLAG);
+}
+void sceKernelWaitEventFlagCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { event_flag_wait(c, false); }, 8, TM_WAIT_EVENTFLAG, true);
+}
 void sceKernelPollEventFlag(CpuContext* ctx) { event_flag_wait(ctx, true); }
 
 void sceKernelCancelEventFlag(CpuContext* ctx) {
@@ -1171,6 +1578,7 @@ void sceKernelCancelEventFlag(CpuContext* ctx) {
     tm_put(ctx, out, 0, static_cast<uint32_t>(it->second.num_wait));
     it->second.num_wait = 0;
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelReferEventFlagStatus(CpuContext* ctx) {
@@ -1246,11 +1654,15 @@ void mutex_lock(CpuContext* ctx, bool try_only) {
         return;
     }
     // Another thread owns the mutex: TryLock reports failure, Lock would block.
-    ctx->r[2] = try_only ? TM_ERR_MUTEX_LOCKED : TM_ERR_WAIT_TIMEOUT;
+    ctx->r[2] = try_only ? TM_ERR_MUTEX_LOCKED : would_block(TM_ERR_WAIT_TIMEOUT);
 }
 
-void sceKernelLockMutex(CpuContext* ctx) { mutex_lock(ctx, false); }
-void sceKernelLockMutexCB(CpuContext* ctx) { mutex_lock(ctx, false); }
+void sceKernelLockMutex(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { mutex_lock(c, false); }, 6, TM_WAIT_MUTEX);
+}
+void sceKernelLockMutexCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { mutex_lock(c, false); }, 6, TM_WAIT_MUTEX, true);
+}
 void sceKernelTryLockMutex(CpuContext* ctx) { mutex_lock(ctx, true); }
 
 void sceKernelUnlockMutex(CpuContext* ctx) {
@@ -1279,6 +1691,7 @@ void sceKernelUnlockMutex(CpuContext* ctx) {
         m.owner = 0;
     }
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelDeleteMutex(CpuContext* ctx) {
@@ -1290,6 +1703,7 @@ void sceKernelDeleteMutex(CpuContext* ctx) {
     }
     g_mutexes.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelCancelMutex(CpuContext* ctx) {
@@ -1303,6 +1717,7 @@ void sceKernelCancelMutex(CpuContext* ctx) {
     it->second.owner = 0;
     tm_put(ctx, ctx->r[5], 0, 0u);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelReferMutexStatus(CpuContext* ctx) {
@@ -1376,7 +1791,7 @@ void lwmutex_lock(CpuContext* ctx, bool try_only) {
         ctx->r[2] = TM_OK;
         return;
     }
-    ctx->r[2] = try_only ? TM_ERR_LWMUTEX_LOCKED : TM_ERR_WAIT_TIMEOUT;
+    ctx->r[2] = try_only ? TM_ERR_LWMUTEX_LOCKED : would_block(TM_ERR_WAIT_TIMEOUT);
 }
 
 void lwmutex_unlock(CpuContext* ctx) {
@@ -1411,6 +1826,7 @@ void lwmutex_unlock(CpuContext* ctx) {
     }
     lwmutex_sync(ctx, m);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void lwmutex_status(CpuContext* ctx, bool by_uid) {
@@ -1505,7 +1921,7 @@ void sceKernelReferLwMutexStatus(CpuContext* ctx) { lwmutex_status(ctx, false); 
 void sceKernelAllocPartitionMemory(CpuContext* ctx) {
     ensure_tm();
     const uint64_t aligned_size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
-    if (aligned_size == 0 || aligned_size > (0x09F00000u - g_heap_cursor)) {
+    if (aligned_size == 0 || aligned_size > (g_heap_top - g_heap_cursor)) {
         ctx->r[2] = 0x800200d9u; // out of memory
         return;
     }
@@ -1558,7 +1974,7 @@ void sceKernelGetSystemTime(CpuContext* ctx) {
 }
 
 void sceKernelMaxFreeMemSize(CpuContext* ctx) {
-    ctx->r[2] = (g_heap_cursor < 0x09F00000u) ? (0x09F00000u - g_heap_cursor) : 0u;
+    ctx->r[2] = (g_heap_cursor < g_heap_top) ? (g_heap_top - g_heap_cursor) : 0u;
 }
 void sceKernelTotalFreeMemSize(CpuContext* ctx) { sceKernelMaxFreeMemSize(ctx); }
 void sceKernelStartModule(CpuContext* ctx) {
@@ -1578,6 +1994,7 @@ struct CallbackEntry {
     uint32_t arg = 0;
     uint32_t notify_arg = 0;
     uint32_t notify_count = 0;
+    int32_t thread = 0;
     std::string name;
 };
 int32_t g_next_cbid = 1;
@@ -1594,7 +2011,7 @@ void fire_pending_callbacks(CpuContext* ctx) {
     // Guest code may add or delete callbacks while it is being dispatched.
     std::vector<int32_t> ready;
     for (const auto& [id, cb] : g_callbacks)
-        if (cb.notify_count && cb.func)
+        if (cb.notify_count && cb.func && (!g_guest_running || cb.thread == g_current_thread))
             ready.push_back(id);
     for (auto id : ready) {
         auto it = g_callbacks.find(id);
@@ -1626,6 +2043,7 @@ void sceKernelCreateCallback(CpuContext* ctx) {
     entry.func = ctx->r[5];
     entry.arg = ctx->r[6];
     entry.name = tm_name(ctx, ctx->r[4]);
+    entry.thread = g_current_thread;
     g_callbacks[id] = std::move(entry);
     ctx->r[2] = static_cast<uint32_t>(id);
 }
@@ -1643,7 +2061,7 @@ void sceKernelCheckCallback(CpuContext* ctx) {
     ensure_tm();
     int32_t fired = 0;
     for (const auto& [id, cb] : g_callbacks) {
-        if (cb.notify_count > 0) fired = 1;
+        if (cb.notify_count > 0 && (!g_guest_running || cb.thread == g_current_thread)) fired = 1;
     }
     fire_pending_callbacks(ctx);
     ctx->r[2] = static_cast<uint32_t>(fired);
@@ -1651,6 +2069,7 @@ void sceKernelCheckCallback(CpuContext* ctx) {
 void sceKernelNotifyCallback(CpuContext* ctx) {
     ensure_tm();
     ctx->r[2] = notify_kernel_callback(ctx->r[4], ctx->r[5]) ? TM_OK : TM_ERR_UNKNOWN_CBID;
+    guest_wake();
 }
 void sceKernelCancelCallback(CpuContext* ctx) {
     ensure_tm();
@@ -1671,6 +2090,7 @@ void sceKernelSelfStopUnloadModule(CpuContext* ctx) {
     ensure_tm();
     ctx->halted = true;
     ctx->r[2] = TM_OK;
+    guest_exit();
 }
 void sceKernelDevkitVersion(CpuContext* ctx) {
     ensure_tm();
@@ -1723,6 +2143,7 @@ void sceKernelDeleteMsgPipe(CpuContext* ctx) {
     }
     g_msgpipes.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void msgpipe_send(CpuContext* ctx, bool try_only) {
@@ -1740,7 +2161,9 @@ void msgpipe_send(CpuContext* ctx, bool try_only) {
         return;
     }
     if (p.buf_size != 0 && p.data.size() + size > p.buf_size) {
-        ctx->r[2] = TM_ERR_MPP_FULL;
+        // A message larger than the whole buffer could never fit, so fail it.
+        ctx->r[2] = (try_only || size > p.buf_size) ? TM_ERR_MPP_FULL
+                                                    : would_block(TM_ERR_MPP_FULL);
         return;
     }
     if (size > 0) {
@@ -1756,6 +2179,7 @@ void msgpipe_send(CpuContext* ctx, bool try_only) {
     }
     tm_put(ctx, ctx->r[8], 0, size);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void msgpipe_receive(CpuContext* ctx, bool try_only) {
@@ -1774,7 +2198,7 @@ void msgpipe_receive(CpuContext* ctx, bool try_only) {
             return;
         }
         tm_put(ctx, ctx->r[8], 0, 0u);
-        ctx->r[2] = TM_OK;
+        ctx->r[2] = would_block(TM_OK);
         return;
     }
     const size_t avail = std::min<size_t>(req, p.data.size());
@@ -1793,13 +2217,22 @@ void msgpipe_receive(CpuContext* ctx, bool try_only) {
     }
     tm_put(ctx, ctx->r[8], 0, static_cast<uint32_t>(avail));
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
-void sceKernelSendMsgPipe(CpuContext* ctx) { msgpipe_send(ctx, false); }
-void sceKernelSendMsgPipeCB(CpuContext* ctx) { msgpipe_send(ctx, false); }
+void sceKernelSendMsgPipe(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { msgpipe_send(c, false); }, 9, TM_WAIT_MPP);
+}
+void sceKernelSendMsgPipeCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { msgpipe_send(c, false); }, 9, TM_WAIT_MPP, true);
+}
 void sceKernelTrySendMsgPipe(CpuContext* ctx) { msgpipe_send(ctx, true); }
-void sceKernelReceiveMsgPipe(CpuContext* ctx) { msgpipe_receive(ctx, false); }
-void sceKernelReceiveMsgPipeCB(CpuContext* ctx) { msgpipe_receive(ctx, false); }
+void sceKernelReceiveMsgPipe(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { msgpipe_receive(c, false); }, 9, TM_WAIT_MPP);
+}
+void sceKernelReceiveMsgPipeCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { msgpipe_receive(c, false); }, 9, TM_WAIT_MPP, true);
+}
 void sceKernelTryReceiveMsgPipe(CpuContext* ctx) { msgpipe_receive(ctx, true); }
 
 void sceKernelCancelMsgPipe(CpuContext* ctx) {
@@ -1813,6 +2246,7 @@ void sceKernelCancelMsgPipe(CpuContext* ctx) {
     tm_put(ctx, ctx->r[5], 0, 0u);
     tm_put(ctx, ctx->r[6], 0, 0u);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelReferMsgPipeStatus(CpuContext* ctx) {
@@ -1859,7 +2293,7 @@ void sceKernelCreateFpl(CpuContext* ctx) {
         return;
     }
     const uint64_t total = (static_cast<uint64_t>(bsz) * blocks + 15ull) & ~15ull;
-    if (total == 0 || total > (0x09F00000u - g_heap_cursor)) {
+    if (total == 0 || total > (g_heap_top - g_heap_cursor)) {
         ctx->r[2] = TM_ERR_NO_MEMORY;
         return;
     }
@@ -1887,9 +2321,10 @@ void sceKernelDeleteFpl(CpuContext* ctx) {
     }
     g_fpls.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
-void fpl_allocate(CpuContext* ctx) {
+void fpl_allocate(CpuContext* ctx, bool try_only) {
     ensure_tm();
     auto it = g_fpls.find(static_cast<int32_t>(ctx->r[4]));
     if (it == g_fpls.end()) {
@@ -1898,7 +2333,7 @@ void fpl_allocate(CpuContext* ctx) {
     }
     auto& f = it->second;
     if (f.free_blocks.empty()) {
-        ctx->r[2] = TM_ERR_NO_MEMORY;
+        ctx->r[2] = try_only ? TM_ERR_NO_MEMORY : would_block(TM_ERR_NO_MEMORY);
         return;
     }
     const uint32_t addr = f.free_blocks.back();
@@ -1907,9 +2342,13 @@ void fpl_allocate(CpuContext* ctx) {
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelAllocateFpl(CpuContext* ctx) { fpl_allocate(ctx); }
-void sceKernelAllocateFplCB(CpuContext* ctx) { fpl_allocate(ctx); }
-void sceKernelTryAllocateFpl(CpuContext* ctx) { fpl_allocate(ctx); }
+void sceKernelAllocateFpl(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { fpl_allocate(c, false); }, 6, TM_WAIT_FPL);
+}
+void sceKernelAllocateFplCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { fpl_allocate(c, false); }, 6, TM_WAIT_FPL, true);
+}
+void sceKernelTryAllocateFpl(CpuContext* ctx) { fpl_allocate(ctx, true); }
 
 void sceKernelFreeFpl(CpuContext* ctx) {
     ensure_tm();
@@ -1928,6 +2367,7 @@ void sceKernelFreeFpl(CpuContext* ctx) {
     }
     f.free_blocks.push_back(addr);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelCancelFpl(CpuContext* ctx) {
@@ -1947,6 +2387,7 @@ void sceKernelCancelFpl(CpuContext* ctx) {
     }
     tm_put(ctx, ctx->r[5], 0, allocated);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelReferFplStatus(CpuContext* ctx) {
@@ -1980,7 +2421,7 @@ uint32_t vpl_free_bytes(const VplState& v) {
 void sceKernelCreateVpl(CpuContext* ctx) {
     ensure_tm();
     const uint64_t size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
-    if (size == 0 || size > (0x09F00000u - g_heap_cursor)) {
+    if (size == 0 || size > (g_heap_top - g_heap_cursor)) {
         ctx->r[2] = TM_ERR_NO_MEMORY;
         return;
     }
@@ -2005,9 +2446,10 @@ void sceKernelDeleteVpl(CpuContext* ctx) {
     }
     g_vpls.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
-void vpl_allocate(CpuContext* ctx) {
+void vpl_allocate(CpuContext* ctx, bool try_only) {
     ensure_tm();
     auto it = g_vpls.find(static_cast<int32_t>(ctx->r[4]));
     if (it == g_vpls.end()) {
@@ -2034,12 +2476,16 @@ void vpl_allocate(CpuContext* ctx) {
         ctx->r[2] = TM_OK;
         return;
     }
-    ctx->r[2] = TM_ERR_NO_MEMORY;
+    ctx->r[2] = try_only ? TM_ERR_NO_MEMORY : would_block(TM_ERR_NO_MEMORY);
 }
 
-void sceKernelAllocateVpl(CpuContext* ctx) { vpl_allocate(ctx); }
-void sceKernelAllocateVplCB(CpuContext* ctx) { vpl_allocate(ctx); }
-void sceKernelTryAllocateVpl(CpuContext* ctx) { vpl_allocate(ctx); }
+void sceKernelAllocateVpl(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { vpl_allocate(c, false); }, 7, TM_WAIT_VPL);
+}
+void sceKernelAllocateVplCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { vpl_allocate(c, false); }, 7, TM_WAIT_VPL, true);
+}
+void sceKernelTryAllocateVpl(CpuContext* ctx) { vpl_allocate(ctx, true); }
 
 void sceKernelFreeVpl(CpuContext* ctx) {
     ensure_tm();
@@ -2082,6 +2528,7 @@ void sceKernelFreeVpl(CpuContext* ctx) {
         }
     }
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelCancelVpl(CpuContext* ctx) {
@@ -2098,6 +2545,7 @@ void sceKernelCancelVpl(CpuContext* ctx) {
     v.free_blocks.emplace_back(v.base, v.size);
     tm_put(ctx, ctx->r[5], 0, allocated);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelReferVplStatus(CpuContext* ctx) {
@@ -2140,6 +2588,7 @@ void sceKernelDeleteMbx(CpuContext* ctx) {
     }
     g_mbxs.erase(it);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void sceKernelSendMbx(CpuContext* ctx) {
@@ -2151,6 +2600,7 @@ void sceKernelSendMbx(CpuContext* ctx) {
     }
     it->second.messages.push_back(ctx->r[5]);
     ctx->r[2] = TM_OK;
+    guest_wake();
 }
 
 void mbx_receive(CpuContext* ctx, bool poll) {
@@ -2162,7 +2612,7 @@ void mbx_receive(CpuContext* ctx, bool poll) {
     }
     auto& m = it->second;
     if (m.messages.empty()) {
-        ctx->r[2] = TM_ERR_MBX_NOMSG;
+        ctx->r[2] = poll ? TM_ERR_MBX_NOMSG : would_block(TM_ERR_MBX_NOMSG);
         return;
     }
     const uint32_t msg = m.messages.front();
@@ -2171,8 +2621,12 @@ void mbx_receive(CpuContext* ctx, bool poll) {
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelReceiveMbx(CpuContext* ctx) { mbx_receive(ctx, false); }
-void sceKernelReceiveMbxCB(CpuContext* ctx) { mbx_receive(ctx, false); }
+void sceKernelReceiveMbx(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { mbx_receive(c, false); }, 6, TM_WAIT_MBX);
+}
+void sceKernelReceiveMbxCB(CpuContext* ctx) {
+    guest_wait(ctx, [](CpuContext* c) { mbx_receive(c, false); }, 6, TM_WAIT_MBX, true);
+}
 void sceKernelPollMbx(CpuContext* ctx) { mbx_receive(ctx, true); }
 
 void sceKernelCancelReceiveMbx(CpuContext* ctx) {
@@ -2599,8 +3053,10 @@ void tm_stub_free_tlspl(CpuContext* ctx) { tm_stub_ok(ctx); }
 void tm_stub_refer_tlspl(CpuContext* ctx) { tm_stub_ok(ctx); }
 
 void sceKernelExitGameWithStatus(CpuContext* ctx) {
+    g_guest_exit_status = static_cast<int32_t>(ctx->r[4]);
     ctx->halted = true;
     ctx->r[2] = 0u;
+    guest_exit();
 }
 
 } // namespace
@@ -2614,6 +3070,76 @@ void tm_exit_game(CpuContext* ctx) {
     ensure_tm();
     ctx->halted = true;
     ctx->r[2] = TM_OK;
+    guest_exit();
+}
+
+int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
+    if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
+    g_threads.clear();
+    ensure_tm();
+    g_dispatch_disabled = 0;
+    g_guest_exiting = g_guest_stalled = false;
+    g_guest_exit_status = 0;
+    g_guest_failure = nullptr;
+    // Keep partition allocations clear of the loaded program.
+    g_heap_cursor = std::max(g_heap_cursor, (image_end + 0xffu) & ~0xffu);
+    g_guest_running = true;
+
+    auto root = std::make_unique<GuestTask>();
+    root->ctx = ctx;
+    root->fiber = Fiber::adopt_current();
+    GuestTask& root_task = *root;
+    guest_tasks().clear();
+    guest_tasks()[g_root_thread] = std::move(root);
+    const auto stop = [] {
+        dead_tasks().clear();
+        guest_tasks().clear();
+        g_free_stacks.clear();
+        g_heap_top = 0x09F00000u;
+        g_guest_running = false;
+        g_current_thread = g_root_thread;
+    };
+    try {
+        try {
+            anypsp::dispatch(ctx, entry);
+        } catch (const GuestThreadExit&) {
+        }
+        // module_start returned; the program lives on in the threads it started.
+        root_task.done = true;
+        g_threads.at(g_root_thread).status = TM_THREAD_STOPPED;
+        ++g_wake_generation;
+        while (guest_tasks().size() > 1) {
+            const int32_t next = wait_for_guest_thread();
+            if (next == 0) {
+                g_guest_stalled = true;
+                break;
+            }
+            switch_guest_thread(next);
+        }
+    } catch (const GuestExit&) {
+    } catch (...) {
+        stop();
+        throw;
+    }
+    if (g_guest_stalled && !g_guest_exiting) {
+        std::fflush(stdout);
+        std::fprintf(stderr, "[AnyPSP] Stopped: every remaining guest thread waits without a timeout.\n");
+        for (const auto& [uid, task] : guest_tasks()) {
+            const auto info = g_threads.find(uid);
+            if (task->done || info == g_threads.end()) continue;
+            std::fprintf(stderr, "  thread %d \"%s\" priority=%d wait_type=%d wait_id=%d pc=0x%08X\n", uid,
+                         info->second.name.c_str(), info->second.priority, info->second.wait_type,
+                         info->second.wait_id, task->ctx->pc);
+        }
+    }
+    const auto failure = g_guest_failure;
+    stop();
+    if (failure) std::rethrow_exception(failure);
+    return g_guest_exit_status;
+}
+
+bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks) {
+    return guest_sleep(ctx, usec, callbacks);
 }
 
 void tm_register_exit_callback(CpuContext* ctx) { sceKernelRegisterExitCallback(ctx); }
@@ -2637,6 +3163,7 @@ bool notify_kernel_callback(uint32_t id, uint32_t arg) {
     if (cb.notify_count < UINT32_MAX)
         ++cb.notify_count;
     cb.notify_arg = arg;
+    ++g_wake_generation; // a CB wait in the owning thread may now run it
     return true;
 }
 

@@ -58,6 +58,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/dispatch.cpp
     core/runtime/diagnostics.cpp
     core/runtime/interpreter.cpp
+    core/runtime/fiber.cpp
     core/runtime/scheduler.cpp
     core/runtime/win32_window.cpp
 )

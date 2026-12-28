@@ -31,6 +31,9 @@ struct GeParserState {
     uint32_t clut_start_index = 0; // (CLUTFORMAT bits 16-20) << 4: first palette index
 };
 
+/// True when `pc` is the stall address, ignoring cached/uncached mirror bits.
+bool reached_stall(uint32_t pc, uint32_t stall_addr);
+
 /// Continue a list using the registers and call stack saved at the previous stall.
 void resume_ge_display_list(
     GeParserState& state, uint32_t stall_addr,

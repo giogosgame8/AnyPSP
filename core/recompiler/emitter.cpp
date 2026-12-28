@@ -1,6 +1,7 @@
 #include "recompiler/emitter.hpp"
 #include "mips/decoder.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -507,6 +508,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
 
     // 3. main.cpp bootstrap
     std::ostringstream main_cpp;
+    uint32_t image_end = 0;
+    for (const auto& seg : elf.segments) image_end = std::max(image_end, seg.vaddr + seg.memsz);
+
     main_cpp << "#include \"recomp_funcs.hpp\"\n"
              << "#include \"runtime/cpu_context.hpp\"\n"
              << "#include \"runtime/dispatch.hpp\"\n"
@@ -514,7 +518,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "#include \"runtime/win32_window.hpp\"\n"
              << "#include \"libs/nid/nid_registry.hpp\"\n"
              << "#include \"libs/prx/prx_registry.hpp\"\n"
-             << "#include \"libs/prx/sceDisplay/sce_display.hpp\"\n\n"
+             << "#include \"libs/prx/sceDisplay/sce_display.hpp\"\n"
+             << "#include \"libs/prx/sceIo/sce_io.hpp\"\n"
+             << "#include \"libs/prx/sceKernel/kernel_threadman.hpp\"\n\n"
              << "#include <cstdlib>\n"
              << "#include <cstring>\n"
              << "#include <iostream>\n"
@@ -523,12 +529,15 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "int main(int argc, char** argv) {\n"
              << "    bool use_window = false;\n"
              << "    const char* dump_frame_path = nullptr;\n"
+             << "    const char* vfs_root = \"anypsp_root\"; // holds ms0/ and disc0/\n"
              << "    uint32_t max_vblanks = 0;\n"
              << "    for (int i = 1; i < argc; ++i) {\n"
              << "        if (std::strcmp(argv[i], \"--window\") == 0) use_window = true;\n"
+             << "        else if (std::strcmp(argv[i], \"--root\") == 0 && i + 1 < argc) vfs_root = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--dump-frame\") == 0 && i + 1 < argc) dump_frame_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--max-vblanks\") == 0 && i + 1 < argc) max_vblanks = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));\n"
              << "    }\n"
+             << "    anypsp::prx::set_vfs_root(vfs_root);\n"
              << "    if (dump_frame_path || max_vblanks > 0) {\n"
              << "        anypsp::prx::set_display_dump_config(dump_frame_path, max_vblanks ? max_vblanks : 3u, max_vblanks);\n"
              << "    }\n"
@@ -580,7 +589,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        ctx.r[29] = 0x09FFFF00u; // SP\n"
              << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
              << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
-             << "        anypsp::dispatch(&ctx, " << hex32(elf.entry_point) << ");\n"
+             << "        return anypsp::prx::run_guest_main(&ctx, " << hex32(elf.entry_point) << ", "
+             << hex32(image_end) << ");\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
              << "        std::cerr << std::hex << \"  pc=0x\" << ctx.pc << \" ra=0x\" << ctx.r[31]"

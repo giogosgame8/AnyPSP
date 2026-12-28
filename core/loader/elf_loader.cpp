@@ -99,6 +99,9 @@ void parse_exports(LoadedElf& elf) {
 }
 
 constexpr uint32_t SHT_PRXRELOC = 0x700000A0u;
+constexpr uint32_t SHF_ALLOC = 0x2u;
+constexpr uint16_t SHN_UNDEF = 0u;
+constexpr uint16_t SHN_ABS = 0xFFF1u;
 
 void parse_imports(LoadedElf& elf) {
     if (!elf.module_info.valid || elf.module_info.stub_end <= elf.module_info.stub_top) {
@@ -416,16 +419,32 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
             }
         }
 
+        // Undefined weak symbols resolve to 0 and absolute symbols are fixed, so
+        // SHT_REL entries against them must not follow the load address.
+        const auto symbol_moves = [&](uint32_t symtab, uint32_t index) {
+            if (index == 0 || symtab >= raw_sections.size()) return true;
+            const auto& table = raw_sections[symtab];
+            const uint64_t entry = static_cast<uint64_t>(table.offset) + index * 16ull;
+            if (index >= table.size / 16u || entry + 16u > bytes.size()) return true;
+            const uint16_t section = read_le16(bytes.data() + entry + 14);
+            return section != SHN_UNDEF && section != SHN_ABS;
+        };
+
         for (const auto& s : raw_sections) {
             if (s.name == ".rodata.sceModuleInfo" &&
                 static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
                 parse_module_info_from_bytes(elf, bytes.data() + s.offset, s.size);
             }
-            if ((s.type == SHT_REL || s.type == SHT_PRXRELOC) && s.entsize >= 8 &&
+            // A linked ELF keeps SHT_REL tables for its debug sections too. Their
+            // offsets are section-relative, so applying them would corrupt code.
+            const bool targets_memory = s.type != SHT_REL || s.info == 0 || s.info >= shnum ||
+                                        (raw_sections[s.info].flags & SHF_ALLOC) != 0;
+            if ((s.type == SHT_REL || s.type == SHT_PRXRELOC) && targets_memory && s.entsize >= 8 &&
                 static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
                 for (uint32_t pos = 0; pos + 8 <= s.size; pos += s.entsize) {
                     const uint32_t r_offset = read_le32(bytes.data() + s.offset + pos);
                     const uint32_t r_info = read_le32(bytes.data() + s.offset + pos + 4);
+                    if (s.type == SHT_REL && !symbol_moves(s.link, r_info >> 8)) continue;
                     elf.relocations.push_back(Relocation{
                         r_offset,
                         static_cast<uint8_t>(r_info & 0xFFu),

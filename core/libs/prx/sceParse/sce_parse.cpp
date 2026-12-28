@@ -149,7 +149,7 @@ void sceUriParse(CpuContext* ctx) {
         }
 
         const uint32_t work_addr = ctx->r[6];
-        const uint32_t work_cap = (ctx->r[29] != 0) ? ctx->mem->read_u32(ctx->r[29] + 16) : 0u;
+        const uint32_t work_cap = ctx->r[8]; // fifth argument ($t0 in the PSP's EABI)
         uint32_t cursor = 0;
         auto store_str = [&](const std::string& s) -> uint32_t {
             if (work_addr == 0 || s.empty()) return 0;
@@ -241,10 +241,11 @@ void sceParseHttpStatusLine(CpuContext* ctx) {
     const int code = std::atoi(buf.substr(code_start, 3).c_str());
     if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], static_cast<uint32_t>(major));
     if (ctx->r[7] != 0) ctx->mem->write_u32(ctx->r[7], static_cast<uint32_t>(minor));
-    if (ctx->r[29] != 0) {
-        const uint32_t status_ptr = ctx->mem->read_u32(ctx->r[29] + 16);
-        const uint32_t reason_ptr = ctx->mem->read_u32(ctx->r[29] + 20);
-        const uint32_t reason_len_ptr = ctx->mem->read_u32(ctx->r[29] + 24);
+    {
+        // Arguments 5-7 arrive in $t0-$t2 (PSP EABI).
+        const uint32_t status_ptr = ctx->r[8];
+        const uint32_t reason_ptr = ctx->r[9];
+        const uint32_t reason_len_ptr = ctx->r[10];
         if (status_ptr != 0) ctx->mem->write_u32(status_ptr, static_cast<uint32_t>(code));
         size_t rpos = code_start;
         while (rpos < buf.size() && std::isdigit(static_cast<unsigned char>(buf[rpos]))) ++rpos;
@@ -293,11 +294,8 @@ void sceParseHttpResponseHeader(CpuContext* ctx) {
                 if (ctx->r[7] != 0) {
                     ctx->mem->write_u32(ctx->r[7], ctx->r[4] + static_cast<uint32_t>(val_start));
                 }
-                if (ctx->r[29] != 0) {
-                    const uint32_t len_ptr = ctx->mem->read_u32(ctx->r[29] + 16);
-                    if (len_ptr != 0) {
-                        ctx->mem->write_u32(len_ptr, static_cast<uint32_t>(trimmed_end - val_start));
-                    }
+                if (ctx->r[8] != 0) { // fifth argument ($t0 in the PSP's EABI)
+                    ctx->mem->write_u32(ctx->r[8], static_cast<uint32_t>(trimmed_end - val_start));
                 }
                 ctx->r[2] = SCE_OK;
                 return;

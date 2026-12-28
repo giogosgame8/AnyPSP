@@ -358,9 +358,8 @@ int64_t seek_file(int32_t fd, int64_t offset, int32_t whence, uint32_t& error) {
 
 void sceIoLseek(CpuContext* ctx) {
     if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; ctx->r[3] = 0xFFFFFFFFu; return; }
-    int32_t whence;
-    try { whence = static_cast<int32_t>(ctx->mem->read_u32(ctx->r[29] + 16)); }
-    catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; ctx->r[3] = 0xFFFFFFFFu; return; }
+    // The PSP's EABI passes arguments 5-8 in $t0-$t3; the 64-bit offset takes $a2:$a3.
+    const int32_t whence = static_cast<int32_t>(ctx->r[8]);
     const uint64_t bits = static_cast<uint64_t>(ctx->r[6]) | (static_cast<uint64_t>(ctx->r[7]) << 32);
     uint32_t error;
     const int64_t pos = seek_file(static_cast<int32_t>(ctx->r[4]), std::bit_cast<int64_t>(bits), whence, error);

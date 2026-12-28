@@ -98,7 +98,7 @@ void run_ge_slice(CpuContext* ctx, int32_t qid) {
     if (it == g_ge_lists.end() || it->second.status == kListDone || it->second.status == kListCancelled ||
         !ctx || !ctx->mem || !g_active_backend) return;
     auto& st = it->second;
-    if (st.stall_addr != 0 && st.parser.next_pc == st.stall_addr) {
+    if (gpu::reached_stall(st.parser.next_pc, st.stall_addr)) {
         st.status = kListStalled;
         return;
     }
@@ -112,7 +112,7 @@ void run_ge_slice(CpuContext* ctx, int32_t qid) {
     TrackedGeBackend tracked(*g_active_backend);
     gpu::resume_ge_display_list(st.parser, st.stall_addr, reader, tracked);
     if (st.parser.finished) st.status = kListDone;
-    else if (st.stall_addr != 0 && st.parser.next_pc == st.stall_addr) st.status = kListStalled;
+    else if (gpu::reached_stall(st.parser.next_pc, st.stall_addr)) st.status = kListStalled;
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX]   GE qid=%d pc->0x%08X finished=%d delta=%u total=%u prims=%u\n",

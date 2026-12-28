@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace anypsp {
 struct CpuContext;
 }
@@ -20,6 +22,17 @@ void tm_trylock_lwmutex(CpuContext* ctx);
 void tm_trylock_lwmutex_600(CpuContext* ctx);
 void tm_unlock_lwmutex(CpuContext* ctx);
 void tm_refer_lwmutex_status(CpuContext* ctx);
+
+/// Runs a recompiled program from its module_start `entry` with real guest
+/// threads until it exits, every thread has ended, or all of them are stuck.
+/// `image_end` is the first guest address after the loaded segments. Returns the
+/// status passed to sceKernelExitGameWithStatus (0 otherwise); guest failures
+/// are rethrown.
+int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end = 0);
+
+/// Blocks the current guest thread so others can run. Returns false when no
+/// guest runtime is active (the caller then decides how to wait).
+bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks = false);
 
 // True when the ThreadMan subsystem has been initialised by any handler.
 bool tm_initialized();

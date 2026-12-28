@@ -4,6 +4,12 @@
 
 namespace anypsp::gpu {
 
+bool reached_stall(uint32_t pc, uint32_t stall_addr) {
+    // Lists are written through the uncached mirror (0x4xxxxxxx) while jump
+    // targets only carry 28 address bits, so compare without the mirror bits.
+    return stall_addr != 0 && ((pc ^ stall_addr) & 0x0FFFFFFFu) == 0;
+}
+
 GeParserState parse_ge_display_list(
     uint32_t start_addr,
     uint32_t stall_addr,
@@ -25,7 +31,7 @@ void resume_ge_display_list(
     uint32_t executed = 0;
 
     while (executed < max_commands) {
-        if (stall_addr != 0 && pc == stall_addr) {
+        if (reached_stall(pc, stall_addr)) {
             break;
         }
         const uint32_t word = read_u32(pc);

@@ -73,7 +73,7 @@ void run_deflt_tests() {
 
     // sceGzipGetInfo / sceZlibGetInfo: signatures from the public Vita
     // kernel header for the same Sony gzip/zlib utility API family. The
-    // 5th+ arguments live at 16($sp)/20($sp) per the MIPS o32 ABI.
+    // 5th+ arguments arrive in $t0/$t1 per the PSP EABI.
     constexpr uint32_t sp = 0x08b00000;
     constexpr uint32_t o_extra = sp + 0x100, o_name = o_extra + 0x10,
                        o_comment = o_name + 0x10, o_crc = o_comment + 0x10,
@@ -85,9 +85,7 @@ void run_deflt_tests() {
         EXPECT_TRUE(entry && entry->implemented && entry->handler);
         if (!entry || !entry->handler) return 0xffffffffu;
         ctx.r[4] = a; ctx.r[5] = b; ctx.r[6] = c; ctx.r[7] = d;
-        ctx.r[29] = sp;
-        mem.write_u32(sp + 16, e);
-        mem.write_u32(sp + 20, f);
+        ctx.r[8] = e; ctx.r[9] = f;
         entry->handler(&ctx);
         return ctx.r[2];
     };

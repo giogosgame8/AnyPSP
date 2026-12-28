@@ -368,9 +368,7 @@ void low_init(CpuContext* ctx) {
 void low_decode(CpuContext* ctx) {
     auto* h = get(ctx);
     if (!h || !h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    // The fifth argument is passed on the MIPS o32 stack.
-    if (!valid(ctx->mem, ctx->r[29], 20)) { ctx->r[2] = kBadAddress; return; }
-    const uint32_t size_out = ctx->mem->read_u32(ctx->r[29] + 16);
+    const uint32_t size_out = ctx->r[8]; // fifth argument ($t0 in the PSP's EABI)
     if (!valid(ctx->mem, ctx->r[5], 5) || !valid(ctx->mem, ctx->r[6], 4) ||
         !valid(ctx->mem, ctx->r[7], 4) || !valid(ctx->mem, size_out, 4)) {
         ctx->r[2] = kBadAddress; return;

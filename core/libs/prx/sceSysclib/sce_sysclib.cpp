@@ -189,8 +189,8 @@ void sc_udivmoddi4(CpuContext* ctx) {
     const uint64_t b = static_cast<uint64_t>(ctx->r[6]) | (static_cast<uint64_t>(ctx->r[7]) << 32);
     const uint64_t q = (b != 0) ? (a / b) : 0ULL;
     const uint64_t r = (b != 0) ? (a % b) : 0ULL;
-    if (ctx->mem && ctx->r[29] != 0) {
-        const uint32_t rem_ptr = ctx->mem->read_u32(ctx->r[29] + 16u);
+    if (ctx->mem) {
+        const uint32_t rem_ptr = ctx->r[8]; // both 64-bit operands fill $a0-$a3
         if (rem_ptr != 0) {
             ctx->mem->write_u32(rem_ptr + 0u, static_cast<uint32_t>(r & 0xFFFFFFFFu));
             ctx->mem->write_u32(rem_ptr + 4u, static_cast<uint32_t>((r >> 32) & 0xFFFFFFFFu));

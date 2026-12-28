@@ -65,7 +65,7 @@ void thread_tests(TmFixture& f) {
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
     EXPECT_EQ(m.read_u32(kInfo), 104u);
     EXPECT_EQ(m.read_cstr(kInfo + 4), std::string("worker"));
-    EXPECT_EQ(m.read_u32(kInfo + 40), 8u);   // DORMANT
+    EXPECT_EQ(m.read_u32(kInfo + 40), 16u);  // STOPPED
     EXPECT_EQ(m.read_u32(kInfo + 44), 0x08901000u);
     EXPECT_EQ(m.read_u32(kInfo + 52), 0x4000u);
     EXPECT_EQ(m.read_u32(kInfo + 60), 32u);
@@ -80,7 +80,7 @@ void thread_tests(TmFixture& f) {
 
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSuspendThread", uid), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 40), 4u);   // SUSPEND
+    EXPECT_EQ(m.read_u32(kInfo + 40), 8u);   // SUSPEND
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelResumeThread", uid), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
     EXPECT_EQ(m.read_u32(kInfo + 40), 2u);   // READY

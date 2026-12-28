@@ -88,20 +88,6 @@ void header_query(CpuContext* ctx, bool gzip, int field) {
     ctx->r[2] = valid && offset ? addr + static_cast<uint32_t>(offset) : 0;
 }
 
-// MIPS o32: the caller reserves a 16-byte argument-save area, so the 5th
-// argument lives at 16($sp) at the point of the call (confirmed against the
-// o32 psABI and multiple ABI references). Returns false when the guest stack
-// cannot be read; callers then report a pointer error.
-bool stack_arg(CpuContext* ctx, int index, uint32_t& out) {
-    try {
-        const uint32_t sp = GuestMemory::mask_addr(ctx->r[29]);
-        out = ctx->mem->read_u32(sp + 16u + 4u * static_cast<uint32_t>(index - 5));
-        return true;
-    } catch (const MemoryAccessError&) {
-        return false;
-    }
-}
-
 // sceGzipGetInfo(src, **extra, **name, **comment, *crc16, **data).
 // Signature and success/error convention from the public Vita kernel header
 // (vita-headers include/psp2kern/kernel/utils.h), which documents the same
@@ -114,10 +100,7 @@ bool stack_arg(CpuContext* ctx, int index, uint32_t& out) {
 void gzip_get_info(CpuContext* ctx) {
     const uint32_t src = ctx->r[4];
     const uint32_t out_extra = ctx->r[5], out_name = ctx->r[6], out_comment = ctx->r[7];
-    uint32_t out_crc = 0, out_data = 0;
-    if (!stack_arg(ctx, 5, out_crc) || !stack_arg(ctx, 6, out_data)) {
-        ctx->r[2] = kPointerError; return;
-    }
+    const uint32_t out_crc = ctx->r[8], out_data = ctx->r[9]; // $t0-$t1 (PSP EABI)
     const size_t n = available(ctx->mem, src);
     if (!n) { ctx->r[2] = kPointerError; return; }
     if ((out_extra && !valid_output(ctx->mem, out_extra, 4)) ||
@@ -153,8 +136,7 @@ void gzip_get_info(CpuContext* ctx) {
 void zlib_get_info(CpuContext* ctx) {
     const uint32_t src = ctx->r[4];
     const uint32_t out_cmf = ctx->r[5], out_flg = ctx->r[6], out_dictid = ctx->r[7];
-    uint32_t out_data = 0;
-    if (!stack_arg(ctx, 5, out_data)) { ctx->r[2] = kPointerError; return; }
+    const uint32_t out_data = ctx->r[8]; // $t0 (PSP EABI)
     const size_t n = available(ctx->mem, src);
     if (!n) { ctx->r[2] = kPointerError; return; }
     if ((out_cmf && !valid_output(ctx->mem, out_cmf, 1)) ||

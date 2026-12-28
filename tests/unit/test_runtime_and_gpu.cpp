@@ -273,7 +273,7 @@ void run_runtime_and_gpu_tests() {
             if (entry && entry->handler) entry->handler(&ctx);
         };
         constexpr uint32_t ring = 0x08911000u, handle = 0x08911100u, header = 0x08911200u;
-        constexpr uint32_t out = 0x08911300u, stack = 0x08911400u, callback = 0x08911500u;
+        constexpr uint32_t out = 0x08911300u, callback = 0x08911500u;
         constexpr uint32_t data = 0x08912000u, context_data = 0x08A00000u;
         anypsp::DispatchTable dispatch;
         dispatch.register_function(callback, [](anypsp::CpuContext* c) {
@@ -281,10 +281,8 @@ void run_runtime_and_gpu_tests() {
             c->r[2] = c->r[5];
         });
         auto* old_dispatch = ctx.dispatch_table;
-        const uint32_t old_sp = ctx.r[29];
         ctx.dispatch_table = &dispatch;
-        mem.write_u32(stack + 16, callback); mem.write_u32(stack + 20, 0x1234u);
-        ctx.r[29] = stack;
+        ctx.r[8] = callback; ctx.r[9] = 0x1234u;
         ctx.r[4] = ring; ctx.r[5] = 3; ctx.r[6] = data; ctx.r[7] = 3 * 2152;
         invoke("sceMpegRingbufferConstruct"); EXPECT_EQ(ctx.r[2], 0u);
         ctx.r[4] = ring; ctx.r[5] = 2; ctx.r[6] = 3;
@@ -314,7 +312,6 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = handle; invoke("sceMpegDelete"); EXPECT_EQ(ctx.r[2], 0u); EXPECT_EQ(mem.read_u32(handle), 0u);
         ctx.r[4] = ring; invoke("sceMpegRingbufferDestruct"); EXPECT_EQ(ctx.r[2], 0u);
         ctx.dispatch_table = old_dispatch;
-        ctx.r[29] = old_sp;
     }
     // A stall inside a CALL must preserve GE registers and the return stack.
     {
@@ -986,10 +983,9 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE(http_status != nullptr);
     const char status_line[] = "HTTP/1.1 200 OK\r\n";
     mem.write_block(0x08906400u, status_line, sizeof(status_line));
-    ctx.r[29] = 0x08910000u;
-    mem.write_u32(ctx.r[29] + 16u, 0x08906448u); // statusCode*
-    mem.write_u32(ctx.r[29] + 20u, 0u);
-    mem.write_u32(ctx.r[29] + 24u, 0u);
+    ctx.r[8] = 0x08906448u; // statusCode* ($t0 in the PSP's EABI)
+    ctx.r[9] = 0u;
+    ctx.r[10] = 0u;
     ctx.r[4] = 0x08906400u;
     ctx.r[5] = static_cast<uint32_t>(sizeof(status_line) - 1);
     ctx.r[6] = 0x08906440u; // major*

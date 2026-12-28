@@ -1,6 +1,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/win32_window.hpp"
@@ -193,6 +194,16 @@ void dump_frame_to_ppm(CpuContext* ctx) {
 }
 
 void sceDisplayWaitVblankStart(CpuContext* ctx) {
+    // Let other guest threads run until the next 59.94 Hz vblank. Threads that
+    // wait for the same vblank share it: only the first one advances the count.
+    const uint32_t waited_for = g_display.vblank_count;
+    const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
+        g_blank_start + std::chrono::microseconds(16683) - ScanClock::now());
+    const uint64_t delay = remaining.count() > 0 ? static_cast<uint64_t>(remaining.count()) : 0u;
+    if (guest_delay_us(ctx, delay) && g_display.vblank_count != waited_for) {
+        ctx->r[2] = 0;
+        return;
+    }
     ++g_display.vblank_count;
     present_current_frame(ctx);
     if (!g_dump_ppm_path.empty() && !g_dumped_frame && g_display.vblank_count >= g_dump_after_vblanks) {
