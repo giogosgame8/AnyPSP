@@ -353,6 +353,24 @@ void write_text_file(const fs::path& path, const std::string& content) {
     ofs << content;
 }
 
+/// setjmp and longjmp of the program's C library. They save or load $sp and $ra in the buffer
+/// at $a0 and call nothing.
+enum class JumpFunction { kNone, kSetjmp, kLongjmp };
+JumpFunction jump_function(const loader::LoadedElf& elf, const DiscoveredFunction& fn) {
+    constexpr uint32_t kSaveSp = 0xAC9Du, kSaveRa = 0xAC9Fu, kLoadSp = 0x8C9Du, kLoadRa = 0x8C9Fu;
+    constexpr uint32_t kMaxSize = 64 * 4;
+    if (fn.is_import_stub || fn.end - fn.start > kMaxSize) return JumpFunction::kNone;
+    std::unordered_set<uint32_t> seen;
+    for (uint32_t pc = fn.start; pc < fn.end; pc += 4u) {
+        uint32_t raw = 0;
+        if (!elf.read_u32(pc, raw) || mips::decode(raw, pc).is_call) return JumpFunction::kNone;
+        seen.insert(raw >> 16);
+    }
+    if (seen.count(kSaveSp) != 0 && seen.count(kSaveRa) != 0) return JumpFunction::kSetjmp;
+    if (seen.count(kLoadSp) != 0 && seen.count(kLoadRa) != 0) return JumpFunction::kLongjmp;
+    return JumpFunction::kNone;
+}
+
 /// The files with the recompiled functions. A program of the size of a game is too much for one
 /// file; several of this size also compile side by side.
 class SourceFiles {
@@ -471,6 +489,11 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         << "    }\n"
         << "}\n\n";
 
+    std::unordered_set<uint32_t> setjmps;
+    for (const auto& [addr, fn] : cfg.functions) {
+        if (jump_function(elf, fn) == JumpFunction::kSetjmp) setjmps.insert(addr);
+    }
+
     for (const auto& [addr, fn] : cfg.functions) {
         if (fn.is_import_stub) {
             ++summary.import_stubs_emitted;
@@ -496,6 +519,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         std::unordered_set<uint32_t> emitted_labels;
         bool reads_fcr31 = false;
         std::vector<uint32_t> links; // branches that link to a label in this function
+        std::vector<uint32_t> resume_points; // where calls of setjmp return, also later on
+        const bool is_longjmp = jump_function(elf, fn) == JumpFunction::kLongjmp;
         for (uint32_t scan = fn.start; scan < fn.end; ) {
             if (scan != fn.start && cfg.functions.count(scan) != 0) {
                 break;
@@ -512,6 +537,11 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
             if (scan_insn.is_call && scan_insn.op != mips::Op::Jal && scan_insn.op != mips::Op::Jalr) {
                 links.push_back(scan);
             }
+            if (scan_insn.op == mips::Op::Jal && setjmps.count(scan_insn.branch_target()) != 0 &&
+                scan + 8u < fn.end && cfg.functions.count(scan + 8u) == 0) {
+                resume_points.push_back(scan + 8u);
+                emitted_labels.insert(scan + 8u);
+            }
             scan += scan_insn.has_delay_slot ? 8u : 4u;
         }
         std::erase_if(links, [&](uint32_t pc) {
@@ -521,9 +551,17 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         });
 
         cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
-            << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
+            << (resume_points.empty() ? "void " + fn.name + "(anypsp::CpuContext* ctx) {\n"
+                                      : "static void " + fn.name + "_from(anypsp::CpuContext* ctx, uint32_t resume) {\n")
             << "    if (anypsp::code_replaced && anypsp::run_replaced_code(ctx, " << hex32(fn.start) << ")) return;\n"
             << "    ctx->r[0] = 0;\n";
+        if (!resume_points.empty()) {
+            cpp << "    switch (resume) {\n";
+            for (const uint32_t at : resume_points) {
+                cpp << "    case " << hex32(at) << ": goto " << label_name(at) << ";\n";
+            }
+            cpp << "    default: break;\n    }\n";
+        }
 
         for (uint32_t pc = fn.start; pc < fn.end; ) {
             if (pc != fn.start && cfg.functions.count(pc) != 0) {
@@ -564,7 +602,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                     if (!delay_code.empty()) {
                         cpp << "      " << delay_code << "\n";
                     }
-                    if (insn.is_return) {
+                    if (insn.is_return && is_longjmp) {
+                        cpp << "      anypsp::guest_longjmp(ctx, _tgt); }\n";
+                    } else if (insn.is_return) {
                         for (const uint32_t link : links) {
                             cpp << "      if (_tgt == " << hex32(link + 8) << ") goto "
                                 << label_name(link + 8) << ";\n";
@@ -637,6 +677,21 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
             pc += 4;
         }
         cpp << "}\n\n";
+        if (!resume_points.empty()) {
+            cpp << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
+                << "    const uint32_t entry_sp = ctx->r[29];\n"
+                << "    for (uint32_t resume = 0;;) {\n"
+                << "        try {\n"
+                << "            return " << fn.name << "_from(ctx, resume);\n"
+                << "        } catch (const anypsp::GuestLongjmp& jump) {\n"
+                << "            if (!anypsp::is_longjmp_target(jump, entry_sp, {";
+            for (size_t i = 0; i < resume_points.size(); ++i) cpp << (i != 0 ? ", " : "") << hex32(resume_points[i]);
+            cpp << "})) throw;\n"
+                << "            resume = jump.pc;\n"
+                << "        }\n"
+                << "    }\n"
+                << "}\n\n";
+        }
         files.end_function();
     }
     files.finish();

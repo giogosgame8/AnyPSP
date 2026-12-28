@@ -3,8 +3,10 @@
 #include "runtime/cpu_context.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -69,6 +71,21 @@ inline bool code_replaced = false;
 /// Called at the start of recompiled functions, which also call each other directly. Runs the
 /// new code and returns true when that of the function has been replaced.
 bool run_replaced_code(CpuContext* ctx, uint32_t guest_addr);
+
+/// A program's longjmp. It leaves the native functions that recompiled ones have become, up to
+/// the one that called setjmp, which goes on where that call returned.
+struct GuestLongjmp : std::runtime_error {
+    GuestLongjmp(uint32_t pc, uint32_t sp)
+        : std::runtime_error("longjmp into a function that is not running"), pc(pc), sp(sp) {}
+    uint32_t pc, sp;
+};
+
+/// The last instruction of a program's longjmp, which has restored the registers.
+[[noreturn]] void guest_longjmp(CpuContext* ctx, uint32_t pc);
+
+/// Whether a jump ends in the running call of a function that was entered with `entry_sp` and
+/// has the return addresses `targets` of setjmp. Calls that came later have smaller ones.
+bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::initializer_list<uint32_t> targets);
 
 /// Calls an imported function that AnyPSP does not provide itself: that of a loaded guest
 /// module, or, when nothing offers the library, nothing at all with the error the PSP returns.

@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 namespace anypsp {
 
@@ -339,7 +340,29 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
 
 void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
     uint32_t pc = start_pc;
-    int call_depth = 0;
+    const uint32_t entry_sp = ctx->r[29];
+    std::vector<uint32_t> calls; // $sp at the interpreted calls that have not returned
+    // Ends the calls that a return to `sp` leaves. False when the target is outside of this run.
+    const auto unwind = [&](uint32_t sp) {
+        const bool several = !calls.empty() && calls.back() < sp;
+        while (!calls.empty() && calls.back() < sp) calls.pop_back();
+        if (calls.empty()) return !several;
+        if (!several || calls.back() == sp) calls.pop_back();
+        return true;
+    };
+    // Runs a recompiled function and returns where to go on.
+    const auto call = [&](uint32_t target, uint32_t after) {
+        try {
+            dispatch(ctx, target);
+            return after;
+        } catch (const GuestLongjmp& jump) {
+            const bool here = jump.sp < entry_sp || std::find(calls.begin(), calls.end(), jump.sp) != calls.end();
+            if (!here) throw;
+            while (!calls.empty() && calls.back() < jump.sp) calls.pop_back();
+            if (!calls.empty() && calls.back() == jump.sp) calls.pop_back();
+            return jump.pc;
+        }
+    };
     uint32_t ring[16]{};
     uint32_t ring_i = 0;
 
@@ -421,8 +444,9 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
             }
 
             if (d.is_return) {
-                if (call_depth > 0) {
-                    --call_depth;
+                if (!calls.empty()) {
+                    // After a longjmp, more than one call has ended.
+                    if (!unwind(ctx->r[29])) guest_longjmp(ctx, next_pc);
                     pc = next_pc;
                     continue;
                 }
@@ -434,20 +458,23 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
             const bool compiled = ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr;
             if (d.op == mips::Op::Jal || d.op == mips::Op::Jalr) {
                 if (compiled) {
-                    dispatch(ctx, next_pc);
-                    pc += 8;
+                    pc = call(next_pc, pc + 8);
                     continue;
                 }
-                ++call_depth;
+                calls.push_back(ctx->r[29]);
             } else if (compiled && (d.op == mips::Op::J || d.op == mips::Op::Jr)) {
                 // A tail call: the called function returns to this one's caller.
-                dispatch(ctx, next_pc);
-                if (call_depth == 0) return;
-                --call_depth;
+                const uint32_t after = call(next_pc, 0);
+                if (after != 0u) { // a longjmp into interpreted code
+                    pc = after;
+                    continue;
+                }
+                if (calls.empty()) return;
+                calls.pop_back();
                 pc = ctx->r[31];
                 continue;
             } else if (d.is_call && taken) {
-                ++call_depth;
+                calls.push_back(ctx->r[29]);
             }
             if (next_pc <= pc) poll(ctx);
             pc = next_pc;
@@ -461,6 +488,8 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
     if (!ctx->halted) {
         throw std::runtime_error("Fallback interpreter exceeded maximum step limit");
     }
+    } catch (const GuestLongjmp&) {
+        throw;
     } catch (const std::exception&) {
         std::fprintf(stderr, "[AnyPSP interp trace] last PCs:");
         for (uint32_t k = 0; k < 16u; ++k) {

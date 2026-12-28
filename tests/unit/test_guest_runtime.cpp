@@ -608,6 +608,78 @@ void replaced_code_tests() {
     EXPECT_TRUE(!anypsp::code_replaced);
 }
 
+/// setjmp in one function, longjmp two calls further down.
+void longjmp_tests() {
+    constexpr uint32_t base = 0x08990000u, buffer = 0x08998000u;
+    const std::vector<uint32_t> words = {
+        // 00: outer
+        0x27BDFFF0u, 0xAFBF000Cu,              // addiu $sp, $sp, -16; sw $ra, 12($sp)
+        0x3C040899u, 0x0E264020u, 0x34848000u, // lui $a0; jal setjmp; ori $a0, $a0, 0x8000
+        0x14400004u, 0x00000000u,              // 14 bne $v0, $zero, 0x28; nop
+        0x0E264010u, 0x00000000u,              // 1C jal middle; nop
+        0x24020063u,                           // 24 addiu $v0, $zero, 99 (must not run)
+        0x8FBF000Cu, 0x03E00008u, 0x27BD0010u, // 28 lw $ra; jr $ra; addiu $sp, $sp, 16
+        0, 0, 0,
+        // 40: middle
+        0x27BDFFF0u, 0xAFBF000Cu,              // its frame is never left properly
+        0x3C040899u, 0x34848000u,
+        0x0E264030u, 0x24050007u,              // jal longjmp; addiu $a1, $zero, 7
+        0x24100001u,                           // addiu $s0, $zero, 1 (must not run)
+        0x8FBF000Cu, 0x03E00008u, 0x27BD0010u,
+        0, 0, 0, 0, 0, 0,
+        // 80: setjmp
+        0xAC900000u, 0xAC9D0020u, 0xAC9F002Cu, 0x03E00008u, 0x00001021u,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        // C0: longjmp
+        0x8C900000u, 0x8C9D0020u, 0x8C9F002Cu, 0x03E00008u, 0x00A01021u,
+    };
+    anypsp::GuestMemory mem;
+    mem.write_block(base, words.data(), words.size() * 4u);
+    static const auto jump = [](CpuContext* ctx) { // what the recompiler makes of longjmp
+        ctx->r[29] = ctx->mem->read_u32(ctx->r[4] + 0x20u);
+        ctx->r[2] = ctx->r[5];
+        anypsp::guest_longjmp(ctx, ctx->mem->read_u32(ctx->r[4] + 0x2Cu));
+    };
+    for (const bool compiled : {false, true}) {
+        anypsp::DispatchTable table;
+        CpuContext ctx;
+        ctx.mem = &mem;
+        ctx.dispatch_table = &table;
+        if (compiled) table.register_function(base + 0xC0u, jump);
+        ctx.r[29] = 0x08997000u;
+        ctx.r[31] = 0x08999000u;
+        anypsp::run_interpreter(&ctx, base, 100);
+        EXPECT_EQ(ctx.r[2], 7u);
+        EXPECT_EQ(ctx.r[16], 0u);
+        EXPECT_EQ(ctx.r[29], 0x08997000u);
+        EXPECT_EQ(mem.read_u32(buffer + 0x2Cu), base + 0x14u);
+    }
+    EXPECT_TRUE(anypsp::is_longjmp_target({base + 0x14u, 100u}, 116u, {base + 0x14u}));
+    EXPECT_TRUE(!anypsp::is_longjmp_target({base + 0x14u, 100u}, 100u, {base + 0x14u})); // a later call of it
+
+    anypsp::loader::LoadedElf elf;
+    anypsp::loader::Segment segment;
+    segment.type = 1;
+    segment.vaddr = base;
+    segment.filesz = segment.memsz = static_cast<uint32_t>(words.size() * 4u);
+    segment.flags = 5;
+    segment.data.resize(segment.memsz);
+    std::memcpy(segment.data.data(), words.data(), segment.data.size());
+    elf.segments.push_back(segment);
+    elf.entry_point = base;
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("anypsp-jump-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    anypsp::recompiler::emit_cpp_project(elf, anypsp::recompiler::analyze_cfg(elf), {dir.string(), false, "test"});
+    std::ifstream in(dir / "recomp_funcs.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_TRUE(source.find("case 0x08990014u: goto L_08990014;") != std::string::npos);
+    EXPECT_TRUE(source.find("anypsp::is_longjmp_target(jump, entry_sp, {0x08990014u})") != std::string::npos);
+    EXPECT_TRUE(source.find("anypsp::guest_longjmp(ctx, _tgt);") != std::string::npos);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 /// A program as large as a game's must not end up in one source file.
 void large_program_tests() {
     constexpr uint32_t base = 0x08804000u, functions = 6000;
@@ -723,6 +795,7 @@ void run_guest_runtime_tests() {
     sas_vag_tests();
     control_flow_tests();
     replaced_code_tests();
+    longjmp_tests();
     large_program_tests();
     ge_target_tests();
     g_nids = nullptr;

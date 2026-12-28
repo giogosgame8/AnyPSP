@@ -116,6 +116,15 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
     run_interpreter(ctx, guest_addr);
 }
 
+void guest_longjmp(CpuContext* ctx, uint32_t pc) {
+    ctx->pc = pc;
+    throw GuestLongjmp(pc, ctx->r[29]);
+}
+
+bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::initializer_list<uint32_t> targets) {
+    return jump.sp < entry_sp && std::find(targets.begin(), targets.end(), jump.pc) != targets.end();
+}
+
 bool run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {
     if (!ctx->dispatch_table || ctx->dispatch_table->lookup(guest_addr)) return false;
     dispatch(ctx, guest_addr);
