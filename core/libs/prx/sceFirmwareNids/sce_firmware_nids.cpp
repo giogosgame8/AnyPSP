@@ -321,7 +321,7 @@ static void reg_firmware_0(nid::NidRegistry& reg) {
     reg.register_firmware_variants("sceGe_driver", "sceGeSetMtx", "sceGe_driver", 0x5A0103E6u, {0x3F10632Eu, 0x3F736D2Au, 0x3F792435u, 0x56A5110Eu, 0x8083DAFCu, 0xA465179Cu, 0xB048AC9Du, 0xB6D2B704u});
     reg.register_firmware_variants("sceGe_driver", "sceGeSetReg", "sceGe_driver", 0x51C8BB60u, {0x540A69C4u, 0x8928D81Bu, 0x9C5EA723u, 0xB8F072CFu, 0xCD3DA558u, 0xD7801AB5u, 0xEB188C56u, 0xF99CE896u});
     reg.register_firmware_variants("sceGe_driver", "sceGeUnsetCallback", "sceGe_driver", 0x0B986A8Du, {0x05DB22CEu, 0x1F992647u, 0x2994C7F0u, 0x47E21E2Fu, 0x50A00971u, 0x854B1235u, 0xBD23B64Cu, 0xCA4AB6DEu, 0xFFD33EACu});
-    reg.register_firmware_variants("sceGe_user", "sceGeEdramSetSize", "sceGe_driver", 0x5BAA5439u, {0x5BAA5439u});
+    reg.register_firmware_variants("sceGe_user", "sceGeEdramSetSize", "sceGe_user", 0xD8633888u, {0x5BAA5439u});
     reg.register_firmware_variants("sceGpio_driver", "sceGpioAcquireIntr", "sceGpio_driver", 0xBE77D1D0u, {0x1F6EF945u, 0x46CB2FB7u, 0x58EE2FE8u, 0x596BE232u, 0x77A979FBu, 0x7AD284FDu, 0x7D484D6Fu, 0xE2E0F996u});
     reg.register_firmware_variants("sceGpio_driver", "sceGpioDisableTimerCapture", "sceGpio_driver", 0x2CDC8EDCu, {0x3775BB6Eu, 0x6319DB42u, 0x77CAECA0u, 0xD12328C5u, 0xD130755Bu, 0xE3838D73u, 0xE643B4AEu, 0xEF344659u});
     reg.register_firmware_variants("sceGpio_driver", "sceGpioEnableIntr", "sceGpio_driver", 0x785206CDu, {0x429346E2u, 0x55ED9561u, 0x5D7CFE30u, 0x66995E31u, 0xB0D23234u, 0xD92F888Eu, 0xDDAFD05Cu, 0xF49D700Fu});
@@ -861,8 +861,8 @@ static void reg_firmware_2(nid::NidRegistry& reg) {
     reg.register_firmware_variants("sceVshBridge", "vshAudioSRCOutputBlocking", "sceVshBridge", 0x3B3D9F5Du, {0x0AB8850Du});
     reg.register_firmware_variants("sceVshBridge", "vshCtrlGetSamplingMode", "sceVshBridge", 0x214D3D0Au, {0x2D5C9178u, 0x3DE43F27u, 0xD4BA5699u, 0xEBC3A334u});
     reg.register_firmware_variants("sceVshBridge", "vshCtrlReadBufferPositive", "sceCtrl", 0x1F803938u, {0x0D7A4FE4u, 0x5078D9C6u, 0x68E438B8u, 0x7EA65B53u, 0xC6395C03u});
-    reg.register_firmware_variants("sceVshBridge", "vshGeEdramGetHwSize", "sceGe_driver", 0xC576E897u, {0x0556CCAEu, 0x22C0F290u, 0x3512F4BCu, 0x3C15EDF7u, 0x453AFEC9u, 0x5B24BE79u, 0x5B6B8B72u, 0x66A99920u, 0x8329E64Bu, 0xC95B9265u});
-    reg.register_firmware_variants("sceVshBridge", "vshGeEdramSetSize", "sceGe_driver", 0x5BAA5439u, {0x0576495Bu, 0x0D5CF977u, 0x17B1B30Cu, 0x19BF0207u, 0x24B92584u, 0x30E78D9Cu, 0x5E3CD106u, 0x9A1BEEE4u, 0x9D99C249u, 0xC309795Au});
+    reg.register_firmware_variants("sceVshBridge", "vshGeEdramGetHwSize", "sceGe_user", 0x547EC5F0u, {0x0556CCAEu, 0x22C0F290u, 0x3512F4BCu, 0x3C15EDF7u, 0x453AFEC9u, 0x5B24BE79u, 0x5B6B8B72u, 0x66A99920u, 0x8329E64Bu, 0xC95B9265u});
+    reg.register_firmware_variants("sceVshBridge", "vshGeEdramSetSize", "sceGe_user", 0xD8633888u, {0x0576495Bu, 0x0D5CF977u, 0x17B1B30Cu, 0x19BF0207u, 0x24B92584u, 0x30E78D9Cu, 0x5E3CD106u, 0x9A1BEEE4u, 0x9D99C249u, 0xC309795Au});
     reg.register_firmware_variants("sceVshBridge", "vshImposeChanges", "sceVshBridge", 0x5894C339u, {0x228B9BC0u, 0x81D53AB2u, 0xC0D2A78Bu, 0xEE09E7DAu});
     reg.register_firmware_variants("sceVshBridge", "vshImposeGetParam", "sceVshBridge", 0x639C3CB3u, {0x61847B77u, 0x6A42A801u, 0xB78E3446u, 0xB8D3B745u, 0xBC766EA0u, 0xDAE3A119u, 0xF71BB4D5u});
     reg.register_firmware_variants("sceVshBridge", "vshImposeGetStatus", "sceVshBridge", 0xCA719C34u, {0x713B6118u, 0x8BC8E12Bu, 0xD818FD24u});
@@ -893,6 +893,7 @@ static void reg_firmware_2(nid::NidRegistry& reg) {
     reg.name_pending("InterruptManagerForKernel", "sceKernelQuerySystemCall", {0x399FF74Cu, 0xAC9306F0u, 0xE526B767u});
     reg.name_pending("InterruptManagerForKernel", "sceKernelReleaseDebuggerIntrHandler", {0x6FCBA912u});
     reg.name_pending("LoadCoreForKernel", "sceKernelCheckExecFile", {0x01DB1EB3u, 0xB0466E46u});
+    reg.name_pending("LoadCoreForKernel", "sceKernelProbeExecutableObject", {0xB95FA50Du});
     reg.name_pending("LoadExecForKernel", "sceKernelCheckExitCallback", {0x2E96EDF8u, 0x6EAB5462u, 0xB57D0DECu, 0xB848CC2Cu, 0xBBB283C8u, 0xEF9C9627u});
     reg.name_pending("LoadExecForKernel", "sceKernelExitVSHKernel", {0x2398D31Fu, 0x29413885u, 0x9C9BB2D8u, 0xB518D49Fu, 0xC3474C2Au, 0xFCD765C9u});
     reg.name_pending("LoadExecForKernel", "sceKernelExitVSHVSH", {0x08F7166Cu, 0x5154628Du, 0x5AA1A6D2u, 0x94A1C627u, 0xAEFEF0F4u, 0xD1E9A3D9u});
@@ -1211,10 +1212,10 @@ static void reg_firmware_2(nid::NidRegistry& reg) {
     reg.name_pending("onesegSdkCore", "_ZN10DtvVarData6OutputEP10DtvTextOut", {0xD30BA63Au});
     reg.name_pending("onesegSdkCore", "_ZN10DtvVarData6OutputEPKcP10DtvTextOut", {0x09656408u});
     reg.name_pending("onesegSdkCore", "_ZN10DtvVarData9EntrySizeEv", {0x96978CBBu});
-    reg.name_pending("onesegSdkCore", "_ZN10DtvVarData9GetHeapIDEv", {0xAADF9167u});
 }
 
 static void reg_firmware_3(nid::NidRegistry& reg) {
+    reg.name_pending("onesegSdkCore", "_ZN10DtvVarData9GetHeapIDEv", {0xAADF9167u});
     reg.name_pending("onesegSdkCore", "_ZN10DtvVarDataC1Ev", {0x454F9D65u});
     reg.name_pending("onesegSdkCore", "_ZN10DtvVarDataC2Ev", {0x4737AA00u});
     reg.name_pending("onesegSdkCore", "_ZN10DtvVarDataD0Ev", {0xDC11FD19u});
@@ -1614,10 +1615,10 @@ static void reg_firmware_3(nid::NidRegistry& reg) {
     reg.name_pending("onesegSdkCore", "_ZN9DtvTSData6CreateEPPS_", {0x69789A5Bu});
     reg.name_pending("onesegSdkCore", "_ZN9DtvTSData6UninitEv", {0x4C27D893u});
     reg.name_pending("onesegSdkCore", "_ZN9DtvTSData7PayloadEv", {0x30D0017Eu});
-    reg.name_pending("onesegSdkCore", "_ZN9DtvTSData8PacketNoEv", {0x4950A97Eu});
 }
 
 static void reg_firmware_4(nid::NidRegistry& reg) {
+    reg.name_pending("onesegSdkCore", "_ZN9DtvTSData8PacketNoEv", {0x4950A97Eu});
     reg.name_pending("onesegSdkCore", "_ZN9DtvTSData8PacketNoEx", {0xC6C5E28Du});
     reg.name_pending("onesegSdkCore", "_ZN9DtvTSData9GetHeapIDEv", {0xBC08DC06u});
     reg.name_pending("onesegSdkCore", "_ZN9DtvTSDataC1Ev", {0x2CC8ECFEu});
@@ -1650,44 +1651,44 @@ static void reg_firmware_4(nid::NidRegistry& reg) {
     reg.name_pending("onesegSdkCore", "_ZNK8DtvTable7VersionEv", {0xC0D683C1u});
     reg.name_pending("onesegSdkCore", "_ZNK9DtvString4LeftEi", {0x1998A16Eu});
     reg.name_pending("onesegSdkCore", "_ZNK9DtvString5RightEi", {0x9E09DA66u});
-    reg.name_pending("sceAta_driver", "sceAtaAccessDataPort", {0xC344D497u});
-    reg.name_pending("sceAta_driver", "sceAtaAccessDataPortIE", {0xB4D5F4FEu});
-    reg.name_pending("sceAta_driver", "sceAtaAccessDataPortTS", {0xB624B950u});
-    reg.name_pending("sceAta_driver", "sceAtaAhbEnableIntr", {0xA6EF2040u, 0xBE6261DAu});
-    reg.name_pending("sceAta_driver", "sceAtaAhbGetAtaBlock", {0x489DDBE8u});
-    reg.name_pending("sceAta_driver", "sceAtaAhbSetAtaBlock", {0x682ADF9Au});
-    reg.name_pending("sceAta_driver", "sceAtaCheckDeviceReady", {0x51844CB6u});
-    reg.name_pending("sceAta_driver", "sceAtaCheckPacketCmdComplete", {0x3265D064u});
-    reg.name_pending("sceAta_driver", "sceAtaCheckPacketCmdCompleteIE", {0x2F774AE3u});
-    reg.name_pending("sceAta_driver", "sceAtaCheckXferReady", {0x30BFEDC3u});
-    reg.name_pending("sceAta_driver", "sceAtaCheckXferReadyIE", {0xAAAE466Cu});
-    reg.name_pending("sceAta_driver", "sceAtaDisplayIPD", {0xFB95A220u});
-    reg.name_pending("sceAta_driver", "sceAtaDisplayReqSense", {0x250C0EAEu});
-    reg.name_pending("sceAta_driver", "sceAtaDoSoftResetBit", {0xEE230A74u});
-    reg.name_pending("sceAta_driver", "sceAtaExecPacketCmdIE", {0x33E53775u});
-    reg.name_pending("sceAta_driver", "sceAtaExecPacketCmdTS", {0x5DBACD0Fu});
-    reg.name_pending("sceAta_driver", "sceAtaExecSetFeaturesCmd", {0x52F330ABu});
-    reg.name_pending("sceAta_driver", "sceAtaGetAtaCallBack", {0x0DE2AB0Fu});
-    reg.name_pending("sceAta_driver", "sceAtaGetAtaDrive", {0xD225B43Eu});
-    reg.name_pending("sceAta_driver", "sceAtaGetByteLimitCount", {0x137694B8u});
-    reg.name_pending("sceAta_driver", "sceAtaGetDriveStat", {0x47B8CD42u});
-    reg.name_pending("sceAta_driver", "sceAtaGetErrorCodeFromReqSense", {0x61368F99u});
-    reg.name_pending("sceAta_driver", "sceAtaGetIntrFlag", {0x24AD2A7Au});
-    reg.name_pending("sceAta_driver", "sceAtaGetIntrStateFlag", {0x3F4388F8u});
-    reg.name_pending("sceAta_driver", "sceAtaIsDvdDrive", {0x8B32C14Cu});
-    reg.name_pending("sceAta_driver", "sceAtaIsNormalDriveStat", {0x591F4A01u});
-    reg.name_pending("sceAta_driver", "sceAtaIsReadableDriveStat", {0xAC5755D8u});
-    reg.name_pending("sceAta_driver", "sceAtaIsUmdDrive", {0xE0851D1Au});
-    reg.name_pending("sceAta_driver", "sceAtaSetBusErrorIntr", {0x0DBF2E8Bu});
-    reg.name_pending("sceAta_driver", "sceAtaSetDescriptorTableIntr", {0x5E3C6F4Eu});
-    reg.name_pending("sceAta_driver", "sceAtaSetDeviceIntr", {0x01B3A40Bu});
-    reg.name_pending("sceAta_driver", "sceAtaSetIntrFlag", {0x1C81BDE8u});
-    reg.name_pending("sceAta_driver", "sceAtaSetIntrStateFlag", {0x96B01017u});
-    reg.name_pending("sceAta_driver", "sceAtaSetupAtaBlock", {0xD530C7D2u});
-    reg.name_pending("sceAta_driver", "sceAtaStart", {0x93380AE8u});
-    reg.name_pending("sceAta_driver", "sceAtaStop", {0x59FCB60Au});
-    reg.name_pending("sceAta_driver", "sceAtaWaitBusBusy2", {0x8DE58134u});
-    reg.name_pending("sceAta_driver", "sceAtaWaitBusBusyIE", {0x2F7BE141u});
+    reg.name_pending("sceAta_driver", "sceAtaAccessDataPort", {0x8C975118u, 0xC344D497u});
+    reg.name_pending("sceAta_driver", "sceAtaAccessDataPortIE", {0xB4D5F4FEu, 0xE568A604u});
+    reg.name_pending("sceAta_driver", "sceAtaAccessDataPortTS", {0xB624B950u, 0xD3AB80C2u});
+    reg.name_pending("sceAta_driver", "sceAtaAhbEnableIntr", {0xA6EF2040u, 0xBC04ADE2u, 0xBE6261DAu, 0xEBAEAAE8u});
+    reg.name_pending("sceAta_driver", "sceAtaAhbGetAtaBlock", {0x2065EC41u, 0x489DDBE8u});
+    reg.name_pending("sceAta_driver", "sceAtaAhbSetAtaBlock", {0x682ADF9Au, 0xCB7D083Bu});
+    reg.name_pending("sceAta_driver", "sceAtaCheckDeviceReady", {0x51844CB6u, 0xDE774356u});
+    reg.name_pending("sceAta_driver", "sceAtaCheckPacketCmdComplete", {0x3265D064u, 0xD1F7BE40u});
+    reg.name_pending("sceAta_driver", "sceAtaCheckPacketCmdCompleteIE", {0x2F774AE3u, 0x7EAAF3DEu});
+    reg.name_pending("sceAta_driver", "sceAtaCheckXferReady", {0x30BFEDC3u, 0xAD4EE538u});
+    reg.name_pending("sceAta_driver", "sceAtaCheckXferReadyIE", {0xAA2E6A18u, 0xAAAE466Cu});
+    reg.name_pending("sceAta_driver", "sceAtaDisplayIPD", {0x807240E3u, 0xFB95A220u});
+    reg.name_pending("sceAta_driver", "sceAtaDisplayReqSense", {0x250C0EAEu, 0xB750550Du});
+    reg.name_pending("sceAta_driver", "sceAtaDoSoftResetBit", {0x9C57F0F4u, 0xEE230A74u});
+    reg.name_pending("sceAta_driver", "sceAtaExecPacketCmdIE", {0x33E53775u, 0x790CA1AAu});
+    reg.name_pending("sceAta_driver", "sceAtaExecPacketCmdTS", {0x5DBACD0Fu, 0xD9CB3246u});
+    reg.name_pending("sceAta_driver", "sceAtaExecSetFeaturesCmd", {0x52F330ABu, 0xC200327Eu});
+    reg.name_pending("sceAta_driver", "sceAtaGetAtaCallBack", {0x0DE2AB0Fu, 0x2248D797u});
+    reg.name_pending("sceAta_driver", "sceAtaGetAtaDrive", {0x585E69C2u, 0xD225B43Eu});
+    reg.name_pending("sceAta_driver", "sceAtaGetByteLimitCount", {0x137694B8u, 0x6BC8735Fu});
+    reg.name_pending("sceAta_driver", "sceAtaGetDriveStat", {0x47B8CD42u, 0x7A307EE2u});
+    reg.name_pending("sceAta_driver", "sceAtaGetErrorCodeFromReqSense", {0x61368F99u, 0x78A45AD9u});
+    reg.name_pending("sceAta_driver", "sceAtaGetIntrFlag", {0x24AD2A7Au, 0xC68EDAA4u});
+    reg.name_pending("sceAta_driver", "sceAtaGetIntrStateFlag", {0x33ADDDB5u, 0x3F4388F8u});
+    reg.name_pending("sceAta_driver", "sceAtaIsDvdDrive", {0x8B32C14Cu, 0xBB8C811Eu});
+    reg.name_pending("sceAta_driver", "sceAtaIsNormalDriveStat", {0x591F4A01u, 0x749BF82Fu});
+    reg.name_pending("sceAta_driver", "sceAtaIsReadableDriveStat", {0x0092958Du, 0xAC5755D8u});
+    reg.name_pending("sceAta_driver", "sceAtaIsUmdDrive", {0xE0851D1Au, 0xFB9EA525u});
+    reg.name_pending("sceAta_driver", "sceAtaSetBusErrorIntr", {0x0DBF2E8Bu, 0x8611DD55u});
+    reg.name_pending("sceAta_driver", "sceAtaSetDescriptorTableIntr", {0x372F6826u, 0x5E3C6F4Eu});
+    reg.name_pending("sceAta_driver", "sceAtaSetDeviceIntr", {0x01B3A40Bu, 0x64DA79EDu});
+    reg.name_pending("sceAta_driver", "sceAtaSetIntrFlag", {0x1C81BDE8u, 0xC8B7A389u});
+    reg.name_pending("sceAta_driver", "sceAtaSetIntrStateFlag", {0x1829BF5Du, 0x96B01017u});
+    reg.name_pending("sceAta_driver", "sceAtaSetupAtaBlock", {0x8862E565u, 0xD530C7D2u});
+    reg.name_pending("sceAta_driver", "sceAtaStart", {0x56EFF1ADu, 0x93380AE8u});
+    reg.name_pending("sceAta_driver", "sceAtaStop", {0x59FCB60Au, 0x7B9FECFAu});
+    reg.name_pending("sceAta_driver", "sceAtaWaitBusBusy2", {0x2F403F95u, 0x8DE58134u});
+    reg.name_pending("sceAta_driver", "sceAtaWaitBusBusyIE", {0x2F7BE141u, 0x55268789u});
     reg.name_pending("sceCodec_driver", "sceCodecAudioClkoutClkDisable", {0x376399B6u, 0x5166FE96u, 0x794EE731u, 0xB2EF6B19u});
     reg.name_pending("sceCodec_driver", "sceCodecInputDisable", {0x07C5F005u, 0x277DFFB6u, 0x59A04473u, 0xE4D7F914u});
     reg.name_pending("sceCodec_driver", "sceCodecInputEnable", {0xA88FD064u, 0xB0141A1Bu, 0xB0E2AB56u, 0xC1589DDEu});
@@ -2017,10 +2018,10 @@ static void reg_firmware_4(nid::NidRegistry& reg) {
     reg.name_pending("scePaf", "_ZN3paf10DecodeJpegEPciPiS1_PKci", {0x02A6AA18u, 0x1665DA3Bu, 0x5290CE3Eu, 0x536C8463u, 0x57AA45C1u, 0x647D4442u});
     reg.name_pending("scePaf", "_ZN3paf10MessageBox10HideDeleteEv", {0xD02B8456u});
     reg.name_pending("scePaf", "_ZN3paf10MessageBox12GetSpaceInfoEPNS0_9SpaceInfoE", {0x6AFDA47Cu});
-    reg.name_pending("scePaf", "_ZN3paf10MessageBox13SetButtonTextERKNS_12basic_stringIwNS_11char_traitsIwEENS_9allocatorIwEEEEi", {0x14118C5Eu});
 }
 
 static void reg_firmware_5(nid::NidRegistry& reg) {
+    reg.name_pending("scePaf", "_ZN3paf10MessageBox13SetButtonTextERKNS_12basic_stringIwNS_11char_traitsIwEENS_9allocatorIwEEEEi", {0x14118C5Eu});
     reg.name_pending("scePaf", "_ZN3paf10MessageBox13SetMarginSizeEf", {0x48DD3B7Eu});
     reg.name_pending("scePaf", "_ZN3paf10MessageBox19ChangeProgressValueEif", {0xFF9F16B1u});
     reg.name_pending("scePaf", "_ZN3paf10MessageBox25SetMessageBoxSoundHandlerEPFvNS0_9SoundTypeEE", {0x4C239DE5u});
@@ -2420,10 +2421,10 @@ static void reg_firmware_5(nid::NidRegistry& reg) {
     reg.name_pending("scePaf", "_ZN3paf8PhXmList6RedrawEi", {0xAE2B626Eu});
     reg.name_pending("scePaf", "_ZN3paf8PhXmList7FocusInEf", {0x9953A752u});
     reg.name_pending("scePaf", "_ZN3paf8PhXmList8BlinkEndEf", {0xC5C4707Au});
-    reg.name_pending("scePaf", "_ZN3paf8PhXmList8CloseOffEiff", {0x942517AFu});
 }
 
 static void reg_firmware_6(nid::NidRegistry& reg) {
+    reg.name_pending("scePaf", "_ZN3paf8PhXmList8CloseOffEiff", {0x942517AFu});
     reg.name_pending("scePaf", "_ZN3paf8PhXmList8FocusOutEf", {0xFD786CC2u});
     reg.name_pending("scePaf", "_ZN3paf8PhXmList8IconMoveEiRK4vec4ffb", {0x8FE60EA1u});
     reg.name_pending("scePaf", "_ZN3paf8PhXmList8IconSizeEiRK4vec4ff", {0x391F59B4u});
@@ -2663,6 +2664,9 @@ static void reg_firmware_6(nid::NidRegistry& reg) {
     reg.name_pending("sceSysreg_driver", "sceSysregAcquireIntr", {0x20B1D0A9u});
     reg.name_pending("sceSysreg_driver", "sceSysregGenerateVblankIRQ", {0x4E5C86AAu});
     reg.name_pending("sceSysreg_driver", "sceSysregLcdcClkSelect", {0xC2F3061Fu});
+    reg.name_pending("sceSysreg_driver", "sceSysregMeBusClockEnable", {0x3199CF1Cu});
+    reg.name_pending("sceSysreg_driver", "sceSysregMeResetDisable", {0x76220E94u});
+    reg.name_pending("sceSysreg_driver", "sceSysregMeResetEnable", {0xA9997109u});
     reg.name_pending("sceSysreg_driver", "sceSysregMsifD1Open", {0x6DA9347Du});
     reg.name_pending("sceSysreg_driver", "sceSysregMsifD1PullDown", {0x33EE43F0u});
     reg.name_pending("sceSysreg_driver", "sceSysregMsifInsOpen", {0x4C0BED71u});
@@ -2672,7 +2676,7 @@ static void reg_firmware_6(nid::NidRegistry& reg) {
     reg.name_pending("sceSysreg_driver", "sceSysregUsbDplusOpen", {0x9275DD37u});
     reg.name_pending("sceSysreg_driver", "sceSysregUsbDplusPullUp", {0x1561BCD2u});
     reg.name_pending("sceSysreg_driver", "sceSysregVblankIRQPolar", {0x4841B2D2u});
-    reg.name_pending("sceUmd", "sceUmdConvErrno", {0x040A7090u});
+    reg.name_pending("sceUmd", "sceUmdConvErrno", {0x004F4BE5u, 0x040A7090u, 0x24E838BAu});
     reg.name_pending("sceUmd9660_driver", "sceUmd9660Init", {0x65B9585Cu});
     reg.name_pending("sceUmd9660_driver", "sceUmd9660InvalidateDeviceName", {0x9565BF47u});
     reg.name_pending("sceUmd9660_driver", "sceUmd9660ReadPathTable", {0x393951B3u});
@@ -2716,12 +2720,12 @@ static void reg_firmware_6(nid::NidRegistry& reg) {
     reg.name_pending("sceUmdMan_driver", "sceUmdManGetReadyFlag", {0x921E7B7Du});
     reg.name_pending("sceUmdMan_driver", "sceUmdManGetUmdDiscInfo", {0xD1478023u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManInit", {0xDA67B566u});
-    reg.name_pending("sceUmdMan_driver", "sceUmdManIsDvdDrive", {0x65E2B3E0u});
+    reg.name_pending("sceUmdMan_driver", "sceUmdManIsDvdDrive", {0x42D993ACu, 0x65E2B3E0u, 0xF7A0D0D9u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManIsUmdDrive", {0x3A05AC3Cu});
     reg.name_pending("sceUmdMan_driver", "sceUmdManLPNAssertWakeup", {0x02069E94u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManLeptonReset", {0xD29D7FF4u});
-    reg.name_pending("sceUmdMan_driver", "sceUmdManRegisterImposeCallBack", {0x80D31D5Du});
-    reg.name_pending("sceUmdMan_driver", "sceUmdManRegisterInsertEjectUMDCallBack", {0x3C8C523Du});
+    reg.name_pending("sceUmdMan_driver", "sceUmdManRegisterImposeCallBack", {0x454E1B06u, 0x80D31D5Du, 0xD37B6422u});
+    reg.name_pending("sceUmdMan_driver", "sceUmdManRegisterInsertEjectUMDCallBack", {0x26C75616u, 0x3C8C523Du, 0x4FFAB8DAu});
     reg.name_pending("sceUmdMan_driver", "sceUmdManSPKCheckAuth", {0xAEF07041u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManSPKGetMKI", {0xFB74B6E9u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManSPKRestart", {0xED53D164u});
@@ -2733,8 +2737,8 @@ static void reg_firmware_6(nid::NidRegistry& reg) {
     reg.name_pending("sceUmdMan_driver", "sceUmdManSetUnCachedRead", {0x1EC3FD42u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManSoftReset", {0x1FE34641u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManTaskIsInQueue", {0xAD723306u});
-    reg.name_pending("sceUmdMan_driver", "sceUmdManUnRegisterImposeCallBack", {0x34375DB0u});
-    reg.name_pending("sceUmdMan_driver", "sceUmdManUnRegisterInsertEjectUMDCallBack", {0xA7536109u});
+    reg.name_pending("sceUmdMan_driver", "sceUmdManUnRegisterImposeCallBack", {0x34375DB0u, 0x6A1FB0DDu, 0xE52119E7u});
+    reg.name_pending("sceUmdMan_driver", "sceUmdManUnRegisterInsertEjectUMDCallBack", {0x7AD43944u, 0x7DF4C4DAu, 0xA7536109u});
     reg.name_pending("sceUmdMan_driver", "sceUmdManValidateUMD", {0x32FB5BB9u});
     reg.name_pending("sceUsb1Seg", "sceUsb1SegChangeCh", {0x2C025827u, 0x2D8F42A0u, 0xC35029DEu, 0xED688AE1u, 0xED86F6C9u, 0xFDA28236u});
     reg.name_pending("sceUsb1Seg", "sceUsb1SegConstruct", {0x2D53ED37u, 0x4B8C03AAu, 0xA593749Bu, 0xBDC03C41u, 0xDB681DD4u, 0xE9081AB2u});
@@ -2820,13 +2824,13 @@ static void reg_firmware_6(nid::NidRegistry& reg) {
     reg.name_pending("sceUtility_private", "sceUtilityDialogPowerUnlock", {0xB9D9C78Fu});
     reg.name_pending("sceUtility_private", "sceUtilityDialogSetStatus", {0x39E7692Bu});
     reg.name_pending("sceUtility_private", "sceUtilityDialogSetThreadId", {0xA1348D82u});
+}
+
+static void reg_firmware_7(nid::NidRegistry& reg) {
     reg.name_pending("sceVshBridge", "vshChkregGetPsCode", {0x01730088u});
     reg.name_pending("sceVshBridge", "vshIoIoctl", {0x2EBD2323u, 0x75C939B9u});
     reg.name_pending("sceVshBridge", "vshKernelExitVSHVSH", {0x6032E5EEu, 0xD47041CAu});
     reg.name_pending("sceVshBridge", "vshKernelGetModel", {0x21C243FEu});
-}
-
-static void reg_firmware_7(nid::NidRegistry& reg) {
     reg.name_pending("sceVshBridge", "vshKernelIsDVDMode", {0xFE5840C1u});
     reg.name_pending("sceVshBridge", "vshKernelIsUMDMode", {0x3A46C639u});
     reg.name_pending("sceVshBridge", "vshKernelLoadExecBufferVSHUsbWlan", {0x7423151Du, 0xCCD27632u});
@@ -2990,6 +2994,7 @@ static void reg_firmware_7(nid::NidRegistry& reg) {
     reg.name_pending("sceWlanDrv_driver", "sceWlanSetWakeUp", {0x0CAB500Fu});
     reg.name_pending("sceWlanDrv_lib", "sceWlanDropCheck", {0x4ADEA1CFu, 0x87DC6D45u});
     reg.name_pending("sceWlanDrv_lib", "sceWlanGPPrevEstablishActive", {0x81579D36u});
+    reg.name_pending("syslib", "module_text_checksum", {0x1D4042A5u});
     reg.name_pending("vsh", "_Z19VolatileMemory_LockPN3vsh14VolatileMemoryE", {0x6BCE9323u});
     reg.name_pending("vsh", "_Z21VolatileMemory_CreatejPFvPN3vsh14VolatileMemoryEES3_", {0x9BF26B96u});
     reg.name_pending("vsh", "_Z21VolatileMemory_CreatejPFvPN3vsh14VolatileMemoryEES3_i", {0x21871D45u, 0x40FC85DDu, 0x42CCB019u, 0x6324FD3Du, 0x70DB326Du, 0x7621E31Au, 0x8A06C72Fu, 0x921853A6u, 0xAD93F68Du, 0xD2F7566Au, 0xDB34BA05u});

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <utility>
 
 namespace anypsp {
 struct CpuContext;
@@ -42,6 +44,11 @@ bool guest_runtime_active();
 /// Returns the handler's $v0.
 uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0 = 0, uint32_t a1 = 0,
                               uint32_t a2 = 0);
+
+/// Calls a guest function with up to 12 arguments (8 in registers) on the
+/// current thread, which may block in it. Other registers are preserved.
+/// Returns $v0 and $v1.
+std::pair<uint32_t, uint32_t> call_guest_function(CpuContext* ctx, uint32_t func, const std::array<uint32_t, 12>& args);
 
 /// Lets a higher-priority thread that became runnable take over.
 void guest_reschedule();

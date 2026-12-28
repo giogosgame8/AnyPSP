@@ -69,9 +69,11 @@ add_library(anypsp_prx STATIC
     core/libs/prx/prx_registry.cpp
     core/libs/prx/sceKernel/kernel_heap.cpp
     core/libs/prx/sceCcc/sce_ccc.cpp
+    core/libs/prx/sceCustomFirmware/sce_custom_firmware.cpp
     core/libs/prx/sceDriverState/sce_driver_state.cpp
     core/libs/prx/sceGu/sce_gu.cpp
     core/libs/prx/scePafStdio/sce_paf_stdio.cpp
+    core/libs/prx/sceFirmwareNids/sce_extra_exports.cpp
     core/libs/prx/sceFirmwareNids/sce_firmware_nids.cpp
     core/libs/prx/sceKernel/sce_kernel.cpp
     core/libs/prx/sceIo/sce_io.cpp

@@ -250,6 +250,63 @@ void test_firmware_variants(Fixture& f) {
     EXPECT_TRUE(!reg.lookup("lib", 1)->implemented && reg.lookup("lib", 9) == nullptr);
 }
 
+void test_custom_firmware(Fixture& f) {
+    const char* sctrl = "SystemCtrlForUser";
+    f.text(kText, "ms0:/ISO/game.iso");
+    f.call(sctrl, "sctrlSESetUmdFile", {kText});
+    EXPECT_EQ(f.mem.read_cstr(f.call(sctrl, "sctrlSEGetUmdFile")), std::string("ms0:/ISO/game.iso"));
+    f.call("KUBridge", "kuKernelGetUmdFile", {kOut, 5});
+    EXPECT_EQ(f.mem.read_cstr(kOut), std::string("ms0:"));
+    EXPECT_EQ(f.call(sctrl, "sctrlHENSetStartModuleHandler", {0x08804000}), 0u);
+    EXPECT_EQ(f.call(sctrl, "sctrlHENSetStartModuleHandler", {0}), 0x08804000u);
+    const uint32_t apitype = f.call("KUBridge", "kuKernelInitApitype");
+    EXPECT_EQ(f.call(sctrl, "sctrlKernelSetInitApitype", {0x123}), apitype);
+    EXPECT_EQ(f.call("KUBridge", "kuKernelBootFrom"), 0x20u);
+    f.call(sctrl, "sctrlKernelSetInitApitype", {apitype});
+
+    f.call("KUBridge", "kuKernelPokew", {kOut, 0x12345678});
+    EXPECT_EQ(f.call("KUBridge", "kuKernelPeekw", {kOut}), 0x12345678u);
+    EXPECT_EQ(f.call("KUBridge", "kuKernelPeekw", {0xBC100000u}), 0u); // hardware register
+
+    // "abcabcabcabcX": 3 literals, a 9 byte overlapping match, 1 literal.
+    const uint8_t lz4[] = {0x35, 'a', 'b', 'c', 3, 0, 0x10, 'X'};
+    f.mem.write_block(kData, lz4, sizeof(lz4));
+    EXPECT_EQ(f.call(sctrl, "LZ4_decompress_fast", {kData, kOut, 13}), 8u);
+    f.mem.write_u8(kOut + 13, 0);
+    EXPECT_EQ(f.mem.read_cstr(kOut), std::string("abcabcabcabcX"));
+    EXPECT_EQ(f.call(sctrl, "LZ4_decompress_fast", {kData, kOut, 5}), 0xFFFFFFFFu);
+
+    const char* libc = "SysclibForUser";
+    const uint32_t block = f.call(libc, "user_memalign", {256, 1000});
+    EXPECT_TRUE(block != 0 && (block & 255u) == 0);
+    f.call(libc, "memset", {block, 0x5A, 1000});
+    EXPECT_EQ(f.mem.read_u8(block + 999), 0x5Au);
+    f.call(libc, "oe_free", {block});
+    // Freed partition memory is merged and handed out again.
+    const char* sysmem = "SysMemUserForUser";
+    f.text(kText, "block");
+    const uint32_t before = f.call(sysmem, "sceKernelTotalFreeMemSize");
+    uint32_t ids[3];
+    for (auto& id : ids) id = f.call(sysmem, "sceKernelAllocPartitionMemory", {2, kText, 0, 0x1000, 0});
+    const uint32_t first = f.call(sysmem, "sceKernelGetBlockHeadAddr", {ids[0]});
+    f.call(sysmem, "sceKernelFreePartitionMemory", {ids[0]});
+    f.call(sysmem, "sceKernelFreePartitionMemory", {ids[1]});
+    ids[0] = f.call(sysmem, "sceKernelAllocPartitionMemory", {2, kText, 0, 0x2000, 0});
+    EXPECT_EQ(f.call(sysmem, "sceKernelGetBlockHeadAddr", {ids[0]}), first);
+    f.call(sysmem, "sceKernelFreePartitionMemory", {ids[2]});
+    f.call(sysmem, "sceKernelFreePartitionMemory", {ids[0]});
+    EXPECT_EQ(f.call(sysmem, "sceKernelTotalFreeMemSize"), before);
+
+    f.text(kText, " -17x");
+    EXPECT_EQ(f.call(libc, "atob", {kText, kOut}), static_cast<uint32_t>(-17));
+    EXPECT_EQ(f.mem.read_u32(kOut), static_cast<uint32_t>(-17));
+
+    EXPECT_EQ(f.call("sceNet", "sceNetHtonl", {0x11223344}), 0x44332211u);
+    EXPECT_EQ(f.call("sceNet", "sceNetHtons", {0xFFFF1122}), 0x2211u);
+    const auto* missing = f.nids.lookup("sceBase64", 0x43543731u);
+    EXPECT_TRUE(missing && !missing->implemented);
+}
+
 } // namespace
 
 void run_paf_library_tests() {
@@ -261,4 +318,5 @@ void run_paf_library_tests() {
     test_driver_state(f);
     test_ge_queue(f);
     test_firmware_variants(f);
+    test_custom_firmware(f);
 }

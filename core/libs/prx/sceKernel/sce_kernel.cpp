@@ -16,6 +16,7 @@
 #include <cstring>
 #include <exception>
 #include <map>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -721,6 +722,40 @@ std::unordered_map<int32_t, VplState> g_vpls;
 std::unordered_map<int32_t, MbxState> g_mbxs;
 std::unordered_map<int32_t, ThreadEventHandlerState> g_thread_event_handlers;
 std::unordered_map<int32_t, uint32_t> g_mem_blocks;
+std::unordered_map<int32_t, uint32_t> g_mem_block_sizes;
+std::map<uint32_t, uint32_t> g_heap_holes; // freed ranges below g_heap_cursor, never adjacent
+
+/// First fit among the freed ranges, then above the cursor. Returns 0 when full.
+uint32_t take_heap(uint32_t size) {
+    for (auto it = g_heap_holes.begin(); it != g_heap_holes.end(); ++it) {
+        const auto [addr, length] = *it;
+        if (length < size) continue;
+        g_heap_holes.erase(it);
+        if (length > size) g_heap_holes[addr + size] = length - size;
+        return addr;
+    }
+    if (g_heap_cursor >= g_heap_top || size > g_heap_top - g_heap_cursor) return 0;
+    const uint32_t addr = g_heap_cursor;
+    g_heap_cursor += size;
+    return addr;
+}
+void give_heap(uint32_t addr, uint32_t size) {
+    auto next = g_heap_holes.lower_bound(addr);
+    if (next != g_heap_holes.end() && addr + size == next->first) {
+        size += next->second;
+        next = g_heap_holes.erase(next);
+    }
+    if (next != g_heap_holes.begin()) {
+        const auto before = std::prev(next);
+        if (before->first + before->second == addr) {
+            addr = before->first;
+            size += before->second;
+            g_heap_holes.erase(before);
+        }
+    }
+    if (addr + size == g_heap_cursor) g_heap_cursor = addr;
+    else g_heap_holes[addr] = size;
+}
 
 template <typename Map>
 auto tm_find(Map& map, int32_t id) {
@@ -1937,20 +1972,26 @@ void sceKernelReferLwMutexStatus(CpuContext* ctx) { lwmutex_status(ctx, false); 
 void sceKernelAllocPartitionMemory(CpuContext* ctx) {
     ensure_tm();
     const uint64_t aligned_size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
-    if (aligned_size == 0 || aligned_size > (g_heap_top - g_heap_cursor)) {
+    const uint32_t size = static_cast<uint32_t>(std::min<uint64_t>(aligned_size, UINT32_MAX));
+    const uint32_t addr = size == 0 ? 0 : take_heap(size);
+    if (addr == 0) {
         ctx->r[2] = 0x800200d9u; // out of memory
         return;
     }
-    const uint32_t size = static_cast<uint32_t>(aligned_size);
     const int32_t id = g_next_mem++;
-    g_mem_blocks[id] = g_heap_cursor;
-    g_heap_cursor += size;
+    g_mem_blocks[id] = addr;
+    g_mem_block_sizes[id] = size;
     ctx->r[2] = static_cast<uint32_t>(id);
 }
 
 void sceKernelFreePartitionMemory(CpuContext* ctx) {
     ensure_tm();
-    g_mem_blocks.erase(static_cast<int32_t>(ctx->r[4]));
+    const auto it = g_mem_blocks.find(static_cast<int32_t>(ctx->r[4]));
+    if (it != g_mem_blocks.end()) {
+        give_heap(it->second, g_mem_block_sizes[it->first]);
+        g_mem_block_sizes.erase(it->first);
+        g_mem_blocks.erase(it);
+    }
     ctx->r[2] = TM_OK;
 }
 
@@ -1990,9 +2031,15 @@ void sceKernelGetSystemTime(CpuContext* ctx) {
 }
 
 void sceKernelMaxFreeMemSize(CpuContext* ctx) {
-    ctx->r[2] = (g_heap_cursor < g_heap_top) ? (g_heap_top - g_heap_cursor) : 0u;
+    uint32_t largest = (g_heap_cursor < g_heap_top) ? (g_heap_top - g_heap_cursor) : 0u;
+    for (const auto& [addr, size] : g_heap_holes) largest = std::max(largest, size);
+    ctx->r[2] = largest;
 }
-void sceKernelTotalFreeMemSize(CpuContext* ctx) { sceKernelMaxFreeMemSize(ctx); }
+void sceKernelTotalFreeMemSize(CpuContext* ctx) {
+    uint32_t total = (g_heap_cursor < g_heap_top) ? (g_heap_top - g_heap_cursor) : 0u;
+    for (const auto& [addr, size] : g_heap_holes) total += size;
+    ctx->r[2] = total;
+}
 void sceKernelStartModule(CpuContext* ctx) {
     ensure_tm();
     ctx->r[2] = TM_OK;
@@ -3129,6 +3176,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     g_guest_exit_status = 0;
     g_guest_failure = nullptr;
     // Keep partition allocations clear of the loaded program.
+    g_heap_holes.clear();
     g_heap_cursor = std::max(g_heap_cursor, (image_end + 0xffu) & ~0xffu);
     g_guest_running = true;
 
@@ -3195,6 +3243,19 @@ uint32_t tm_alloc_user_memory(uint32_t size) {
 
 bool guest_runtime_active() { return g_guest_running; }
 void guest_reschedule() { guest_wake(); }
+
+std::pair<uint32_t, uint32_t> call_guest_function(CpuContext* ctx, uint32_t func, const std::array<uint32_t, 12>& args) {
+    if (func == 0 || !ctx || !ctx->mem || !ctx->dispatch_table) return {0, 0};
+    const auto registers = ctx->r;
+    ctx->r[29] -= 32;
+    for (uint32_t i = 0; i < 8; ++i) ctx->r[4 + i] = args[i];
+    for (uint32_t i = 8; i < 12; ++i) ctx->mem->write_u32(ctx->r[29] + (i - 8) * 4, args[i]);
+    ctx->r[31] = 0;
+    anypsp::dispatch(ctx, func);
+    const std::pair result{ctx->r[2], ctx->r[3]};
+    ctx->r = registers;
+    return result;
+}
 
 uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0, uint32_t a1, uint32_t a2) {
     if (func == 0 || !ctx || !ctx->dispatch_table) return 0;
