@@ -208,7 +208,8 @@ target_link_libraries(recompiled_app PRIVATE anypsp_prx anypsp_runtime anypsp_ni
             check=True,
         )
         subprocess.run(
-            ["cmake", "--build", str(build_dir), "--config", args.config, "--target", "recompiled_app"],
+            ["cmake", "--build", str(build_dir), "--config", args.config, "--target", "recompiled_app",
+             "--parallel"],
             check=True,
         )
 

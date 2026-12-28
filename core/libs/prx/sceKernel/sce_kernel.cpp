@@ -8,6 +8,7 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/fiber.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -22,7 +23,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -189,10 +189,7 @@ void tm_put_name(CpuContext* ctx, uint32_t base, uint32_t off, const std::string
     }
 }
 
-uint64_t tm_now_us() {
-    const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count());
-}
+uint64_t tm_now_us() { return host_now_us(); }
 
 uint64_t tm_sys_us() {
     const auto now = std::chrono::system_clock::now().time_since_epoch();
@@ -246,7 +243,7 @@ private:
 
 void tm_sleep_us(uint64_t usec) {
     if (usec > 0 && usec <= 100000ull) {
-        std::this_thread::sleep_for(std::chrono::microseconds(usec));
+        host_sleep_until_us(tm_now_us() + usec);
     }
 }
 
@@ -534,18 +531,6 @@ int32_t pick_guest_thread(int32_t limit = INT32_MAX) {
     return best;
 }
 
-/// Sleeps until the given time. The host may oversleep, so the end is waited out.
-void sleep_until_us(uint64_t time) {
-    constexpr uint64_t kMargin = 120;
-    for (uint64_t now = tm_now_us(); now < time; now = tm_now_us()) {
-        if (time - now > kMargin) {
-            std::this_thread::sleep_for(std::chrono::microseconds(time - now - kMargin));
-        } else {
-            std::this_thread::yield();
-        }
-    }
-}
-
 /// Waits for the vblank with the number in $a0.
 void wait_vblank_try(CpuContext* ctx) {
     const auto left = static_cast<int32_t>(ctx->r[4] - get_display_state().vblank_count);
@@ -598,7 +583,7 @@ int32_t wait_for_guest_thread() {
             if (!next || time < *next) next = time;
         }
         if (!next) return 0;
-        sleep_until_us(*next);
+        host_sleep_until_us(*next);
     }
 }
 

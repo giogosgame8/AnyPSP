@@ -19,6 +19,7 @@ import argparse
 import collections
 import concurrent.futures
 import difflib
+import hashlib
 import json
 import os
 import shutil
@@ -60,7 +61,61 @@ def lines(data: bytes) -> list[str]:
     return data.decode("latin-1").replace("\r\n", "\n").rstrip("\n").split("\n")
 
 
-def run_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Path]) -> str:
+def msvc_environment() -> dict[str, str]:
+    """The environment of the newest Visual Studio with C++ tools."""
+    if shutil.which("cl"):
+        return dict(os.environ)
+    installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio" / "Installer"
+    found = subprocess.run(
+        [str(installer / "vswhere.exe"), "-latest", "-products", "*", "-property", "installationPath",
+         "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    if not found:
+        sys.exit("No Visual Studio C++ tools found")
+    script = Path(found) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+    env = dict(os.environ, PATH=f"{installer}{os.pathsep}{os.environ['PATH']}")
+    dump = subprocess.run(f'call "{script}" >nul && set', shell=True, env=env,
+                          capture_output=True, text=True, check=True).stdout
+    return dict(line.split("=", 1) for line in dump.splitlines() if "=" in line)
+
+
+def compile_flags(args: argparse.Namespace) -> list[str]:
+    if args.msvc:
+        return [args.cl, "/nologo", "/std:c++20", "/permissive-", "/utf-8", "/EHsc", "/MD", "/Od",
+                "/bigobj", "/DNOMINMAX", f"/I{REPO / 'core'}"]
+    return [args.cxx, "-std=c++20", args.opt, f"-I{REPO / 'core'}"]
+
+
+def header_digest(args: argparse.Namespace) -> bytes:
+    """Hash of everything but the generated code that decides what an object file contains."""
+    digest = hashlib.sha256("\0".join(compile_flags(args)).encode())
+    version = subprocess.run([compile_flags(args)[0]] + ([] if args.msvc else ["--version"]),
+                             capture_output=True, env=args.env)
+    digest.update(version.stdout + version.stderr)
+    for header in sorted((REPO / "core").rglob("*.hpp")):
+        digest.update(header.relative_to(REPO).as_posix().encode() + header.read_bytes())
+    return digest.digest()
+
+
+def compile_command(args: argparse.Namespace, work: Path, source: str) -> list[str]:
+    if args.msvc:
+        return [*compile_flags(args), f"/I{work}", "/c", str(work / source),
+                f"/Fo{(work / source).with_suffix('.o')}"]
+    return [*compile_flags(args), f"-I{work}", "-c", str(work / source),
+            "-o", str((work / source).with_suffix(".o"))]
+
+
+def link_command(args: argparse.Namespace, work: Path, libs: list[Path], app: Path) -> list[str]:
+    objects = [str(work / "recomp_funcs.o"), str(work / "main.o")]
+    if args.msvc:
+        return [args.cl, "/nologo", "/MD", *objects, f"/Fe{app}", "/link", "/INCREMENTAL:NO",
+                *map(str, libs), "winmm.lib", "user32.lib", "gdi32.lib"]
+    return [args.cxx, *objects, "-Wl,--start-group", *map(str, libs), "-Wl,--end-group",
+            "-lpthread", "-o", str(app)]
+
+
+def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Path]) -> str | None:
+    """Recompiles and compiles a test. Returns a status only when that failed."""
     work = args.work / name.replace("/", "_")
     shutil.rmtree(work, ignore_errors=True)
     run_dir = work / "run"
@@ -70,21 +125,38 @@ def run_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Path]
     def step(command: list[str], log: str, timeout: int) -> bool:
         with open(work / log, "wb") as out:
             try:
-                return subprocess.run(command, stdout=out, stderr=out, timeout=timeout).returncode == 0
+                return subprocess.run(command, stdout=out, stderr=out, timeout=timeout,
+                                      env=args.env).returncode == 0
             except subprocess.TimeoutExpired:
                 return False
 
     if not step([str(recomp), str(source.with_suffix(".prx")), "--out", str(work)], "recomp.log", 120):
         return "RECOMP"
-    app = work / "app"
-    compile_command = [
-        args.cxx, "-std=c++20", args.opt, f"-I{REPO / 'core'}", f"-I{work}",
-        str(work / "recomp_funcs.cpp"), str(work / "main.cpp"),
-        "-Wl,--start-group", *map(str, libs), "-Wl,--end-group", "-lpthread", "-o", str(app),
-    ]
-    if not step(compile_command, "compile.log", 600):
+    app = work / ("app.exe" if args.msvc else "app")
+    # The generated code of a test rarely changes, so its object files are kept by content.
+    for generated in ("recomp_funcs.cpp", "main.cpp"):
+        digest = hashlib.sha256(args.header_digest + (work / "recomp_funcs.hpp").read_bytes()
+                                + (work / generated).read_bytes()).hexdigest()
+        cached = args.cache / f"{digest}.o"
+        built = (work / generated).with_suffix(".o")
+        if not cached.exists():
+            if not step(compile_command(args, work, generated), "compile.log", 600):
+                return "COMPILE"
+            partial = args.cache / f"{name.replace('/', '_')}-{generated}.partial"
+            shutil.copyfile(built, partial)
+            os.replace(partial, cached)
+        else:
+            shutil.copyfile(cached, built)
+    if not step(link_command(args, work, libs, app), "link.log", 600):
         return "COMPILE"
+    return None
 
+
+def run_test(name: str, args: argparse.Namespace) -> str:
+    work = args.work / name.replace("/", "_")
+    run_dir = work / "run"
+    source = args.suite / "tests" / name
+    app = work / ("app.exe" if args.msvc else "app")
     output = work / "output.txt"
     env = dict(os.environ, ANYPSP_TEST_OUTPUT=str(output))
     code = None
@@ -96,8 +168,9 @@ def run_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Path]
             pass
     if not args.keep:
         app.unlink(missing_ok=True)
-        for generated in work.glob("*.cpp"):
-            generated.unlink()
+        for pattern in ("*.cpp", "*.o"):
+            for generated in work.glob(pattern):
+                generated.unlink()
 
     written = run_dir / "anypsp_root" / "host0" / "__testoutput.txt"
     if not output.exists() and written.exists():
@@ -122,9 +195,13 @@ def main() -> int:
     parser.add_argument("--build", type=Path, default=REPO / "build")
     parser.add_argument("--suite", type=Path, default=REPO / "build" / "pspautotests")
     parser.add_argument("--work", type=Path, default=REPO / "build" / "pspautotests-run")
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+                        help="tests to compile at the same time")
+    parser.add_argument("--run-jobs", type=int, default=max(1, (os.cpu_count() or 1) // 4),
+                        help="tests to run at the same time; timing tests need idle cores")
     parser.add_argument("--timeout", type=int, default=15, help="seconds a test may run")
-    parser.add_argument("--cxx", default=os.environ.get("CXX", "g++"))
+    parser.add_argument("--cxx", default=os.environ.get("CXX", "cl" if os.name == "nt" else "g++"),
+                        help="host compiler; `cl` uses the installed Visual Studio")
     parser.add_argument("--opt", default="-O0")
     parser.add_argument("--keep", action="store_true", help="keep generated code and programs")
     parser.add_argument("--json", type=Path, help="write the results to this file")
@@ -135,12 +212,29 @@ def main() -> int:
 
     if not args.suite.exists():
         fetch_suite(args.suite)
-    recomp = find_one(args.build, "anypsp-recomp*")
-    libs = sorted(args.build.rglob("libanypsp_*.a"))
+    recomp = find_one(args.build, "anypsp-recomp.exe" if os.name == "nt" else "anypsp-recomp*")
+    args.msvc = Path(args.cxx).stem.lower() == "cl"
+    args.env = msvc_environment() if args.msvc else None
+    if args.msvc:
+        path = next((v for k, v in args.env.items() if k.upper() == "PATH"), None)
+        args.cl = shutil.which("cl", path=path) or sys.exit("cl.exe not found")
+        libs = sorted(args.build.glob("Release/anypsp_*.lib"))
+    else:
+        libs = sorted(args.build.rglob("libanypsp_*.a"))
+    args.cache = args.work.with_name(args.work.name + "-objects")
+    args.cache.mkdir(parents=True, exist_ok=True)
+    args.header_digest = header_digest(args)
     names = find_tests(args.suite, args.filters)
     results: dict[str, str] = {}
+    # Programs start only after all compilers have finished: many tests measure time.
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        futures = {pool.submit(run_test, n, args, recomp, libs): n for n in names}
+        for name, failure in zip(names, pool.map(lambda n: build_test(n, args, recomp, libs), names)):
+            if failure:
+                results[name] = failure
+                print(f"{failure:8} {name}", flush=True)
+    built = [n for n in names if n not in results]
+    with concurrent.futures.ThreadPoolExecutor(args.run_jobs) as pool:
+        futures = {pool.submit(run_test, n, args): n for n in built}
         for future in concurrent.futures.as_completed(futures):
             results[futures[future]] = future.result()
             print(f"{results[futures[future]]:8} {futures[future]}", flush=True)

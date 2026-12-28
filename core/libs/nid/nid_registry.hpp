@@ -28,6 +28,11 @@ public:
     void register_handler(std::string library, uint32_t nid, std::string name,
                           NidHandler handler, bool implemented = true);
 
+    // For string literals. Not inline: the generated catalogs call it thousands of times,
+    // and building the strings in each call made them take a minute to compile.
+    void register_handler(const char* library, uint32_t nid, const char* name,
+                          NidHandler handler, bool implemented = true);
+
     // Different firmware versions can assign distinct NIDs to the same export.
     void register_variants(const char* library, const char* name, NidHandler handler,
                            std::initializer_list<uint32_t> ids) {

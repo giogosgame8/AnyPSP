@@ -17,6 +17,11 @@ std::string NidRegistry::make_key(std::string_view library, uint32_t nid) {
     return key;
 }
 
+void NidRegistry::register_handler(const char* library, uint32_t nid, const char* name,
+                                   NidHandler handler, bool implemented) {
+    register_handler(std::string(library), nid, std::string(name), handler, implemented);
+}
+
 void NidRegistry::register_handler(std::string library, uint32_t nid, std::string name,
                                    NidHandler handler, bool implemented) {
     const std::string key = make_key(library, nid);

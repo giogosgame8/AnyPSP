@@ -9,7 +9,7 @@ option(ANYPSP_BUILD_TESTS "Build AnyPSP unit and integration tests" ON)
 option(ANYPSP_BUILD_NID_AUDIT "Build the runtime NID registry inspection tool" OFF)
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /utf-8 /EHsc)
+    add_compile_options(/W4 /permissive- /utf-8 /EHsc /MP)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
@@ -61,6 +61,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/interpreter.cpp
     core/runtime/vfpu.cpp
     core/runtime/fiber.cpp
+    core/runtime/host_sleep.cpp
     core/runtime/scheduler.cpp
     core/runtime/win32_window.cpp
 )
