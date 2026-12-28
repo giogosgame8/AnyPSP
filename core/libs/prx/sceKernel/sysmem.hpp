@@ -1,0 +1,51 @@
+#pragma once
+
+#include <cstdint>
+
+namespace anypsp::nid {
+class NidRegistry;
+}
+
+namespace anypsp::prx {
+
+/// Memory partitions of the kernel, shared by every handler that gives memory to the
+/// guest. Sizes are rounded to 0x100 bytes, as on the PSP.
+namespace sysmem {
+
+constexpr uint32_t kUserPartition = 2;
+constexpr uint32_t kUserStart = 0x08800000u;
+constexpr uint32_t kUserEnd = 0x0A000000u;
+constexpr uint32_t kVolatileStart = 0x08400000u;
+
+enum class Placement : uint32_t { Low = 0, High = 1, Address = 2, LowAligned = 3, HighAligned = 4 };
+
+constexpr uint32_t kErrIllegalPermission = 0x800200D1u;
+constexpr uint32_t kErrIllegalPartition = 0x800200D2u;
+constexpr uint32_t kErrPartitionInUse = 0x800200D6u; // kernel partition requested by a user program
+constexpr uint32_t kErrIllegalType = 0x800200D8u;
+constexpr uint32_t kErrAllocFailed = 0x800200D9u;
+constexpr uint32_t kErrIllegalAlignment = 0x800200E4u;
+constexpr uint32_t kErrUnknownUid = 0x800200CBu;
+
+/// Result of a user program naming a partition: 0 when it may use it, otherwise
+/// kErrIllegalPartition or `kernel_error`.
+uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error);
+
+/// Frees everything and marks [kUserStart, image_end) as taken by the program.
+void reset(uint32_t image_end);
+
+/// Returns the address of the new block, or 0. `argument` is the address for
+/// Placement::Address and the alignment for the aligned placements.
+uint32_t allocate(uint32_t partition, Placement placement, uint32_t size, uint32_t argument = 0);
+
+/// Frees the block that starts at `address`. Returns false when there is none.
+bool release(uint32_t address);
+
+uint32_t largest_free(uint32_t partition);
+uint32_t total_free(uint32_t partition);
+
+} // namespace sysmem
+
+void register_sysmem(nid::NidRegistry& reg);
+
+} // namespace anypsp::prx

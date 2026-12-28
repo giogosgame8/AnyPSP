@@ -376,11 +376,20 @@ def scan_mips_opcodes(root: Path) -> dict[str, Any]:
     declared: set[str] = set()
     if enum_match:
         for name in OP_ENUM_RE.findall(enum_match.group(1)):
-            if name not in ("Unknown", "VfpuGeneric"):
+            if name != "Unknown" and not name.startswith("Vfpu"):
                 declared.add(name)
 
     interp_cpp = (root / "core" / "runtime" / "interpreter.cpp").read_text(encoding="utf-8")
     implemented = {n for n in OP_CASE_RE.findall(interp_cpp) if n in declared}
+
+    # Vector instructions are counted by mnemonic. vfpu.cpp runs every encoding that has
+    # one, which the unit tests check.
+    dec_cpp = (root / "core" / "mips" / "decoder.cpp").read_text(encoding="utf-8")
+    names = dec_cpp[dec_cpp.index("const char* vfpu_mnemonic("):]
+    vector = set(re.findall(r'"([a-z][a-z0-9.]*)"', names[: names.index("\n}\n")]))
+    vector |= {"bvf", "bvt", "bvfl", "bvtl"}
+    declared |= vector
+    implemented |= vector
 
     total = len(declared)
     impl = len(implemented)

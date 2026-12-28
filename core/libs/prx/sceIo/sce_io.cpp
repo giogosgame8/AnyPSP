@@ -8,6 +8,7 @@
 #include <bit>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -107,7 +108,7 @@ bool resolve_guest_path(std::string guest_path, fs::path& out_path, std::string*
     const auto colon = guest_path.find(':');
     if (colon != std::string::npos) {
         device = guest_path.substr(0, colon);
-        if (device != "ms0" && device != "disc0") return false;
+        if (device != "ms0" && device != "disc0" && device != "host0") return false;
         guest_path.erase(0, colon + 1);
         explicit_device = true;
     }
@@ -572,7 +573,18 @@ void sceIoCloseAsync(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceIoIoctl(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceIoDevctl(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Test programs print through command 2 of the "emulator:" device. The output is kept
+/// only when ANYPSP_TEST_OUTPUT names a file, as tools/run_pspautotests.py does.
+void sceIoDevctl(CpuContext* ctx) {
+    const uint32_t size = ctx->r[7];
+    const char* path = std::getenv("ANYPSP_TEST_OUTPUT");
+    if (path != nullptr && ctx->r[5] == 2u && size != 0u &&
+        ctx->mem->read_cstr(ctx->r[4]).find("emulator:") != std::string::npos) {
+        std::ofstream out(path, std::ios::binary | std::ios::app);
+        out.write(reinterpret_cast<const char*>(ctx->mem->host_ptr(ctx->r[6], size)), size);
+    }
+    ctx->r[2] = 0;
+}
 void sceIoSync(CpuContext* ctx) { ctx->r[2] = 0; }
 
 struct FileTimestamp {

@@ -12,48 +12,56 @@ cannot show this, so the main measure from here is
 [pspautotests](https://github.com/hrydgard/pspautotests): small PSP programs with output
 recorded on real hardware.
 
-**Baseline** (commit `a3712cf`, pspautotests `59f23c0`, compared line by line):
+**Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
+`a3712cf` and after Milestone A):
 
-| Group | Tests | Pass | Fail | Crash | Timeout / no output |
-|-------|------:|-----:|-----:|------:|--------------------:|
-| `cpu` | 56 | 3 | 20 | 32 | 1 |
-| `threads` | 165 | 10 | 139 | 11 | 5 |
-| `sysmem`, `intr`, `io`, `rtc`, `ctrl`, `display`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 87 | 2 | 73 | 10 | 2 |
-| **Total** | **308** | **15** | **232** | **53** | **8** |
+| Group | Tests | First baseline | Now | Fail | Crash | Other |
+|-------|------:|---------------:|----:|-----:|------:|------:|
+| `cpu` | 56 | 3 | 37 | 14 | 5 | 0 |
+| `threads` | 165 | 10 | 12 | 139 | 11 | 3 |
+| `sysmem`, `intr`, `io`, `rtc`, `ctrl`, `display`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 87 | 2 | 4 | 72 | 9 | 2 |
+| **Total** | **308** | **15** | **53** | **225** | **25** | **5** |
 
-Three of the failures differ only in whitespace. `gpu`, `audio`, `video`, `font`, `utility`, `net`,
-`jpeg`, `me` and `modules` have not been run. The run needed a local patch for output (task 1).
-Many failures are timing or error-code details; the tasks below are ordered by what stops programs
-from running, not by number of tests.
+Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores):
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ rtc/ ctrl/ display/ \
+    string/ dmac/ hash/ ccc/ misc/ power/ umd/
+```
+
+Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
+`utility`, `net`, `jpeg`, `me` and `modules` have not been run. Many failures are timing or error-code
+details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
 ### Milestone A - Correct CPU (do first)
-1. [ ] **Test runner.** `tools/run_pspautotests.py`: recompile, build, run and compare, with a per-group
-   summary. Needs `sceIoDevctl("emulator:")` output and a `host0:` folder in `sceIo`. Fetch the suite at run
-   time: its license file is a placeholder, so it must not be copied into this repository.
-   *Done when* the table above can be regenerated with one command.
-2. [ ] **VFPU instructions.** The decoder knows 35 of the 111 instruction families that `psp-as` can
-   assemble; any of the other 76 stops the program when it runs. 22 of the 53 crashes are this. In order:
-   - Compare and select: `vcmp`, `vcmovt/f`, `vmin`, `vmax`, `vsge`, `vslt`, `vscmp`, `vsgn`, and branches `bvt`/`bvf`(`l`)
-   - Conversion: `vf2in/iz/iu/id`, `vi2f`, `vi2uc/c/us/s`, `vuc2i/c2i/us2i/s2i`, `vh2f`, `vf2h`, `vt4444/5551/5650`
-   - Math: `vsat0/1`, `vocp`, `vsocp`, `vnrcp`, `vnsin`, `vasin`, `vexp2`, `vrexp2`, `vlog2`, `vcst`, `vfad`, `vavg`, `vhdp`, `vdet`, `vcrs`, `vqmul`
-   - Matrix and memory: `vidt`, `vmscl`, `vhtfm2/3/4`, `lvl.q`/`lvr.q`, `mfvc`/`mtvc`, `vmfvc`/`vmtvc`
-   - Rest: `vrnd*`, `vsrt1-4`, `vbfy1/2`, `vsbn`, `vsbz`, `vlgb`, `vwbn`, `vnop`, `vsync`, `vflush`
-
-   *Done when* no `cpu/vfpu` test stops on an unknown instruction, and `vector`, `matrix`, `convert` and `minmax` pass.
-3. [ ] **Integer and FPU errors the baseline found.** Division by zero (`lo` must be `ffffffff`), `srl`/`rotr` encodings,
-   FPU compares beyond `eq/lt/le/un` (`c.f`, `c.ueq`, `c.sf`-`c.ngt`), `fcr31` flags and rounding modes, NaN
-   results, and the crashes in `cpu_branch`, `cpu_branch2` and `branch_link_ra`.
-   *Done when* `cpu/cpu_alu`, `cpu/fpu` and `cpu/lsu` pass.
-4. [ ] **Native VFPU code.** The emitter still calls `interpret_one` for every vector instruction. Do this after task 2,
-   using its tests to check that both paths agree.
+1. [x] **Test runner.** `tools/run_pspautotests.py` downloads the pinned suite (it is not copied into this
+   repository: its license file is a placeholder), recompiles, builds, runs and compares each test, and
+   prints a summary per group. `--json` and `--baseline` report tests that stopped passing.
+2. [x] **VFPU instructions.** `core/runtime/vfpu.cpp` replaces the old vector code, which decoded 35 of 111
+   instruction families and read registers from the wrong rows. All families that `psp-as` can assemble now
+   decode and run, including `bvt`/`bvf`, the control registers and the prefix rules. `matrix`, `convert`,
+   `minmax`, `gum`, `vregs` and `vrnd` match hardware. Known differences:
+   - `vrcp`, `vrsq`, `vsqrt`, `vexp2`, `vlog2`, `vasin` and small `vsin` values can differ in the last bits that
+     the hardware keeps (it interpolates tables). This is all that is left of `vector`.
+   - Not modelled: the delay before `bvt` sees an `mtvc`, and the stale value that unpack instructions return for
+     an out-of-range swizzle.
+3. [x] **Integer and FPU errors.** Division by zero, `rotr`/`seb`/`wsbh` encodings, all 16 compares, rounding modes, `FS`,
+   NaN results, `ll`/`sc`, unaligned jump targets, `$ra` of branch-and-link. `fcr31` flags are kept up to date in functions
+   that read `fcr31`; doing it everywhere would slow down all float code. Not modelled: a branch in the delay slot
+   of another branch (`cpu_branch`, `branch`), the data cache, and `eret`.
+4. [ ] **Native VFPU code.** Vector instructions no longer go through the interpreter's decoder, but each one is still a call
+   that decodes its operands at run time. Emit the common ones (`lv.q`, `sv.q`, `vadd`, `vmul`, `vscl`, `vdot`,
+   `vmmul`, `vtfm`) as inline code when no prefix is pending.
 
 ### Milestone B - Kernel behaviour games depend on
 5. [ ] **Thread scheduling and waits.** Order of callbacks and wakeups, timeouts during `*CB` waits, callback counts, and
    preemption of a thread that spins without calling the kernel.
 6. [ ] **Argument checks and error codes.** At least 37 of the 139 failing `threads` tests first differ on a bad argument
    that is accepted or a wrong error code; `sysmem`, `intr`, `display` and `power` show the same pattern.
-7. [ ] **Missing pieces:** `sceKernelGetTlsAddr` (7 crashes), VTimer handlers (stored, never fired), memory blocks at a
-   requested or high address, FPL/VPL memory returned on delete.
+7. [ ] **Missing pieces:** `sceKernelGetTlsAddr` (7 crashes) and VTimer handlers (stored, never fired). Done:
+   `sysmem.cpp` manages the real 24 MB user partition (programs load at `0x08804000`), with blocks at a requested,
+   high or aligned address, and FPL/VPL/stack memory returned on delete.
 
 ### Milestone C - Loading a whole program
 8. [ ] **Modules at run time.** `sceKernelLoadModule` only returns an id. Recompile a program's own decrypted PRX files
@@ -128,10 +136,10 @@ baseline table updated here.
   - A software GE that draws into the guest's own color/depth buffers: depth/stencil/alpha/color tests, clear mode, culling, blending, logic ops, fog, lighting, skinning, morphing, texture matrix/environment mapping, swizzled/paletted/DXT textures, block transfers, signals and finish callbacks
 - [x] `sceSasCore` mixer (**29 / 32** real): VAG and PCM voices, pitch, ADSR envelopes, noise/square/triangle waves, pause/end flags. Reverb settings are stored but not synthesized; ATRAC3 voices are not decoded
 - [x] `ThreadManForKernel` (**138 / 150**) shares the `ThreadManForUser` handlers; `SysclibForKernel` (**38 / 44**) string/memory/printf functions; `SysMemForKernel` heaps; `UtilsForKernel` gzip/deflate
-- [x] 162 / 162 decoded MIPS + FPU + VFPU opcodes executed by the interpreter (of the opcodes the decoder names; 76 vector instruction families are not decoded yet, see task 2)
+- [x] All decoded MIPS, FPU and VFPU instructions are executed by the interpreter
 
 ## v0.2.0 - Bring-up & VFPU
-- [ ] Full VFPU support: tasks 2 and 4 (FPU instructions are native; VFPU goes through `interpret_one`, with `vpfxs`/`vpfxt`/`vpfxd` prefixes)
+- [ ] Full VFPU support: every instruction runs (task 2); inline code for the common ones is task 4
 - [ ] Jump-table recovery improvements for switch statements (CFG is now seeded from split `HI16`/`LO16` relocations and post-`jr ra` prologues, +40 functions on `psp-rust-raytracer`)
 - [x] Cooperative fiber/thread switching across Windows Fibers & POSIX `ucontext` (Win32 `CreateFiber`/`SwitchToFiber` + POSIX `getcontext`/`makecontext`/`swapcontext`; inline fallback only on other platforms)
 - [ ] Expanded `sceKernel` / `sceIo` / `sceRtc` / `sceUtils` NID coverage (stateful `sceKernel` memory/thread APIs, `sceFont`, `sceMp3`, `sceAtrac3plus`, VSH Syscon/SysMem driver state landed; VSH trace still shows 663 pending imports, largest `scePaf` 270, `vsh` 49, `sceVshBridge` 43, `sceUmdMan_driver` 35, `sceMgr_driver` 32, `SysMemForKernel` 31, `LoadCoreForKernel` 9, `ModuleMgrForKernel` 9)

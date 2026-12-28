@@ -270,7 +270,7 @@ void timer_alarm_tests(TmFixture& f) {
 void pool_mbx_tests(TmFixture& f) {
     auto& m = f.mem;
     m.write_block(kName, "fpl", 4);
-    const uint32_t fpl = f.call("ThreadManForUser", "sceKernelCreateFpl", kName, 0u, 0u, 0x100u, 2u);
+    const uint32_t fpl = f.call("ThreadManForUser", "sceKernelCreateFpl", kName, 2u, 0u, 0x100u, 2u);
     EXPECT_TRUE(fpl >= 1u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelAllocateFpl", fpl, kOut), 0u);
     const uint32_t b1 = m.read_u32(kOut);
@@ -290,7 +290,7 @@ void pool_mbx_tests(TmFixture& f) {
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteFpl", fpl), 0u);
 
     m.write_block(kName, "vpl", 4);
-    const uint32_t vpl = f.call("ThreadManForUser", "sceKernelCreateVpl", kName, 0u, 0u, 0x100u);
+    const uint32_t vpl = f.call("ThreadManForUser", "sceKernelCreateVpl", kName, 2u, 0u, 0x100u);
     EXPECT_TRUE(vpl >= 1u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelAllocateVpl", vpl, 0x40u, kOut), 0u);
     const uint32_t p1 = m.read_u32(kOut);

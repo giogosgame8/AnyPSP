@@ -287,6 +287,9 @@ CfgResult analyze_cfg(const loader::LoadedElf& elf) {
                         discovered_starts.count(tgt) == 0 && !result.import_stubs.count(tgt)) {
                         fn.internal_labels.insert(tgt);
                         bb_queue.push(tgt);
+                        // A branch-and-link inside the function is emitted as a jump, and
+                        // the return finds its way back to this label.
+                        if (insn.is_call) fn.internal_labels.insert(pc + 8);
                     }
                     pc += 8;
                     continue;

@@ -129,14 +129,7 @@ enum class Op : uint16_t {
     FpuRoundWS,
     FpuCeilWS,
     FpuFloorWS,
-    FpuCUnS,
-    FpuCEqS,
-    FpuCOltS,
-    FpuCUltS,
-    FpuCOleS,
-    FpuCUleS,
-    FpuCLtS,
-    FpuCLeS,
+    FpuCompareS, // c.cond.s, the condition is in the low 4 bits of funct
     FpuBc1f,
     FpuBc1t,
     FpuBc1fl,
@@ -180,6 +173,10 @@ enum class Op : uint16_t {
     VfpuTfm2,
     VfpuTfm3,
     VfpuTfm4,
+    VfpuBvf,
+    VfpuBvt,
+    VfpuBvfl,
+    VfpuBvtl,
     VfpuGeneric,
 };
 
@@ -222,6 +219,8 @@ struct DecodedInsn {
 
 DecodedInsn decode(uint32_t raw, uint32_t pc = 0);
 const char* op_name(Op op);
+/// Mnemonic without size suffix, or nullptr when the encoding is not a VFPU instruction.
+const char* vfpu_mnemonic(uint32_t raw);
 const char* gpr_name(uint8_t reg);
 std::string disassemble(const DecodedInsn& insn);
 

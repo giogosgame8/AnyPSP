@@ -130,14 +130,7 @@ const char* op_name(Op op) {
     case Op::FpuRoundWS: return "round.w.s";
     case Op::FpuCeilWS: return "ceil.w.s";
     case Op::FpuFloorWS: return "floor.w.s";
-    case Op::FpuCUnS: return "c.un.s";
-    case Op::FpuCEqS: return "c.eq.s";
-    case Op::FpuCOltS: return "c.olt.s";
-    case Op::FpuCUltS: return "c.ult.s";
-    case Op::FpuCOleS: return "c.ole.s";
-    case Op::FpuCUleS: return "c.ule.s";
-    case Op::FpuCLtS: return "c.lt.s";
-    case Op::FpuCLeS: return "c.le.s";
+    case Op::FpuCompareS: return "c.cond.s";
     case Op::FpuBc1f: return "bc1f";
     case Op::FpuBc1t: return "bc1t";
     case Op::FpuBc1fl: return "bc1fl";
@@ -180,6 +173,10 @@ const char* op_name(Op op) {
     case Op::VfpuTfm2: return "vtfm2.p";
     case Op::VfpuTfm3: return "vtfm3.t";
     case Op::VfpuTfm4: return "vtfm4.q";
+    case Op::VfpuBvf: return "bvf";
+    case Op::VfpuBvt: return "bvt";
+    case Op::VfpuBvfl: return "bvfl";
+    case Op::VfpuBvtl: return "bvtl";
     case Op::VfpuGeneric: return "vfpu.op";
     default: return "unknown";
     }
@@ -208,10 +205,10 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     case 0x00: // SPECIAL
         switch (d.funct) {
         case 0x00: d.op = Op::Sll; break;
-        case 0x02: d.op = (d.rs == 1) ? Op::Rotr : Op::Srl; break;
+        case 0x02: d.op = ((d.rs & 1u) != 0u) ? Op::Rotr : Op::Srl; break;
         case 0x03: d.op = Op::Sra; break;
         case 0x04: d.op = Op::Sllv; break;
-        case 0x06: d.op = (d.sa == 1) ? Op::Rotrv : Op::Srlv; break;
+        case 0x06: d.op = ((d.sa & 1u) != 0u) ? Op::Rotrv : Op::Srlv; break;
         case 0x07: d.op = Op::Srav; break;
         case 0x08:
             d.op = Op::Jr;
@@ -324,15 +321,7 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
             case 0x0E: d.op = Op::FpuCeilWS; break;
             case 0x0F: d.op = Op::FpuFloorWS; break;
             case 0x24: d.op = Op::FpuCvtWS; break;
-            case 0x31: d.op = Op::FpuCUnS; break;
-            case 0x32: d.op = Op::FpuCEqS; break;
-            case 0x34: d.op = Op::FpuCOltS; break;
-            case 0x35: d.op = Op::FpuCUltS; break;
-            case 0x36: d.op = Op::FpuCOleS; break;
-            case 0x37: d.op = Op::FpuCUleS; break;
-            case 0x3C: d.op = Op::FpuCLtS; break;
-            case 0x3E: d.op = Op::FpuCLeS; break;
-            default: d.op = Op::Unknown; break;
+            default: d.op = (d.funct >= 0x30u) ? Op::FpuCompareS : Op::Unknown; break;
             }
         } else if (d.rs == 0x14) { // FMT=W
             if (d.funct == 0x20) d.op = Op::FpuCvtSW;
@@ -343,6 +332,13 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     case 0x12: // COP2 (VFPU mfv/mtv)
         d.is_vfpu = true;
         d.vfpu_vd = static_cast<uint8_t>(raw & 0x7Fu);
+        if (d.rs == 8) { // BC2, the condition code number is in bits 18-20
+            static constexpr Op branches[] = {Op::VfpuBvf, Op::VfpuBvt, Op::VfpuBvfl, Op::VfpuBvtl};
+            d.op = branches[d.rt & 3u];
+            d.has_delay_slot = true;
+            d.is_branch_likely = (d.rt & 2u) != 0u;
+            break;
+        }
         if ((raw & 0xFFE0FF80u) == 0x48600000u) d.op = Op::VfpuMfv;
         else if ((raw & 0xFFE0FF80u) == 0x48E00000u) d.op = Op::VfpuMtv;
         else d.op = Op::VfpuGeneric;
@@ -431,13 +427,11 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         case 0x00: d.op = Op::Ext; break;
         case 0x04: d.op = Op::Ins; break;
         case 0x20:
-            if (d.sa == 0x02) d.op = Op::Wsbh;
-            else if (d.sa == 0x03) d.op = Op::Wsbw;
-            else if (d.sa == 0x10) d.op = Op::Seb;
-            else if (d.sa == 0x14) d.op = Op::Bitrev;
-            else if (d.sa == 0x18) d.op = Op::Seh;
-            else d.op = Op::Unknown;
+            // Only some bits of sa are decoded: the assembler uses 2, 3, 0x10, 0x14 and 0x18.
+            if (d.sa & 0x10u) d.op = (d.sa & 4u) ? Op::Bitrev : (d.sa & 8u) ? Op::Seh : Op::Seb;
+            else d.op = (d.sa & 1u) ? Op::Wsbw : Op::Wsbh;
             break;
+        case 0x18: d.op = Op::Nop; break; // has no effect
         default: d.op = Op::Unknown; break;
         }
         break;
@@ -483,6 +477,10 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
         d.vfpu_vt = static_cast<uint8_t>(((raw >> 16) & 0x1Fu) | ((raw & 0x3u) << 5));
         d.simm = static_cast<int32_t>(static_cast<int16_t>(raw & 0xFFFCu));
         break;
+    case 0x3F: // vnop, vsync, vflush
+        d.is_vfpu = true;
+        d.op = Op::VfpuGeneric;
+        break;
     case 0x3C: // VFPU matrix ops (0xF0..0xF3)
         d.is_vfpu = true;
         d.vfpu_vd = static_cast<uint8_t>(raw & 0x7Fu);
@@ -514,7 +512,100 @@ DecodedInsn decode(uint32_t raw, uint32_t pc) {
     default: d.op = Op::Unknown; break;
     }
 
+    if (d.is_vfpu && !d.has_delay_slot && vfpu_mnemonic(raw) == nullptr) {
+        d.op = Op::Unknown;
+        d.is_vfpu = false;
+    }
     return d;
+}
+
+const char* vfpu_mnemonic(uint32_t raw) {
+    const uint32_t sub = (raw >> 23) & 7u;
+    const uint32_t size = 1u + ((raw >> 7) & 1u) + ((raw >> 14) & 2u);
+    switch (raw >> 26) {
+    case 0x12:
+        switch ((raw >> 21) & 31u) {
+        case 3: return (raw & 0x80u) ? "mfvc" : "mfv";
+        case 7: return (raw & 0x80u) ? "mtvc" : "mtv";
+        default: return nullptr;
+        }
+    case 0x18: {
+        static constexpr const char* names[8] = {"vadd", "vsub", "vsbn", nullptr,
+                                                 nullptr, nullptr, nullptr, "vdiv"};
+        return names[sub];
+    }
+    case 0x19: {
+        static constexpr const char* names[8] = {"vmul", "vdot", "vscl", nullptr,
+                                                 "vhdp", "vcrs", "vdet", nullptr};
+        return names[sub];
+    }
+    case 0x1B: {
+        static constexpr const char* names[8] = {"vcmp", nullptr, "vmin", "vmax",
+                                                 nullptr, "vscmp", "vsge", "vslt"};
+        return names[sub];
+    }
+    case 0x32: return "lv.s";
+    case 0x35: return (raw & 2u) ? "lvr.q" : "lvl.q";
+    case 0x36: return "lv.q";
+    case 0x37: {
+        static constexpr const char* names[8] = {"vpfxs", "vpfxs", "vpfxt", "vpfxt",
+                                                 "vpfxd", "vpfxd", "viim", "vfim"};
+        return names[sub];
+    }
+    case 0x3A: return "sv.s";
+    case 0x3D: return (raw & 2u) ? "svr.q" : "svl.q";
+    case 0x3E: return "sv.q";
+    case 0x3F:
+        if (raw == 0xFFFF0000u) return "vnop";
+        if (raw == 0xFFFF0320u) return "vsync";
+        return raw == 0xFFFF040Du ? "vflush" : nullptr;
+    case 0x3C:
+        switch (sub) {
+        case 0: return "vmmul";
+        case 1: return size < 2u ? "vhtfm2" : "vtfm2";
+        case 2: return size < 3u ? "vhtfm3" : "vtfm3";
+        case 3: return size < 4u ? "vhtfm4" : "vtfm4";
+        case 4: return "vmscl";
+        case 5: return size == 4u ? "vqmul" : "vcrsp";
+        case 7: break;
+        default: return nullptr;
+        }
+        if (((raw >> 21) & 3u) == 1u) return "vrot";
+        switch ((raw >> 16) & 0x7Fu) {
+        case 0: return "vmmov";
+        case 3: return "vmidt";
+        case 6: return "vmzero";
+        case 7: return "vmone";
+        default: return nullptr;
+        }
+    case 0x34: break;
+    default: return nullptr;
+    }
+
+    const uint32_t op = (raw >> 16) & 0x3FFu;
+    if (op >= 0x300u) return "vwbn";
+    if (op >= 0x2C0u) return nullptr;
+    if (op >= 0x2A0u) return (op & 8u) ? "vcmovf" : "vcmovt";
+    if (op >= 0x200u) {
+        static constexpr const char* names[5] = {"vf2in", "vf2iz", "vf2iu", "vf2id", "vi2f"};
+        return names[(op >> 5) & 7u];
+    }
+    if (op >= 0x80u) return nullptr;
+    if (op >= 0x60u) return "vcst";
+    static constexpr const char* names[0x60] = {
+        "vmov", "vabs", "vneg", "vidt", "vsat0", "vsat1", "vzero", "vone",
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        "vrcp", "vrsq", "vsin", "vcos", "vexp2", "vlog2", "vsqrt", "vasin",
+        "vnrcp", nullptr, "vnsin", nullptr, "vrexp2", nullptr, nullptr, nullptr,
+        "vrnds", "vrndi", "vrndf1", "vrndf2", nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, "vf2h", "vh2f", nullptr, nullptr, "vsbz", "vlgb",
+        "vuc2ifs", "vc2i", "vus2i", "vs2i", "vi2uc", "vi2c", "vi2us", "vi2s",
+        "vsrt1", "vsrt2", "vbfy1", "vbfy2", "vocp", "vsocp", "vfad", "vavg",
+        "vsrt3", "vsrt4", "vsgn", nullptr, nullptr, nullptr, nullptr, nullptr,
+        "vmfvc", "vmtvc", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, "vt4444", "vt5551", "vt5650", nullptr, nullptr, nullptr, nullptr};
+    return names[op];
 }
 
 std::string disassemble(const DecodedInsn& insn) {

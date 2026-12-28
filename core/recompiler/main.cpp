@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
         const bool needs_rebase = (elf.is_prx || elf.entry_point < 0x08000000u) &&
                                   !elf.segments.empty() && elf.segments[0].vaddr < 0x08000000u;
         if (reloc_base == 0 && needs_rebase) {
-            reloc_base = 0x08900000u;
+            reloc_base = 0x08804000u; // where the PSP loads a program
         }
         if (reloc_base != 0) {
             const size_t applied = elf.apply_relocations(reloc_base);

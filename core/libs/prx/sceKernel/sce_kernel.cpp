@@ -3,6 +3,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/fiber.hpp"
@@ -200,13 +201,16 @@ int32_t g_current_thread = 1;
 int32_t g_root_thread = 1; // the module_start thread
 int32_t g_dispatch_disabled = 0;
 
+constexpr uint32_t TM_ATTR_LOW_STACK = 0x00400000u;
+constexpr uint32_t TM_ATTR_NO_FILL_STACK = 0x00100000u;
+constexpr uint32_t TM_ATTR_HIGH_MEMORY = 0x4000u; // pools: take the block from the top
+
 struct ThreadState {
     int32_t uid = 0;
     std::string name;
     uint32_t entry = 0;
     uint32_t stack_addr = 0;
     uint32_t stack_size = 0;
-    uint32_t stack_free = 0;
     uint32_t attr = 0;
     int32_t init_priority = 32;
     int32_t priority = 32;
@@ -220,6 +224,10 @@ struct ThreadState {
     uint64_t run_clocks = 0;
 };
 
+/// Stack of the thread that runs module_start, at the top of user memory.
+constexpr uint32_t kRootStackSize = 0x10000u;
+constexpr uint32_t kRootStack = sysmem::kUserEnd - kRootStackSize;
+
 void ensure_tm() {
     if (!g_threads.empty()) {
         return;
@@ -232,9 +240,8 @@ void ensure_tm() {
     main_thread.init_priority = 32;
     main_thread.priority = 32;
     main_thread.status = TM_THREAD_RUNNING;
-    main_thread.stack_addr = 0x09F00000u;
-    main_thread.stack_size = 0x80000u;
-    main_thread.stack_free = 0x80000u;
+    main_thread.stack_addr = kRootStack;
+    main_thread.stack_size = kRootStackSize;
     g_threads[main_thread.uid] = main_thread;
     g_current_thread = main_thread.uid;
     g_root_thread = main_thread.uid;
@@ -283,9 +290,6 @@ int32_t g_guest_exit_status = 0;
 std::exception_ptr g_guest_failure;
 uint64_t g_wake_generation = 1;
 uint64_t g_ready_counter = 0;
-uint32_t g_heap_cursor = 0x09000000u; // grows up
-uint32_t g_heap_top = 0x09F00000u;    // guest thread stacks grow down
-std::vector<std::pair<uint32_t, uint32_t>> g_free_stacks;
 
 // Never destroyed: std::exit() may run on one of these fibers' stacks.
 std::unordered_map<int32_t, std::unique_ptr<GuestTask>>& guest_tasks() {
@@ -496,25 +500,8 @@ void guest_thread_exit() {
     if (g_guest_running) throw GuestThreadExit{};
 }
 
-uint32_t guest_alloc_stack(uint32_t size) {
-    for (auto it = g_free_stacks.begin(); it != g_free_stacks.end(); ++it) {
-        if (it->second != size) continue;
-        const uint32_t addr = it->first;
-        g_free_stacks.erase(it);
-        return addr;
-    }
-    if (g_heap_top < g_heap_cursor || size > g_heap_top - g_heap_cursor) return 0;
-    g_heap_top -= size;
-    return g_heap_top;
-}
-
 void guest_release_thread(const ThreadState& t) {
-    if (!g_guest_running || t.uid == g_root_thread) return;
-    if (t.stack_addr == g_heap_top) {
-        g_heap_top += t.stack_size;
-    } else {
-        g_free_stacks.emplace_back(t.stack_addr, t.stack_size);
-    }
+    if (g_guest_running && t.uid != g_root_thread) sysmem::release(t.stack_addr);
 }
 
 void guest_kill_thread(int32_t uid) {
@@ -576,7 +563,25 @@ void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32
     c.strict_mode = ctx->strict_mode;
     // The kernel copies the argument block to the new stack, because the caller
     // usually passes a pointer into its own frame.
-    uint32_t sp = t.stack_addr + t.stack_size;
+    // The top 0x100 bytes of the stack hold the thread's kernel area, which $k0 points to.
+    const uint32_t kernel_area = t.stack_addr + t.stack_size - 0x100u;
+    uint32_t sp = kernel_area;
+    if ((t.attr & TM_ATTR_NO_FILL_STACK) == 0u) {
+        std::memset(ctx->mem->host_ptr(t.stack_addr, t.stack_size), 0xFF, t.stack_size);
+    }
+    ctx->mem->write_u32(t.stack_addr, static_cast<uint32_t>(t.uid));
+    std::memset(ctx->mem->host_ptr(kernel_area, 0x100u), 0, 0x100u);
+    ctx->mem->write_u32(kernel_area + 0xC0u, static_cast<uint32_t>(t.uid));
+    ctx->mem->write_u32(kernel_area + 0xC8u, t.stack_addr);
+    ctx->mem->write_u32(kernel_area + 0xF8u, 0xFFFFFFFFu);
+    ctx->mem->write_u32(kernel_area + 0xFCu, 0xFFFFFFFFu);
+    for (uint32_t i = 1; i < 28u; ++i) c.r[i] = 0xDEADBEEFu;
+    c.r[5] = 0u;
+    c.r[26] = kernel_area;
+    c.r[30] = 0xDEADBEEFu;
+    c.f.fill(std::bit_cast<float>(0x7F800001u));
+    c.vf.fill(std::bit_cast<float>(0x7F800001u));
+    c.fcr31 = 0x00000E00u;
     if (arglen != 0 && argp != 0 && arglen < t.stack_size / 2u && tm_readable(ctx, argp, arglen)) {
         std::vector<uint8_t> args(arglen);
         ctx->mem->read_block(argp, args.data(), arglen);
@@ -586,7 +591,7 @@ void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32
     }
     c.r[4] = arglen;
     c.r[28] = ctx->r[28];
-    c.r[29] = sp - 64u;
+    c.r[29] = sp;
     c.r[31] = 0u;
     c.pc = t.entry;
     task->ready_order = ++g_ready_counter;
@@ -699,7 +704,6 @@ struct ThreadEventHandlerState {
 
 int32_t g_next_sema = 1;
 int32_t g_next_eflag = 1;
-int32_t g_next_mem = 1;
 int32_t g_next_mutex_id = 1;
 int32_t g_next_lwmutex_uid = 1;
 int32_t g_next_vtimer_id = 1;
@@ -721,42 +725,6 @@ std::unordered_map<int32_t, FplState> g_fpls;
 std::unordered_map<int32_t, VplState> g_vpls;
 std::unordered_map<int32_t, MbxState> g_mbxs;
 std::unordered_map<int32_t, ThreadEventHandlerState> g_thread_event_handlers;
-std::unordered_map<int32_t, uint32_t> g_mem_blocks;
-std::unordered_map<int32_t, uint32_t> g_mem_block_sizes;
-std::map<uint32_t, uint32_t> g_heap_holes; // freed ranges below g_heap_cursor, never adjacent
-
-/// First fit among the freed ranges, then above the cursor. Returns 0 when full.
-uint32_t take_heap(uint32_t size) {
-    for (auto it = g_heap_holes.begin(); it != g_heap_holes.end(); ++it) {
-        const auto [addr, length] = *it;
-        if (length < size) continue;
-        g_heap_holes.erase(it);
-        if (length > size) g_heap_holes[addr + size] = length - size;
-        return addr;
-    }
-    if (g_heap_cursor >= g_heap_top || size > g_heap_top - g_heap_cursor) return 0;
-    const uint32_t addr = g_heap_cursor;
-    g_heap_cursor += size;
-    return addr;
-}
-void give_heap(uint32_t addr, uint32_t size) {
-    auto next = g_heap_holes.lower_bound(addr);
-    if (next != g_heap_holes.end() && addr + size == next->first) {
-        size += next->second;
-        next = g_heap_holes.erase(next);
-    }
-    if (next != g_heap_holes.begin()) {
-        const auto before = std::prev(next);
-        if (before->first + before->second == addr) {
-            addr = before->first;
-            size += before->second;
-            g_heap_holes.erase(before);
-        }
-    }
-    if (addr + size == g_heap_cursor) g_heap_cursor = addr;
-    else g_heap_holes[addr] = size;
-}
-
 template <typename Map>
 auto tm_find(Map& map, int32_t id) {
     return map.find(id);
@@ -781,6 +749,16 @@ void sceKernelLoadExec(CpuContext* ctx) {
 // ---------------------------------------------------------------------------
 // Threads
 // ---------------------------------------------------------------------------
+/// Bytes at the bottom of the stack that still hold the fill pattern. The first 16 bytes
+/// hold the thread id.
+uint32_t unused_stack(CpuContext* ctx, const ThreadState& t) {
+    if (!ctx->mem || t.stack_size <= 0x10u) return t.stack_size;
+    const uint8_t* bytes = ctx->mem->host_ptr(t.stack_addr, t.stack_size);
+    uint32_t size = 0x10u;
+    while (size < t.stack_size && bytes[size] == 0xFFu) ++size;
+    return size - 0x10u;
+}
+
 void sceKernelCreateThread(CpuContext* ctx) {
     ensure_tm();
     const std::string name = tm_name(ctx, ctx->r[4]);
@@ -802,20 +780,20 @@ void sceKernelCreateThread(CpuContext* ctx) {
     t.name = name;
     t.entry = entry;
     t.stack_size = stack_size;
-    t.stack_free = stack_size;
     t.attr = attr;
     t.init_priority = prio;
     t.priority = prio;
     t.status = TM_THREAD_STOPPED;
-    t.stack_addr = (uid > 0 && static_cast<uint32_t>(uid) < 64u)
-                       ? (0x09F00000u - static_cast<uint32_t>(uid) * 0x40000u)
-                       : 0x09000000u;
     if (g_guest_running) {
-        t.stack_addr = guest_alloc_stack(stack_size);
+        const bool low = (attr & TM_ATTR_LOW_STACK) != 0u;
+        t.stack_addr = sysmem::allocate(sysmem::kUserPartition,
+                                        low ? sysmem::Placement::Low : sysmem::Placement::High, stack_size);
         if (t.stack_addr == 0) {
             ctx->r[2] = TM_ERR_NO_MEMORY;
             return;
         }
+    } else {
+        t.stack_addr = kRootStack - stack_size;
     }
     g_threads[uid] = t;
     ctx->r[2] = static_cast<uint32_t>(uid);
@@ -856,7 +834,7 @@ void sceKernelStartThread(CpuContext* ctx) {
         ++g_thread_depth;
         ctx->r[4] = arglen;
         ctx->r[5] = argp;
-        ctx->r[29] = 0x09F7FFC0u; // dedicated main thread stack
+        ctx->r[29] = kRootStack - 0x40u;
         ctx->r[31] = 0u;
         ctx->pc = ti->entry_addr;
         try {
@@ -1210,7 +1188,7 @@ void sceKernelGetThreadStackFreeSize(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_UNKNOWN_THID;
         return;
     }
-    ctx->r[2] = it->second.stack_free;
+    ctx->r[2] = unused_stack(ctx, it->second);
 }
 
 void sceKernelCheckThreadStack(CpuContext* ctx) {
@@ -1220,7 +1198,7 @@ void sceKernelCheckThreadStack(CpuContext* ctx) {
     if (sp > cur.stack_addr && sp <= cur.stack_addr + cur.stack_size) {
         ctx->r[2] = sp - cur.stack_addr;
     } else {
-        ctx->r[2] = cur.stack_free;
+        ctx->r[2] = unused_stack(ctx, cur);
     }
 }
 
@@ -1969,37 +1947,6 @@ void sceKernelReferLwMutexStatus(CpuContext* ctx) { lwmutex_status(ctx, false); 
 // ---------------------------------------------------------------------------
 // Partition memory, system info & modules
 // ---------------------------------------------------------------------------
-void sceKernelAllocPartitionMemory(CpuContext* ctx) {
-    ensure_tm();
-    const uint64_t aligned_size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
-    const uint32_t size = static_cast<uint32_t>(std::min<uint64_t>(aligned_size, UINT32_MAX));
-    const uint32_t addr = size == 0 ? 0 : take_heap(size);
-    if (addr == 0) {
-        ctx->r[2] = 0x800200d9u; // out of memory
-        return;
-    }
-    const int32_t id = g_next_mem++;
-    g_mem_blocks[id] = addr;
-    g_mem_block_sizes[id] = size;
-    ctx->r[2] = static_cast<uint32_t>(id);
-}
-
-void sceKernelFreePartitionMemory(CpuContext* ctx) {
-    ensure_tm();
-    const auto it = g_mem_blocks.find(static_cast<int32_t>(ctx->r[4]));
-    if (it != g_mem_blocks.end()) {
-        give_heap(it->second, g_mem_block_sizes[it->first]);
-        g_mem_block_sizes.erase(it->first);
-        g_mem_blocks.erase(it);
-    }
-    ctx->r[2] = TM_OK;
-}
-
-void sceKernelGetBlockHeadAddr(CpuContext* ctx) {
-    auto it = g_mem_blocks.find(static_cast<int32_t>(ctx->r[4]));
-    ctx->r[2] = (it != g_mem_blocks.end()) ? it->second : 0u;
-}
-
 void sceKernelLibcGettimeofday(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
         const auto now = std::chrono::system_clock::now().time_since_epoch();
@@ -2030,16 +1977,6 @@ void sceKernelGetSystemTime(CpuContext* ctx) {
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelMaxFreeMemSize(CpuContext* ctx) {
-    uint32_t largest = (g_heap_cursor < g_heap_top) ? (g_heap_top - g_heap_cursor) : 0u;
-    for (const auto& [addr, size] : g_heap_holes) largest = std::max(largest, size);
-    ctx->r[2] = largest;
-}
-void sceKernelTotalFreeMemSize(CpuContext* ctx) {
-    uint32_t total = (g_heap_cursor < g_heap_top) ? (g_heap_top - g_heap_cursor) : 0u;
-    for (const auto& [addr, size] : g_heap_holes) total += size;
-    ctx->r[2] = total;
-}
 void sceKernelStartModule(CpuContext* ctx) {
     ensure_tm();
     ctx->r[2] = TM_OK;
@@ -2356,7 +2293,10 @@ void sceKernelCreateFpl(CpuContext* ctx) {
         return;
     }
     const uint64_t total = (static_cast<uint64_t>(bsz) * blocks + 15ull) & ~15ull;
-    if (total == 0 || total > (g_heap_top - g_heap_cursor)) {
+    const auto placement = (ctx->r[6] & TM_ATTR_HIGH_MEMORY) ? sysmem::Placement::High : sysmem::Placement::Low;
+    const uint32_t base = total > UINT32_MAX
+        ? 0u : sysmem::allocate(ctx->r[5], placement, static_cast<uint32_t>(total));
+    if (base == 0) {
         ctx->r[2] = TM_ERR_NO_MEMORY;
         return;
     }
@@ -2365,13 +2305,12 @@ void sceKernelCreateFpl(CpuContext* ctx) {
     f.attr = ctx->r[6];
     f.block_size = bsz;
     f.num_blocks = blocks;
-    f.base = g_heap_cursor;
+    f.base = base;
     for (uint32_t i = blocks; i > 0; --i) {
         f.free_blocks.push_back(f.base + (i - 1u) * bsz);
     }
     const int32_t id = g_next_fpl_id++;
     g_fpls[id] = std::move(f);
-    g_heap_cursor += static_cast<uint32_t>(total);
     ctx->r[2] = static_cast<uint32_t>(id);
 }
 
@@ -2382,6 +2321,7 @@ void sceKernelDeleteFpl(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_UNKNOWN_FPLID;
         return;
     }
+    sysmem::release(it->second.base);
     g_fpls.erase(it);
     ctx->r[2] = TM_OK;
     guest_wake();
@@ -2484,19 +2424,21 @@ uint32_t vpl_free_bytes(const VplState& v) {
 void sceKernelCreateVpl(CpuContext* ctx) {
     ensure_tm();
     const uint64_t size = (static_cast<uint64_t>(ctx->r[7]) + 15ull) & ~15ull;
-    if (size == 0 || size > (g_heap_top - g_heap_cursor)) {
+    const auto placement = (ctx->r[6] & TM_ATTR_HIGH_MEMORY) ? sysmem::Placement::High : sysmem::Placement::Low;
+    const uint32_t base = size > UINT32_MAX
+        ? 0u : sysmem::allocate(ctx->r[5], placement, static_cast<uint32_t>(size));
+    if (base == 0) {
         ctx->r[2] = TM_ERR_NO_MEMORY;
         return;
     }
     VplState v;
     v.name = tm_name(ctx, ctx->r[4]);
     v.attr = ctx->r[6];
-    v.base = g_heap_cursor;
+    v.base = base;
     v.size = static_cast<uint32_t>(size);
     v.free_blocks.emplace_back(v.base, v.size);
     const int32_t id = g_next_vpl_id++;
     g_vpls[id] = std::move(v);
-    g_heap_cursor += static_cast<uint32_t>(size);
     ctx->r[2] = static_cast<uint32_t>(id);
 }
 
@@ -2507,6 +2449,7 @@ void sceKernelDeleteVpl(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_UNKNOWN_VPLID;
         return;
     }
+    sysmem::release(it->second.base);
     g_vpls.erase(it);
     ctx->r[2] = TM_OK;
     guest_wake();
@@ -3175,9 +3118,8 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     g_guest_exiting = g_guest_stalled = false;
     g_guest_exit_status = 0;
     g_guest_failure = nullptr;
-    // Keep partition allocations clear of the loaded program.
-    g_heap_holes.clear();
-    g_heap_cursor = std::max(g_heap_cursor, (image_end + 0xffu) & ~0xffu);
+    sysmem::reset(image_end);
+    sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);
     g_guest_running = true;
 
     auto root = std::make_unique<GuestTask>();
@@ -3189,8 +3131,6 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     const auto stop = [] {
         dead_tasks().clear();
         guest_tasks().clear();
-        g_free_stacks.clear();
-        g_heap_top = 0x09F00000u;
         g_guest_running = false;
         g_current_thread = g_root_thread;
     };
@@ -3201,6 +3141,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
         }
         // module_start returned; the program lives on in the threads it started.
         root_task.done = true;
+        sysmem::release(kRootStack);
         g_threads.at(g_root_thread).status = TM_THREAD_STOPPED;
         ++g_wake_generation;
         while (guest_tasks().size() > 1) {
@@ -3231,14 +3172,6 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     stop();
     if (failure) std::rethrow_exception(failure);
     return g_guest_exit_status;
-}
-
-uint32_t tm_alloc_user_memory(uint32_t size) {
-    const uint64_t aligned = (static_cast<uint64_t>(size) + 63ull) & ~63ull;
-    const uint32_t start = (g_heap_cursor + 63u) & ~63u;
-    if (aligned == 0 || start >= g_heap_top || aligned > g_heap_top - start) return 0;
-    g_heap_cursor = start + static_cast<uint32_t>(aligned);
-    return start;
 }
 
 bool guest_runtime_active() { return g_guest_running; }
@@ -3380,11 +3313,6 @@ void reg_threadman_kernel_aliases(nid::NidRegistry& reg) {
 }
 
 void reg_sysmem_kernel_aliases(nid::NidRegistry& reg) {
-    reg.register_by_name("SysMemForKernel", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
-    reg.register_by_name("SysMemForKernel", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
-    reg.register_by_name("SysMemForKernel", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
-    reg.register_by_name("SysMemForKernel", "sceKernelPartitionMaxFreeMemSize", &sceKernelMaxFreeMemSize, true);
-    reg.register_by_name("SysMemForKernel", "sceKernelPartitionTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
 }
 
 void register_sce_kernel(nid::NidRegistry& reg) {
@@ -3549,11 +3477,6 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelUSec2SysClockWide", &sceKernelUSec2SysClockWide, true);
     reg.register_by_name("ThreadManForUser", "sceKernelWaitEventFlagCB", &sceKernelWaitEventFlagCB, true);
 
-    reg.register_by_name("SysMemUserForUser", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
-    reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
-    reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
-    reg.register_by_name("SysMemUserForUser", "sceKernelMaxFreeMemSize", &sceKernelMaxFreeMemSize, true);
-    reg.register_by_name("SysMemUserForUser", "sceKernelTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelDevkitVersion", &sceKernelDevkitVersion, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetCompiledSdkVersion", &sceKernelSetCompiledSdkVersion, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetCompiledSdkVersion", &sceKernelGetCompiledSdkVersion, true);

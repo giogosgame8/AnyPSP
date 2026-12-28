@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -44,13 +45,21 @@ std::string escape_json(const std::string& s) {
     return out;
 }
 
-std::string emit_non_branch(const mips::DecodedInsn& d) {
+/// `exact_fpu` selects the FPU helpers that keep the flag bits of FCR31 up to date.
+std::string emit_non_branch(const mips::DecodedInsn& d, bool exact_fpu) {
     std::ostringstream o;
     const auto rd = static_cast<int>(d.rd);
     const auto rs = static_cast<int>(d.rs);
     const auto rt = static_cast<int>(d.rt);
     const auto fpr = [](int index) { return "ctx->f[" + std::to_string(index) + "]"; };
     const std::string fs = fpr(d.rd), ft = fpr(d.rt), fd = fpr(d.sa);
+    const auto emit_fpu_arithmetic = [&](const char* helper, const char* op, bool binary) {
+        if (exact_fpu) o << fd << " = anypsp::fpu_exact(ctx, anypsp::FpuOp::" << op;
+        else o << fd << " = anypsp::fpu_" << helper << "(ctx";
+        o << ", " << fs;
+        if (binary) o << ", " << ft;
+        o << ");";
+    };
 
     switch (d.op) {
     case mips::Op::Nop:
@@ -164,30 +173,15 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
     case mips::Op::Msubu:
         o << "{ uint64_t a = (static_cast<uint64_t>(ctx->hi) << 32) | ctx->lo; a -= static_cast<uint64_t>(ctx->r[" << rs << "]) * static_cast<uint64_t>(ctx->r[" << rt << "]); ctx->lo = static_cast<uint32_t>(a); ctx->hi = static_cast<uint32_t>(a >> 32); }";
         break;
-    case mips::Op::FpuAddS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] + ctx->f[" << rt << "];";
-        break;
-    case mips::Op::FpuSubS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] - ctx->f[" << rt << "];";
-        break;
-    case mips::Op::FpuMulS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] * ctx->f[" << rt << "];";
-        break;
-    case mips::Op::FpuDivS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "] / ctx->f[" << rt << "];";
-        break;
-    case mips::Op::FpuSqrtS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = std::sqrt(ctx->f[" << rd << "]);";
-        break;
-    case mips::Op::FpuAbsS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = std::fabs(ctx->f[" << rd << "]);";
-        break;
-    case mips::Op::FpuMovS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = ctx->f[" << rd << "];";
-        break;
-    case mips::Op::FpuNegS:
-        o << "ctx->f[" << static_cast<int>(d.sa) << "] = -ctx->f[" << rd << "];";
-        break;
+    case mips::Op::FpuAddS: emit_fpu_arithmetic("add", "Add", true); break;
+    case mips::Op::FpuSubS: emit_fpu_arithmetic("sub", "Sub", true); break;
+    case mips::Op::FpuMulS: emit_fpu_arithmetic("mul", "Mul", true); break;
+    case mips::Op::FpuDivS: emit_fpu_arithmetic("div", "Div", true); break;
+    case mips::Op::FpuSqrtS: emit_fpu_arithmetic("sqrt", "Sqrt", false); break;
+    case mips::Op::FpuCvtSW: emit_fpu_arithmetic("cvt_s", "CvtSW", false); break;
+    case mips::Op::FpuAbsS: o << fd << " = anypsp::fpu_abs(" << fs << ");"; break;
+    case mips::Op::FpuMovS: o << fd << " = " << fs << ";"; break;
+    case mips::Op::FpuNegS: o << fd << " = anypsp::fpu_neg(" << fs << ");"; break;
     case mips::Op::Mult:
         o << "{ int64_t p = static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rs << "])) * static_cast<int64_t>(static_cast<int32_t>(ctx->r[" << rt << "])); ctx->lo = static_cast<uint32_t>(p); ctx->hi = static_cast<uint32_t>(p >> 32); }";
         break;
@@ -195,10 +189,10 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
         o << "{ uint64_t p = static_cast<uint64_t>(ctx->r[" << rs << "]) * static_cast<uint64_t>(ctx->r[" << rt << "]); ctx->lo = static_cast<uint32_t>(p); ctx->hi = static_cast<uint32_t>(p >> 32); }";
         break;
     case mips::Op::Div:
-        o << "if (ctx->r[" << rt << "] != 0) { const int32_t _n = static_cast<int32_t>(ctx->r[" << rs << "]); const int32_t _d = static_cast<int32_t>(ctx->r[" << rt << "]); if (_n == INT32_MIN && _d == -1) { ctx->lo = static_cast<uint32_t>(INT32_MIN); ctx->hi = 0u; } else { ctx->lo = static_cast<uint32_t>(_n / _d); ctx->hi = static_cast<uint32_t>(_n % _d); } }";
+        o << "anypsp::cpu_div(ctx, ctx->r[" << rs << "], ctx->r[" << rt << "]);";
         break;
     case mips::Op::Divu:
-        o << "if (ctx->r[" << rt << "] != 0) { ctx->lo = ctx->r[" << rs << "] / ctx->r[" << rt << "]; ctx->hi = ctx->r[" << rs << "] % ctx->r[" << rt << "]; }";
+        o << "anypsp::cpu_divu(ctx, ctx->r[" << rs << "], ctx->r[" << rt << "]);";
         break;
     case mips::Op::Mfhi:
         if (rd != 0) o << "ctx->r[" << rd << "] = ctx->hi;";
@@ -245,7 +239,7 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
         if (rt != 0) o << " ctx->r[" << rt << "] = 1u;";
         o << " } else {";
         if (rt != 0) o << " ctx->r[" << rt << "] = 0u;";
-        o << " } ctx->ll_bit = false;";
+        o << " }";
         break;
     case mips::Op::Min:
         if (rd != 0) o << "ctx->r[" << rd << "] = static_cast<uint32_t>(std::min(static_cast<int32_t>(ctx->r[" << rs << "]), static_cast<int32_t>(ctx->r[" << rt << "])));";
@@ -281,24 +275,27 @@ std::string emit_non_branch(const mips::DecodedInsn& d) {
     case mips::Op::FpuMtc1:
         o << "ctx->f[" << rd << "] = std::bit_cast<float>(ctx->r[" << rt << "]);";
         break;
-    case mips::Op::FpuCvtSW: o << fd << " = static_cast<float>(std::bit_cast<int32_t>(" << fs << "));"; break;
+    case mips::Op::FpuCfc1:
+        if (rt != 0) o << "ctx->r[" << rt << "] = anypsp::fpu_read_control(ctx, " << rd << "u);";
+        break;
+    case mips::Op::FpuCtc1:
+        o << "anypsp::fpu_write_control(ctx, " << rd << "u, ctx->r[" << rt << "]);";
+        break;
     case mips::Op::FpuCvtWS: o << fd << " = anypsp::fpu_cvt_w(ctx, " << fs << ");"; break;
     case mips::Op::FpuRoundWS: o << fd << " = anypsp::fpu_int_bits(::rintf(" << fs << "));"; break;
     case mips::Op::FpuTruncWS: o << fd << " = anypsp::fpu_int_bits(::truncf(" << fs << "));"; break;
     case mips::Op::FpuCeilWS: o << fd << " = anypsp::fpu_int_bits(::ceilf(" << fs << "));"; break;
     case mips::Op::FpuFloorWS: o << fd << " = anypsp::fpu_int_bits(::floorf(" << fs << "));"; break;
-    // C++ comparisons are false for NaN, which is the "ordered" form; the
-    // unordered forms are the negation of the opposite comparison.
-    case mips::Op::FpuCEqS: o << "anypsp::set_fpu_condition(ctx, " << fs << " == " << ft << ");"; break;
-    case mips::Op::FpuCLtS:
-    case mips::Op::FpuCOltS: o << "anypsp::set_fpu_condition(ctx, " << fs << " < " << ft << ");"; break;
-    case mips::Op::FpuCLeS:
-    case mips::Op::FpuCOleS: o << "anypsp::set_fpu_condition(ctx, " << fs << " <= " << ft << ");"; break;
-    case mips::Op::FpuCUltS: o << "anypsp::set_fpu_condition(ctx, !(" << fs << " >= " << ft << "));"; break;
-    case mips::Op::FpuCUleS: o << "anypsp::set_fpu_condition(ctx, !(" << fs << " > " << ft << "));"; break;
-    case mips::Op::FpuCUnS: o << "anypsp::set_fpu_condition(ctx, std::isunordered(" << fs << ", " << ft << "));"; break;
+    case mips::Op::FpuCompareS:
+        o << "anypsp::set_fpu_condition(ctx, anypsp::fpu_compare(" << static_cast<int>(d.funct & 15u)
+          << "u, " << fs << ", " << ft << "));";
+        break;
     default:
-        // Fallback to interpreter for unlifted/VFPU instructions.
+        if (d.is_vfpu && !d.has_delay_slot) {
+            o << "anypsp::vfpu::execute(ctx, " << hex32(d.raw) << ");";
+            break;
+        }
+        // Fallback to the interpreter for the remaining instructions.
         o << "anypsp::interpret_one(ctx, " << hex32(d.raw) << ", " << hex32(d.pc) << ");";
         break;
     }
@@ -329,6 +326,12 @@ std::string branch_condition(const mips::DecodedInsn& d) {
     case mips::Op::FpuBc1fl: return "(ctx->fcr31 & anypsp::FPU_CONDITION_BIT) == 0u";
     case mips::Op::FpuBc1t:
     case mips::Op::FpuBc1tl: return "(ctx->fcr31 & anypsp::FPU_CONDITION_BIT) != 0u";
+    case mips::Op::VfpuBvf:
+    case mips::Op::VfpuBvfl:
+        return "!anypsp::vfpu::condition(ctx, " + std::to_string((d.raw >> 18) & 7u) + "u)";
+    case mips::Op::VfpuBvt:
+    case mips::Op::VfpuBvtl:
+        return "anypsp::vfpu::condition(ctx, " + std::to_string((d.raw >> 18) & 7u) + "u)";
     default:
         // Never guess: a wrong condition silently corrupts program logic.
         throw std::runtime_error("No branch condition for " + std::string(mips::op_name(d.op)) + " at " + hex32(d.pc));
@@ -369,6 +372,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     cpp << "#include \"recomp_funcs.hpp\"\n"
         << "#include \"runtime/dispatch.hpp\"\n"
         << "#include \"runtime/fpu.hpp\"\n"
+        << "#include \"runtime/vfpu.hpp\"\n"
         << "#include \"runtime/guest_memory.hpp\"\n"
         << "#include \"runtime/interpreter.hpp\"\n"
         << "#include \"libs/nid/nid_registry.hpp\"\n\n"
@@ -389,11 +393,11 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
             cpp << "// Import stub: " << fn.import_library << " NID " << hex32(fn.import_nid) << "\n"
                 << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
                 << "    ctx->pc = " << hex32(addr) << ";\n"
+                << "    ctx->ll_bit = false;\n"
                 << "    if (ctx->nids) {\n"
-                << "        if (const auto* e = ctx->nids->lookup(\"" << fn.import_library
-                << "\", " << hex32(fn.import_nid) << ")) {\n"
-                << "            if (e->handler && e->implemented) { e->handler(ctx); ctx->r[0] = 0; return; }\n"
-                << "        }\n"
+                << "        static const auto* const e = ctx->nids->lookup(\"" << fn.import_library
+                << "\", " << hex32(fn.import_nid) << ");\n"
+                << "        if (e && e->handler && e->implemented) { e->handler(ctx); ctx->r[0] = 0; return; }\n"
                 << "    }\n"
                 << "    ctx->report_missing_nid(\"" << fn.import_library << "\", "
                 << hex32(fn.import_nid) << ", \"\");\n"
@@ -405,6 +409,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         // Pre-compute which internal labels are actually reachable/emitted in this linear pass
         // so we never emit a `goto` to an undefined label (e.g., delay-slot or split target).
         std::unordered_set<uint32_t> emitted_labels;
+        bool reads_fcr31 = false;
+        std::vector<uint32_t> links; // branches that link to a label in this function
         for (uint32_t scan = fn.start; scan < fn.end; ) {
             if (scan != fn.start && cfg.functions.count(scan) != 0) {
                 break;
@@ -417,8 +423,17 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 break;
             }
             const auto scan_insn = mips::decode(scan_raw, scan);
+            if (scan_insn.op == mips::Op::FpuCfc1 && scan_insn.rd == 31) reads_fcr31 = true;
+            if (scan_insn.is_call && scan_insn.op != mips::Op::Jal && scan_insn.op != mips::Op::Jalr) {
+                links.push_back(scan);
+            }
             scan += scan_insn.has_delay_slot ? 8u : 4u;
         }
+        std::erase_if(links, [&](uint32_t pc) {
+            uint32_t raw = 0;
+            return !elf.read_u32(pc, raw) || emitted_labels.count(pc + 8) == 0 ||
+                   emitted_labels.count(mips::decode(raw, pc).branch_target()) == 0;
+        });
 
         cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
             << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
@@ -444,7 +459,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 uint32_t delay_raw = 0;
                 elf.read_u32(pc + 4, delay_raw);
                 const auto delay_insn = mips::decode(delay_raw, pc + 4);
-                const std::string delay_code = emit_non_branch(delay_insn);
+                const std::string delay_code = emit_non_branch(delay_insn, reads_fcr31);
 
                 if (insn.op == mips::Op::Jal) {
                     const uint32_t target = insn.branch_target();
@@ -452,7 +467,6 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                     if (!delay_code.empty()) {
                         cpp << "    " << delay_code << "\n";
                     }
-                    cpp << "    ctx->r[0] = 0;\n";
                     auto it = cfg.functions.find(target);
                     if (it != cfg.functions.end()) {
                         cpp << "    " << it->second.name << "(ctx);\n";
@@ -460,12 +474,15 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n";
                     }
                 } else if (insn.op == mips::Op::Jr) {
-                    cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "];\n";
+                    cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "] & ~3u;\n";
                     if (!delay_code.empty()) {
                         cpp << "      " << delay_code << "\n";
                     }
-                    cpp << "      ctx->r[0] = 0;\n";
                     if (insn.is_return) {
+                        for (const uint32_t link : links) {
+                            cpp << "      if (_tgt == " << hex32(link + 8) << ") goto "
+                                << label_name(link + 8) << ";\n";
+                        }
                         cpp << "      return; }\n";
                     } else {
                         const auto cases = fn.jump_tables.find(pc);
@@ -480,21 +497,19 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         cpp << "      anypsp::dispatch(ctx, _tgt); return; }\n";
                     }
                 } else if (insn.op == mips::Op::Jalr) {
-                    cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "];\n";
+                    cpp << "    { const uint32_t _tgt = ctx->r[" << static_cast<int>(insn.rs) << "] & ~3u;\n";
                     if (insn.rd != 0) {
                         cpp << "      ctx->r[" << static_cast<int>(insn.rd) << "] = " << hex32(pc + 8) << ";\n";
                     }
                     if (!delay_code.empty()) {
                         cpp << "      " << delay_code << "\n";
                     }
-                    cpp << "      ctx->r[0] = 0;\n"
-                        << "      anypsp::dispatch(ctx, _tgt); }\n";
+                    cpp << "      anypsp::dispatch(ctx, _tgt); }\n";
                 } else if (insn.op == mips::Op::J) {
                     const uint32_t target = insn.branch_target();
                     if (!delay_code.empty()) {
                         cpp << "    " << delay_code << "\n";
                     }
-                    cpp << "    ctx->r[0] = 0;\n";
                     if (emitted_labels.count(target) != 0) {
                         cpp << "    goto " << label_name(target) << ";\n";
                     } else {
@@ -504,37 +519,23 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 } else {
                     const uint32_t target = insn.branch_target();
                     const std::string cond = branch_condition(insn);
+                    const bool local = emitted_labels.count(target) != 0 &&
+                                       (!insn.is_call || std::find(links.begin(), links.end(), pc) != links.end());
+                    const std::string jump = local
+                        ? "goto " + label_name(target) + ";"
+                        : "anypsp::dispatch(ctx, " + hex32(target) + ");" +
+                              (insn.is_call ? "" : " return;");
+                    const std::string delay = delay_code.empty() ? "" : delay_code + " ";
+                    cpp << "    { const bool _taken = (" << cond << ");\n";
+                    // The link register is written whether or not the branch is taken.
+                    if (insn.is_call) {
+                        cpp << "      ctx->r[31] = " << hex32(pc + 8) << ";\n";
+                    }
                     if (insn.is_branch_likely) {
-                        cpp << "    if (" << cond << ") {\n";
-                        if (insn.is_call) {
-                            cpp << "        ctx->r[31] = " << hex32(pc + 8) << ";\n";
-                        }
-                        if (!delay_code.empty()) {
-                            cpp << "        " << delay_code << "\n";
-                        }
-                        cpp << "        ctx->r[0] = 0;\n";
-                        if (!insn.is_call && emitted_labels.count(target) != 0) {
-                            cpp << "        goto " << label_name(target) << ";\n";
-                        } else {
-                            cpp << "        anypsp::dispatch(ctx, " << hex32(target) << ");\n";
-                            if (!insn.is_call) cpp << "        return;\n";
-                        }
-                        cpp << "    }\n";
+                        cpp << "      if (_taken) { " << delay << jump << " } }\n";
                     } else {
-                        cpp << "    { const bool _taken = (" << cond << ");\n";
-                        if (insn.is_call) {
-                            cpp << "      ctx->r[31] = " << hex32(pc + 8) << ";\n";
-                        }
-                        if (!delay_code.empty()) {
-                            cpp << "      " << delay_code << "\n";
-                        }
-                        cpp << "      ctx->r[0] = 0;\n";
-                        if (!insn.is_call && emitted_labels.count(target) != 0) {
-                            cpp << "      if (_taken) goto " << label_name(target) << "; }\n";
-                        } else {
-                            cpp << "      if (_taken) { anypsp::dispatch(ctx, " << hex32(target) << ");"
-                                << (insn.is_call ? "" : " return;") << " } }\n";
-                        }
+                        cpp << "      " << delay << "\n"
+                            << "      if (_taken) { " << jump << " } }\n";
                     }
                 }
 
@@ -542,11 +543,10 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 continue;
             }
 
-            const std::string code = emit_non_branch(insn);
+            const std::string code = emit_non_branch(insn, reads_fcr31);
             if (!code.empty()) {
                 cpp << "    " << code << "\n";
             }
-            cpp << "    ctx->r[0] = 0;\n";
             pc += 4;
         }
         cpp << "}\n\n";

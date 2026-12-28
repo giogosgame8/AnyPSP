@@ -2,6 +2,7 @@
 
 void run_nid_and_loader_tests();
 void run_mips_decoder_tests();
+void run_vfpu_tests();
 void run_runtime_and_gpu_tests();
 void run_music_common_tests();
 void run_sce_mp3_tests();
@@ -19,6 +20,7 @@ void run_paf_library_tests();
 int main() {
     run_nid_and_loader_tests();
     run_mips_decoder_tests();
+    run_vfpu_tests();
     run_runtime_and_gpu_tests();
     run_music_common_tests();
     run_sce_mp3_tests();

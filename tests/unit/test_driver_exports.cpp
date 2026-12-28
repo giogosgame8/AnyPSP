@@ -158,6 +158,6 @@ void run_driver_export_tests() {
     const auto uid = call(kernel, 0xE5E18A99u, 2, 0, 0, 17);
     EXPECT_TRUE(uid > 0 && uid < 0x80000000u);
     EXPECT_TRUE(call(kernel, 0x52B54B93u, uid) != 0);
-    EXPECT_EQ(call(kernel, 0x7BE9653Eu, 2), free - 32);
+    EXPECT_EQ(call(kernel, 0x7BE9653Eu, 2), free - 0x100u);
     EXPECT_EQ(call(kernel, 0xFE9BC18Bu), 0x06060110u);
 }

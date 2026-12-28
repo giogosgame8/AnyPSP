@@ -57,7 +57,9 @@ add_library(anypsp_runtime STATIC
     core/runtime/cpu_context.cpp
     core/runtime/dispatch.cpp
     core/runtime/diagnostics.cpp
+    core/runtime/fpu.cpp
     core/runtime/interpreter.cpp
+    core/runtime/vfpu.cpp
     core/runtime/fiber.cpp
     core/runtime/scheduler.cpp
     core/runtime/win32_window.cpp
@@ -68,6 +70,7 @@ target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
 add_library(anypsp_prx STATIC
     core/libs/prx/prx_registry.cpp
     core/libs/prx/sceKernel/kernel_heap.cpp
+    core/libs/prx/sceKernel/sysmem.cpp
     core/libs/prx/sceCcc/sce_ccc.cpp
     core/libs/prx/sceCustomFirmware/sce_custom_firmware.cpp
     core/libs/prx/sceDriverState/sce_driver_state.cpp
@@ -167,6 +170,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_main.cpp
         tests/unit/test_nid_and_loader.cpp
         tests/unit/test_mips_decoder.cpp
+        tests/unit/test_vfpu.cpp
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp

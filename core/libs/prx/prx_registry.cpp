@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 
 namespace anypsp::prx {
 
@@ -84,6 +85,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_deflt(reg);
     reg_sysmem_kernel_aliases(reg);
     register_sce_kernel_heap(reg);
+    register_sysmem(reg);
     register_sce_ccc(reg);
     register_sce_gu(reg);
     register_sce_paf_stdio(reg);

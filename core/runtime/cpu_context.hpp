@@ -15,13 +15,18 @@ class GuestMemory;
 class DispatchTable;
 class DiagnosticsReporter;
 
-struct VfpuPrefixState {
-    uint32_t pfxs = 0;
-    uint32_t pfxt = 0;
+/// VFPU control registers (128-143). The prefixes apply to the next vector
+/// instruction, which resets them to these default values.
+struct VfpuControl {
+    static constexpr uint32_t kDefaultSwizzle = 0xE4u; // x, y, z, w
+
+    uint32_t pfxs = kDefaultSwizzle;
+    uint32_t pfxt = kDefaultSwizzle;
     uint32_t pfxd = 0;
-    bool pfxs_active = false;
-    bool pfxt_active = false;
-    bool pfxd_active = false;
+    uint32_t cc = 0x3Fu;
+    uint32_t inf4 = 0;
+    std::array<uint32_t, 8> rcx{0x3F800001u, 0x3F800002u, 0x3F800004u, 0x3F800008u,
+                                0x3F800000u, 0x3F800000u, 0x3F800000u, 0x3F800000u};
 };
 
 struct CpuContext {
@@ -34,8 +39,8 @@ struct CpuContext {
     std::array<float, 32> f{};    // Single-precision FPU (COP1)
     uint32_t fcr31 = 0;
 
-    std::array<float, 128> vf{};  // VFPU 8 matrices x 4x4
-    VfpuPrefixState vpf;
+    std::array<float, 128> vf{};  // VFPU 8 matrices, see vfpu.hpp for the layout
+    VfpuControl vfpu;
 
     std::vector<uint32_t> call_stack;
     uint64_t instructions_executed = 0;

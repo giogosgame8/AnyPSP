@@ -138,14 +138,15 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[8], 0x12345678u);
         EXPECT_TRUE(ctx.ll_bit);
 
-        // sc after ll succeeds: stores rt, sets rt = 1, clears the link bit
+        // sc after ll succeeds: stores rt and sets rt = 1. Only an exception clears the link bit.
         ctx.r[8] = 0xAABBCCDDu;
         anypsp::interpret_one(&ctx, 0xE1280010u, 0x08903104u); // sc $t0, 16($t1)
         EXPECT_EQ(ctx.r[8], 1u);
         EXPECT_EQ(mem.read_u32(0x08904010u), 0xAABBCCDDu);
-        EXPECT_TRUE(!ctx.ll_bit);
+        EXPECT_TRUE(ctx.ll_bit);
 
-        // sc without a preceding ll fails: rt = 0, memory untouched
+        // sc after an exception fails: rt = 0, memory untouched
+        ctx.ll_bit = false;
         ctx.r[8] = 0x55AA55AAu;
         anypsp::interpret_one(&ctx, 0xE1280010u, 0x08903108u); // sc $t0, 16($t1)
         EXPECT_EQ(ctx.r[8], 0u);
@@ -162,7 +163,6 @@ void run_runtime_and_gpu_tests() {
         anypsp::interpret_one(&ctx, 0xE128FFFCu, 0x08903110u); // sc $t0, -4($t1)
         EXPECT_EQ(ctx.r[8], 1u);
         EXPECT_EQ(mem.read_u32(0x08904010u), 0x01020304u);
-        EXPECT_TRUE(!ctx.ll_bit);
     }
 
     // VFPU lv.s (0x32) and svl.q / svr.q (0x3D) interpreter semantics
@@ -170,7 +170,7 @@ void run_runtime_and_gpu_tests() {
         ctx.r[9] = 0x08904100u; // $t1 base
         ctx.vf.fill(0.0f);
         mem.write_u32(0x08904110u, 0x40600000u); // 3.5f
-        // lv.s S411 (vt=0x25), 16($t1): mtx=1, col=1, row=1 -> vf[1*16 + 1*4 + 1] = vf[21]
+        // lv.s S111 (vt=0x25), 16($t1): matrix 1, column 1, row 1 -> vf[1*16 + 1*4 + 1] = vf[21]
         anypsp::interpret_one(&ctx, 0xC9250011u, 0x08903120u);
         EXPECT_EQ(ctx.vf[21], 3.5f);
         EXPECT_EQ(ctx.vf[20], 0.0f);
@@ -183,37 +183,31 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.vf[21], 3.5f);
 
         // svr.q at unaligned word offset 1 inside the 16-byte quad.
-        // vt=0x40 -> lanes vf[8], vf[12], vf[0], vf[4]; raw bit 1 set selects svr.q.
+        // C000 -> lanes vf[0..3]; raw bit 1 set selects svr.q.
         // $t1 = 0x08904200, offset 4 -> address 0x08904204; writes words 1..3 only.
         ctx.vf.fill(0.0f);
-        ctx.vf[8] = 1.0f;  // lane 0
-        ctx.vf[12] = 2.0f; // lane 1
-        ctx.vf[0] = 3.0f;  // lane 2
-        ctx.vf[4] = 4.0f;  // lane 3
+        for (int i = 0; i < 4; ++i) ctx.vf[i] = static_cast<float>(i + 1);
         mem.write_u32(0x08904200u, 0xDEADBEEFu);
         mem.write_u32(0x08904204u, 0xDEADBEEFu);
         mem.write_u32(0x08904208u, 0xDEADBEEFu);
         mem.write_u32(0x0890420Cu, 0xDEADBEEFu);
         ctx.r[9] = 0x08904200u;
-        anypsp::interpret_one(&ctx, 0xF5200006u, 0x08903130u); // svr.q S420, 4($t1)
+        anypsp::interpret_one(&ctx, 0xF5200006u, 0x08903130u); // svr.q C000, 4($t1)
         EXPECT_EQ(mem.read_u32(0x08904200u), 0xDEADBEEFu);     // word 0 untouched
         EXPECT_EQ(mem.read_u32(0x08904204u), 0x3F800000u);     // lane 0 = 1.0f
         EXPECT_EQ(mem.read_u32(0x08904208u), 0x40000000u);     // lane 1 = 2.0f
         EXPECT_EQ(mem.read_u32(0x0890420Cu), 0x40400000u);     // lane 2 = 3.0f
 
-        // svl.q at word offset 1: vt=0 -> lanes vf[0], vf[4], vf[8], vf[12];
+        // svl.q at word offset 1: C000 -> lanes vf[0..3];
         // raw bit 1 clear selects svl.q and writes words 0..1 only.
         ctx.vf.fill(0.0f);
-        ctx.vf[0] = 10.0f;  // lane 0
-        ctx.vf[4] = 20.0f;  // lane 1
-        ctx.vf[8] = 30.0f;  // lane 2
-        ctx.vf[12] = 40.0f; // lane 3
+        for (int i = 0; i < 4; ++i) ctx.vf[i] = 10.0f * static_cast<float>(i + 1);
         mem.write_u32(0x08904300u, 0xDEADBEEFu);
         mem.write_u32(0x08904304u, 0xDEADBEEFu);
         mem.write_u32(0x08904308u, 0xDEADBEEFu);
         mem.write_u32(0x0890430Cu, 0xDEADBEEFu);
         ctx.r[9] = 0x08904300u;
-        anypsp::interpret_one(&ctx, 0xF5200004u, 0x08903134u); // svl.q S000, 4($t1)
+        anypsp::interpret_one(&ctx, 0xF5200004u, 0x08903134u); // svl.q C000, 4($t1)
         EXPECT_EQ(mem.read_u32(0x08904300u), 0x41F00000u);     // lane 2 = 30.0f
         EXPECT_EQ(mem.read_u32(0x08904304u), 0x42200000u);     // lane 3 = 40.0f
         EXPECT_EQ(mem.read_u32(0x08904308u), 0xDEADBEEFu);     // word 2 untouched
@@ -235,12 +229,17 @@ void run_runtime_and_gpu_tests() {
     const auto* head_fn =
         nids.lookup("SysMemUserForUser", anypsp::nid::compute_nid("sceKernelGetBlockHeadAddr"));
     EXPECT_TRUE(alloc_fn != nullptr && head_fn != nullptr);
+    const char block_name[] = "block";
+    mem.write_block(0x08904300u, block_name, sizeof(block_name));
+    ctx.r[4] = 2u;
+    ctx.r[5] = 0x08904300u;
+    ctx.r[6] = 0u;
     ctx.r[7] = 256;
     alloc_fn->handler(&ctx);
     const uint32_t blk_id = ctx.r[2];
     ctx.r[4] = blk_id;
     head_fn->handler(&ctx);
-    EXPECT_TRUE(ctx.r[2] >= 0x09000000u);
+    EXPECT_TRUE(ctx.r[2] >= 0x08800000u);
 
     // Sandboxed sceIo VFS roundtrip
     namespace fs = std::filesystem;
@@ -466,6 +465,9 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.r[2], 0x8001000Du);
 
     // Regression: sceKernelAllocPartitionMemory integer overflow guard
+    ctx.r[4] = 2u;
+    ctx.r[5] = 0x08904340u;
+    ctx.r[6] = 0u;
     ctx.r[7] = 0xFFFFFFF8u;
     alloc_fn->handler(&ctx);
     EXPECT_EQ(ctx.r[2], 0x800200D9u);
@@ -2564,7 +2566,7 @@ void run_runtime_and_gpu_tests() {
         if (alloc && max_free && set_status && get_status && rng) {
             max_free->handler(&ctx);
             const uint32_t before = ctx.r[2];
-            ctx.r[4] = 1u; ctx.r[5] = 0x0890FF00u; ctx.r[6] = 0u; ctx.r[7] = 0x1000u;
+            ctx.r[4] = 2u; ctx.r[5] = 0x0890FF00u; ctx.r[6] = 0u; ctx.r[7] = 0x1000u;
             alloc->handler(&ctx);
             const uint32_t block_uid = ctx.r[2];
             EXPECT_TRUE(block_uid >= 0x1000u);
@@ -2814,7 +2816,7 @@ void run_runtime_and_gpu_tests() {
 
                 ctx.r[4] = 1u; ctx.r[5] = 0x08922300u; qpart->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], 0u);
-                EXPECT_EQ(mem.read_u32(0x08922300u), 0x00D00000u); // synthetic heap span
+                EXPECT_EQ(mem.read_u32(0x08922300u), 0x00300000u); // kernel partition
                 EXPECT_TRUE(mem.read_u32(0x08922308u) >= 0x600u);
 
                 ctx.r[4] = 0x08922320u; sysinfo->handler(&ctx);
@@ -2936,12 +2938,13 @@ void run_runtime_and_gpu_tests() {
                 const uint32_t blk = ctx.r[2];
                 ctx.r[4] = blk; head_addr->handler(&ctx);
                 const uint32_t blk_addr = ctx.r[2];
-                EXPECT_TRUE(blk_addr >= 0x09100000u && blk_addr < 0x09E00000u);
+                EXPECT_TRUE(blk_addr >= 0x08000000u && blk_addr < 0x08300000u);
                 ctx.r[4] = 0x7777u; head_addr->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], 0u);
 
                 max_free4->handler(&ctx);
                 const uint32_t free_a = ctx.r[2];
+                ctx.r[4] = 2u;
                 part_free->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], free_a);
 
