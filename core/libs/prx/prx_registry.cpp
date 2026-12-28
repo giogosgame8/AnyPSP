@@ -74,6 +74,8 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     // Replace legacy utility entries after catalog registration.
     register_sce_utility_aliases(reg);
     register_sce_deflt(reg);
+    reg_sysmem_kernel_aliases(reg);
+    register_sce_kernel_heap(reg);
 }
 
 } // namespace anypsp::prx

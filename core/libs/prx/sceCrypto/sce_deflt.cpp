@@ -159,7 +159,9 @@ void zlib_get_info(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void decompress(CpuContext* ctx, int window_bits) {
+/// `kernel_api` selects the UtilsForKernel form, whose fourth argument receives
+/// the address after the consumed input (PSPSDK psputilsforkernel.h).
+void decompress(CpuContext* ctx, int window_bits, bool kernel_api = false) {
     // PPSSPP's sceDeflt HLE (the only public implementation with the real
     // NIDs) writes CRC32 of the decompressed data through the fourth
     // argument for all three window-bit variants, which this mirrors. The
@@ -182,6 +184,7 @@ void decompress(CpuContext* ctx, int window_bits) {
     if (inflateInit2(&stream, window_bits) != Z_OK) { ctx->r[2] = kFormatError; return; }
     const int status = inflate(&stream, Z_FINISH);
     const size_t produced = stream.total_out;
+    const size_t consumed = stream.total_in;
     const bool too_large = produced > capacity ||
         ((status == Z_BUF_ERROR || status == Z_OK) && stream.avail_out == 0);
     inflateEnd(&stream);
@@ -190,13 +193,16 @@ void decompress(CpuContext* ctx, int window_bits) {
         return;
     }
     if (produced) ctx->mem->write_block(dest, output.data(), produced);
-    if (checksum) ctx->mem->write_u32(checksum, static_cast<uint32_t>(crc32(0, output.data(), static_cast<uInt>(produced))));
+    if (checksum && kernel_api) ctx->mem->write_u32(checksum, src + static_cast<uint32_t>(consumed));
+    else if (checksum) ctx->mem->write_u32(checksum, static_cast<uint32_t>(crc32(0, output.data(), static_cast<uInt>(produced))));
     ctx->r[2] = static_cast<uint32_t>(produced);
 }
 
 void raw_decompress(CpuContext* ctx) { decompress(ctx, -15); }
 void zlib_decompress(CpuContext* ctx) { decompress(ctx, 15); }
 void gzip_decompress(CpuContext* ctx) { decompress(ctx, 31); }
+void kernel_deflate_decompress(CpuContext* ctx) { decompress(ctx, -15, true); }
+void kernel_gzip_decompress(CpuContext* ctx) { decompress(ctx, 31, true); }
 void gzip_valid(CpuContext* ctx) { header_query(ctx, true, 0); }
 void zlib_valid(CpuContext* ctx) { header_query(ctx, false, 0); }
 void gzip_data(CpuContext* ctx) { header_query(ctx, true, 1); }
@@ -218,6 +224,12 @@ void register_sce_deflt(nid::NidRegistry& reg) {
     reg.register_by_name("sceDeflt", "sceGzipGetComment", &gzip_comment, true);
     reg.register_by_name("sceDeflt", "sceGzipGetInfo", &gzip_get_info, true);
     reg.register_by_name("sceDeflt", "sceZlibGetInfo", &zlib_get_info, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelDeflateDecompress", &kernel_deflate_decompress, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelGzipDecompress", &kernel_gzip_decompress, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelGzipIsValid", &gzip_valid, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelGzipGetCompressedData", &gzip_data, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelGzipGetName", &gzip_name, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelGzipGetComment", &gzip_comment, true);
 }
 
 } // namespace anypsp::prx

@@ -13,6 +13,7 @@ void run_driver_export_tests();
 void run_firmware_export_tests();
 void run_deflt_tests();
 void run_threadman_and_utility_tests();
+void run_guest_runtime_tests();
 
 int main() {
     run_nid_and_loader_tests();
@@ -28,6 +29,7 @@ int main() {
     run_driver_export_tests();
     run_firmware_export_tests();
     run_threadman_and_utility_tests();
+    run_guest_runtime_tests();
 
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
               << anypsp_test::g_failures << " failures.\n";

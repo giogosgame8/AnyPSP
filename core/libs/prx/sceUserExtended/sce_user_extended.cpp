@@ -301,33 +301,7 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmSetLicenseeKey", &ux_ok, true);
     // sceSasCore (29 APIs)
     reg.register_by_name("sceSasCore", "__sceSasConcatenateATRAC3", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasCoreWithMix", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasGetAllEnvelopeHeights", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasGetEndFlag", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasGetEnvelopeHeight", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasGetGrain", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasGetOutputmode", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasGetPauseFlag", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasRevEVOL", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasRevParam", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasRevType", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasRevVON", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetADSR", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetADSRmode", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetGrain", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetKeyOff", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetKeyOn", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetNoise", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetOutputmode", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetPause", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetPitch", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetSL", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetSimpleADSR", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetSteepWave", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetTrianglarWave", &ux_ok, true);
     reg.register_by_name("sceSasCore", "__sceSasSetVoiceATRAC3", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetVoicePCM", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetVolume", &ux_ok, true);
     reg.register_by_name("sceSasCore", "__sceSasUnsetATRAC3", &ux_ok, true);
     // sceUsbCam (30 APIs)
     reg.register_by_name("sceUsbCam", "sceUsbCamAutoImageReverseSW", &ux_ok, true);

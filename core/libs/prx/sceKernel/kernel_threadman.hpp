@@ -46,6 +46,9 @@ uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0 = 0, u
 /// Lets a higher-priority thread that became runnable take over.
 void guest_reschedule();
 
+/// Reserves guest user memory from the partition allocator, or returns 0.
+uint32_t tm_alloc_user_memory(uint32_t size);
+
 // True when the ThreadMan subsystem has been initialised by any handler.
 bool tm_initialized();
 

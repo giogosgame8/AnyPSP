@@ -1313,9 +1313,18 @@ void run_runtime_and_gpu_tests() {
     const auto* sas_init = nids.lookup("sceSasCore", anypsp::nid::compute_nid("__sceSasInit"));
     const auto* sas_core = nids.lookup("sceSasCore", anypsp::nid::compute_nid("__sceSasCore"));
     EXPECT_TRUE(sas_init && sas_core);
-    ctx.r[5] = 64u; // grain
-    ctx.r[7] = 44100u;
-    sas_init->handler(&ctx);
+    constexpr uint32_t sas_state = 0x08907000u;
+    const auto init_sas = [&] {
+        ctx.r[4] = sas_state;
+        ctx.r[5] = 64u;    // grain
+        ctx.r[6] = 32u;    // voices
+        ctx.r[7] = 0u;     // stereo
+        ctx.r[8] = 44100u; // sample rate
+        sas_init->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = sas_state;
+    };
+    init_sas();
     mem.write_u32(0x08907600u, 0xDEADBEEFu);
     ctx.r[5] = 0x08907600u;
     sas_core->handler(&ctx);
@@ -1375,21 +1384,31 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.vf[32 + 1], 7.0f);
 
     // sceSasCore real PCM voice mixing
-    const auto* sas_voice = nids.lookup("sceSasCore", anypsp::nid::compute_nid("__sceSasSetVoice"));
-    EXPECT_TRUE(sas_voice != nullptr);
+    const auto sas_call = [&](const char* name, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0) {
+        const auto* e = nids.lookup("sceSasCore", anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(e && e->handler);
+        ctx.r[4] = sas_state; ctx.r[5] = a; ctx.r[6] = b; ctx.r[7] = c; ctx.r[8] = d; ctx.r[9] = 0u;
+        e->handler(&ctx);
+        return ctx.r[2];
+    };
     const int16_t voice_pcm[4] = {1000, -500, 2000, 3000};
     mem.write_block(0x08907900u, voice_pcm, sizeof(voice_pcm));
-    ctx.r[5] = 4u;
-    ctx.r[7] = 44100u;
-    sas_init->handler(&ctx);
-    ctx.r[5] = 0u;           // voice 0
-    ctx.r[6] = 0x08907900u;
-    ctx.r[7] = sizeof(voice_pcm);
-    sas_voice->handler(&ctx);
-    ctx.r[5] = 0x08907940u;
-    sas_core->handler(&ctx);
-    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x08907940u)), 1000);
-    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x08907942u)), 1000);
+    init_sas();
+    EXPECT_EQ(sas_call("__sceSasGetEndFlag"), 0xFFFFFFFFu);
+    EXPECT_EQ(sas_call("__sceSasSetVoicePCM", 0, 0x08907900u, 4, 0xFFFFFFFFu), 0u);
+    EXPECT_EQ(sas_call("__sceSasSetVolume", 0, 0x1000u, 0x800u, 0), 0u);
+    EXPECT_EQ(sas_call("__sceSasSetADSR", 0, 1u, 0x7FFFFFFFu), 0u); // instant attack
+    EXPECT_EQ(sas_call("__sceSasSetVolume", 0, 0x1001u, 0, 0), 0x80420018u);
+    EXPECT_EQ(sas_call("__sceSasSetPitch", 0, 0u), 0x80420012u);
+    EXPECT_EQ(sas_call("__sceSasSetKeyOff", 0), 0x80420016u); // not playing yet
+    EXPECT_EQ(sas_call("__sceSasSetKeyOn", 0), 0u);
+    EXPECT_EQ(sas_call("__sceSasSetKeyOn", 32), 0x80420010u);
+    EXPECT_EQ(sas_call("__sceSasCore", 0x0890D000u), 0u);
+    // Attack reaches full height after one sample; the resampler adds one more.
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 4u)), 1000);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 6u)), 500);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 8u)), -500);
+    EXPECT_EQ(sas_call("__sceSasGetEndFlag"), 0xFFFFFFFFu); // four samples have run out
 
     const auto* mp3_res = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3ReserveMp3Handle"));
     EXPECT_TRUE(mp3_res != nullptr);

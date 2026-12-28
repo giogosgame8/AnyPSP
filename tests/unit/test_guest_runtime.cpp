@@ -1,0 +1,412 @@
+#include "gpu/ge_parser.hpp"
+#include "gpu/software_rasterizer.hpp"
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "recompiler/cfg.hpp"
+#include "recompiler/emitter.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
+#include "runtime/fpu.hpp"
+#include "runtime/guest_memory.hpp"
+#include "runtime/interpreter.hpp"
+#include "unit/test_framework.hpp"
+
+#include <bit>
+#include <chrono>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+// Behavior that only shows up when whole programs run: guest threads, calling
+// convention, control flow translation and drawing into guest VRAM.
+
+namespace {
+
+using anypsp::CpuContext;
+
+anypsp::nid::NidRegistry* g_nids = nullptr;
+std::string g_order;
+
+uint32_t call(CpuContext* ctx, const char* lib, const char* name, std::vector<uint32_t> args = {}) {
+    const auto* e = g_nids->lookup(lib, anypsp::nid::compute_nid(name));
+    EXPECT_TRUE(e && e->handler);
+    if (!e || !e->handler) return 0xffffffffu;
+    for (size_t i = 0; i < args.size(); ++i) ctx->r[4 + i] = args[i];
+    e->handler(ctx);
+    return ctx->r[2];
+}
+uint32_t kernel(CpuContext* ctx, const char* name, std::vector<uint32_t> args = {}) {
+    return call(ctx, "ThreadManForUser", name, std::move(args));
+}
+
+constexpr uint32_t kRoot = 0x08900000u, kMain = 0x08900100u, kHigh = 0x08900200u, kLow = 0x08900300u,
+                   kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u;
+constexpr uint32_t kNameAddr = 0x08910000u, kScratch = 0x08911000u;
+uint32_t g_sema = 0, g_callback = 0, g_callback_sum = 0, g_alarms = 0;
+
+uint32_t start(CpuContext* ctx, uint32_t entry, uint32_t priority, uint32_t arglen = 0, uint32_t argp = 0) {
+    const uint32_t id = kernel(ctx, "sceKernelCreateThread", {kNameAddr, entry, priority, 0x1000u, 0u, 0u});
+    EXPECT_TRUE(id < 0x80000000u);
+    EXPECT_EQ(kernel(ctx, "sceKernelStartThread", {id, arglen, argp}), 0u);
+    return id;
+}
+
+void high_thread(CpuContext* ctx) {
+    g_order += "h";
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitSema", {g_sema, 1u, 0u}), 0u);
+    g_order += "H";
+    ctx->r[2] = 7u; // returned value becomes the exit status
+}
+void low_thread(CpuContext* ctx) {
+    EXPECT_EQ(ctx->r[4], 4u);
+    EXPECT_EQ(ctx->mem->read_u32(ctx->r[5]), 0x1234u); // copied before the caller changed it
+    g_order += "l";
+    ctx->r[2] = 0;
+}
+void exiting_thread(CpuContext* ctx) {
+    kernel(ctx, "sceKernelExitThread", {42u});
+    g_order += "!"; // sceKernelExitThread must not return
+}
+void callback_thread(CpuContext* ctx) {
+    g_callback = kernel(ctx, "sceKernelCreateCallback", {kNameAddr, kCallback, 5u});
+    EXPECT_EQ(kernel(ctx, "sceKernelSleepThreadCB"), 0u);
+    ctx->r[2] = 0;
+}
+void on_callback(CpuContext* ctx) {
+    g_callback_sum += ctx->r[5] * 10u + ctx->r[6];
+    ctx->r[2] = 0;
+}
+void on_alarm(CpuContext* ctx) {
+    ++g_alarms;
+    ctx->r[2] = g_alarms < 3u ? 200u : 0u; // run three times
+}
+
+void main_thread(CpuContext* ctx) {
+    auto& mem = *ctx->mem;
+    // Lower-priority threads wait their turn; higher-priority ones preempt.
+    mem.write_u32(kScratch, 0x1234u);
+    const uint32_t low = start(ctx, kLow, 0x40u, 4u, kScratch);
+    mem.write_u32(kScratch, 0u);
+    g_order += "a";
+    g_sema = kernel(ctx, "sceKernelCreateSema", {kNameAddr, 0u, 0u, 1u, 0u});
+    const uint32_t high = start(ctx, kHigh, 0x10u);
+    g_order += "b";
+    EXPECT_EQ(kernel(ctx, "sceKernelSignalSema", {g_sema, 1u}), 0u);
+    g_order += "c";
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {high, 0u}), 7u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {low, 0u}), 0u);
+    EXPECT_EQ(g_order, std::string("ahbHcl"));
+
+    const uint32_t exits = start(ctx, kExits, 0x10u);
+    EXPECT_EQ(kernel(ctx, "sceKernelGetThreadExitStatus", {exits}), 42u);
+
+    // Timeouts expire, report zero time left and do not hang.
+    mem.write_u32(kScratch, 2000u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitSema", {g_sema, 1u, kScratch}), 0x800201a8u);
+    EXPECT_EQ(mem.read_u32(kScratch), 0u);
+
+    // A callback runs in the thread that created it, inside its CB wait.
+    const uint32_t sleeper = start(ctx, kSleeper, 0x11u);
+    EXPECT_EQ(kernel(ctx, "sceKernelNotifyCallback", {g_callback, 3u}), 0u);
+    EXPECT_EQ(g_callback_sum, 35u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWakeupThread", {sleeper}), 0u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {sleeper, 0u}), 0u);
+
+    // Stacks are recycled: far more threads than would fit at once.
+    for (int i = 0; i < 400; ++i) {
+        const uint32_t id = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kExits, 0x10u, 0x10000u, 0u, 0u});
+        if (id >= 0x80000000u) { EXPECT_EQ(id, 0u); break; }
+        kernel(ctx, "sceKernelStartThread", {id, 0u, 0u});
+        kernel(ctx, "sceKernelDeleteThread", {id});
+    }
+
+    EXPECT_TRUE(kernel(ctx, "sceKernelSetAlarm", {100u, kAlarm, 0u}) < 0x80000000u);
+    ctx->r[16] = 0xabcdu;
+    kernel(ctx, "sceKernelDelayThread", {20000u});
+    EXPECT_EQ(g_alarms, 3u);
+    EXPECT_EQ(ctx->r[16], 0xabcdu);
+
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {9u});
+    g_order += "!"; // must not return
+}
+
+void root_thread(CpuContext* ctx) { // what PSPSDK's crt0 does
+    start(ctx, kMain, 0x20u);
+    ctx->r[2] = 0;
+}
+
+void guest_thread_tests() {
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    g_nids = &nids;
+    anypsp::GuestMemory mem;
+    mem.write_block(kNameAddr, "t", 2);
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &root_thread);
+    table.register_function(kMain, &main_thread);
+    table.register_function(kHigh, &high_thread);
+    table.register_function(kLow, &low_thread);
+    table.register_function(kExits, &exiting_thread);
+    table.register_function(kCallback, &on_callback);
+    table.register_function(kSleeper, &callback_thread);
+    table.register_function(kAlarm, &on_alarm);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = &nids;
+    ctx.dispatch_table = &table;
+    ctx.r[29] = 0x09FFFF00u;
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, 0x08A00000u), 9);
+    EXPECT_EQ(g_order.find('!'), std::string::npos);
+    EXPECT_TRUE(!anypsp::prx::guest_runtime_active());
+}
+
+void sysclib_tests() {
+    anypsp::GuestMemory mem;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    const auto lib = [&](const char* name, std::vector<uint32_t> args) {
+        return call(&ctx, "SysclibForKernel", name, std::move(args));
+    };
+    constexpr uint32_t a = 0x08920000u, b = 0x08920100u, out = 0x08920200u;
+    mem.write_block(a, "hello world", 12);
+    mem.write_block(b, "world", 6);
+    EXPECT_EQ(lib("strlen", {a}), 11u);
+    EXPECT_EQ(lib("strnlen", {a, 4u}), 4u);
+    EXPECT_EQ(lib("strstr", {a, b}), a + 6u);
+    EXPECT_EQ(lib("strchr", {a, 'o'}), a + 4u);
+    EXPECT_EQ(lib("strrchr", {a, 'o'}), a + 7u);
+    EXPECT_TRUE(static_cast<int32_t>(lib("strcmp", {a, b})) < 0);
+    EXPECT_EQ(lib("strncmp", {a + 6u, b, 5u}), 0u);
+    EXPECT_EQ(lib("memmove", {a + 2u, a, 5u}), a + 2u); // overlapping
+    EXPECT_EQ(mem.read_cstr(a), std::string("hehelloorld"));
+    mem.write_block(out, "xxxxxxxx", 8);
+    EXPECT_EQ(lib("strncpy", {out, b, 7u}), out);
+    EXPECT_EQ(mem.read_u8(out + 6u), 0u);
+    EXPECT_EQ(mem.read_u8(out + 7u), static_cast<uint8_t>('x'));
+    EXPECT_EQ(lib("strcat", {out, b}), out);
+    EXPECT_EQ(mem.read_cstr(out), std::string("worldworld"));
+    EXPECT_EQ(lib("toupper", {'q'}), static_cast<uint32_t>('Q'));
+
+    mem.write_block(a, "one,,two", 9);
+    mem.write_block(b, ",", 2);
+    EXPECT_EQ(lib("strtok", {a, b}), a);
+    EXPECT_EQ(lib("strtok", {0u, b}), a + 5u);
+    EXPECT_EQ(lib("strtok", {0u, b}), 0u);
+    mem.write_block(a, "-42z", 5);
+    EXPECT_EQ(lib("strtol", {a, out, 10u}), static_cast<uint32_t>(-42));
+    EXPECT_EQ(mem.read_u32(out), a + 3u);
+
+    // Variadic arguments continue from the registers onto the stack at sp+0, and
+    // 64-bit values start at an even argument.
+    const char format[] = "%d|%05d|%-4s|%x|%#X|%c|%llu|%u";
+    mem.write_block(a, format, sizeof(format));
+    mem.write_block(b, "ab", 3);
+    ctx.r[29] = 0x08930000u;
+    mem.write_u32(ctx.r[29] + 0u, 'Z');
+    mem.write_u32(ctx.r[29] + 4u, 0xdeadu);     // skipped for alignment
+    mem.write_u32(ctx.r[29] + 8u, 1u);
+    mem.write_u32(ctx.r[29] + 12u, 1u);         // 0x1'00000001
+    mem.write_u32(ctx.r[29] + 16u, 4000000000u);
+    const std::string expected = "-7|00042|ab  |beef|0XCAFE|Z|4294967297|4000000000";
+    EXPECT_EQ(lib("sprintf", {out, a, static_cast<uint32_t>(-7), 42u, b, 0xbeefu, 0xcafeu, 'Z'}) > 0u, true);
+    // sprintf has two fixed arguments, so six variadic ones fit in registers.
+    mem.write_u32(ctx.r[29] + 0u, 1u);
+    mem.write_u32(ctx.r[29] + 4u, 1u);
+    mem.write_u32(ctx.r[29] + 8u, 4000000000u);
+    EXPECT_EQ(lib("sprintf", {out, a, static_cast<uint32_t>(-7), 42u, b, 0xbeefu, 0xcafeu, 'Z'}),
+              static_cast<uint32_t>(expected.size()));
+    EXPECT_EQ(mem.read_cstr(out), expected);
+    EXPECT_EQ(lib("snprintf", {out, 4u, b}), 2u);
+    EXPECT_EQ(mem.read_cstr(out), std::string("ab"));
+}
+
+void kernel_alias_and_heap_tests() {
+    anypsp::GuestMemory mem;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    for (const char* name : {"sceKernelCreateThread", "sceKernelStartThread", "sceKernelWaitSema",
+                             "sceKernelSignalSema", "sceKernelWaitEventFlag", "sceKernelGetThreadId"}) {
+        const auto* user = g_nids->lookup("ThreadManForUser", anypsp::nid::compute_nid(name));
+        const auto* kern = g_nids->lookup("ThreadManForKernel", anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(user && kern && user->handler == kern->handler);
+    }
+    const auto heap = [&](const char* name, std::vector<uint32_t> args) {
+        return call(&ctx, "SysMemForKernel", name, std::move(args));
+    };
+    const uint32_t id = heap("sceKernelCreateHeap", {1u, 0x1000u, 1u, 0u});
+    EXPECT_TRUE(id < 0x80000000u);
+    EXPECT_EQ(heap("sceKernelHeapTotalFreeSize", {id}), 0x1000u);
+    const uint32_t p = heap("sceKernelAllocHeapMemory", {id, 100u});
+    const uint32_t q = heap("sceKernelAllocHeapMemory", {id, 100u});
+    EXPECT_TRUE(p != 0u && q >= p + 100u);
+    EXPECT_EQ(heap("sceKernelHeapTotalFreeSize", {id}), 0x1000u - 224u);
+    EXPECT_EQ(heap("sceKernelAllocHeapMemory", {id, 0x1000u}), 0u);
+    EXPECT_EQ(heap("sceKernelFreeHeapMemory", {id, p}), 0u);
+    EXPECT_TRUE(heap("sceKernelFreeHeapMemory", {id, p}) >= 0x80000000u); // double free
+    EXPECT_EQ(heap("sceKernelAllocHeapMemory", {id, 64u}), p);            // the gap is reused
+    EXPECT_EQ(heap("sceKernelDeleteHeap", {id}), 0u);
+    EXPECT_TRUE(heap("sceKernelDeleteHeap", {id}) >= 0x80000000u);
+}
+
+void sas_vag_tests() {
+    anypsp::GuestMemory mem;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    constexpr uint32_t core = 0x08940000u, vag = 0x08941000u, out = 0x08942000u;
+    const auto sas = [&](const char* name, std::vector<uint32_t> args) {
+        args.insert(args.begin(), core);
+        return call(&ctx, "sceSasCore", name, std::move(args));
+    };
+    EXPECT_EQ(sas("__sceSasGetGrain", {}), 0x80420100u); // not initialized
+    EXPECT_EQ(sas("__sceSasInit", {64u, 32u, 0u, 44100u}), 0u);
+    // One block (filter 0, shift 0) of constant nibble 1 = 0x1000, then the end marker.
+    std::vector<uint8_t> blocks(32, 0x11);
+    blocks[0] = 0; blocks[1] = 0;
+    blocks[16] = 0; blocks[17] = 7;
+    mem.write_block(vag, blocks.data(), blocks.size());
+    EXPECT_EQ(sas("__sceSasSetVoice", {3u, vag, 30u, 0u}), 0x80420014u);
+    EXPECT_EQ(sas("__sceSasSetVoice", {3u, vag, 32u, 0u}), 0u);
+    EXPECT_EQ(sas("__sceSasSetVolume", {3u, 0x1000u, 0u, 0u, 0u}), 0u);
+    EXPECT_EQ(sas("__sceSasSetADSR", {3u, 1u, 0x7FFFFFFFu, 0u, 0u, 0u}), 0u); // instant attack
+    EXPECT_EQ(sas("__sceSasSetKeyOn", {3u}), 0u);
+    EXPECT_EQ(sas("__sceSasCore", {out}), 0u);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(out + 10u * 4u)), 0x1000);
+    EXPECT_EQ(mem.read_u16(out + 10u * 4u + 2u), 0u);  // right volume is 0
+    EXPECT_EQ(mem.read_u16(out + 40u * 4u), 0u);       // 28 samples, then silence
+    EXPECT_EQ(sas("__sceSasGetEndFlag", {}), 0xFFFFFFFFu);
+}
+
+void control_flow_tests() {
+    // Falling back to the interpreter in the middle of a function: $ra is still
+    // the inner call's value and the real one is on the stack. The interpreter
+    // must stop at `jr $ra` instead of running the caller's code.
+    anypsp::GuestMemory mem;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    constexpr uint32_t code = 0x08950000u, caller = 0x08950100u;
+    mem.write_u32(code + 0u, 0x8FBF0000u);    // lw $ra, 0($sp)
+    mem.write_u32(code + 4u, 0x03E00008u);    // jr $ra
+    mem.write_u32(code + 8u, 0x24020005u);    // addiu $v0, $zero, 5
+    mem.write_u32(caller + 0u, 0x24100063u);  // addiu $s0, $zero, 99 (must not run)
+    mem.write_u32(caller + 4u, 0x03E00008u);
+    ctx.r[29] = 0x08951000u;
+    mem.write_u32(ctx.r[29], caller);
+    ctx.r[31] = code;
+    anypsp::run_interpreter(&ctx, code, 100);
+    EXPECT_EQ(ctx.r[2], 5u);
+    EXPECT_EQ(ctx.r[16], 0u);
+
+    EXPECT_EQ(std::bit_cast<int32_t>(anypsp::fpu_int_bits(1.0e20f)), INT32_MAX);
+    EXPECT_EQ(std::bit_cast<int32_t>(anypsp::fpu_int_bits(-1.0e20f)), INT32_MIN);
+    ctx.fcr31 = 3u; // round toward minus infinity
+    EXPECT_EQ(std::bit_cast<int32_t>(anypsp::fpu_cvt_w(&ctx, -1.5f)), -2);
+
+    // Recompile a float comparison with a branch, and a bounds-checked switch.
+    const uint32_t base = 0x08960000u;
+    const std::vector<uint32_t> words = {
+        0x4600083Cu,                 // 00 c.lt.s $f1, $f0
+        0x45000003u,                 // 04 bc1f  0x14
+        0x00000000u,                 // 08 nop
+        0x24020001u,                 // 0C addiu $v0, $zero, 1
+        0x24030002u,                 // 10 addiu $v1, $zero, 2
+        0x2C820002u,                 // 14 sltiu $v0, $a0, 2
+        0x10400009u,                 // 18 beq   $v0, $zero, 0x40
+        0x00042080u,                 // 1C sll   $a0, $a0, 2
+        0x3C020896u,                 // 20 lui   $v0, 0x0896
+        0x24420060u,                 // 24 addiu $v0, $v0, 0x60
+        0x00441021u,                 // 28 addu  $v0, $v0, $a0
+        0x8C420000u,                 // 2C lw    $v0, 0($v0)
+        0x00400008u,                 // 30 jr    $v0
+        0x00000000u,                 // 34 nop
+        0x24050011u,                 // 38 case 0
+        0x24050022u,                 // 3C case 1
+        0x03E00008u,                 // 40 jr    $ra
+        0x00000000u,                 // 44 nop
+        0, 0, 0, 0, 0, 0,
+        base + 0x38u, base + 0x3Cu,  // 60 jump table
+    };
+    anypsp::loader::LoadedElf elf;
+    anypsp::loader::Segment segment;
+    segment.type = 1;
+    segment.vaddr = base;
+    segment.filesz = segment.memsz = static_cast<uint32_t>(words.size() * 4u);
+    segment.flags = 5;
+    segment.data.resize(segment.memsz);
+    std::memcpy(segment.data.data(), words.data(), segment.data.size());
+    elf.segments.push_back(segment);
+    elf.entry_point = base;
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("anypsp-emit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    anypsp::recompiler::emit_cpp_project(elf, anypsp::recompiler::analyze_cfg(elf), {dir.string(), false, "test"});
+    std::ifstream in(dir / "recomp_funcs.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_TRUE(source.find("_taken = (false)") == std::string::npos);
+    EXPECT_TRUE(source.find("_taken = ((ctx->fcr31 & anypsp::FPU_CONDITION_BIT) == 0u)") != std::string::npos);
+    EXPECT_TRUE(source.find("case 0x08960038u: goto L_08960038;") != std::string::npos);
+    EXPECT_TRUE(source.find("case 0x0896003Cu: goto L_0896003C;") != std::string::npos);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+void ge_target_tests() {
+    anypsp::GuestMemory mem;
+    const auto read = [&](uint32_t a) { return mem.read_u32(a); };
+    anypsp::gpu::SoftwareGeBackend ge;
+    ge.set_memory_reader(read);
+    ge.set_host_memory([&](uint32_t a, size_t n) -> uint8_t* {
+        try { return mem.host_ptr(a, n); } catch (const anypsp::MemoryAccessError&) { return nullptr; }
+    });
+    struct Vertex { uint32_t color; int16_t x, y; uint16_t z, pad; };
+    const Vertex verts[4] = {{0, 0, 0, 0, 0}, {0x00112233u, 8, 8, 100, 0},
+                             {0, 0, 0, 0, 0}, {0xFF0000FFu, 4, 4, 50, 0}};
+    constexpr uint32_t vertices = 0x08970000u, list = 0x08971000u, color = 0x04088000u, depth = 0x04110000u;
+    mem.write_block(vertices, verts, sizeof(verts));
+    const std::vector<uint32_t> words = {
+        0x9C088000u, 0x9D040200u, 0xD2000003u, // color buffer 0x04088000, 512 wide, 8888
+        0x9E110000u, 0x9F040200u,              // depth buffer
+        0xD4000000u, 0xD5000000u | (271u << 10) | 479u,
+        0x1280011Cu, 0x10080000u, 0x01970000u, // through | color 8888 | s16 position
+        0xD3000501u, 0x04060002u, 0xD3000000u, // clear color and depth
+        0x23000001u, 0xDE000007u, 0x04060002u, // depth >=: 50 < 100 fails (vertices advance)
+        0xDE000004u, 0x04060002u,              // vertices are now past the end
+        0x0F000000u, 0x0C000000u,
+    };
+    mem.write_block(list, words.data(), words.size() * 4u);
+    anypsp::gpu::GeParserState state;
+    state.next_pc = list | 0x40000000u; // uncached mirror, stall through the cached one
+    anypsp::gpu::resume_ge_display_list(state, list + 13u * 4u, read, ge);
+    EXPECT_TRUE(!state.finished);
+    EXPECT_EQ(mem.read_u32(color), 0x00112233u);
+    EXPECT_EQ(mem.read_u32(color + (7u * 512u + 7u) * 4u), 0x00112233u);
+    EXPECT_EQ(mem.read_u32(color + 8u * 4u), 0u);
+    EXPECT_EQ(mem.read_u16(depth), 100u);
+    EXPECT_EQ(state.vaddr, vertices + 24u);
+    anypsp::gpu::resume_ge_display_list(state, list + 16u * 4u, read, ge);
+    EXPECT_EQ(mem.read_u32(color), 0x00112233u); // hidden behind the cleared depth
+    state.vaddr = vertices + 24u;
+    anypsp::gpu::resume_ge_display_list(state, 0, read, ge);
+    EXPECT_TRUE(state.finished);
+    EXPECT_EQ(mem.read_u32(color) & 0xFFFFFFu, 0x0000FFu); // depth <: visible
+    EXPECT_EQ(mem.read_u16(depth), 50u);
+}
+
+} // namespace
+
+void run_guest_runtime_tests() {
+    guest_thread_tests();
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    g_nids = &nids;
+    sysclib_tests();
+    kernel_alias_and_heap_tests();
+    sas_vag_tests();
+    control_flow_tests();
+    ge_target_tests();
+    g_nids = nullptr;
+}

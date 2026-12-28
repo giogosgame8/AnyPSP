@@ -351,16 +351,23 @@ void register_sce_utility_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("sceSha1", "sceSha1BlockUpdate", &sceSha1BlockUpdate, true);
     reg.register_by_name("sceSha1", "sceSha1BlockResult", &sceSha1BlockResult, true);
     reg.register_by_name("sceSha1", "sceSha1Digest", &sceSha1Digest, true);
-    for (const char* library : {"UtilsForUser", "UtilsForKernel"}) {
-        reg.register_by_name(library, "sceKernelUtilsMd5BlockInit", &sceMd5BlockInit, true);
-        reg.register_by_name(library, "sceKernelUtilsMd5BlockUpdate", &sceMd5BlockUpdate, true);
-        reg.register_by_name(library, "sceKernelUtilsMd5BlockResult", &sceMd5BlockResult, true);
-        reg.register_by_name(library, "sceKernelUtilsMd5Digest", &sceMd5Digest, true);
-        reg.register_by_name(library, "sceKernelUtilsSha1BlockInit", &sceSha1BlockInit, true);
-        reg.register_by_name(library, "sceKernelUtilsSha1BlockUpdate", &sceSha1BlockUpdate, true);
-        reg.register_by_name(library, "sceKernelUtilsSha1BlockResult", &sceSha1BlockResult, true);
-        reg.register_by_name(library, "sceKernelUtilsSha1Digest", &sceSha1Digest, true);
-    }
+    // Written out per library so tools/progress.py can see each registration.
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMd5BlockInit", &sceMd5BlockInit, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMd5BlockUpdate", &sceMd5BlockUpdate, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMd5BlockResult", &sceMd5BlockResult, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsMd5Digest", &sceMd5Digest, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsSha1BlockInit", &sceSha1BlockInit, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsSha1BlockUpdate", &sceSha1BlockUpdate, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsSha1BlockResult", &sceSha1BlockResult, true);
+    reg.register_by_name("UtilsForUser", "sceKernelUtilsSha1Digest", &sceSha1Digest, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5BlockInit", &sceMd5BlockInit, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5BlockUpdate", &sceMd5BlockUpdate, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5BlockResult", &sceMd5BlockResult, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5Digest", &sceMd5Digest, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsSha1BlockInit", &sceSha1BlockInit, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsSha1BlockUpdate", &sceSha1BlockUpdate, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsSha1BlockResult", &sceSha1BlockResult, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelUtilsSha1Digest", &sceSha1Digest, true);
 }
 
 void register_sce_crypto(nid::NidRegistry& reg) {

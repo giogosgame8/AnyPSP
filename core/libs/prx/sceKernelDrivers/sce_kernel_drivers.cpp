@@ -1,6 +1,7 @@
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 
 namespace anypsp::prx {
@@ -13,7 +14,6 @@ void kd_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void kd_id(CpuContext* ctx) { ctx->r[2] = 1; }
 void kd_vram_addr(CpuContext* ctx) { ctx->r[2] = 0x04000000u; }
 void kd_vram_size(CpuContext* ctx) { ctx->r[2] = 0x00200000u; }
-void kd_exit(CpuContext* ctx) { ctx->halted = true; ctx->r[2] = 0; }
 
 } // namespace
 
@@ -31,11 +31,11 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     // handlers/VFS; 7 kernel-only exports remain documented safe stubs.
     reg_io_kernel_aliases(reg);
     // LoadExecForKernel (5 APIs)
-    reg.register_by_name("LoadExecForKernel", "sceKernelExitGame", &kd_exit, true);
+    reg.register_by_name("LoadExecForKernel", "sceKernelExitGame", &tm_exit_game, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelExitVSHKernel", &kd_ok, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelExitVSHVSH", &kd_ok, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelLoadExecVSHMs2", &kd_ok, true);
-    reg.register_by_name("LoadExecForKernel", "sceKernelRegisterExitCallback", &kd_ok, true);
+    reg.register_by_name("LoadExecForKernel", "sceKernelRegisterExitCallback", &tm_register_exit_callback, true);
     // ModuleMgrForKernel (9 APIs)
     reg.register_by_name("ModuleMgrForKernel", "sceKernelGetModuleIdList", &kd_id, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModule", &kd_id, true);
@@ -68,95 +68,12 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemForKernel", "sceKernelPartitionMaxFreeMemSize", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelPartitionTotalFreeMemSize", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelSetParamSfo", &kd_ok, true);
-    // SysclibForKernel (19 APIs)
-    reg.register_by_name("SysclibForKernel", "memcmp", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "memcpy", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "memmove", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "memset", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "snprintf", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "sprintf", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strcat", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strchr", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strcmp", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strcpy", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strlen", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strncmp", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strncpy", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strnlen", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strrchr", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strstr", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "strtol", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "tolower", &kd_ok, true);
-    reg.register_by_name("SysclibForKernel", "toupper", &kd_ok, true);
-    // ThreadManForKernel (68 APIs)
-    reg.register_by_name("ThreadManForKernel", "sceKernelAllocateFpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelAllocateVpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelAllocateVplCB", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCancelAlarm", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCancelReceiveMbx", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCancelVpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelClearEventFlag", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCreateEventFlag", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCreateFpl", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCreateMbx", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCreateSema", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCreateThread", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelCreateVpl", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDelayThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteEventFlag", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteFpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteMbx", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteSema", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteVpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelExitDeleteThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelExitThread", &kd_ok, true);
+    // ThreadManForKernel (68 APIs): 65 exports share the ThreadManForUser handlers
+    // and state; 3 kernel-only exports remain safe stubs.
+    reg_threadman_kernel_aliases(reg);
     reg.register_by_name("ThreadManForKernel", "sceKernelExtendKernelStack", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelFreeVpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetSystemTime", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetSystemTimeLow", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetSystemTimeWide", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadCurrentPriority", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadExitStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadId", &kd_id, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadmanIdList", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadmanIdType", &kd_ok, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelGetUserLevel", &kd_ok, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelIsUserModeThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelNotifyCallback", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelPollEventFlag", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelPollMbx", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelPollSema", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReceiveMbx", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReceiveMbxCB", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferAlarmStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferCallbackStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferEventFlagStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferFplStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferMbxStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferMsgPipeStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferSemaStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferThreadEventHandlerStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferThreadStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferVTimerStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelReferVplStatus", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelResumeDispatchThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelResumeThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSendMbx", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSetAlarm", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSetEventFlag", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSetSysClockAlarm", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSignalSema", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelStartThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSuspendDispatchThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelSuspendThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelTerminateDeleteThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelTerminateThread", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelTryAllocateFpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelTryAllocateVpl", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelWaitEventFlag", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelWaitSema", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelWaitThreadEnd", &kd_ok, true);
     // UtilsForKernel (18 APIs)
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheInvalidateRange", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheWritebackAll", &kd_ok, true);

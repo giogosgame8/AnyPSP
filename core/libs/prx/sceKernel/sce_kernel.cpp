@@ -3173,6 +3173,14 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     return g_guest_exit_status;
 }
 
+uint32_t tm_alloc_user_memory(uint32_t size) {
+    const uint64_t aligned = (static_cast<uint64_t>(size) + 63ull) & ~63ull;
+    const uint32_t start = (g_heap_cursor + 63u) & ~63u;
+    if (aligned == 0 || start >= g_heap_top || aligned > g_heap_top - start) return 0;
+    g_heap_cursor = start + static_cast<uint32_t>(aligned);
+    return start;
+}
+
 bool guest_runtime_active() { return g_guest_running; }
 void guest_reschedule() { guest_wake(); }
 
@@ -3228,6 +3236,82 @@ bool notify_kernel_callback(uint32_t id, uint32_t arg) {
     cb.notify_arg = arg;
     ++g_wake_generation; // a CB wait in the owning thread may now run it
     return true;
+}
+
+void reg_threadman_kernel_aliases(nid::NidRegistry& reg) {
+    reg.register_by_name("ThreadManForKernel", "sceKernelAllocateFpl", &sceKernelAllocateFpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelAllocateVpl", &sceKernelAllocateVpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelAllocateVplCB", &sceKernelAllocateVplCB, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCancelAlarm", &sceKernelCancelAlarm, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCancelReceiveMbx", &sceKernelCancelReceiveMbx, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCancelVpl", &sceKernelCancelVpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelClearEventFlag", &sceKernelClearEventFlag, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCreateEventFlag", &sceKernelCreateEventFlag, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCreateFpl", &sceKernelCreateFpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCreateMbx", &sceKernelCreateMbx, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCreateSema", &sceKernelCreateSema, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCreateThread", &sceKernelCreateThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelCreateVpl", &sceKernelCreateVpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDelayThread", &sceKernelDelayThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteEventFlag", &sceKernelDeleteEventFlag, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteFpl", &sceKernelDeleteFpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteMbx", &sceKernelDeleteMbx, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteSema", &sceKernelDeleteSema, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteThread", &sceKernelDeleteThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelDeleteVpl", &sceKernelDeleteVpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelExitDeleteThread", &sceKernelExitDeleteThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelExitThread", &sceKernelExitThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelFreeVpl", &sceKernelFreeVpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetSystemTime", &sceKernelGetSystemTime, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetSystemTimeLow", &sceKernelGetSystemTimeLow, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetSystemTimeWide", &sceKernelGetSystemTimeWide, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadCurrentPriority", &sceKernelGetThreadCurrentPriority, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadExitStatus", &sceKernelGetThreadExitStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadId", &sceKernelGetThreadId, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadmanIdList", &sceKernelGetThreadmanIdList, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadmanIdType", &sceKernelGetThreadmanIdType, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelNotifyCallback", &sceKernelNotifyCallback, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelPollEventFlag", &sceKernelPollEventFlag, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelPollMbx", &sceKernelPollMbx, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelPollSema", &sceKernelPollSema, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReceiveMbx", &sceKernelReceiveMbx, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReceiveMbxCB", &sceKernelReceiveMbxCB, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferAlarmStatus", &sceKernelReferAlarmStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferCallbackStatus", &sceKernelReferCallbackStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferEventFlagStatus", &sceKernelReferEventFlagStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferFplStatus", &sceKernelReferFplStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferMbxStatus", &sceKernelReferMbxStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferMsgPipeStatus", &sceKernelReferMsgPipeStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferSemaStatus", &sceKernelReferSemaStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferThreadEventHandlerStatus", &sceKernelReferThreadEventHandlerStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferThreadStatus", &sceKernelReferThreadStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferVTimerStatus", &sceKernelReferVTimerStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelReferVplStatus", &sceKernelReferVplStatus, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelResumeDispatchThread", &sceKernelResumeDispatchThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelResumeThread", &sceKernelResumeThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSendMbx", &sceKernelSendMbx, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSetAlarm", &sceKernelSetAlarm, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSetEventFlag", &sceKernelSetEventFlag, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSetSysClockAlarm", &sceKernelSetSysClockAlarm, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSignalSema", &sceKernelSignalSema, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelStartThread", &sceKernelStartThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSuspendDispatchThread", &sceKernelSuspendDispatchThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelSuspendThread", &sceKernelSuspendThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelTerminateDeleteThread", &sceKernelTerminateDeleteThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelTerminateThread", &sceKernelTerminateThread, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelTryAllocateFpl", &sceKernelTryAllocateFpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelTryAllocateVpl", &sceKernelTryAllocateVpl, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelWaitEventFlag", &sceKernelWaitEventFlag, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelWaitSema", &sceKernelWaitSema, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelWaitThreadEnd", &sceKernelWaitThreadEnd, true);
+}
+
+void reg_sysmem_kernel_aliases(nid::NidRegistry& reg) {
+    reg.register_by_name("SysMemForKernel", "sceKernelAllocPartitionMemory", &sceKernelAllocPartitionMemory, true);
+    reg.register_by_name("SysMemForKernel", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
+    reg.register_by_name("SysMemForKernel", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
+    reg.register_by_name("SysMemForKernel", "sceKernelPartitionMaxFreeMemSize", &sceKernelMaxFreeMemSize, true);
+    reg.register_by_name("SysMemForKernel", "sceKernelPartitionTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
 }
 
 void register_sce_kernel(nid::NidRegistry& reg) {
