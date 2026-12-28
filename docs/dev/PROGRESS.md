@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35858 | 10645 | 4530 | 20683 | **29.69%** |
+| **PRX NIDs** | 35858 | 10761 | 4417 | 20680 | **30.01%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4530 safe/offline stubs, 1685 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4417 safe/offline stubs, 1575 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10645 real NIDs belong to **2480 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10761 real NIDs belong to **2596 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -126,7 +126,7 @@ The 10645 real NIDs belong to **2480 distinct functions** (library + name). Firm
 | `rss_common` | 442 | 0 | 0 | 442 | 0.0% |
 | `rss_downloader` | 96 | 0 | 0 | 96 | 0.0% |
 | `sceATRAC3plus_Library` | 38 | 36 | 1 | 1 | 94.7% |
-| `sceAac` | 17 | 0 | 17 | 0 | 0.0% |
+| `sceAac` | 17 | 13 | 4 | 0 | 76.5% |
 | `sceAdler` | 1 | 1 | 0 | 0 | 100.0% |
 | `sceAmctrl_driver` | 9 | 0 | 7 | 2 | 0.0% |
 | `sceAsfParser` | 24 | 0 | 24 | 0 | 0.0% |
@@ -212,7 +212,7 @@ The 10645 real NIDs belong to **2480 distinct functions** (library + name). Firm
 | `sceInput_driver` | 31 | 0 | 0 | 31 | 0.0% |
 | `sceIoFilemgrDNAS_driver` | 6 | 0 | 5 | 1 | 0.0% |
 | `sceIsofs_driver` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceJpeg` | 14 | 0 | 14 | 0 | 0.0% |
+| `sceJpeg` | 14 | 11 | 3 | 0 | 78.6% |
 | `sceKermitFlashfs_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceKermitHostfs_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceKermitMemory_driver` | 3 | 0 | 1 | 2 | 0.0% |
@@ -258,9 +258,9 @@ The 10645 real NIDs belong to **2480 distinct functions** (library + name). Firm
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 23 | 2 | 0 | 92.0% |
 | `sceMp4` | 37 | 0 | 37 | 0 | 0.0% |
-| `sceMpeg` | 67 | 18 | 44 | 5 | 26.9% |
-| `sceMpegbase` | 12 | 0 | 8 | 4 | 0.0% |
-| `sceMpegbase_driver` | 11 | 0 | 9 | 2 | 0.0% |
+| `sceMpeg` | 67 | 46 | 21 | 0 | 68.7% |
+| `sceMpegbase` | 12 | 7 | 1 | 4 | 58.3% |
+| `sceMpegbase_driver` | 11 | 7 | 2 | 2 | 63.6% |
 | `sceMsVideo` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceMsVideoPluginHeap` | 4 | 0 | 0 | 4 | 0.0% |
 | `sceMt19937` | 2 | 2 | 0 | 0 | 100.0% |
@@ -326,8 +326,8 @@ The 10645 real NIDs belong to **2480 distinct functions** (library + name). Firm
 | `scePower_driver` | 754 | 676 | 36 | 42 | 89.7% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
-| `scePsmf` | 27 | 0 | 27 | 0 | 0.0% |
-| `scePsmfPlayer` | 29 | 0 | 28 | 1 | 0.0% |
+| `scePsmf` | 27 | 23 | 2 | 2 | 85.2% |
+| `scePsmfPlayer` | 29 | 27 | 1 | 1 | 93.1% |
 | `scePspNpDrmVideoKey_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `scePspNpDrm_driver` | 18 | 0 | 18 | 0 | 0.0% |
 | `scePspNpDrm_user` | 6 | 0 | 6 | 0 | 0.0% |

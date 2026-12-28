@@ -177,7 +177,7 @@ def link_command(args: argparse.Namespace, work: Path, libs: list[Path], app: Pa
     objects = [str(work / source.with_suffix(".o").name) for source in generated_sources(work)]
     if args.msvc:
         return [args.cl, "/nologo", "/MD", *objects, f"/Fe{app}", "/link", "/INCREMENTAL:NO",
-                *map(str, libs), "winmm.lib", "user32.lib", "gdi32.lib"]
+                *map(str, libs), "winmm.lib", "user32.lib", "gdi32.lib", "bcrypt.lib", "ole32.lib"]
     return [args.cxx, *objects, "-Wl,--start-group", *map(str, libs), "-Wl,--end-group",
             "-lpthread", "-o", str(app)]
 
@@ -320,7 +320,7 @@ def main() -> int:
     if args.msvc:
         path = next((v for k, v in args.env.items() if k.upper() == "PATH"), None)
         args.cl = shutil.which("cl", path=path) or sys.exit("cl.exe not found")
-        libs = sorted(args.build.glob("Release/anypsp_*.lib"))
+        libs = sorted([*args.build.glob("Release/anypsp_*.lib"), *args.build.glob("third_party/*/Release/anypsp_*.lib")])
     else:
         libs = sorted(args.build.rglob("libanypsp_*.a"))
     args.cache = args.work.with_name(args.work.name + "-objects")

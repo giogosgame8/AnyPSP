@@ -1,5 +1,12 @@
 // The video, picture and AAC decoders.
+#include "libs/nid/nid_registry.hpp"
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceMpeg/video_output.hpp"
 #include "media/decoders.hpp"
+#include "media/mpeg_stream.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
 #include "unit/video_fixture.hpp"
 
@@ -7,7 +14,10 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
+#include <initializer_list>
+#include <string>
 #include <span>
 #include <vector>
 
@@ -100,6 +110,149 @@ void aac_tests() {
     EXPECT_EQ(samples.size(), 2048u);
     EXPECT_TRUE(std::all_of(samples.begin(), samples.end(), [](int16_t v) { return v == 0; }));
     EXPECT_TRUE(!decoder.decode({}, samples));
+
+    // Only the first frame counts, and its size is reported.
+    std::vector<uint8_t> two(silence.begin(), silence.end());
+    two.insert(two.end(), silence.begin(), silence.end());
+    samples.clear();
+    EXPECT_EQ(decoder.decode_first(two, samples), silence.size());
+    EXPECT_EQ(samples.size(), 2048u);
+}
+
+/// A packet of 2048 bytes with a part of one stream. Video parts have a time if it is not negative.
+std::vector<uint8_t> make_packet(uint8_t stream, int part, int64_t time, std::span<const uint8_t> data) {
+    std::vector<uint8_t> out{0, 0, 1, 0xBA, 0x44, 0, 4, 0, 4, 1, 0, 0, 3, 0xF8};
+    const size_t header = 3u + (time >= 0 ? 5u : 0u) + (part >= 0 ? 4u : 0u);
+    const size_t length = header + data.size();
+    out.insert(out.end(), {0, 0, 1, stream, static_cast<uint8_t>(length >> 8), static_cast<uint8_t>(length), 0x81});
+    out.push_back(time >= 0 ? 0x80 : 0);
+    out.push_back(time >= 0 ? 5 : 0);
+    if (time >= 0) {
+        out.insert(out.end(), {static_cast<uint8_t>(0x21 | (time >> 30 & 7) << 1), static_cast<uint8_t>(time >> 22),
+                               static_cast<uint8_t>((time >> 15 & 0x7F) << 1 | 1), static_cast<uint8_t>(time >> 7),
+                               static_cast<uint8_t>((time & 0x7F) << 1 | 1)});
+    }
+    if (part >= 0) out.insert(out.end(), {static_cast<uint8_t>(part), 0, 0, 0});
+    out.insert(out.end(), data.begin(), data.end());
+    const size_t padding = 2048 - out.size() - 6;
+    out.insert(out.end(), {0, 0, 1, 0xBE, static_cast<uint8_t>(padding >> 8), static_cast<uint8_t>(padding)});
+    out.resize(2048, 0xFF);
+    return out;
+}
+
+void packet_tests() {
+    using namespace anypsp::media;
+    PacketStream packets;
+    const StreamId video = avc_stream(0), sound = atrac_stream(1);
+    packets.add_stream(video);
+    packets.add_stream(sound);
+    const auto picture = TinyVideo::picture(50, 90, 200);
+    // One frame of sound in two packets, with a video packet and one of an unknown stream in between.
+    std::vector<uint8_t> frame(8 + 24, 7);
+    frame[0] = 0x0F, frame[1] = 0xD0, frame[2] = 0x28, frame[3] = 2;
+    packets.add_packet(make_packet(0xBD, 1, 3000, std::span(frame).first(10)));
+    EXPECT_TRUE(!packets.next(sound).has_value());
+    packets.add_packet(make_packet(0xE0, -1, 0x123456789, picture));
+    packets.add_packet(make_packet(0xE3, -1, -1, picture));
+    packets.add_packet(make_packet(0xBD, 1, -1, std::span(frame).subspan(10)));
+    EXPECT_EQ(packets.take_used_packets(), 0u); // the first one is still needed
+    EXPECT_EQ(packets.held_packets(), 4u);
+    const auto sound_unit = packets.next(sound);
+    EXPECT_TRUE(sound_unit && sound_unit->data == frame && sound_unit->shown_at == 3000);
+    EXPECT_EQ(packets.take_used_packets(), 1u); // the picture waits in the second
+    const auto video_unit = packets.next(video);
+    EXPECT_TRUE(video_unit && video_unit->data == picture && video_unit->shown_at == 0x123456789);
+    EXPECT_EQ(packets.take_used_packets(), 3u);
+    EXPECT_TRUE(!packets.next(video).has_value());
+
+    std::vector<uint8_t> header(2048);
+    EXPECT_TRUE(!read_psmf_header(header).has_value());
+    std::memcpy(header.data(), "PSMF0014", 8);
+    header[10] = 8;    // the packets begin at 2048
+    header[14] = 0x10; // and take 4096 bytes
+    header[0x59] = 90;
+    header[0x81] = 2;
+    const std::array<uint8_t, 32> streams{0xE0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 17, 0, 0,
+                                          0xBD, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  2, 2};
+    std::copy(streams.begin(), streams.end(), header.begin() + 0x82);
+    const auto info = read_psmf_header(header);
+    EXPECT_TRUE(info && info->stream_offset == 2048 && info->stream_size == 4096 && info->start_time == 90);
+    EXPECT_TRUE(info && info->streams.size() == 2);
+    if (info && info->streams.size() == 2) {
+        EXPECT_TRUE(info->streams[0].id == video && info->streams[0].width == 480 && info->streams[0].height == 272);
+        EXPECT_TRUE(info->streams[1].id == sound && info->streams[1].type == 1);
+    }
+}
+
+/// The libraries for programs, without threads.
+void library_tests() {
+    using namespace anypsp;
+    static GuestMemory mem;
+    nid::NidRegistry nids;
+    prx::register_sce_jpeg(nids);
+    prx::register_sce_aac(nids);
+    CpuContext ctx{};
+    ctx.mem = &mem;
+    const auto call = [&](const char* library, const char* name, std::initializer_list<uint32_t> args) {
+        std::copy(args.begin(), args.end(), ctx.r.begin() + 4);
+        const auto* entry = nids.lookup(library, nid::compute_nid(name));
+        EXPECT_TRUE(entry && entry->handler);
+        if (entry && entry->handler) entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    constexpr uint32_t file = 0x08900000u, target = 0x08910000u, planes = 0x08920000u, info = 0x08930000u;
+    mem.write_block(file, kJpeg, sizeof(kJpeg));
+    constexpr uint32_t size = sizeof(kJpeg), picture_size = 16u << 16 | 8u;
+    EXPECT_EQ(call("sceJpeg", "sceJpegCreateMJpeg", {16, 8}), 0x80650039u); // not started
+    EXPECT_EQ(call("sceJpeg", "sceJpegInitMJpeg", {}), 0u);
+    EXPECT_EQ(call("sceJpeg", "sceJpegDecodeMJpeg", {file, size, target, 0}), 0x80650020u); // no size given
+    EXPECT_EQ(call("sceJpeg", "sceJpegCreateMJpeg", {32, 8}), 0u);
+    EXPECT_EQ(call("sceJpeg", "sceJpegGetOutputInfo", {file, size, info, 0}), 192u);
+    EXPECT_EQ(mem.read_u32(info), 0x20202u);
+    EXPECT_EQ(call("sceJpeg", "sceJpegDecodeMJpeg", {file, 0, target, 0}), 0x80650004u);
+    EXPECT_EQ(call("sceJpeg", "sceJpegDecodeMJpeg", {file, size, target, 0}), picture_size);
+    const uint32_t pixel = mem.read_u32(target + (7u * 32u + 15u) * 4u);
+    EXPECT_TRUE(std::abs(static_cast<int>(pixel & 0xFF) - 200) <= 4 && (pixel >> 8 & 0xFF) < 48 && pixel >> 24 == 0);
+    EXPECT_EQ(mem.read_u32(target + 16u * 4u), 0u); // right of the picture
+    EXPECT_EQ(call("sceJpeg", "sceJpegDecodeMJpegYCbCr", {file, size, planes, 191, 0}), 0x80650041u);
+    EXPECT_EQ(call("sceJpeg", "sceJpegDecodeMJpegYCbCr", {file, size, planes, 192, 0}), picture_size);
+    EXPECT_EQ(call("sceJpeg", "sceJpegCsc", {target + 0x1000u, planes, picture_size, 32, 0x20202u}), 0u);
+    EXPECT_EQ(mem.read_u32(target + 0x1000u + (7u * 32u + 15u) * 4u), pixel);
+    EXPECT_EQ(call("sceJpeg", "sceJpegDeleteMJpeg", {}), 0u);
+    EXPECT_EQ(call("sceJpeg", "sceJpegFinishMJpeg", {}), 0u);
+
+    // An AAC file of three silent frames with ADTS headers, played twice.
+    constexpr std::array<uint8_t, 13> frame{0xFF, 0xF1, 0x50, 0x80, 0x01, 0xBF, 0xFC, 0x21, 0x10, 0x04, 0x60, 0x8C, 0x1C};
+    constexpr uint32_t arguments = 0x08940000u, input = 0x08950000u, sound = 0x08960000u, out = 0x08940100u;
+    const std::array<uint32_t, 10> values{0, 0, 39, 0, input, 8192, sound, 16384, 44100, 0};
+    mem.write_block(arguments, values.data(), sizeof(values));
+    EXPECT_EQ(call("sceAac", "sceAacInit", {arguments}), 0x80691201u); // no resources yet
+    EXPECT_EQ(call("sceAac", "sceAacInitResource", {1}), 0u);
+    EXPECT_EQ(call("sceAac", "sceAacInit", {arguments}), 0u);
+    EXPECT_EQ(call("sceAac", "sceAacSetLoopNum", {0, 1}), 0u);
+    for (int round = 0; round < 2; ++round) {
+        EXPECT_EQ(call("sceAac", "sceAacCheckStreamDataNeeded", {0}), 1u);
+        EXPECT_EQ(call("sceAac", "sceAacGetInfoToAddStreamData", {0, out, out + 4, out + 8}), 0u);
+        EXPECT_EQ(mem.read_u32(out + 8), 0u);
+        for (uint32_t i = 0; i < 3; ++i) mem.write_block(mem.read_u32(out) + i * 13, frame.data(), frame.size());
+        EXPECT_EQ(call("sceAac", "sceAacNotifyAddStreamData", {0, 39}), 0u);
+        EXPECT_EQ(call("sceAac", "sceAacCheckStreamDataNeeded", {0}), 0u);
+        for (uint32_t i = 0; i < 3; ++i) {
+            EXPECT_EQ(call("sceAac", "sceAacDecode", {0, out}), 4096u);
+            EXPECT_EQ(mem.read_u32(out), sound + (i + static_cast<uint32_t>(round)) % 2 * 8192u);
+        }
+        EXPECT_EQ(call("sceAac", "sceAacGetSumDecodedSample", {0}), 3072u);
+        EXPECT_EQ(call("sceAac", "sceAacDecode", {0, out}), 0u);
+    }
+    EXPECT_EQ(call("sceAac", "sceAacCheckStreamDataNeeded", {0}), 0u); // that was the last time
+    EXPECT_EQ(call("sceAac", "sceAacExit", {0}), 0u);
+
+    // Pictures also reach video memory through its mirrors, which are only contiguous for 32 bytes.
+    media::Picture white{16, 2, 8, 1, false, std::vector<uint8_t>(32, 235), std::vector<uint8_t>(8, 128),
+                         std::vector<uint8_t>(8, 128)};
+    EXPECT_TRUE(prx::write_picture(mem, 0x04600000u, 64, 3, white, {0, 0, 16, 2}));
+    EXPECT_EQ(mem.read_u32(0x04600000u + 60u), 0xFFFFFFu);
+    EXPECT_TRUE(!prx::write_picture(mem, 0x0BFFFFF0u, 64, 3, white, {0, 0, 16, 2}));
 }
 
 } // namespace
@@ -108,4 +261,6 @@ void run_media_tests() {
     video_tests();
     jpeg_tests();
     aac_tests();
+    packet_tests();
+    library_tests();
 }

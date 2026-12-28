@@ -642,9 +642,6 @@ void reg_wave_h_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("sceMlnBridge_driver", 0xF9357984u, "sceMlnBridgeSetDKS", &wh_ok, true);
     reg.register_handler("sceMlnpsnl_driver", 0x6885F392u, "sceMlnpsnlAuth2BB", &wh_ok, true);
     reg.register_handler("sceMlnpsnl_driver", 0x8523E178u, "sceMlnpsnlAuth1BB", &wh_ok, true);
-    reg.register_handler("sceMpegbase", 0x0530BE4Eu, "sceMpegBaseCscChangePixelFormat", &wh_ok, true);
-    reg.register_handler("sceMpegbase_driver", 0x27A2982Fu, "sceMpegBaseInit", &wh_ok, true);
-    reg.register_handler("sceMpegbase_driver", 0x0530BE4Eu, "sceMpegBaseCscChangePixelFormat", &wh_ok, true);
     reg.register_handler("sceNet", 0x3B617AA0u, "sceNetBpfOpen", &wh_ok, true);
     reg.register_handler("sceNet", 0xB6FC0A5Bu, "sceNetBpfRead", &wh_ok, true);
     reg.register_handler("sceNet", 0xBFCFEFF6u, "sceNetBpfPoll", &wh_ok, true);

@@ -93,27 +93,8 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay", 0x31C4BAA8u, "sceDisplay_31C4BAA8", &ce_ok, true);
     // sceGe_user (1 APIs)
     reg.register_handler("sceGe_user", 0x5BAA5439u, "sceGeEdramSetSize", &ce_ok, true);
-    // sceJpeg (1 APIs)
-    reg.register_handler("sceJpeg", 0x9B36444Cu, "sceJpeg_9B36444C", &ce_ok, true);
     // sceLibFont (1 APIs)
     reg.register_handler("sceLibFont", 0x33FFD07Cu, "sceFontIsElement", &ce_ok, true);
-    // sceMpeg (16 APIs)
-    reg.register_handler("sceMpeg", 0x11CAB459u, "sceMpegQuerySubtitleEsSize", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x11CAB459u, "sceMpeg_11CAB459", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x42C679F6u, "sceMpegQueryMemSizeEx", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x5AC68A41u, "sceMpeg_5AC68A41", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x6F314410u, "sceMpegAvcDecodeGetDecodeSEI", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x75E21135u, "sceMpegCreateEx", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x988E9E12u, "sceMpegYCrCbToRgba", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0x988E9E12u, "sceMpeg_988E9E12", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xAE693D0Bu, "sceMpegAvcDecodeGetFrameCrop", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xB27711A8u, "sceMpeg_B27711A8", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xC2F02CDDu, "sceMpeg_C2F02CDD", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xC345DED2u, "sceMpegQuerySubtitleAuPtr", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xC345DED2u, "sceMpeg_C345DED2", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xD4DD6E75u, "sceMpegGetSubtitleAu", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xD4DD6E75u, "sceMpeg_D4DD6E75", &ce_ok, true);
-    reg.register_handler("sceMpeg", 0xE49EB257u, "sceMpegAvcCscInfoInit", &ce_ok, true);
     // scePower (8 APIs)
     reg.register_handler("scePower", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &ce_ok, true);
     reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &ce_ok, true);

@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 extern "C" {
+#include <anypsp_decode.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/log.h>
 }
@@ -49,6 +50,7 @@ std::optional<Picture> to_picture(const AVFrame& frame) {
     Picture picture;
     picture.width = frame.width;
     picture.height = frame.height;
+    picture.key_frame = (frame.flags & AV_FRAME_FLAG_KEY) != 0;
     picture.y = copy_plane(frame.data[0], frame.linesize[0], frame.width, frame.height);
     if (shift_x >= 0) {
         picture.chroma_width = (frame.width + (1 << shift_x) - 1) >> shift_x;
@@ -103,6 +105,18 @@ bool Codec::send(std::span<const uint8_t> data) {
 
 const AVFrame* Codec::receive() { return avcodec_receive_frame(context_, frame_) >= 0 ? frame_ : nullptr; }
 
+const AVFrame* Codec::decode_first(std::span<const uint8_t> data, size_t& used) {
+    used = 0;
+    if (data.empty() || av_new_packet(packet_, static_cast<int>(data.size())) < 0) return nullptr;
+    std::memcpy(packet_->data, data.data(), data.size());
+    int got_frame = 0;
+    const int result = anypsp_decode_one(context_, frame_, &got_frame, packet_);
+    av_packet_unref(packet_);
+    if (result <= 0 || got_frame == 0) return nullptr;
+    used = std::min(static_cast<size_t>(result), data.size());
+    return frame_;
+}
+
 void Codec::reset() { avcodec_flush_buffers(context_); }
 
 AvcDecoder::AvcDecoder() : codec_(Codec::Kind::Avc) {}
@@ -145,19 +159,35 @@ AacDecoder::AacDecoder(uint32_t sample_rate, uint32_t channels, bool has_headers
     : codec_(Codec::Kind::Aac,
              has_headers ? std::span<const uint8_t>{} : std::span<const uint8_t>(aac_setup(sample_rate, channels))) {}
 
+namespace {
+
+/// Appends the sound as 16-bit stereo.
+bool append_samples(const AVFrame& sound, std::vector<int16_t>& samples) {
+    if (sound.format != AV_SAMPLE_FMT_FLTP || sound.ch_layout.nb_channels < 1) return false;
+    const auto* const left = reinterpret_cast<const float*>(sound.extended_data[0]);
+    const auto* const right =
+        sound.ch_layout.nb_channels > 1 ? reinterpret_cast<const float*>(sound.extended_data[1]) : left;
+    for (int i = 0; i < sound.nb_samples; ++i) {
+        for (const float* channel : {left, right}) {
+            samples.push_back(static_cast<int16_t>(std::lrintf(std::clamp(channel[i] * 32768.0f, -32768.0f, 32767.0f))));
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+size_t AacDecoder::decode_first(std::span<const uint8_t> data, std::vector<int16_t>& samples) {
+    size_t used = 0;
+    const AVFrame* const sound = codec_.decode_first(data, used);
+    return sound && append_samples(*sound, samples) ? used : 0;
+}
+
 bool AacDecoder::decode(std::span<const uint8_t> frame, std::vector<int16_t>& samples) {
     if (frame.empty() || !codec_.send(frame)) return false;
     bool any = false;
     while (const AVFrame* sound = codec_.receive()) {
-        if (sound->format != AV_SAMPLE_FMT_FLTP || sound->ch_layout.nb_channels < 1) return false;
-        const auto* const left = reinterpret_cast<const float*>(sound->extended_data[0]);
-        const auto* const right =
-            sound->ch_layout.nb_channels > 1 ? reinterpret_cast<const float*>(sound->extended_data[1]) : left;
-        for (int i = 0; i < sound->nb_samples; ++i) {
-            for (const float* channel : {left, right}) {
-                samples.push_back(static_cast<int16_t>(std::lrintf(std::clamp(channel[i] * 32768.0f, -32768.0f, 32767.0f))));
-            }
-        }
+        if (!append_samples(*sound, samples)) return false;
         any = true;
     }
     return any;

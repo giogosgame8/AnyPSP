@@ -1,12 +1,13 @@
 // sceAudiocodec: decodes single frames of ATRAC3plus, ATRAC3 and MP3 on the Media Engine.
 // sceAtrac3plus and sceMp3 have their own implementations; this one is for programs that call the
 // decoders directly. What each call writes into the context follows recordings from hardware
-// (pspautotests audio/audiocodec). AAC frames are accepted, but give silence.
+// (pspautotests audio/audiocodec).
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceAtrac/atrac_codec.hpp"
 #include "libs/prx/sceAtrac/atrac_context.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceMp3/mp3_frame.hpp"
+#include "media/decoders.hpp"
 #include "minimp3.h"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -46,6 +47,8 @@ constexpr uint64_t kSetupMicroseconds = 200, kDecodeMicroseconds = 1500;
 struct Decoder {
     std::unique_ptr<AtracCodec> atrac;
     mp3dec_t mp3{};
+    std::unique_ptr<media::AacDecoder> aac;
+    uint32_t frames = 0; ///< decoded AAC frames
     bool started = false; ///< the first ATRAC3plus frame gives no output
 };
 
@@ -245,6 +248,10 @@ void init(CpuContext* cpu, bool mono) {
                                                         32000, 44100, 48000, 96000};
         if (mono || std::find(kRates.begin(), kRates.end(), context.get(kFormat)) == kRates.end()) break;
         const bool flagged = context.byte(0x2Cu) != 0u || context.byte(0x2Du) != 0u;
+        if (!flagged) {
+            auto& decoder = g_decoders[context.address] = {};
+            decoder.aac = std::make_unique<media::AacDecoder>(context.get(kFormat), 2, false);
+        }
         context.done(flagged ? kBadParameter : 0u);
         return;
     }
@@ -377,15 +384,24 @@ void decode_mp3(const Context& context, Decoder& decoder) {
     context.decoded(bytes, static_cast<uint32_t>(pcm.size() * sizeof(int16_t)));
 }
 
+void decode_aac(const Context& context, Decoder& decoder) {
+    constexpr uint32_t kLongestFrame = 1536, kSilentFrames = 2; // the first ones give no output
+    const uint32_t input = context.get(kInput);
+    auto& mem = *context.cpu->mem;
+    std::vector<uint8_t> data(kLongestFrame);
+    if (decoder.aac && readable(&mem, input, kLongestFrame)) mem.read_block(input, data.data(), data.size());
+    std::vector<int16_t> pcm;
+    const size_t bytes = decoder.aac ? decoder.aac->decode_first(data, pcm) : 0;
+    if (bytes == 0) pcm.assign(2048, 0); // a damaged frame stays silent
+    else if (decoder.frames < kSilentFrames) pcm.clear();
+    if (bytes != 0) ++decoder.frames;
+    write_samples(context, pcm);
+    context.decoded(static_cast<uint32_t>(bytes), static_cast<uint32_t>(pcm.size() * sizeof(int16_t)));
+}
+
 void sceAudiocodecDecode(CpuContext* cpu) {
     Context context{};
     if (!open(cpu, context)) return;
-    if (cpu->r[5] == kAac) {
-        const std::vector<int16_t> silence(2048);
-        write_samples(context, silence);
-        context.decoded(0u, static_cast<uint32_t>(silence.size() * sizeof(int16_t)));
-        return;
-    }
     if (cpu->r[5] < kAtrac3Plus || cpu->r[5] > kAac) {
         cpu->r[2] = kUnknownCodec;
         return;
@@ -394,7 +410,8 @@ void sceAudiocodecDecode(CpuContext* cpu) {
     if (found == g_decoders.end()) context.decode_failed(0x8001u);
     else if (cpu->r[5] == kAtrac3Plus) decode_plus(context, found->second);
     else if (cpu->r[5] == kAtrac3) decode_atrac3(context, found->second);
-    else decode_mp3(context, found->second);
+    else if (cpu->r[5] == kMp3) decode_mp3(context, found->second);
+    else decode_aac(context, found->second);
 }
 
 } // namespace

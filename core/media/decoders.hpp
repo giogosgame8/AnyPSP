@@ -17,6 +17,7 @@ namespace anypsp::media {
 struct Picture {
     int width = 0, height = 0;
     int chroma_width = 0, chroma_height = 0;
+    bool key_frame = false;
     std::vector<uint8_t> y, cb, cr; // without gaps between the lines; no color for grayscale
 };
 
@@ -34,6 +35,9 @@ public:
     bool send(std::span<const uint8_t> data);
     /// The next result, until the next call. nullptr when there is none.
     const AVFrame* receive();
+    /// Decodes only the first of the frames in `data`, and says how many bytes it took. nullptr when
+    /// it is damaged or gives nothing.
+    const AVFrame* decode_first(std::span<const uint8_t> data, size_t& used);
     /// Forgets all earlier data, as before a jump to another place of the stream.
     void reset();
 
@@ -64,6 +68,8 @@ public:
     AacDecoder(uint32_t sample_rate, uint32_t channels, bool has_headers);
     /// Appends to `samples`. False when the frame is damaged.
     bool decode(std::span<const uint8_t> frame, std::vector<int16_t>& samples);
+    /// Decodes the frame at the start of `data`, which can be longer. Returns its size, 0 when it is damaged.
+    size_t decode_first(std::span<const uint8_t> data, std::vector<int16_t>& samples);
 
 private:
     Codec codec_;

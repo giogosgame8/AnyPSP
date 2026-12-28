@@ -1,11 +1,31 @@
 #include "runtime/guest_memory.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
 #include <utility>
 
 namespace anypsp {
+
+namespace {
+
+bool in_vram_mirror(uint32_t addr) {
+    return GuestMemory::mask_addr(addr) - (VRAM_BASE + VRAM_SIZE) < 3u * VRAM_SIZE;
+}
+
+/// Memory in two of the VRAM mirrors is only contiguous within 32 bytes.
+template <typename Copy>
+void for_each_mirror_piece(uint32_t addr, size_t len, Copy copy) {
+    for (size_t done = 0; done < len;) {
+        const uint32_t at = addr + static_cast<uint32_t>(done);
+        const size_t size = std::min<size_t>(32u - (at & 31u), len - done);
+        copy(at, done, size);
+        done += size;
+    }
+}
+
+} // namespace
 
 GuestMemory::GuestMemory()
     : scratchpad_(SCRATCHPAD_SIZE, 0), vram_(VRAM_SIZE, 0), ram_(USER_RAM_SIZE, 0) {}
@@ -90,12 +110,26 @@ void GuestMemory::write_u32(uint32_t addr, uint32_t v) {
 
 void GuestMemory::write_block(uint32_t addr, const void* src, size_t len) {
     if (len == 0) return;
-    std::memcpy(translate(addr, len), src, len);
+    if (!in_vram_mirror(addr)) {
+        std::memcpy(translate(addr, len), src, len);
+        return;
+    }
+    const auto* in = static_cast<const uint8_t*>(src);
+    for_each_mirror_piece(addr, len, [&](uint32_t at, size_t done, size_t size) {
+        std::memcpy(translate(at, size), in + done, size);
+    });
 }
 
 void GuestMemory::read_block(uint32_t addr, void* dst, size_t len) const {
     if (len == 0) return;
-    std::memcpy(dst, translate(addr, len), len);
+    if (!in_vram_mirror(addr)) {
+        std::memcpy(dst, translate(addr, len), len);
+        return;
+    }
+    auto* out = static_cast<uint8_t*>(dst);
+    for_each_mirror_piece(addr, len, [&](uint32_t at, size_t done, size_t size) {
+        std::memcpy(out + done, translate(at, size), size);
+    });
 }
 
 std::string GuestMemory::read_cstr(uint32_t addr, size_t max_len) const {

@@ -36,22 +36,6 @@ void sceVaudioSetEffectType(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceVaudioSetAlcMode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceVaudioChReserveBuffering(CpuContext* ctx) { ctx->r[2] = 0; }
 
-// sceAac
-void sceAacInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacExit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacInitResource(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacTermResource(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacDecode(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacGetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacSetLoopNum(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacCheckStreamDataNeeded(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacNotifyAddStreamData(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacGetInfoToAddStreamData(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacGetMaxOutputSample(CpuContext* ctx) { ctx->r[2] = 1024; }
-void sceAacGetSumDecodedSample(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacResetPlayPosition(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacLowLevelInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceAacLowLevelDecode(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // sceHeap_Library
 uint32_t g_heap_next = 0x09800000u;
@@ -109,22 +93,6 @@ void register_sce_extra(nid::NidRegistry& reg) {
     reg.register_by_name("sceVaudio", "sceVaudioSetAlcMode", &sceVaudioSetAlcMode, true);
     reg.register_by_name("sceVaudio", "sceVaudioChReserveBuffering", &sceVaudioChReserveBuffering, true);
 
-    // sceAac (13 NIDs)
-    reg.register_by_name("sceAac", "sceAacInit", &sceAacInit, true);
-    reg.register_by_name("sceAac", "sceAacExit", &sceAacExit, true);
-    reg.register_by_name("sceAac", "sceAacInitResource", &sceAacInitResource, true);
-    reg.register_by_name("sceAac", "sceAacTermResource", &sceAacTermResource, true);
-    reg.register_by_name("sceAac", "sceAacDecode", &sceAacDecode, true);
-    reg.register_by_name("sceAac", "sceAacGetLoopNum", &sceAacGetLoopNum, true);
-    reg.register_by_name("sceAac", "sceAacSetLoopNum", &sceAacSetLoopNum, true);
-    reg.register_by_name("sceAac", "sceAacCheckStreamDataNeeded", &sceAacCheckStreamDataNeeded, true);
-    reg.register_by_name("sceAac", "sceAacNotifyAddStreamData", &sceAacNotifyAddStreamData, true);
-    reg.register_by_name("sceAac", "sceAacGetInfoToAddStreamData", &sceAacGetInfoToAddStreamData, true);
-    reg.register_by_name("sceAac", "sceAacGetMaxOutputSample", &sceAacGetMaxOutputSample, true);
-    reg.register_by_name("sceAac", "sceAacGetSumDecodedSample", &sceAacGetSumDecodedSample, true);
-    reg.register_by_name("sceAac", "sceAacResetPlayPosition", &sceAacResetPlayPosition, true);
-    reg.register_by_name("sceAac", "sceAacLowLevelInit", &sceAacLowLevelInit, true);
-    reg.register_by_name("sceAac", "sceAacLowLevelDecode", &sceAacLowLevelDecode, true);
 
     // sceDEFLATE_Library (12 NIDs)
 

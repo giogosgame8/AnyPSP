@@ -2,6 +2,7 @@
 // Error codes, buffer handling and seeking as recorded on hardware (pspautotests audio/mp3).
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceMp3/input_stream.hpp"
 #include "libs/prx/sceMp3/mp3_frame.hpp"
 #include "minimp3.h"
 #include "runtime/cpu_context.hpp"
@@ -33,17 +34,9 @@ constexpr uint32_t kReadWindow = 4096;
 constexpr uint32_t kSdkAllRates = 0x03090500u, kSdkAllVersions = 0x06000000u;
 constexpr uint64_t kDecodeMicroseconds = 1500, kSetupMicroseconds = 200;
 
-struct Handle {
+struct Handle : InputStream {
     enum class Kind { Free, Reserved, Stream, LowLevel };
     Kind kind = Kind::Free;
-    GuestMemory* owner = nullptr;
-
-    // The part of the file to play.
-    int64_t start = 0, end = 0;
-    // The input buffer is filled in two halves, one after the other. All positions count from
-    // `origin`, the place in the stream of the last start or jump.
-    uint32_t input = 0, half = 0;
-    int64_t origin = 0, written = 0, consumed = 0;
     uint32_t pcm = 0, pcm_bytes = 0;
     bool second_pcm_half = false;
 
@@ -52,16 +45,8 @@ struct Handle {
     uint32_t samples = 0;
     mp3dec_t decoder{};
 
-    uint32_t capacity() const { return half * 2u; }
-    int64_t position() const { return start + origin + written; }
-    /// A half can be filled again when all of it was used.
-    int64_t room() const { return capacity() + consumed / half * half - written; }
-    int64_t available() const { return std::min(written, end - start - origin) - consumed; }
-    bool all_loaded() const { return position() >= end; }
-
     void jump(int64_t offset) {
-        origin = offset;
-        written = consumed = 0;
+        InputStream::jump(offset);
         mp3dec_init(&decoder);
     }
 };
@@ -113,18 +98,6 @@ Handle* find_initialized(CpuContext* ctx) {
     if (!handle || handle->format) return handle;
     ctx->r[2] = kNotInitialized;
     return nullptr;
-}
-
-/// The next bytes of the stream, at most a window.
-std::vector<uint8_t> peek(const Handle& h) {
-    const auto size = static_cast<uint32_t>(std::clamp<int64_t>(h.available(), 0, kReadWindow));
-    const auto at = static_cast<uint32_t>(h.consumed % h.capacity());
-    const uint32_t first = std::min(size, h.capacity() - at);
-    if (!valid(h.owner, h.input, h.capacity())) return {};
-    std::vector<uint8_t> data(size);
-    h.owner->read_block(h.input + at, data.data(), first);
-    if (size > first) h.owner->read_block(h.input, data.data() + first, size - first);
-    return data;
 }
 
 struct FoundFrame {
@@ -235,16 +208,10 @@ void sceMp3Term(CpuContext* ctx) {
 void sceMp3GetInfoToAddStreamData(CpuContext* ctx) {
     auto* h = find_stream(ctx);
     if (!h) return;
-    uint32_t address = 0, bytes = 0, position = 0;
-    if (!h->all_loaded() && h->room() > 0) {
-        const int64_t at = ((h->written % h->capacity()) + h->capacity()) % h->capacity();
-        address = h->input + static_cast<uint32_t>(at);
-        bytes = static_cast<uint32_t>(h->written < 0 ? h->room() : std::min(h->room(), h->capacity() - at));
-        position = static_cast<uint32_t>(h->position());
-    }
-    put(ctx, ctx->r[5], address);
-    put(ctx, ctx->r[6], bytes);
-    put(ctx, ctx->r[7], position);
+    const auto part = h->free_part();
+    put(ctx, ctx->r[5], part.address);
+    put(ctx, ctx->r[6], part.bytes);
+    put(ctx, ctx->r[7], part.position);
 }
 
 void sceMp3NotifyAddStreamData(CpuContext* ctx) {
@@ -252,7 +219,7 @@ void sceMp3NotifyAddStreamData(CpuContext* ctx) {
 }
 
 void sceMp3CheckStreamDataNeeded(CpuContext* ctx) {
-    if (auto* h = find_stream(ctx)) ctx->r[2] = !h->all_loaded() && h->room() >= h->half ? 1u : 0u;
+    if (auto* h = find_stream(ctx)) ctx->r[2] = h->needs_data() ? 1u : 0u;
 }
 
 void sceMp3Decode(CpuContext* ctx) {
@@ -263,7 +230,7 @@ void sceMp3Decode(CpuContext* ctx) {
     std::vector<uint8_t> data;
     FoundFrame frame;
     for (;;) {
-        data = peek(*h);
+        data = h->peek(kReadWindow);
         frame = find_frame(data, *h->format);
         if (frame.complete) break;
         h->consumed += static_cast<int64_t>(frame.offset);
@@ -289,7 +256,7 @@ void sceMp3Decode(CpuContext* ctx) {
     h->samples += header.samples();
 
     // After its last frame the stream starts again, unless that was the last time.
-    if (h->all_loaded() && h->loops != 0 && h->available() < kReadWindow && !find_frame(peek(*h), *h->format).complete) {
+    if (h->all_loaded() && h->loops != 0 && h->available() < kReadWindow && !find_frame(h->peek(kReadWindow), *h->format).complete) {
         if (h->loops > 0) --h->loops;
         h->samples = 0;
         h->jump(0);

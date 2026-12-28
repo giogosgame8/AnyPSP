@@ -8,6 +8,7 @@ else()
 endif()
 
 add_library(anypsp_ffmpeg STATIC
+    anypsp_decode.c
     libavcodec/aac/aacdec.c
     libavcodec/aac/aacdec_ac.c
     libavcodec/aac/aacdec_float.c
@@ -134,6 +135,7 @@ if(WIN32)
     target_link_libraries(anypsp_ffmpeg PUBLIC bcrypt user32 ole32)
 else()
     target_compile_definitions(anypsp_ffmpeg PRIVATE _GNU_SOURCE _ISOC11_SOURCE _FILE_OFFSET_BITS=64)
+    target_sources(anypsp_ffmpeg PRIVATE libavutil/file_open.c) # reads /dev/urandom
     target_link_libraries(anypsp_ffmpeg PUBLIC m)
 endif()
 if(MSVC)

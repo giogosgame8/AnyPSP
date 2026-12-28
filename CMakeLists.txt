@@ -46,6 +46,7 @@ add_subdirectory(third_party/ffmpeg)
 
 add_library(anypsp_media STATIC
     core/media/decoders.cpp
+    core/media/mpeg_stream.cpp
 )
 target_include_directories(anypsp_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_media PRIVATE anypsp_ffmpeg)
@@ -139,6 +140,13 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceExtra/sce_extra.cpp
     core/libs/prx/sceExtended/sce_extended.cpp
     core/libs/prx/sceMedia/sce_media.cpp
+    core/libs/prx/sceAac/sce_aac.cpp
+    core/libs/prx/sceJpeg/sce_jpeg.cpp
+    core/libs/prx/sceMpeg/sce_mpeg.cpp
+    core/libs/prx/sceMpeg/sce_mpegbase.cpp
+    core/libs/prx/sceMpeg/sce_psmf.cpp
+    core/libs/prx/sceMpeg/sce_psmf_player.cpp
+    core/libs/prx/sceMpeg/video_output.cpp
     core/libs/prx/sceCatalog/sce_catalog.cpp
     core/libs/prx/sceCrypto/sce_crypto.cpp
     core/libs/prx/sceCrypto/sce_sfmt.cpp
