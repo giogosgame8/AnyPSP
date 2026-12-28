@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import shutil
 import struct
 import subprocess
@@ -145,24 +146,28 @@ def build_test_elf(out_path: Path) -> None:
 
     seg[0x160:0x160 + len(msg)] = msg
 
-    shstr = b"\x00.rodata.sceModuleInfo\x00.shstrtab\x00"
-    elf = bytearray(0x340)
+    shstr = b"\x00.rodata.sceModuleInfo\x00.shstrtab\x00.text\x00"
+    elf = bytearray(0x400)
+    sections = 0x340
     # ELF header
     elf[0:4] = b"\x7fELF"
     elf[4] = 1  # ELFCLASS32
     elf[5] = 1  # ELFDATA2LSB
     elf[6] = 1  # EV_CURRENT
     struct.pack_into("<HHII", elf, 16, 2, 8, 1, base + 0x0E0)
-    struct.pack_into("<II", elf, 28, 0x40, 0x80)
-    struct.pack_into("<HHHHHH", elf, 40, 52, 32, 1, 40, 3, 2)
+    struct.pack_into("<II", elf, 28, 0x40, sections)
+    struct.pack_into("<HHHHHH", elf, 40, 52, 32, 1, 40, 4, 2)
 
     # PT_LOAD phdr
     struct.pack_into("<IIIIIIII", elf, 0x40, 1, 0x100, base, base, len(seg), len(seg), 7, 16)
 
     # Shdr[1]: .rodata.sceModuleInfo
-    struct.pack_into("<IIIIIIIIII", elf, 0x80 + 40, 1, 1, 2, base, 0x100, 52, 0, 0, 4, 0)
+    struct.pack_into("<IIIIIIIIII", elf, sections + 40, 1, 1, 2, base, 0x100, 52, 0, 0, 4, 0)
     # Shdr[2]: .shstrtab
-    struct.pack_into("<IIIIIIIIII", elf, 0x80 + 80, 23, 3, 0, 0, 0x300, len(shstr), 0, 0, 1, 0)
+    struct.pack_into("<IIIIIIIIII", elf, sections + 80, 23, 3, 0, 0, 0x300, len(shstr), 0, 0, 1, 0)
+
+    # Shdr[3]: .text, from the helper function on. Only its code is recompiled.
+    struct.pack_into("<IIIIIIIIII", elf, sections + 120, 33, 1, 6, base + 0x0A0, 0x1A0, 0xC0, 0, 0, 4, 0)
 
     elf[0x100:0x100 + len(seg)] = seg
     elf[0x300:0x300 + len(shstr)] = shstr
@@ -225,10 +230,15 @@ target_link_libraries(recompiled_app PRIVATE anypsp_prx anypsp_runtime anypsp_ni
             print(f"Could not find compiled executable in {build_dir}", file=sys.stderr)
             return 1
 
-        res = subprocess.run([str(exe)], capture_output=True, text=True, check=True)
+        report = tmp / "run.json"
+        res = subprocess.run([str(exe), "--report", str(report)], capture_output=True, text=True, check=True)
         print("E2E stdout:", repr(res.stdout))
         if "Hello from AnyPSP!" not in res.stdout:
             print("Expected 'Hello from AnyPSP!' in stdout!", file=sys.stderr)
+            return 1
+        interpreted = json.loads(report.read_text(encoding="utf-8"))["interpreted"]
+        if interpreted:
+            print(f"This was not recompiled: {interpreted}", file=sys.stderr)
             return 1
         return 0
     finally:

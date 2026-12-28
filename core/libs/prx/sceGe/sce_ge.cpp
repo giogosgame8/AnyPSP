@@ -240,27 +240,40 @@ void run_ge(CpuContext* ctx) {
     // More than any list for one picture. Only a list that waits for the program in a loop gets there.
     constexpr uint32_t kMostCommands = 1u << 22, kMoreCommands = 1u << 14;
     const uint32_t prev_written = g_default_sw_backend.pixels_written();
+    const uint64_t prev_planned = g_default_sw_backend.pixels_planned();
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
+        static const GuestMemory* memory = nullptr;
+        static uint32_t data_version = 0;
         g_default_sw_backend.set_deferred(true);
-        g_default_sw_backend.set_memory_reader(reader);
-        g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {
-            try {
-                return mem->host_ptr(addr, size);
-            } catch (const MemoryAccessError&) {
-                return nullptr;
-            }
-        });
+        if (std::exchange(memory, ctx->mem) != ctx->mem) {
+            g_default_sw_backend.set_memory_reader(reader);
+            g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {
+                try {
+                    return mem->device_ptr(addr, size);
+                } catch (const MemoryAccessError&) {
+                    return nullptr;
+                }
+            });
+        }
+        const uint32_t version = ctx->mem->data_version();
+        g_default_sw_backend.check_textures(std::exchange(data_version, version) != version);
     }
     TrackedGeBackend tracked(*g_active_backend);
     gpu::GeParserState& parser = g_ge.parser;
     parser.stop_at_signals = true;
     gpu::resume_ge_display_list(parser, g_ge.stall, reader, tracked,
                                 g_ge.unfinished ? kMoreCommands : kMostCommands);
-    tracked.flush(); // the program may look at the picture now
+    // Most programs hand over every shape on its own. They are only drawn when the list is over or
+    // when somebody looks at video memory.
+    const bool can_wait = g_active_backend == &g_default_sw_backend && g_default_sw_backend.renders_to_memory();
+    if (!can_wait) tracked.flush();
+    else if (g_default_sw_backend.is_waiting()) {
+        ctx->mem->set_video_memory_pending([] { g_default_sw_backend.flush(); });
+    }
     // The GE fills about this many pixels in the time that one vertex takes.
     constexpr uint32_t kPixelsPerVertex = 32;
-    g_unwaited_work += tracked.work() + (g_default_sw_backend.pixels_written() - prev_written) / kPixelsPerVertex;
+    g_unwaited_work += tracked.work() + (g_default_sw_backend.pixels_planned() - prev_planned) / kPixelsPerVertex;
     g_ge.position = parser.next_pc;
     g_ge.interrupt = parser.finished || parser.signaled;
     g_ge.running = !g_ge.interrupt;
@@ -791,6 +804,7 @@ void run_ge_interrupts(CpuContext* ctx) {
 }
 
 void reset_ge() {
+    g_default_sw_backend.flush();
     free_all_lists();
     stop_ge();
     g_ge = {};
@@ -812,7 +826,10 @@ void set_ge_backend(gpu::GeBackend* backend) {
     g_active_backend = backend ? backend : &g_default_sw_backend;
 }
 
-gpu::SoftwareGeBackend& default_ge_backend() { return g_default_sw_backend; }
+gpu::SoftwareGeBackend& default_ge_backend() {
+    g_default_sw_backend.flush();
+    return g_default_sw_backend;
+}
 
 void register_sce_ge(nid::NidRegistry& reg) {
     reg.register_handler("sceGe_driver", 0x9ACFF59Du, "sceGeGetListIdList", &sceGeGetListIdList);

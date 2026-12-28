@@ -11,6 +11,9 @@ uint64_t host_now_us();
 void host_clock_stop();
 void host_clock_resume();
 
+/// For tests: the clock stands still, and only waiting moves it on. Ends with host_clock_resume().
+void host_clock_only_waits();
+
 /// Sleeps until host_now_us() reaches `time`, exact to a few microseconds: the host is
 /// woken early and the rest is spent yielding.
 void host_sleep_until_us(uint64_t time);

@@ -313,7 +313,7 @@ std::string emit_non_branch(const mips::DecodedInsn& d, bool exact_fpu) {
         break;
     default:
         if (d.is_vfpu && !d.has_delay_slot) {
-            o << "anypsp::vfpu::execute(ctx, " << hex32(d.raw) << ");";
+            o << "anypsp::vfpu::run<" << hex32(d.raw) << ">(ctx);";
             break;
         }
         // Fallback to the interpreter for the remaining instructions.
@@ -421,7 +421,7 @@ private:
         text_ << "#include \"recomp_funcs.hpp\"\n"
               << "#include \"runtime/dispatch.hpp\"\n"
               << "#include \"runtime/fpu.hpp\"\n"
-              << "#include \"runtime/vfpu.hpp\"\n"
+              << "#include \"runtime/vfpu_fast.hpp\"\n"
               << "#include \"runtime/guest_memory.hpp\"\n"
               << "#include \"runtime/interpreter.hpp\"\n"
               << "#include \"libs/nid/nid_registry.hpp\"\n\n"

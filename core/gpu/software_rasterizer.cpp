@@ -333,6 +333,7 @@ uint32_t wrap_vram(uint32_t addr) {
 /// Writes in units of 32 bytes, because two of the VRAM mirrors are only contiguous that far.
 bool SoftwareGeBackend::store_bytes(uint32_t addr, const uint8_t* src, size_t size) {
     finish_drawing_to(addr, size);
+    fingerprints_.clear();
     for (size_t done = 0; done < size;) {
         const uint32_t at = addr + static_cast<uint32_t>(done);
         const size_t part = std::min<size_t>(32u - (at & 31u), size - done);
@@ -604,7 +605,7 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     const bool wide_index = fmt == 6u || fmt == 7u;
     TextureKey key{};
     key.settings = {w | (h << 16), row_bytes, fmt | (swizzled ? 0x100u : 0u), wide_index ? clut_format : 0u};
-    key.data = hash_bytes(data, size);
+    key.data = fingerprint(addr, data, size);
     key.palette = wide_index ? hash_bytes(clut_ram_.data(), clut_ram_.size())
                              : hash_bytes(reinterpret_cast<const uint8_t*>(palette.data()), palette.size() * 4u);
     const bool cacheable = !wide_index || clut_loaded_;
@@ -658,6 +659,25 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
         if (texture_bytes_ > kTextureCacheBytes) drop_old_textures();
     }
     return mip;
+}
+
+/// hash_bytes(), but only once as long as memory most likely stays the same. A program that writes to
+/// a texture has to call the system before the GE sees that, unless it avoids the cache, for which
+/// a few samples are compared.
+std::array<uint64_t, 2> SoftwareGeBackend::fingerprint(uint32_t addr, const uint8_t* data, size_t size) {
+    // The GE itself writes to video memory.
+    if (!deferred_ || (addr & 0x0F000000u) == 0x04000000u) return hash_bytes(data, size);
+    constexpr size_t kSamples = 64;
+    uint64_t sample = size;
+    for (size_t i = 0; i < kSamples && size >= 8u; ++i) {
+        uint64_t word = 0;
+        std::memcpy(&word, data + (size - 8u) * i / (kSamples - 1u), 8);
+        sample = (sample ^ word) * 0x9E3779B97F4A7C15u;
+        sample ^= sample >> 32;
+    }
+    const auto [entry, is_new] = fingerprints_.try_emplace({addr, size});
+    if (is_new || entry->second.sample != sample) entry->second = {hash_bytes(data, size), sample};
+    return entry->second.hash;
 }
 
 /// Forgets textures that the last pictures did not use, and all of them when that is not enough.
@@ -1293,6 +1313,7 @@ void SoftwareGeBackend::immediate_vertex(uint32_t data) {
 
 void SoftwareGeBackend::on_finish() {
     flush();
+    fingerprints_.clear();
     ++frames_finished_;
 }
 
@@ -1377,6 +1398,7 @@ void SoftwareGeBackend::add(const Shape& shape) {
     if (waiting_cost_ == 0) rows_ = {shape.y0, shape.y1};
     rows_ = {std::min(rows_[0], shape.y0), std::max(rows_[1], shape.y1)};
     waiting_cost_ += shape.cost();
+    pixels_planned_ += shape.cost();
     shapes_.push_back(shape);
 }
 

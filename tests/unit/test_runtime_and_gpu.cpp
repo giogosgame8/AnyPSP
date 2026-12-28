@@ -14,6 +14,7 @@
 #include "runtime/diagnostics.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 #include "runtime/interpreter.hpp"
 #include "runtime/scheduler.hpp"
 #include "unit/test_framework.hpp"
@@ -1494,8 +1495,10 @@ void run_runtime_and_gpu_tests() {
         });
 
         // Non-blocking panned output scales left by 0.5 and right by 0.25.
+        anypsp::host_clock_only_waits();
         ctx.r[4] = 2u; ctx.r[5] = 0x4000u; ctx.r[6] = 0x2000u; ctx.r[7] = 0x08908000u;
         a_pan->handler(&ctx);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // longer than the sound, like a busy computer
         EXPECT_EQ(ctx.r[2], 256u);
         EXPECT_EQ(observed_frames, 256u);
         EXPECT_EQ(observed.size(), 512u);
@@ -1520,6 +1523,7 @@ void run_runtime_and_gpu_tests() {
         EXPECT_TRUE(rest1 > 0u && rest1 <= 256u);
         a_rest2->handler(&ctx);
         EXPECT_TRUE(ctx.r[2] > 0u && ctx.r[2] <= rest1);
+        anypsp::host_clock_resume();
 
         // ChangeChannelConfig rejects invalid format and allows valid changes while idle.
         const auto* a_cfg = nids.lookup("sceAudio", anypsp::nid::compute_nid("sceAudioChangeChannelConfig"));

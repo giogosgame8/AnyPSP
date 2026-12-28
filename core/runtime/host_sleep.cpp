@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <thread>
 
 #ifdef _WIN32
@@ -56,6 +57,7 @@ namespace {
 
 std::atomic<uint64_t> g_stopped_at{0}; // 0 while the clock runs
 std::atomic<uint64_t> g_time_lost{0};
+std::atomic<bool> g_only_waits{false}; // a stopped clock that waiting moves on
 
 uint64_t running_clock() {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
@@ -81,11 +83,38 @@ void host_clock_stop() {
 void host_clock_resume() {
     const uint64_t stopped = g_stopped_at.load();
     if (stopped == 0) return;
+    g_only_waits.store(false);
     g_time_lost.store(running_clock() - stopped);
     g_stopped_at.store(0);
 }
 
+void host_clock_only_waits() {
+    host_clock_stop();
+    g_only_waits.store(true);
+}
+
+namespace {
+
+/// ANYPSP_SKIP_WAITS=1: nobody waits, the clock jumps ahead instead. A run then takes as long as
+/// the computer needs for it, which is good for measuring and for tests.
+bool skips_waits() {
+    static const bool skips = std::getenv("ANYPSP_SKIP_WAITS") != nullptr;
+    return skips;
+}
+
+} // namespace
+
 void host_sleep_until_us(uint64_t time) {
+    if (g_only_waits.load()) {
+        uint64_t now = g_stopped_at.load();
+        while (now != 0 && now < time && !g_stopped_at.compare_exchange_weak(now, time)) {}
+        if (now != 0) return;
+    }
+    if (skips_waits()) {
+        const uint64_t now = host_now_us();
+        if (now < time) g_time_lost.fetch_sub(time - now); // may wrap around, which does no harm
+        return;
+    }
     for (uint64_t now = host_now_us(); now < time; now = host_now_us()) {
         if (g_stopped_at.load() != 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));

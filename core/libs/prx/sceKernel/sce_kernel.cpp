@@ -2633,6 +2633,7 @@ void sceKernelGetCompiledSdkVersion(CpuContext* ctx) {
 }
 void sceKernelDcacheWritebackInvalidateRange(CpuContext* ctx) {
     ensure_tm();
+    if (ctx->mem) ctx->mem->data_changed(); // from now on the GE sees it
     ctx->r[2] = TM_OK;
 }
 void sceKernelDcacheInvalidateRange(CpuContext* ctx) {
@@ -2641,6 +2642,7 @@ void sceKernelDcacheInvalidateRange(CpuContext* ctx) {
 }
 void sceKernelDcacheWritebackRange(CpuContext* ctx) {
     ensure_tm();
+    if (ctx->mem) ctx->mem->data_changed(); // from now on the GE sees it
     ctx->r[2] = TM_OK;
 }
 void sceKernelDcacheWritebackAll(CpuContext* ctx) { sceKernelDcacheWritebackInvalidateRange(ctx); }

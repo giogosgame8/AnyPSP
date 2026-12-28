@@ -64,9 +64,11 @@ details; the tasks below are ordered by what stops programs from running, not by
    NaN results, `ll`/`sc`, unaligned jump targets, `$ra` of branch-and-link. `fcr31` flags are kept up to date in functions
    that read `fcr31`; doing it everywhere would slow down all float code. Not modelled: a branch in the delay slot
    of another branch (`cpu_branch`, `branch`), the data cache, and `eret`.
-4. [ ] **Native VFPU code.** Vector instructions no longer go through the interpreter's decoder, but each one is still a call
-   that decodes its operands at run time. Emit the common ones (`lv.q`, `sv.q`, `vadd`, `vmul`, `vscl`, `vdot`,
-   `vmmul`, `vtfm`) as inline code when no prefix is pending.
+4. [x] **Native VFPU code.** (done 2026-12-29) `core/runtime/vfpu_fast.hpp` decodes the common vector instructions while the
+   program is compiled and does the arithmetic with SSE, or plain C++ on other processors: loads and stores, moves, `vadd`,
+   `vsub`, `vmul`, `vdot`, `vscl`, `vhdp`, `vcrsp`, `vmmul`, `vtfm`, `vhtfm`, `vmscl`, `vmmov` and a few more. With a prefix
+   pending, and for all others, the exact executor runs. 1,008 instructions gave the same bits as before on 4 million random
+   register sets, special values included. Not done: prefixes that are known when compiling.
 
 ### Milestone B - Kernel behaviour games depend on
 5. [x] **Thread scheduling and waits.** `sce_kernel.cpp` completes waits itself, in the order of each object's queue, before
@@ -223,8 +225,21 @@ the tests above say; all three have been dealt with.
     guest's clock stops. The picture keeps its shape. Closing the window now ends the program. Vblanks come at the PSP's
     59.94 Hz of real time, which already limits the frames. Tried with Shottrik by sending keys to its window; no gamepad was
     connected, so that part is only covered by the unit tests of the mapping. Linux gets a window with task 14.
-21. [ ] **Speed of recompiled code.** Measure first with a real frame loop. Candidates: keep guest registers in local variables inside
-    a function, inline memory access without a call, native VFPU code (task 4), direct calls instead of table lookups.
+21. [x] **Speed of recompiled code.** (done 2026-12-29) `ANYPSP_SKIP_WAITS=1` lets the guest clock jump ahead where a program
+    would sleep, so the run time is the computing time. `tests/bench/cpu_bench.py` writes five small programs with a checksum:
+
+    | Whole run in seconds, about 0.09 of them the start | Before | After |
+    |----------------------------------------------------|--------|-------|
+    | Integers | 0.11 | 0.11 |
+    | Memory | 0.21 | 0.09 |
+    | Calls | 0.21 | 0.11 |
+    | Floats | 0.20 | 0.10 |
+    | Vectors | 0.50 | 0.16 |
+
+    Main memory is accessed without a call, vector code is native (task 4), textures are compared less often, and shapes of
+    several display lists are drawn together once somebody looks at video memory. Seven homebrew programs need 0.5 to 4.3 ms of
+    the 16.7 ms per picture on an i5-14600K (1.0 to 5.9 ms before); no commercial game was measured yet. Guest registers stay in
+    `CpuContext`: integer code is fast enough. The interpreter, which runs modules loaded at run time, is far slower (task 16).
 22. [ ] **Starting another program.** `sceKernelLoadExec` (`modules/loadexec`): collections and demos start a second executable.
 23. [ ] **Time as on the PSP.** Kernel calls and disc reads take no time. Some games wait for loading threads in an order that depends
     on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
@@ -302,7 +317,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 **Order of work** (a game needs all of the first block):
 1. *A game starts:* 15, 16, 17, 18
 2. *A game can be played:* 13 (videos), 26, 19, 14 (graphics card), 20
-3. *It runs fast enough:* 21 with 4
+3. *It runs fast enough:* 21 with 4 (done)
 4. *More games:* 24, 25, 27, 22, 23
 5. *Online and extras:* 29, 30, 28, 31
 
@@ -356,7 +371,7 @@ Each task ends with the tables here updated and a push to `main`.
 - [x] All decoded MIPS, FPU and VFPU instructions are executed by the interpreter
 
 ## v0.2.0 - Bring-up & VFPU
-- [ ] Full VFPU support: every instruction runs (task 2); inline code for the common ones is task 4
+- [x] Full VFPU support: every instruction runs (task 2); the common ones are native code (task 4)
 - [ ] Jump-table recovery improvements for switch statements (CFG is now seeded from split `HI16`/`LO16` relocations and post-`jr ra` prologues, +40 functions on `psp-rust-raytracer`)
 - [x] Cooperative fiber/thread switching across Windows Fibers & POSIX `ucontext` (Win32 `CreateFiber`/`SwitchToFiber` + POSIX `getcontext`/`makecontext`/`swapcontext`; inline fallback only on other platforms)
 - [ ] Expanded `sceKernel` / `sceIo` / `sceRtc` / `sceUtils` NID coverage (stateful `sceKernel` memory/thread APIs, `sceFont`, `sceMp3`, `sceAtrac3plus`, VSH Syscon/SysMem driver state landed; VSH trace still shows 663 pending imports, largest `scePaf` 270, `vsh` 49, `sceVshBridge` 43, `sceUmdMan_driver` 35, `sceMgr_driver` 32, `SysMemForKernel` 31, `LoadCoreForKernel` 9, `ModuleMgrForKernel` 9)

@@ -4,13 +4,18 @@
 #include "runtime/guest_memory.hpp"
 #include "runtime/interpreter.hpp"
 #include "runtime/vfpu.hpp"
+#include "runtime/vfpu_fast.hpp"
 #include "unit/test_framework.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <exception>
+#include <memory>
+#include <random>
 #include <string>
 
 // Instruction words assembled with the public PSP toolchain. Matrix 0 holds outputs,
@@ -285,6 +290,90 @@ void fpu_tests() {
     EXPECT_EQ(anypsp::mips::decode(0x00641042u).op, anypsp::mips::Op::Rotr); // rs = 3
 }
 
+uint32_t random_number(std::mt19937& random) {
+    static constexpr uint32_t kSpecial[] = {0, 0x80000000, 0x7F800000, 0xFF800000, 0x7F800001, 0xFFC12345, 1,
+                                            0x807FFFFF, 0x00800000, 0x7F7FFFFF, 0x3F800000};
+    const uint32_t bits = random(), kind = random() % 16u;
+    if (kind == 0u) return kSpecial[bits % std::size(kSpecial)];
+    const uint32_t exponent = kind == 1u ? 1u + random() % 3u : kind == 2u ? 60u + random() % 8u
+                              : kind == 3u ? 188u + random() % 8u : 115u + random() % 24u;
+    return (bits & 0x807FFFFFu) | (exponent << 23);
+}
+
+/// The sum of four products step by step, as an independent check of the fast version.
+uint32_t slow_dot(const std::array<float, 4>& a, const std::array<float, 4>& b) {
+    std::array<double, 4> products;
+    double largest = 0.0, sum = 0.0;
+    for (size_t i = 0; i < 4; ++i) {
+        products[i] = static_cast<double>(a[i]) * static_cast<double>(b[i]);
+        largest = std::max(largest, std::fabs(products[i]));
+    }
+    if (largest == 0.0) return 0u;
+    const double unit = std::ldexp(1.0, std::ilogb(largest) - 25);
+    for (const double product : products) sum += std::trunc(product / unit) * unit;
+    auto rounded = static_cast<float>(sum);
+    if (std::fabs(static_cast<double>(rounded)) > std::fabs(sum)) rounded = std::nextafterf(rounded, 0.0f);
+    const auto bits = std::bit_cast<uint32_t>(rounded);
+    return (bits & 0x7F800000u) == 0u ? 0u : bits;
+}
+
+template <uint32_t Raw> void compare_with_executor(std::mt19937& random) {
+    const auto a = std::make_unique<anypsp::CpuContext>(), b = std::make_unique<anypsp::CpuContext>();
+    bool same = true;
+    for (int i = 0; i < 50; ++i) {
+        for (float& v : a->vf) v = std::bit_cast<float>(random_number(random));
+        if (i % 8 == 0) a->vfpu.pfxs = random() & 0xFFFFFu; // the next instruction sets it back
+        b->vf = a->vf;
+        b->vfpu = a->vfpu;
+        anypsp::vfpu::execute(a.get(), Raw);
+        anypsp::vfpu::run<Raw>(b.get());
+        same = same && std::memcmp(a->vf.data(), b->vf.data(), sizeof(a->vf)) == 0 && a->vfpu.pfxs == b->vfpu.pfxs;
+    }
+    EXPECT_TRUE(same);
+}
+template <uint32_t... Raw> void compare_all(std::mt19937& random) { (compare_with_executor<Raw>(random), ...); }
+
+/// Recompiled programs run the most common instructions without the executor.
+void fast_tests() {
+    std::mt19937 random(3);
+    // Every kind and size, with random registers.
+    compare_all<
+        0x60737773, 0x60B02F79, 0x642F1872, 0x64CD2417, 0x650A6573, 0x66280310, 0xD0000F09, 0xD001303D,
+        0xD0020776, 0xD0065370, 0xD007323B, 0xF04B7F01, 0xF0957547, 0xF1681541, 0xF1D03A49, 0xF207111B,
+        0xF2E61B4A, 0xF3801104, 0x600036B5, 0x608D78E0, 0x64656B92, 0x64B245D6, 0x65164FD5, 0x6603689E,
+        0xD00022BF, 0xD0011982, 0xD0020FF7, 0xD0067CAD, 0xD00730F2, 0xF03021EB, 0xF0E21DE5, 0xF16B3680,
+        0xF1C54D85, 0xF2352FE4, 0xF2990AA5, 0xF38071C2, 0x6002D44B, 0x60E29213, 0x6417B53E, 0x6483DE5F,
+        0x6574A07B, 0x6622E22E, 0xD000A74F, 0xD001BA3F, 0xD002B028, 0xD006B263, 0xD007FB14, 0xF06B8C1A,
+        0xF09B8941, 0xF13DE441, 0xF1EBFD4B, 0xF22C9120, 0xF2BAFA12, 0xF380B634, 0x600491C4, 0x60E9F2BF,
+        0x640F8BAD, 0x64C8DEA1, 0x6517DCA3, 0x6673D4A3, 0xD0008884, 0xD001F9DB, 0xD002CF88, 0xD0068593,
+        0xD007FB91, 0xF04FD1A2, 0xF09293F3, 0xF15E8BA1, 0xF1D7DA95, 0xF27993EA, 0xF287FF83, 0xF380E183>(random);
+
+    for (int i = 0; i < 2000; ++i) {
+        std::array<float, 4> a, b;
+        for (size_t k = 0; k < 4; ++k) {
+            a[k] = std::bit_cast<float>((random() & 0x807FFFFFu) | ((110u + random() % 40u) << 23));
+            b[k] = std::bit_cast<float>((random() & 0x807FFFFFu) | ((110u + random() % 40u) << 23));
+        }
+        if (i % 4 == 0) b[2] = -a[0] * b[0] / a[2]; // nearly cancels
+        Vfpu v;
+        v.set(1, 0, a);
+        v.set(2, 0, b);
+        anypsp::vfpu::run<0x64888480u>(&v.ctx); // vdot.q S000, C100, C200
+        EXPECT_EQ(std::bit_cast<uint32_t>(v.ctx.vf[0]), slow_dot(a, b));
+    }
+
+    Vfpu v;
+    v.ctx.r[8] = 0x08900010u;
+    v.set(1, 1, {1, 2, 3, 4});
+    anypsp::vfpu::run<0xF9050010u>(&v.ctx); // sv.q C110, 16(t0)
+    EXPECT_EQ(v.mem.read_u32(0x08900028u), 0x40400000u);
+    anypsp::vfpu::run<0xD9000010u>(&v.ctx); // lv.q C000, 16(t0)
+    EXPECT_TRUE(v.ctx.vf[0] == 1.0f && v.ctx.vf[3] == 4.0f);
+    v.ctx.r[8] = 0x04000000u; // video memory takes the other way
+    anypsp::vfpu::run<0xF9050010u>(&v.ctx);
+    EXPECT_EQ(v.mem.read_u32(0x0400001Cu), 0x40800000u);
+}
+
 } // namespace
 
 void run_vfpu_tests() {
@@ -295,6 +384,7 @@ void run_vfpu_tests() {
     conversion_tests();
     compare_tests();
     memory_tests();
+    fast_tests();
     random_tests();
     scalar_function_tests();
     decoder_tests();

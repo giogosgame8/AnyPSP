@@ -105,6 +105,17 @@ void test_clock() {
     EXPECT_TRUE(woken >= stopped + 1000u);
     anypsp::host_clock_resume();
     EXPECT_TRUE(anypsp::host_now_us() >= resumed);
+
+    anypsp::host_clock_only_waits();
+    const uint64_t start = anypsp::host_now_us();
+    pause();
+    EXPECT_EQ(anypsp::host_now_us(), start);
+    anypsp::host_sleep_until_us(start + 5'000'000u);
+    anypsp::host_sleep_until_us(start); // over already
+    EXPECT_EQ(anypsp::host_now_us(), start + 5'000'000u);
+    anypsp::host_clock_resume();
+    pause();
+    EXPECT_TRUE(anypsp::host_now_us() > start + 5'000'000u);
 }
 
 } // namespace

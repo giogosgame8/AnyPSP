@@ -338,6 +338,24 @@ void test_threads() {
     EXPECT_EQ(first_texel(), 0x112233u);
 }
 
+/// Shapes wait for each other, until somebody looks at video memory.
+void test_waiting_shapes(Fixture& f) {
+    f.ge_call("sceGeBreak", {1, 0});
+    const uint32_t through = (7u << 2) | (2u << 7) | (1u << 23); // color, 16-bit position
+    // Two corners of a square of 16 pixels, each a color and three numbers of 16 bits.
+    f.write(kVertices, {0xFF0000FFu, 0u, 0u, 0xFF0000FFu, 0x00100010u, 0u, 0xFF00FF00u, 0u, 0u, 0xFF00FF00u, 0x00100010u, 0u});
+    const uint32_t square = 0x04060002u;
+    f.write(kList, {0x9C000000u | (kColor & 0xFFFFFFu), 0x9D040200u, 0xD2000003u, 0xD4000000u, 0xD5000000u | (271u << 10) | 479u,
+                    0x12000000u | through, 0x10080000u, 0x01000000u | (kVertices & 0xFFFFFFu), square, square, kFinish, kEnd});
+    f.mem.write_u32(kColor, 0);
+    const uint32_t id = f.ge_call("sceGeListEnQueue", {kList, kList + 9u * 4u, 0xFFFFFFFFu, 0});
+    EXPECT_EQ(f.mem.read_u32(kColor) & 0xFFFFFFu, 0x0000FFu);
+    EXPECT_EQ(f.mem.read_u32(kColor + 16u * 4u), 0u);
+    EXPECT_EQ(f.ge_call("sceGeListUpdateStallAddr", {id, 0}), 0u);
+    EXPECT_EQ(f.mem.read_u32(kColor + 15u * 4u) & 0xFFFFFFu, 0x00FF00u);
+    f.ge_call("sceGeBreak", {1, 0});
+}
+
 } // namespace
 
 void run_ge_tests() {
@@ -349,4 +367,5 @@ void run_ge_tests() {
     test_context(f);
     test_curves_and_bounds(f);
     test_pixels(f);
+    test_waiting_shapes(f);
 }

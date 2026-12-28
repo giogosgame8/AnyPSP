@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -93,6 +94,14 @@ public:
     void flush() override;
 
     void set_deferred(bool deferred) { deferred_ = deferred; }
+    bool is_waiting() const { return !shapes_.empty(); }
+    /// Looks at the texture again before the next draw. Unless `data_changed`, memory is most likely the same.
+    void check_textures(bool data_changed) {
+        texture_dirty_ = true;
+        if (data_changed) fingerprints_.clear();
+    }
+    /// Roughly how many pixels all shapes so far have, those that wait included.
+    uint64_t pixels_planned() const { return pixels_planned_; }
     /// Threads that draw, the caller included. By default half of the processors, at most 8.
     void set_threads(uint32_t threads);
 
@@ -195,6 +204,7 @@ private:
     bool decode_texture();
     std::shared_ptr<const MipLevel> find_mip(uint32_t level);
     void drop_old_textures();
+    std::array<uint64_t, 2> fingerprint(uint32_t addr, const uint8_t* data, size_t size);
 
     uint32_t width_ = 480;
     uint32_t height_ = 272;
@@ -234,7 +244,7 @@ private:
     std::vector<std::unique_ptr<DrawState>> states_;
     bool state_changed_ = true;
     bool deferred_ = false;
-    uint64_t waiting_cost_ = 0;
+    uint64_t waiting_cost_ = 0, pixels_planned_ = 0;
     std::array<int32_t, 2> rows_{}; // first and last
     const uint8_t* depth_ = nullptr;
     uint32_t depth_start_ = 0;
@@ -258,6 +268,11 @@ private:
     std::array<std::shared_ptr<const MipLevel>, 8> mips_;
     std::map<TextureKey, CachedMip> textures_;
     size_t texture_bytes_ = 0;
+    struct Fingerprint {
+        std::array<uint64_t, 2> hash{};
+        uint64_t sample = 0; // of a few words only
+    };
+    std::map<std::pair<uint32_t, size_t>, Fingerprint> fingerprints_; // by address and size
     uint32_t mip_count_ = 0;
     // Vertices without texture coordinates or normals use the last ones that were read.
     std::array<float, 2> last_uv_{};

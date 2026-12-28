@@ -3,6 +3,7 @@
 #include "mips/decoder.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/vfpu_fast.hpp"
 
 #include <algorithm>
 #include <array>
@@ -72,28 +73,9 @@ uint32_t div(uint32_t a, uint32_t b) {
 /// bits below its last place, adds them in one step and drops the bits that do not fit.
 /// A zero sum is always positive.
 uint32_t dot(const Vec& a, const Vec& b) {
-    std::array<double, 4> products{};
-    double largest = 0.0;
-    for (size_t i = 0; i < 4; ++i) {
-        products[i] = static_cast<double>(input(a[i])) * static_cast<double>(input(b[i]));
-        if (!std::isfinite(products[i])) {
-            // Infinities and NaNs behave as in ordinary addition.
-            float sum = 0.0f;
-            for (size_t k = 0; k < 4; ++k) sum += input(a[k]) * input(b[k]);
-            return result(sum);
-        }
-        largest = std::max(largest, std::fabs(products[i]));
-    }
-    if (largest == 0.0) return 0u;
-    const double unit = std::ldexp(1.0, std::ilogb(largest) - 25);
-    double sum = 0.0;
-    for (const double product : products) sum += std::trunc(product / unit) * unit;
-    float rounded = static_cast<float>(sum);
-    if (std::fabs(static_cast<double>(rounded)) > std::fabs(sum)) {
-        rounded = std::nextafterf(rounded, 0.0f);
-    }
-    const uint32_t bits = result(rounded);
-    return is_zero(bits) ? 0u : bits;
+    const auto floats = std::bit_cast<std::array<std::array<float, 4>, 2>>(std::array{a, b});
+    constexpr fast::Elements kAll = fast::vector_elements(0, 4);
+    return to_bits(fast::dot(fast::load<kAll>(floats[0].data()), fast::load<kAll>(floats[1].data())));
 }
 
 /// Position on the number line, with NaNs outside the infinities.
@@ -1109,6 +1091,13 @@ void Unit::run() {
 }
 
 } // namespace
+
+/// Infinities and NaNs behave as in ordinary addition.
+float dot_special(const float* a, const float* b) {
+    float sum = 0.0f;
+    for (size_t i = 0; i < 4; ++i) sum += input(to_bits(a[i])) * input(to_bits(b[i]));
+    return to_float(result(sum));
+}
 
 uint32_t read_control(const CpuContext* ctx, uint32_t reg) {
     const VfpuControl& control = ctx->vfpu;

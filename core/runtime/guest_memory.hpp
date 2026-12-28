@@ -3,13 +3,26 @@
 #include "audio/music_alarm.hpp"
 #include "runtime/guest_registry.hpp"
 
+#include <bit>
 #include <cstdint>
+#include <cstring>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+// Compilers would rather call these small functions from the large ones of a recompiled program.
+#ifdef _MSC_VER
+#define ANYPSP_INLINE __forceinline
+#else
+#define ANYPSP_INLINE inline __attribute__((always_inline))
+#endif
+
 namespace anypsp {
+
+static_assert(std::endian::native == std::endian::little);
 
 constexpr uint32_t SCRATCHPAD_BASE = 0x00010000u;
 constexpr uint32_t SCRATCHPAD_SIZE = 0x00004000u; // 16 KiB
@@ -33,19 +46,39 @@ private:
 class GuestMemory {
 public:
     GuestMemory();
+    ~GuestMemory() { finish_video_memory(); }
+    GuestMemory(const GuestMemory&) = delete;
+    GuestMemory& operator=(const GuestMemory&) = delete;
 
     static constexpr uint32_t mask_addr(uint32_t addr) { return addr & 0x1FFFFFFFu; }
 
+    /// For whoever may write to the memory.
     uint8_t* host_ptr(uint32_t addr, size_t size = 1);
     const uint8_t* host_ptr(uint32_t addr, size_t size = 1) const;
 
-    uint8_t read_u8(uint32_t addr) const;
-    uint16_t read_u16(uint32_t addr) const;
-    uint32_t read_u32(uint32_t addr) const;
+    /// For the graphics processor itself: does not finish what it still has to draw.
+    uint8_t* device_ptr(uint32_t addr, size_t size) const { return find(addr, size); }
+    /// `finish` is called once, before anything else looks at video memory.
+    void set_video_memory_pending(std::function<void()> finish) { finish_video_ = std::move(finish); }
 
-    void write_u8(uint32_t addr, uint8_t v);
-    void write_u16(uint32_t addr, uint16_t v);
-    void write_u32(uint32_t addr, uint32_t v);
+    /// Changes when the system has written to memory or the program made its writes visible to other
+    /// processors. Until then those need not look at the same data again.
+    uint32_t data_version() const { return data_version_; }
+    void data_changed() { ++data_version_; }
+
+    /// Main memory in one piece, which nearly all accesses go to, or nullptr for everything else.
+    ANYPSP_INLINE uint8_t* main_memory(uint32_t addr, uint32_t size) const {
+        const uint32_t at = mask_addr(addr) - USER_RAM_BASE;
+        return at <= USER_RAM_SIZE - size ? ram_.data() + at : nullptr;
+    }
+
+    ANYPSP_INLINE uint8_t read_u8(uint32_t addr) const { return read<uint8_t>(addr); }
+    ANYPSP_INLINE uint16_t read_u16(uint32_t addr) const { return read<uint16_t>(addr); }
+    ANYPSP_INLINE uint32_t read_u32(uint32_t addr) const { return read<uint32_t>(addr); }
+
+    ANYPSP_INLINE void write_u8(uint32_t addr, uint8_t v) { write(addr, v); }
+    ANYPSP_INLINE void write_u16(uint32_t addr, uint16_t v) { write(addr, v); }
+    ANYPSP_INLINE void write_u32(uint32_t addr, uint32_t v) { write(addr, v); }
 
     void write_block(uint32_t addr, const void* src, size_t len);
     void read_block(uint32_t addr, void* dst, size_t len) const;
@@ -62,13 +95,31 @@ public:
     audio::MusicAlarmTimeStates& music_alarm_times() { return music_alarm_times_; }
 
 private:
+    template <typename T> ANYPSP_INLINE T read(uint32_t addr) const {
+        const uint8_t* from = main_memory(addr, sizeof(T));
+        if (!from) [[unlikely]] from = translate(addr, sizeof(T));
+        T v;
+        std::memcpy(&v, from, sizeof(T)); // the PSP and all computers this runs on store the low byte first
+        return v;
+    }
+    template <typename T> ANYPSP_INLINE void write(uint32_t addr, T v) {
+        uint8_t* to = main_memory(addr, sizeof(T));
+        if (!to) [[unlikely]] to = translate(addr, sizeof(T));
+        std::memcpy(to, &v, sizeof(T));
+    }
     uint8_t* translate(uint32_t addr, size_t size) const;
+    uint8_t* find(uint32_t addr, size_t size) const;
+    void finish_video_memory() const {
+        if (finish_video_) std::exchange(finish_video_, nullptr)();
+    }
     uint32_t vram_mirror_offset(uint32_t offset) const;
 
     mutable std::vector<uint8_t> scratchpad_;
     mutable std::vector<uint8_t> vram_;
     mutable std::vector<uint8_t> ram_;
     uint32_t vram_translation_ = 0x400u;
+    mutable std::function<void()> finish_video_;
+    uint32_t data_version_ = 0;
     GuestRegistry registry_;
     std::map<uint32_t, uint32_t> paf_allocations_;
     audio::MusicAlarmTimeStates music_alarm_times_;
