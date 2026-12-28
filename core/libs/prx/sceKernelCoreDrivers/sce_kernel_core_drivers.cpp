@@ -307,18 +307,6 @@ void sceGeGetList(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void sceGeGetListIdList(CpuContext* ctx) {
-    ctx->r[2] = 0; // 0 active lists
-}
-
-void sceGeGetBreakpoint(CpuContext* ctx) {
-    ctx->r[2] = 0;
-}
-
-void sceGePutBreakpoint(CpuContext* ctx) {
-    ctx->r[2] = 0;
-}
-
 void sceGeRegisterLogHandler(CpuContext* ctx) {
     g_ge_log_handler = ctx->r[4];
     ctx->r[2] = 0;
@@ -371,9 +359,6 @@ void register_sce_kernel_core_drivers(nid::NidRegistry& reg) {
     reg.register_handler("sceGe_driver", 0x5A0103E6u, "sceGeSetMtx", &sceGeSetMtx, true);
     reg.register_handler("sceGe_driver", 0x3EFC0D64u, "sceGeDecodeListId", &sceGeDecodeListId, true);
     reg.register_handler("sceGe_driver", 0x67B01D8Eu, "sceGeGetList", &sceGeGetList, true);
-    reg.register_handler("sceGe_driver", 0x9ACFF59Du, "sceGeGetListIdList", &sceGeGetListIdList, true);
-    reg.register_handler("sceGe_driver", 0x7B481502u, "sceGeGetBreakpoint", &sceGeGetBreakpoint, true);
-    reg.register_handler("sceGe_driver", 0xAEC21518u, "sceGePutBreakpoint", &sceGePutBreakpoint, true);
     reg.register_handler("sceGe_driver", 0xBAD6E1CAu, "sceGeRegisterLogHandler", &sceGeRegisterLogHandler, true);
 }
 

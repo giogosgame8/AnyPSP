@@ -68,6 +68,11 @@ target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
 add_library(anypsp_prx STATIC
     core/libs/prx/prx_registry.cpp
     core/libs/prx/sceKernel/kernel_heap.cpp
+    core/libs/prx/sceCcc/sce_ccc.cpp
+    core/libs/prx/sceDriverState/sce_driver_state.cpp
+    core/libs/prx/sceGu/sce_gu.cpp
+    core/libs/prx/scePafStdio/sce_paf_stdio.cpp
+    core/libs/prx/sceFirmwareNids/sce_firmware_nids.cpp
     core/libs/prx/sceKernel/sce_kernel.cpp
     core/libs/prx/sceIo/sce_io.cpp
     core/libs/prx/sceDisplay/sce_display.cpp
@@ -169,6 +174,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_sce_rtc.cpp
         tests/unit/test_driver_exports.cpp
         tests/unit/test_firmware_exports.cpp
+        tests/unit/test_paf_libraries.cpp
         tests/unit/test_sce_deflt.cpp
         tests/unit/test_threadman_and_utility.cpp
         tests/unit/test_guest_runtime.cpp

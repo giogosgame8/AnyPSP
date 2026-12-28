@@ -8,33 +8,6 @@
 namespace anypsp::prx {
 namespace {
 
-// sceCcc (real UTF-8 validation & strlen!)
-void sceCccSetTable(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccUTF8toUTF16(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccUTF8toSJIS(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccUTF16toUTF8(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccUTF16toSJIS(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccSJIStoUTF8(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccSJIStoUTF16(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCccStrlenUTF8(CpuContext* ctx) {
-    if (!ctx->mem || ctx->r[4] == 0) { ctx->r[2] = 0; return; }
-    const std::string s = ctx->mem->read_cstr(ctx->r[4], 4096);
-    uint32_t chars = 0;
-    for (unsigned char c : s) {
-        if ((c & 0xC0u) != 0x80u) ++chars;
-    }
-    ctx->r[2] = chars;
-}
-void sceCccStrlenUTF16(CpuContext* ctx) {
-    if (!ctx->mem || ctx->r[4] == 0) { ctx->r[2] = 0; return; }
-    uint32_t n = 0;
-    while (n < 2048u && ctx->mem->read_u16(ctx->r[4] + n * 2u) != 0) ++n;
-    ctx->r[2] = n;
-}
-void sceCccStrlenSJIS(CpuContext* ctx) {
-    if (!ctx->mem || ctx->r[4] == 0) { ctx->r[2] = 0; return; }
-    ctx->r[2] = static_cast<uint32_t>(ctx->mem->read_cstr(ctx->r[4], 4096).size());
-}
 void sceCccIsValidUTF8(CpuContext* ctx) { ctx->r[2] = 1; }
 
 // sceMp4
@@ -106,16 +79,6 @@ void sceNetAdhocMatchingCancelTarget(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void register_sce_extended(nid::NidRegistry& reg) {
     // sceCcc
-    reg.register_by_name("sceCcc", "sceCccSetTable", &sceCccSetTable, true);
-    reg.register_by_name("sceCcc", "sceCccUTF8toUTF16", &sceCccUTF8toUTF16, true);
-    reg.register_by_name("sceCcc", "sceCccUTF8toSJIS", &sceCccUTF8toSJIS, true);
-    reg.register_by_name("sceCcc", "sceCccUTF16toUTF8", &sceCccUTF16toUTF8, true);
-    reg.register_by_name("sceCcc", "sceCccUTF16toSJIS", &sceCccUTF16toSJIS, true);
-    reg.register_by_name("sceCcc", "sceCccSJIStoUTF8", &sceCccSJIStoUTF8, true);
-    reg.register_by_name("sceCcc", "sceCccSJIStoUTF16", &sceCccSJIStoUTF16, true);
-    reg.register_by_name("sceCcc", "sceCccStrlenUTF8", &sceCccStrlenUTF8, true);
-    reg.register_by_name("sceCcc", "sceCccStrlenUTF16", &sceCccStrlenUTF16, true);
-    reg.register_by_name("sceCcc", "sceCccStrlenSJIS", &sceCccStrlenSJIS, true);
     reg.register_by_name("sceCcc", "sceCccIsValidUTF8", &sceCccIsValidUTF8, true);
 
     // sceMp4

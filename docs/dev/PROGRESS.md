@@ -1,7 +1,7 @@
 # AnyPSP Progress & Coverage
 
 Measured across functions **known & declared** in `core/libs/prx` and opcodes in `core/mips/decoder.hpp`
-(3-tier honest classification: **Green** = handler with a non-constant, stateful/functional body, **Yellow** = safe/offline stub (named offline stub file, or a handler body that only returns constant values / halts), **Gray** = undocumented raw-hex pending).
+(3-tier honest classification: **Green** = handler with a non-constant, stateful/functional body, **Yellow** = safe/offline stub (named offline stub file, or a handler body that only returns constant values / halts), **Gray** = declared but not implemented; most are known only by their NID).
 
 Registrations are replayed in `register_all_prx_modules` order so alias registrations inherit the class of the handler they actually resolve to.
 
@@ -9,14 +9,16 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 ## Summary
 
-| Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
+| Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 30257 | 4583 | 5133 | 20541 | **15.15%** |
+| **PRX NIDs** | 35232 | 10572 | 4482 | 20178 | **30.01%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4482 safe/offline stubs, 1627 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+
+The 10572 real NIDs belong to **2247 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -25,37 +27,37 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `(syslib)` | 5 | 0 | 5 | 0 | 0.0% |
 | `ArkCtrl` | 4 | 0 | 4 | 0 | 0.0% |
 | `DmacManForKernel` | 22 | 18 | 4 | 0 | 81.8% |
-| `ExceptionManagerForKernel` | 27 | 12 | 2 | 13 | 44.4% |
+| `ExceptionManagerForKernel` | 62 | 47 | 2 | 13 | 75.8% |
 | `InitForKernel` | 47 | 5 | 13 | 29 | 10.6% |
 | `InterruptManager` | 9 | 9 | 0 | 0 | 100.0% |
-| `InterruptManagerForKernel` | 147 | 57 | 35 | 55 | 38.8% |
-| `IoFileMgrForKernel` | 67 | 24 | 36 | 7 | 35.8% |
+| `InterruptManagerForKernel` | 284 | 202 | 27 | 55 | 71.1% |
+| `IoFileMgrForKernel` | 95 | 67 | 21 | 7 | 70.5% |
 | `IoFileMgrForUser` | 37 | 31 | 6 | 0 | 83.8% |
-| `KDebugForKernel` | 57 | 41 | 15 | 1 | 71.9% |
+| `KDebugForKernel` | 183 | 167 | 15 | 1 | 91.3% |
 | `KUBridge` | 17 | 0 | 1 | 16 | 0.0% |
 | `Kernel_Library` | 19 | 17 | 1 | 1 | 89.5% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
-| `LoadCoreForKernel` | 88 | 31 | 49 | 8 | 35.2% |
-| `LoadExecForKernel` | 219 | 4 | 21 | 194 | 1.8% |
+| `LoadCoreForKernel` | 173 | 122 | 49 | 2 | 70.5% |
+| `LoadExecForKernel` | 221 | 12 | 21 | 188 | 5.4% |
 | `LoadExecForUser` | 7 | 4 | 3 | 0 | 57.1% |
-| `ModuleMgrForKernel` | 149 | 63 | 34 | 52 | 42.3% |
+| `ModuleMgrForKernel` | 361 | 288 | 29 | 44 | 79.8% |
 | `ModuleMgrForUser` | 22 | 7 | 15 | 0 | 31.8% |
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
 | `StdioForKernel` | 19 | 10 | 9 | 0 | 52.6% |
 | `StdioForUser` | 11 | 4 | 7 | 0 | 36.4% |
-| `SysMemForKernel` | 294 | 96 | 133 | 65 | 32.6% |
-| `SysMemUserForUser` | 31 | 8 | 23 | 0 | 25.8% |
-| `SysTimerForKernel` | 18 | 18 | 0 | 0 | 100.0% |
+| `SysMemForKernel` | 723 | 605 | 71 | 47 | 83.7% |
+| `SysMemUserForUser` | 31 | 14 | 17 | 0 | 45.2% |
+| `SysTimerForKernel` | 81 | 81 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 38 | 6 | 0 | 86.4% |
 | `SysclibForUser` | 6 | 0 | 6 | 0 | 0.0% |
 | `SystemCtrlForKernel` | 69 | 0 | 34 | 35 | 0.0% |
 | `SystemCtrlForUser` | 53 | 0 | 25 | 28 | 0.0% |
 | `SystemCtrlPrivate` | 2 | 0 | 0 | 2 | 0.0% |
 | `ThreadManForKernel` | 150 | 138 | 11 | 1 | 92.0% |
-| `ThreadManForUser` | 159 | 155 | 4 | 0 | 97.5% |
+| `ThreadManForUser` | 157 | 153 | 4 | 0 | 97.5% |
 | `Uart4ForKernel` | 10 | 7 | 3 | 0 | 70.0% |
-| `UtilsForKernel` | 91 | 34 | 55 | 2 | 37.4% |
-| `UtilsForUser` | 56 | 19 | 37 | 0 | 33.9% |
+| `UtilsForKernel` | 77 | 39 | 36 | 2 | 50.6% |
+| `UtilsForUser` | 48 | 23 | 25 | 0 | 47.9% |
 | `VersionSpoofer` | 1 | 0 | 0 | 1 | 0.0% |
 | `VshCtrlLib` | 6 | 0 | 0 | 6 | 0.0% |
 | `content_browser` | 2509 | 0 | 0 | 2509 | 0.0% |
@@ -72,7 +74,7 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `mlnusb` | 2 | 0 | 0 | 2 | 0.0% |
 | `mp4msv` | 98 | 0 | 82 | 16 | 0.0% |
 | `music_browser` | 203 | 0 | 0 | 203 | 0.0% |
-| `music_common` | 302 | 4 | 2 | 296 | 1.3% |
+| `music_common` | 302 | 8 | 2 | 292 | 2.6% |
 | `music_parser` | 1089 | 0 | 0 | 1089 | 0.0% |
 | `music_player` | 285 | 0 | 0 | 285 | 0.0% |
 | `onesegCore` | 128 | 0 | 0 | 128 | 0.0% |
@@ -88,7 +90,7 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `rss_browser` | 41 | 0 | 0 | 41 | 0.0% |
 | `rss_common` | 442 | 0 | 0 | 442 | 0.0% |
 | `rss_downloader` | 96 | 0 | 0 | 96 | 0.0% |
-| `sceATRAC3plus_Library` | 37 | 0 | 37 | 0 | 0.0% |
+| `sceATRAC3plus_Library` | 37 | 17 | 20 | 0 | 46.0% |
 | `sceAac` | 17 | 0 | 17 | 0 | 0.0% |
 | `sceAdler` | 1 | 1 | 0 | 0 | 100.0% |
 | `sceAmctrl_driver` | 9 | 0 | 7 | 2 | 0.0% |
@@ -97,8 +99,8 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceAtrac3plus` | 40 | 19 | 21 | 0 | 47.5% |
 | `sceAudio` | 38 | 26 | 12 | 0 | 68.4% |
 | `sceAudioRouting` | 4 | 4 | 0 | 0 | 100.0% |
-| `sceAudioRouting_driver` | 8 | 4 | 0 | 4 | 50.0% |
-| `sceAudio_driver` | 215 | 183 | 20 | 12 | 85.1% |
+| `sceAudioRouting_driver` | 36 | 36 | 0 | 0 | 100.0% |
+| `sceAudio_driver` | 211 | 179 | 20 | 12 | 84.8% |
 | `sceAudioc` | 8 | 0 | 8 | 0 | 0.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceAudiocodec` | 10 | 0 | 9 | 1 | 0.0% |
@@ -111,28 +113,28 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceBSMan_driver` | 446 | 0 | 0 | 446 | 0.0% |
 | `sceBtdun_driver` | 21 | 0 | 0 | 21 | 0.0% |
 | `sceBtdun_lib` | 21 | 0 | 0 | 21 | 0.0% |
-| `sceCcc` | 28 | 3 | 25 | 0 | 10.7% |
+| `sceCcc` | 28 | 22 | 6 | 0 | 78.6% |
 | `sceCertLoader` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceCertLoader_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceChkreg_driver` | 5 | 0 | 4 | 1 | 0.0% |
 | `sceChnnlsv` | 6 | 0 | 6 | 0 | 0.0% |
 | `sceChnnlsv_driver` | 6 | 0 | 6 | 0 | 0.0% |
-| `sceClockgen_driver` | 19 | 15 | 4 | 0 | 79.0% |
+| `sceClockgen_driver` | 59 | 55 | 4 | 0 | 93.2% |
 | `sceCodec_driver` | 62 | 0 | 14 | 48 | 0.0% |
 | `sceCodepage_driver` | 76 | 0 | 0 | 76 | 0.0% |
 | `sceCtrl` | 22 | 19 | 3 | 0 | 86.4% |
-| `sceCtrl_driver` | 230 | 171 | 26 | 33 | 74.3% |
+| `sceCtrl_driver` | 287 | 252 | 7 | 28 | 87.8% |
 | `sceDNASCore_driver` | 19 | 0 | 19 | 0 | 0.0% |
 | `sceDNASCore_lib` | 18 | 0 | 18 | 0 | 0.0% |
 | `sceDNAS_lib` | 10 | 0 | 8 | 2 | 0.0% |
 | `sceDbman_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceDbsvr_driver` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceDdr_driver` | 47 | 3 | 16 | 28 | 6.4% |
+| `sceDdr_driver` | 71 | 30 | 13 | 28 | 42.2% |
 | `sceDdrdb` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceDdrdb_driver` | 9 | 0 | 9 | 0 | 0.0% |
 | `sceDeflt` | 12 | 12 | 0 | 0 | 100.0% |
-| `sceDisplay` | 25 | 24 | 1 | 0 | 96.0% |
-| `sceDisplay_driver` | 346 | 215 | 28 | 103 | 62.1% |
+| `sceDisplay` | 24 | 24 | 0 | 0 | 100.0% |
+| `sceDisplay_driver` | 360 | 263 | 4 | 93 | 73.1% |
 | `sceDmac` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceDmacplus_driver` | 75 | 0 | 53 | 22 | 0.0% |
 | `sceDve_driver` | 208 | 0 | 0 | 208 | 0.0% |
@@ -145,10 +147,10 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceG729` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceG729_driver` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceGameUpdate` | 7 | 0 | 6 | 1 | 0.0% |
-| `sceGe_driver` | 165 | 135 | 30 | 0 | 81.8% |
+| `sceGe_driver` | 333 | 331 | 2 | 0 | 99.4% |
 | `sceGe_lazy` | 1 | 0 | 0 | 1 | 0.0% |
-| `sceGe_user` | 19 | 15 | 4 | 0 | 79.0% |
-| `sceGpio_driver` | 31 | 31 | 0 | 0 | 100.0% |
+| `sceGe_user` | 19 | 19 | 0 | 0 | 100.0% |
+| `sceGpio_driver` | 124 | 124 | 0 | 0 | 100.0% |
 | `sceHIDSvc_driver` | 12 | 0 | 0 | 12 | 0.0% |
 | `sceHVAuth` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceHVFlash_Module` | 1 | 0 | 0 | 1 | 0.0% |
@@ -158,18 +160,18 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceHVWWW_Library` | 177 | 0 | 0 | 177 | 0.0% |
 | `sceHeap` | 10 | 5 | 5 | 0 | 50.0% |
 | `sceHibari_driver` | 231 | 0 | 0 | 231 | 0.0% |
-| `sceHprm` | 13 | 7 | 3 | 3 | 53.9% |
-| `sceHprm_driver` | 220 | 83 | 11 | 126 | 37.7% |
+| `sceHprm` | 12 | 7 | 2 | 3 | 58.3% |
+| `sceHprm_driver` | 230 | 106 | 10 | 114 | 46.1% |
 | `sceHtmlViewerHelper` | 110 | 0 | 0 | 110 | 0.0% |
-| `sceHttp` | 85 | 11 | 71 | 3 | 12.9% |
+| `sceHttp` | 83 | 11 | 69 | 3 | 13.2% |
 | `sceHttpStorage` | 6 | 0 | 6 | 0 | 0.0% |
 | `sceHttpStorage_bridge` | 10 | 0 | 0 | 10 | 0.0% |
 | `sceHttpStorage_driver` | 7 | 0 | 7 | 0 | 0.0% |
-| `sceI2c_driver` | 18 | 6 | 12 | 0 | 33.3% |
+| `sceI2c_driver` | 66 | 60 | 6 | 0 | 90.9% |
 | `sceIdMgr_driver` | 2 | 0 | 1 | 1 | 0.0% |
 | `sceIdStorage_driver` | 20 | 14 | 6 | 0 | 70.0% |
-| `sceImpose` | 23 | 14 | 3 | 6 | 60.9% |
-| `sceImpose_driver` | 213 | 135 | 10 | 68 | 63.4% |
+| `sceImpose` | 22 | 14 | 2 | 6 | 63.6% |
+| `sceImpose_driver` | 216 | 144 | 7 | 65 | 66.7% |
 | `sceInput_driver` | 31 | 0 | 0 | 31 | 0.0% |
 | `sceIoFilemgrDNAS_driver` | 6 | 0 | 5 | 1 | 0.0% |
 | `sceIsofs_driver` | 1 | 0 | 1 | 0 | 0.0% |
@@ -183,12 +185,12 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceKermitTTY_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceKermit_driver` | 17 | 0 | 2 | 15 | 0.0% |
 | `sceLFatFs_driver` | 17 | 0 | 2 | 15 | 0.0% |
-| `sceLcdc_driver` | 51 | 0 | 20 | 31 | 0.0% |
+| `sceLcdc_driver` | 154 | 131 | 7 | 16 | 85.1% |
 | `sceLed_driver` | 5 | 0 | 5 | 0 | 0.0% |
-| `sceLibFont` | 29 | 0 | 29 | 0 | 0.0% |
-| `sceLibFont_ARIB` | 34 | 18 | 11 | 5 | 52.9% |
-| `sceLibFont_HV` | 34 | 18 | 12 | 4 | 52.9% |
-| `sceLibFttt` | 28 | 0 | 28 | 0 | 0.0% |
+| `sceLibFont` | 29 | 22 | 7 | 0 | 75.9% |
+| `sceLibFont_ARIB` | 34 | 22 | 7 | 5 | 64.7% |
+| `sceLibFont_HV` | 34 | 22 | 8 | 4 | 64.7% |
+| `sceLibFttt` | 28 | 22 | 6 | 0 | 78.6% |
 | `sceLibUpdateDL` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceLoadCoreForUser` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceMSAudio_driver` | 71 | 0 | 22 | 49 | 0.0% |
@@ -200,11 +202,11 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceMeAudio` | 273 | 0 | 25 | 248 | 0.0% |
 | `sceMeAudio_driver` | 52 | 0 | 2 | 50 | 0.0% |
 | `sceMeBooter_driver` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceMeCore_driver` | 33 | 1 | 4 | 28 | 3.0% |
-| `sceMeMemory_driver` | 6 | 2 | 4 | 0 | 33.3% |
-| `sceMePower_driver` | 10 | 2 | 5 | 3 | 20.0% |
+| `sceMeCore_driver` | 41 | 10 | 3 | 28 | 24.4% |
+| `sceMeMemory_driver` | 22 | 20 | 2 | 0 | 90.9% |
+| `sceMePower_driver` | 26 | 20 | 3 | 3 | 76.9% |
 | `sceMeVideo_driver` | 64 | 0 | 0 | 64 | 0.0% |
-| `sceMeWrapper_driver` | 147 | 6 | 14 | 127 | 4.1% |
+| `sceMeWrapper_driver` | 195 | 60 | 8 | 127 | 30.8% |
 | `sceMemab_driver` | 46 | 0 | 10 | 36 | 0.0% |
 | `sceMesgIns_driver` | 18 | 0 | 0 | 18 | 0.0% |
 | `sceMesgLed_driver` | 188 | 0 | 16 | 172 | 0.0% |
@@ -219,7 +221,7 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 23 | 2 | 0 | 92.0% |
 | `sceMp4` | 37 | 0 | 37 | 0 | 0.0% |
-| `sceMpeg` | 71 | 18 | 48 | 5 | 25.4% |
+| `sceMpeg` | 67 | 18 | 44 | 5 | 26.9% |
 | `sceMpegbase` | 12 | 0 | 8 | 4 | 0.0% |
 | `sceMpegbase_driver` | 11 | 0 | 9 | 2 | 0.0% |
 | `sceMsVideo` | 1 | 0 | 0 | 1 | 0.0% |
@@ -239,8 +241,8 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceNetAdhocctl_lib` | 8 | 0 | 5 | 3 | 0.0% |
 | `sceNetApDialogDummy` | 4 | 0 | 4 | 0 | 0.0% |
 | `sceNetApctl` | 21 | 3 | 18 | 0 | 14.3% |
-| `sceNetApctl_internal_user` | 3 | 0 | 3 | 0 | 0.0% |
-| `sceNetApctl_lib` | 7 | 0 | 7 | 0 | 0.0% |
+| `sceNetApctl_internal_user` | 3 | 1 | 2 | 0 | 33.3% |
+| `sceNetApctl_lib` | 7 | 1 | 6 | 0 | 14.3% |
 | `sceNetApctl_lib2` | 6 | 0 | 0 | 6 | 0.0% |
 | `sceNetIfhandle` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceNetIfhandle_driver` | 63 | 0 | 43 | 20 | 0.0% |
@@ -252,9 +254,9 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceNetUpnp` | 11 | 0 | 0 | 11 | 0.0% |
 | `sceNetWispr` | 5 | 0 | 5 | 0 | 0.0% |
 | `sceNet_lib` | 137 | 12 | 120 | 5 | 8.8% |
-| `sceNp` | 85 | 0 | 5 | 80 | 0.0% |
+| `sceNp` | 80 | 0 | 0 | 80 | 0.0% |
 | `sceNp9660_driver` | 9 | 0 | 0 | 9 | 0.0% |
-| `sceNpAuth` | 16 | 0 | 2 | 14 | 0.0% |
+| `sceNpAuth` | 14 | 0 | 0 | 14 | 0.0% |
 | `sceNpCamp` | 12 | 0 | 0 | 12 | 0.0% |
 | `sceNpCommerce2` | 100 | 0 | 0 | 100 | 0.0% |
 | `sceNpCommerce2RegCam` | 898 | 0 | 0 | 898 | 0.0% |
@@ -263,18 +265,18 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceNpDrm` | 6 | 0 | 6 | 0 | 0.0% |
 | `sceNpInstall_driver` | 4 | 0 | 4 | 0 | 0.0% |
 | `sceNpInstall_user` | 4 | 0 | 4 | 0 | 0.0% |
-| `sceNpMatching2` | 66 | 0 | 21 | 45 | 0.0% |
+| `sceNpMatching2` | 45 | 0 | 0 | 45 | 0.0% |
 | `sceNpService` | 56 | 0 | 0 | 56 | 0.0% |
 | `sceNwman_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceOnesegLnch` | 4 | 0 | 0 | 4 | 0.0% |
 | `sceOpenPSID` | 3 | 2 | 0 | 1 | 66.7% |
-| `sceOpenPSID_driver` | 8 | 0 | 2 | 6 | 0.0% |
+| `sceOpenPSID_driver` | 8 | 1 | 1 | 6 | 12.5% |
 | `sceP3da` | 4 | 0 | 3 | 1 | 0.0% |
 | `sceP3da_driver` | 3 | 0 | 2 | 1 | 0.0% |
 | `scePEQ` | 3 | 0 | 3 | 0 | 0.0% |
 | `scePEQ_driver` | 4 | 0 | 4 | 0 | 0.0% |
 | `scePadSvc_driver` | 40 | 0 | 0 | 40 | 0.0% |
-| `scePaf` | 3451 | 723 | 884 | 1844 | 20.9% |
+| `scePaf` | 4601 | 2148 | 767 | 1686 | 46.7% |
 | `scePafHeaparea` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceParseHttp` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceParseUri` | 6 | 4 | 2 | 0 | 66.7% |
@@ -283,8 +285,8 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `scePcact_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
-| `scePower` | 61 | 48 | 13 | 0 | 78.7% |
-| `scePower_driver` | 613 | 462 | 61 | 90 | 75.4% |
+| `scePower` | 60 | 50 | 10 | 0 | 83.3% |
+| `scePower_driver` | 754 | 676 | 36 | 42 | 89.7% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 0 | 27 | 0 | 0.0% |
@@ -294,12 +296,12 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `scePspNpDrm_user` | 6 | 0 | 6 | 0 | 0.0% |
 | `scePwm_driver` | 18 | 0 | 9 | 9 | 0.0% |
 | `sceReg` | 20 | 19 | 1 | 0 | 95.0% |
-| `sceReg_driver` | 186 | 181 | 2 | 3 | 97.3% |
+| `sceReg_driver` | 194 | 190 | 2 | 2 | 97.9% |
 | `sceResmap_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceResmgr` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceResmgr_driver` | 2 | 0 | 0 | 2 | 0.0% |
-| `sceRtc` | 51 | 43 | 3 | 5 | 84.3% |
-| `sceRtc_driver` | 377 | 323 | 14 | 40 | 85.7% |
+| `sceRtc` | 51 | 45 | 1 | 5 | 88.2% |
+| `sceRtc_driver` | 430 | 394 | 10 | 26 | 91.6% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 29 | 3 | 0 | 90.6% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
@@ -312,19 +314,19 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceSkypeIo` | 21 | 0 | 0 | 21 | 0.0% |
 | `sceSsl` | 12 | 2 | 10 | 0 | 16.7% |
 | `sceSsl_lib` | 172 | 0 | 167 | 5 | 0.0% |
-| `sceSuspendForKernel` | 16 | 0 | 16 | 0 | 0.0% |
+| `sceSuspendForKernel` | 16 | 1 | 15 | 0 | 6.2% |
 | `sceSuspendForUser` | 6 | 1 | 5 | 0 | 16.7% |
 | `sceSysEventForKernel` | 5 | 0 | 5 | 0 | 0.0% |
-| `sceSyscon_driver` | 299 | 101 | 153 | 45 | 33.8% |
-| `sceSysreg_driver` | 410 | 196 | 98 | 116 | 47.8% |
+| `sceSyscon_driver` | 1095 | 996 | 59 | 40 | 91.0% |
+| `sceSysreg_driver` | 1176 | 983 | 98 | 95 | 83.6% |
 | `sceTmdlcd_driver` | 72 | 0 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 10 | 4 | 0.0% |
-| `sceUmd` | 98 | 58 | 36 | 4 | 59.2% |
+| `sceUmd` | 314 | 284 | 27 | 3 | 90.5% |
 | `sceUmd9660_driver` | 81 | 0 | 8 | 73 | 0.0% |
 | `sceUmdCacheUser` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUmdCache_driver` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceUmdMan_driver` | 286 | 2 | 120 | 164 | 0.7% |
-| `sceUmdUser` | 18 | 4 | 14 | 0 | 22.2% |
+| `sceUmdUser` | 18 | 9 | 9 | 0 | 50.0% |
 | `sceUsb` | 19 | 6 | 5 | 8 | 31.6% |
 | `sceUsb1Seg` | 210 | 0 | 22 | 188 | 0.0% |
 | `sceUsb1Seg_driver` | 210 | 0 | 22 | 188 | 0.0% |
@@ -333,7 +335,7 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceUsbAcc_internal` | 5 | 0 | 5 | 0 | 0.0% |
 | `sceUsbBSMCDC` | 24 | 0 | 0 | 24 | 0.0% |
 | `sceUsbBSMCDC_driver` | 96 | 0 | 0 | 96 | 0.0% |
-| `sceUsbBus_driver` | 21 | 0 | 15 | 6 | 0.0% |
+| `sceUsbBus_driver` | 21 | 1 | 14 | 6 | 4.8% |
 | `sceUsbCam` | 55 | 0 | 54 | 1 | 0.0% |
 | `sceUsbCam_driver` | 54 | 0 | 53 | 1 | 0.0% |
 | `sceUsbDmb` | 27 | 0 | 0 | 27 | 0.0% |
@@ -346,6 +348,7 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceUsbMic_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `sceUsbPS3Pad` | 8 | 0 | 0 | 8 | 0.0% |
 | `sceUsbPS3Pad_driver` | 8 | 0 | 0 | 8 | 0.0% |
+| `sceUsbSer` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceUsb_driver` | 54 | 6 | 6 | 42 | 11.1% |
 | `sceUsbstor` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceUsbstorBoot` | 10 | 0 | 10 | 0 | 0.0% |
@@ -358,16 +361,16 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceUtility_netparam_internal` | 22 | 0 | 7 | 15 | 0.0% |
 | `sceUtility_private` | 269 | 0 | 29 | 240 | 0.0% |
 | `sceVaudio` | 8 | 5 | 1 | 2 | 62.5% |
-| `sceVaudio_driver` | 11 | 0 | 10 | 1 | 0.0% |
+| `sceVaudio_driver` | 11 | 5 | 5 | 1 | 45.5% |
 | `sceVe` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceVideo` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceVideoc` | 14 | 0 | 12 | 2 | 0.0% |
 | `sceVideoc_driver` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceVideocodec` | 14 | 0 | 12 | 2 | 0.0% |
 | `sceVideocodec_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceVshBridge` | 694 | 155 | 103 | 436 | 22.3% |
+| `sceVshBridge` | 803 | 302 | 89 | 412 | 37.6% |
 | `sceVshBridge_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceVshBridge_msapp` | 30 | 0 | 26 | 4 | 0.0% |
+| `sceVshBridge_msapp` | 30 | 4 | 22 | 4 | 13.3% |
 | `sceVshBridge_msapp_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceVshCommonGui` | 195 | 0 | 76 | 119 | 0.0% |
 | `sceVshCommonUtil` | 191 | 0 | 66 | 125 | 0.0% |
@@ -378,7 +381,7 @@ Of the 5133 safe/offline stubs, 2082 are handlers whose entire body only writes 
 | `sceVshNetconf_bt` | 18 | 0 | 0 | 18 | 0.0% |
 | `sceVshRssCommon` | 593 | 0 | 0 | 593 | 0.0% |
 | `sceWlanDrv` | 3 | 2 | 1 | 0 | 66.7% |
-| `sceWlanDrv_driver` | 122 | 1 | 20 | 101 | 0.8% |
+| `sceWlanDrv_driver` | 130 | 10 | 20 | 100 | 7.7% |
 | `sceWlanDrv_lib` | 100 | 2 | 18 | 80 | 2.0% |
 | `sceWmd_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `semaphore` | 4 | 0 | 4 | 0 | 0.0% |

@@ -18895,6 +18895,8 @@ void reg_libdoc_chunk_45(nid::NidRegistry& reg) {
     reg.register_handler("vsh", 0xFE599290u, "vsh_FE599290", &libdoc_pending_stub, false);
     reg.register_handler("vsh", 0xFF623D40u, "vsh_FF623D40", &libdoc_pending_stub, false);
     reg.register_handler("vsh", 0xFFE33DDEu, "vsh_FFE33DDE", &libdoc_pending_stub, false);
+    // The one library of PSPLibDoc that was missing: a single unnamed variable, 5.70 and later.
+    reg.register_handler("sceUsbSer", 0x0F28C4EFu, "sceUsbSer_0F28C4EF", &libdoc_pending_stub, false);
 }
 
 } // namespace

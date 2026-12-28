@@ -2431,11 +2431,11 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(sysreg_real ? sysreg_real->name : "", "sceSysregAvcResetEnable");
 
         // 6. Cataloged-but-pending trace NIDs: registered with libdoc names, honestly not implemented.
-        auto* paf_pending = nids.lookup("scePaf", 0x0085C4A5u);
+        auto* paf_pending = nids.lookup("scePaf", 0x0929EF0Du);
         EXPECT_TRUE(paf_pending);
         if (paf_pending) {
             EXPECT_TRUE(!paf_pending->implemented);
-            EXPECT_EQ(paf_pending->name, "scePaf_0085C4A5");
+            EXPECT_EQ(paf_pending->name, "scePaf_0929EF0D");
             EXPECT_TRUE(paf_pending->handler != nullptr);
             ctx.r[2] = 0u;
             paf_pending->handler(&ctx);
@@ -3311,9 +3311,8 @@ void run_runtime_and_gpu_tests() {
         // SHA-1 NID of sce_paf_private_fread. 2026-12-27 name<->NID
         // cross-reference audit ("Ninth milestone"): vsh/scePaf.S mislabels
         // 0x07A5F495 as fread; psp_niddb_verified.xml and SHA-1 both give
-        // sce_paf_private_fputc = 0x07A5F495, so Wave I registers the fputc
-        // name there and the alias wires fread (0x503BA324) to the same
-        // paf_ok handler. Before this wiring the driver entries returned the
+        // sce_paf_private_fputc = 0x07A5F495. Both are functional since
+        // scePafStdio and tested in test_paf_libraries.cpp. Before this wiring the driver entries returned the
         // pending-stub error despite the names being cataloged.
         {
             struct {
@@ -3324,7 +3323,6 @@ void run_runtime_and_gpu_tests() {
             } pspsdk_cases[] = {
                 {"scePower_driver", 0x2B51FE2Fu, "scePower", 0x2B51FE2Fu},
                 {"scePower_driver", 0x2875994Bu, "scePower", 0x2875994Bu},
-                {"scePaf", 0x503BA324u, "scePaf", 0x07A5F495u},
             };
             for (const auto& c : pspsdk_cases) {
                 auto* e = nids.lookup(c.lib, c.nid);
@@ -3439,9 +3437,9 @@ void run_runtime_and_gpu_tests() {
             sine->handler(&ctx);
             EXPECT_TRUE(ctx.f[0] > 0.99999f && ctx.f[0] <= 1.0f);
         }
-        auto* exp_pending = nids.lookup("scePaf", 0x0085C4A5u);
+        auto* exp_pending = nids.lookup("scePaf", 0x0929EF0Du);
         EXPECT_TRUE(exp_pending && !exp_pending->implemented);
-        EXPECT_EQ(exp_pending ? exp_pending->name : "", "scePaf_0085C4A5");
+        EXPECT_EQ(exp_pending ? exp_pending->name : "", "scePaf_0929EF0D");
     }
 
     anypsp::prx::reset_vfs_handles();

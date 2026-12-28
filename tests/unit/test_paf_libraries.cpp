@@ -1,0 +1,264 @@
+// scePaf's graphics and C library exports, sceCcc, the LCD/power/RTC driver
+// state, and the wiring of functions under other firmwares' NIDs.
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
+#include "unit/test_framework.hpp"
+
+#include <bit>
+#include <cmath>
+#include <initializer_list>
+#include <iostream>
+#include <string>
+
+namespace {
+
+struct Fixture {
+    anypsp::nid::NidRegistry nids;
+    anypsp::GuestMemory mem;
+    anypsp::CpuContext ctx;
+    Fixture() {
+        anypsp::prx::register_all_prx_modules(nids);
+        ctx.mem = &mem;
+        ctx.nids = &nids;
+        ctx.r[29] = 0x08F00000u;
+    }
+    /// Finds an export by name, whatever NID it has.
+    uint32_t call(const char* library, const std::string& name, std::initializer_list<uint32_t> args = {}) {
+        const anypsp::nid::NidEntry* found = nullptr;
+        for (const auto& e : nids.entries())
+            if (e.implemented && e.library == library && e.name == name) { found = &e; break; }
+        EXPECT_TRUE(found != nullptr);
+        if (!found) { std::cerr << "  missing " << library << "::" << name << "\n"; return 0xDEADBEEFu; }
+        uint32_t i = 0;
+        for (const uint32_t arg : args) {
+            if (i < 8) ctx.r[4 + i] = arg;
+            else mem.write_u32(ctx.r[29] + (i - 8) * 4, arg);
+            ++i;
+        }
+        found->handler(&ctx);
+        return ctx.r[2];
+    }
+    uint32_t paf(const std::string& name, std::initializer_list<uint32_t> args = {}) { return call("scePaf", name, args); }
+    void text(uint32_t addr, const std::string& s) { mem.write_block(addr, s.c_str(), s.size() + 1); }
+    void wide(uint32_t addr, const std::u16string& s) { mem.write_block(addr, s.c_str(), (s.size() + 1) * 2); }
+    std::u16string read_wide(uint32_t addr) {
+        std::u16string s;
+        for (uint16_t c; (c = mem.read_u16(addr)) != 0; addr += 2) s.push_back(static_cast<char16_t>(c));
+        return s;
+    }
+};
+
+constexpr uint32_t kList = 0x08900000u, kData = 0x08910000u, kText = 0x08920000u, kOut = 0x08930000u;
+uint32_t bits(float f) { return std::bit_cast<uint32_t>(f); }
+
+void test_gu(Fixture& f) {
+    EXPECT_EQ(f.paf("sceGuInit"), 0u);
+    f.paf("sceGuStart", {0, kList});
+    f.paf("sceGuDrawBuffer", {3, 0, 512});
+    f.paf("sceGuDispBuffer", {480, 272, 0x88000, 512});
+    f.paf("sceGuDepthBuffer", {0x110000, 512});
+    f.paf("sceGuOffset", {2048 - 240, 2048 - 136});
+    f.paf("sceGuViewport", {2048, 2048, 480, 272});
+    f.paf("sceGuScissor", {0, 0, 480, 272});
+    f.paf("sceGuEnable", {2});
+    f.paf("sceGuClearColor", {0x00336699});
+    f.paf("sceGuClear", {1});
+    EXPECT_TRUE(f.paf("sceGuFinish") > 0);
+    EXPECT_EQ(f.paf("sceGuSync", {0, 0}), 0u);
+    // The clear went through the GE into the draw buffer at the start of VRAM.
+    EXPECT_EQ(f.mem.read_u32(0x04000000u) & 0xFFFFFFu, 0x336699u);
+    EXPECT_EQ(f.mem.read_u32(0x04000000u + (100 * 512 + 479) * 4) & 0xFFFFFFu, 0x336699u);
+
+    // Nested lists record without running and end in RET.
+    EXPECT_EQ(f.paf("sceGuStart", {1, kList + 0x4000}), 0u);
+    EXPECT_EQ(f.paf("sceGuStart", {1, kList + 0x8000}), 0xFFFFFFFFu);
+    f.paf("sceGuAlphaFunc", {6, 0x10, 0xFF});
+    f.paf("sceGuTexImage", {0, 256, 128, 256, 0x08A12340});
+    f.paf("sceGuBlendFunc", {0, 2, 3, 0x111111, 0x222222});
+    f.paf("sceGuCopyImage", {3, 1, 2, 64, 32, 512, 0x08A00000, 5, 6, 256, 0x04100000});
+    f.ctx.f[12] = 0.5f;
+    f.ctx.f[13] = 2.0f;
+    f.paf("sceGuTexScale");
+    EXPECT_EQ(f.paf("sceGuFinish"), 76u);
+    const uint32_t expected[] = {0xDBFF1006u, 0xA0A12340u, 0xA8080100u, 0xB8000708u, 0xCB000000u, 0xDF000032u,
+                                 0xE0111111u, 0xE1222222u, 0xB2A00000u, 0xB3080200u, 0xEB000801u, 0xB4100000u,
+                                 0xB5040100u, 0xEC001805u, 0xEE007C3Fu, 0xEA000001u, 0x483F0000u, 0x49400000u, 0x0B000000u};
+    uint32_t at = kList + 0x4000;
+    for (const uint32_t word : expected) { EXPECT_EQ(f.mem.read_u32(at), word); at += 4; }
+
+    // Swapping returns the new draw buffer.
+    EXPECT_EQ(f.paf("sceGuSwapBuffers"), 0x88000u);
+    EXPECT_EQ(f.paf("sceGuSwapBuffers"), 0u);
+    f.paf("sceGuTerm");
+}
+
+void test_gum(Fixture& f) {
+    f.paf("sceGuStart", {1, kList});
+    f.paf("sceGumMatrixMode", {2});
+    f.paf("sceGumLoadIdentity");
+    f.mem.write_u32(kData, bits(10.0f));
+    f.mem.write_u32(kData + 4, bits(20.0f));
+    f.mem.write_u32(kData + 8, bits(30.0f));
+    f.paf("sceGumTranslate", {kData});
+    f.paf("sceGumPushMatrix");
+    f.ctx.f[12] = 3.14159265f / 2;
+    f.paf("sceGumRotateZ");
+    f.paf("sceGumUpdateMatrix");
+    // World matrix: x axis turned onto y, translation kept.
+    const auto element = [&](uint32_t i) { return std::bit_cast<float>(f.mem.read_u32(kList + 4 + i * 4) << 8); };
+    EXPECT_EQ(f.mem.read_u32(kList), 0x3A000000u);
+    EXPECT_TRUE(std::fabs(element(0)) < 1e-4f && std::fabs(element(1) - 1.0f) < 1e-4f);
+    EXPECT_TRUE(std::fabs(element(3) + 1.0f) < 1e-4f && element(9) == 10.0f && element(11) == 30.0f);
+    f.paf("sceGumPopMatrix");
+    f.paf("sceGumUpdateMatrix");
+    EXPECT_EQ(f.mem.read_u32(kList + 13 * 4), 0x3A000000u);
+    EXPECT_EQ(f.mem.read_u32(kList + 14 * 4), 0x3B3F8000u);
+    f.paf("sceGuFinish");
+}
+
+void test_stdio(Fixture& f) {
+    f.text(kText, "%s=%05d|%-4x|%lld");
+    f.text(kData, "size");
+    f.paf("sce_paf_private_snprintf", {kOut, 64, kText, kData, static_cast<uint32_t>(-42), 0xAB, 0xFFFFFFFFu, 0xFFFFFFFFu});
+    EXPECT_EQ(f.mem.read_cstr(kOut), std::string("size=-0042|ab  |-1"));
+    const uint64_t pi = std::bit_cast<uint64_t>(3.14159);
+    f.text(kText, "%.2f %6.1f");
+    f.paf("sce_paf_private_sprintf", {kOut, kText, static_cast<uint32_t>(pi), static_cast<uint32_t>(pi >> 32),
+                                      static_cast<uint32_t>(pi), static_cast<uint32_t>(pi >> 32)});
+    EXPECT_EQ(f.mem.read_cstr(kOut), std::string("3.14    3.1"));
+    // A va_list is a pointer to the arguments, with doubles aligned to 8 bytes.
+    f.mem.write_u32(kData, 7);
+    f.mem.write_u32(kData + 8, static_cast<uint32_t>(pi));
+    f.mem.write_u32(kData + 12, static_cast<uint32_t>(pi >> 32));
+    f.text(kText, "%d:%.3f");
+    EXPECT_EQ(f.paf("sce_paf_private_vsnprintf", {kOut, 6, kText, kData}), 7u);
+    EXPECT_EQ(f.mem.read_cstr(kOut), std::string("7:3.1"));
+    f.wide(kText, u"%ls/%s/%d");
+    f.wide(kData, u"\u3042x");
+    f.text(kData + 64, "abc");
+    EXPECT_EQ(f.paf("sce_paf_private_swprintf", {kOut, 32, kText, kData, kData + 64, 9}), 8u);
+    EXPECT_TRUE(f.read_wide(kOut) == u"\u3042x/abc/9");
+
+    f.text(kText, ",a,,bc");
+    f.text(kData, ",");
+    EXPECT_EQ(f.paf("sce_paf_private_strtok", {kText, kData}), kText + 1);
+    EXPECT_EQ(f.paf("sce_paf_private_strtok", {0, kData}), kText + 4);
+    EXPECT_EQ(f.paf("sce_paf_private_strtok", {0, kData}), 0u);
+
+    const uint32_t block = f.paf("_Znwj", {100});
+    EXPECT_TRUE(block != 0);
+    f.paf("_ZdlPv", {block});
+    // A stream that was never opened.
+    EXPECT_EQ(f.paf("sce_paf_private_fclose", {0x1234}), 0xFFFFFFFFu);
+    EXPECT_EQ(f.paf("sce_paf_private_fread", {kOut, 1, 4, 0x1234}), 0u);
+}
+
+void test_ccc(Fixture& f) {
+    constexpr uint32_t jis2ucs = 0x08A00000u, ucs2jis = 0x08A20000u;
+    // HIRAGANA LETTER A is JIS 0x2422, Shift-JIS 82 A0, U+3042.
+    f.mem.write_u16(jis2ucs + 0x2422 * 2, 0x3042);
+    f.mem.write_u16(ucs2jis + 0x3042 * 2, 0x2422);
+    f.mem.write_u16(jis2ucs + 'A' * 2, 'A');
+    f.mem.write_u16(ucs2jis + 'A' * 2, 'A');
+    f.call("sceCcc", "sceCccSetTable", {jis2ucs, ucs2jis});
+    f.text(kText, "A\xE3\x81\x82");
+    EXPECT_EQ(f.call("sceCcc", "sceCccUTF8toSJIS", {kOut, 16, kText}), 2u);
+    EXPECT_EQ(f.mem.read_cstr(kOut), std::string("A\x82\xA0"));
+    EXPECT_EQ(f.call("sceCcc", "sceCccStrlenSJIS", {kOut}), 2u);
+    EXPECT_EQ(f.call("sceCcc", "sceCccSJIStoUTF16", {kData, 16, kOut}), 2u);
+    EXPECT_TRUE(f.read_wide(kData) == u"A\u3042");
+    EXPECT_EQ(f.call("sceCcc", "sceCccUTF16toUTF8", {kOut, 16, kData}), 2u);
+    EXPECT_EQ(f.mem.read_cstr(kOut), f.mem.read_cstr(kText));
+    // Outside the BMP: one character, two UTF-16 units. Too small a buffer cuts whole characters.
+    f.text(kText, "\xF0\x9F\x98\x80z");
+    EXPECT_EQ(f.call("sceCcc", "sceCccUTF8toUTF16", {kData, 16, kText}), 2u);
+    EXPECT_EQ(f.mem.read_u16(kData), 0xD83Du);
+    EXPECT_EQ(f.mem.read_u16(kData + 2), 0xDE00u);
+    EXPECT_EQ(f.call("sceCcc", "sceCccUTF16toUTF8", {kOut, 5, kData}), 1u);
+    EXPECT_EQ(f.call("sceCcc", "sceCccStrlenUTF16", {kData}), 2u);
+    // Unmapped characters give the caller's alternative.
+    EXPECT_EQ(f.call("sceCcc", "sceCccUCStoJIS", {0x1234, 0x3F}), 0x3Fu);
+    f.mem.write_u32(kData, kText);
+    EXPECT_EQ(f.call("sceCcc", "sceCccDecodeUTF8", {kData}), 0x1F600u);
+    EXPECT_EQ(f.mem.read_u32(kData), kText + 4);
+}
+
+void test_driver_state(Fixture& f) {
+    const char* lcdc = "sceLcdc_driver";
+    f.call(lcdc, "sceLcdcInit");
+    f.call(lcdc, "sceLcdcGetVsyncFreq");
+    EXPECT_TRUE(std::fabs(f.ctx.f[0] - 59.94f) < 0.01f);
+    EXPECT_EQ(f.call(lcdc, "sceLcdcSetMode", {1, 720, 480, 0}), 0u);
+    EXPECT_EQ(f.call(lcdc, "sceLcdcCheckMode", {1, 724, 480, 0}), 0x80000104u);
+    EXPECT_EQ(f.call(lcdc, "sceLcdcSetMode", {99, 480, 272, 0}), 0x80000107u);
+    f.call(lcdc, "sceLcdcGetMode", {kOut, kOut + 4, kOut + 8, kOut + 12});
+    EXPECT_EQ(f.mem.read_u32(kOut), 1u);
+    EXPECT_EQ(f.mem.read_u32(kOut + 4), 720u);
+
+    const char* power = "scePower_driver";
+    f.call(power, "scePowerSetTachyonVoltage", {1500, 0xFFFFFFFFu});
+    f.call(power, "scePowerSetTachyonVoltage", {0xFFFFFFFFu, 1200});
+    f.call(power, "scePowerGetTachyonVoltage", {kOut, kOut + 2});
+    EXPECT_EQ(f.mem.read_u16(kOut), 1500u);
+    EXPECT_EQ(f.mem.read_u16(kOut + 2), 1200u);
+    f.call(power, "scePowerSetExclusiveWlan", {1});
+    EXPECT_EQ(f.call(power, "scePowerCheckWlanCondition", {222}), 0u);
+    EXPECT_EQ(f.call(power, "scePowerCheckWlanCondition", {266}), 0x802B0300u);
+
+    EXPECT_EQ(f.call("sceRtc_driver", "sceRtcRegisterCallback", {5}), 0u);
+    EXPECT_EQ(f.call("sceRtc_driver", "sceRtcRegisterCallback", {6}), 0x80000020u);
+    EXPECT_EQ(f.call("sceRtc_driver", "sceRtcUnregisterCallback", {6}), 0x80000025u);
+    EXPECT_EQ(f.call("sceRtc_driver", "sceRtcUnregisterCallback", {5}), 0u);
+}
+
+void test_ge_queue(Fixture& f) {
+    const char* ge = "sceGe_driver";
+    f.mem.write_u32(kList, 0x3E000000u);
+    for (uint32_t i = 0; i < 16; ++i) f.mem.write_u32(kList + 4 + i * 4, 0x3F000000u | (i + 1));
+    f.mem.write_u32(kList + 68, 0x0F000000u);
+    f.mem.write_u32(kList + 72, 0x0C000000u);
+    EXPECT_EQ(f.call(ge, "sceGeBreak", {0, 0}), 0x80000020u); // nothing is queued
+    const uint32_t id = f.call(ge, "sceGeListEnQueue", {kList, kList, 0xFFFFFFFFu, 0});
+    EXPECT_EQ(f.call(ge, "sceGeGetListIdList", {kOut, 4, kOut + 16}), 1u);
+    EXPECT_EQ(f.mem.read_u32(kOut), id);
+    EXPECT_EQ(f.call(ge, "sceGeBreak", {0, 0}), id);
+    f.call(ge, "sceGeListUpdateStallAddr", {id, 0});
+    EXPECT_TRUE(f.call(ge, "sceGeListSync", {id, 1}) != 0u); // paused, so still pending
+    EXPECT_EQ(f.call(ge, "sceGeContinue"), 0u);
+    EXPECT_EQ(f.call(ge, "sceGeListSync", {id, 1}), 0u);
+    EXPECT_EQ(f.call(ge, "sceGeGetMtx", {10, kOut}), 0u);
+    EXPECT_EQ(f.mem.read_u32(kOut + 60), 16u);
+    EXPECT_EQ(f.call(ge, "sceGeGetMtx", {12, kOut}), 0x80000102u);
+}
+
+void test_firmware_variants(Fixture& f) {
+    // One function, the NID of the oldest firmware and one of a later one.
+    const auto* first = f.nids.lookup("scePaf", 0xAB7592FFu);
+    uint32_t same = 0;
+    for (const auto& e : f.nids.entries())
+        if (e.library == "scePaf" && e.name == "memcpy" && e.implemented && e.handler == first->handler) ++same;
+    EXPECT_TRUE(same > 5);
+    // Without an implemented source nothing is registered.
+    anypsp::nid::NidRegistry reg;
+    reg.register_handler("lib", 1, "pending", first->handler, false);
+    EXPECT_TRUE(!reg.register_firmware_variants("lib", "pending", "lib", 1, {2, 3}));
+    EXPECT_TRUE(reg.lookup("lib", 2) == nullptr);
+    reg.name_pending("lib", "found", {1, 9});
+    EXPECT_EQ(reg.lookup("lib", 1)->name, std::string("found"));
+    EXPECT_TRUE(!reg.lookup("lib", 1)->implemented && reg.lookup("lib", 9) == nullptr);
+}
+
+} // namespace
+
+void run_paf_library_tests() {
+    Fixture f;
+    test_gu(f);
+    test_gum(f);
+    test_stdio(f);
+    test_ccc(f);
+    test_driver_state(f);
+    test_ge_queue(f);
+    test_firmware_variants(f);
+}

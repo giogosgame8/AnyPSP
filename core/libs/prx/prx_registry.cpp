@@ -10,6 +10,11 @@ void register_music_common_alarm_accessors(nid::NidRegistry& reg);
 void register_sce_utility_aliases(nid::NidRegistry& reg);
 void register_sce_sfmt(nid::NidRegistry& reg);
 void register_sce_deflt(nid::NidRegistry& reg);
+void register_sce_ccc(nid::NidRegistry& reg);
+void register_sce_gu(nid::NidRegistry& reg);
+void register_sce_paf_stdio(nid::NidRegistry& reg);
+void register_sce_driver_state(nid::NidRegistry& reg);
+void register_sce_firmware_nids(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
@@ -76,6 +81,12 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_deflt(reg);
     reg_sysmem_kernel_aliases(reg);
     register_sce_kernel_heap(reg);
+    register_sce_ccc(reg);
+    register_sce_gu(reg);
+    register_sce_paf_stdio(reg);
+    register_sce_driver_state(reg);
+    // Must stay last: it copies handlers registered by everything above.
+    register_sce_firmware_nids(reg);
 }
 
 } // namespace anypsp::prx

@@ -893,6 +893,13 @@ void register_sce_paf_stdlib(nid::NidRegistry& reg) {
     reg.register_variants("scePaf", "sqrtf", &paf_sqrtf,
                           {0x2311F151u, 0x3DE09F06u, 0x5003A175u, 0x50E8FBF4u, 0x55CB4639u,
                            0x678FB6EAu, 0x90D2CEF5u, 0xA5DE7A89u, 0xBBF8B2F3u, 0xCF2C6E32u});
+
+    // C++ allocation operators and the plain names of the same functions
+    reg.register_handler("scePaf", 0x48BB05D5u, "_Znwj", &paf_malloc);
+    reg.register_handler("scePaf", 0x10E9CF5Bu, "_Znaj", &paf_malloc);
+    reg.register_handler("scePaf", 0x079CACECu, "_ZdlPv", &paf_free);
+    reg.register_handler("scePaf", 0x19E81926u, "_ZdaPv", &paf_free);
+    reg.register_handler("scePaf", 0x4788A7E2u, "rand", &paf_rand);
 }
 
 } // namespace anypsp::prx

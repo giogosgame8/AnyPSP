@@ -74,23 +74,12 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutHalfwayBufferAndGetID", &ux_handle, true);
     reg.register_by_name("sceAtrac3plus", "sceAtracStartEntry", &ux_ok, true);
     // sceCcc (17 APIs)
-    reg.register_by_name("sceCcc", "sceCccDecodeSJIS", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccDecodeUTF16", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccDecodeUTF8", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccEncodeSJIS", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccEncodeUTF16", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccEncodeUTF8", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidJIS", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidSJIS", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidUCS2", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidUCS4", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidUTF16", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidUnicode", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccJIStoUCS", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccSetErrorCharSJIS", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccSetErrorCharUTF16", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccSetErrorCharUTF8", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccUCStoJIS", &ux_ok, true);
     // sceGameUpdate (4 APIs)
     reg.register_by_name("sceGameUpdate", "sceGameUpdateAbort", &ux_ok, true);
     reg.register_by_name("sceGameUpdate", "sceGameUpdateInit", &ux_ok, true);

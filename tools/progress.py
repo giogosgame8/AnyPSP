@@ -223,13 +223,15 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
         r"|(?:reg\.register_by_name\s*\(\s*\"(?P<blib>[^\"]+)\"\s*,\s*\"(?P<bname>[^\"]+)\"\s*,\s*&?\s*(?P<bhandler>\w+)\s*(?:,\s*(?P<bflag>true|false))?\s*\))"
         r"|(?:reg\.register_handler\s*\(\s*\"(?P<hlib>[^\"]+)\"\s*,\s*(?P<hnid>0x[0-9A-Fa-f]+)u?\s*,\s*\"(?P<hname>[^\"]+)\"\s*,\s*&?\s*(?P<hhandler>\w+)\s*(?:,\s*(?P<hflag>true|false))?\s*\))"
         r"|(?:reg\.register_variants\s*\(\s*\"(?P<vlib>[^\"]+)\"\s*,\s*\"(?P<vname>[^\"]+)\"\s*,\s*&?\s*(?P<vhandler>\w+)\s*,\s*\{(?P<vnids>[^{}]+)\}\s*\))"
+        r"|(?:reg\.register_firmware_variants\s*\(\s*\"(?P<flib>[^\"]+)\"\s*,\s*\"(?P<fname>[^\"]+)\"\s*,\s*\"(?P<fsrc>[^\"]+)\"\s*,\s*(?P<fnid>0x[0-9A-Fa-f]+)u?\s*,\s*\{(?P<fnids>[^{}]+)\}\s*\))"
+        r"|(?:reg\.name_pending\s*\(\s*\"(?P<plib>[^\"]+)\"\s*,\s*\"(?P<pname>[^\"]+)\"\s*,\s*\{(?P<pnids>[^{}]+)\}\s*\))"
         r"|(?P<dir>\bh\s*=\s*&?\s*(?P<dsym>\w+)\s*;)"
         r"|(?P<call>\b(?P<cname>reg_\w+)\s*\(\s*reg\s*\)\s*;)"
     )
 
-    modules: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"implemented": 0, "offline": 0, "constant": 0, "stubbed": 0, "total": 0, "nids": []}
-    )
+    # Final state per (library, NID): a later registration replaces an earlier
+    # one, exactly as NidRegistry::register_handler does.
+    final: dict[tuple[str, int], tuple[str, str]] = {}
     registry: dict[tuple[str, int], tuple[str, str]] = {}
     entries: list[tuple[str, int, str, str, bool]] = []
 
@@ -269,6 +271,23 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
             if m.group("dir"):
                 h_desc = classify_symbol(m.group("dsym"))
                 continue
+            if m.group("plib") is not None:
+                for x in re.findall(r"0x[0-9A-Fa-f]+", m.group("pnids")):
+                    key = (m.group("plib"), int(x, 16))
+                    if key in final and final[key][1] == "pending":
+                        final[key] = (m.group("pname"), "pending")
+                continue
+            if m.group("flib") is not None:
+                source = (m.group("fsrc"), int(m.group("fnid"), 16))
+                if final.get(source, ("", "pending"))[1] == "pending":
+                    raise RuntimeError(f"firmware variant source is not implemented: {source}")
+                for x in re.findall(r"0x[0-9A-Fa-f]+", m.group("fnids")):
+                    key = (m.group("flib"), int(x, 16))
+                    desc = registry[source][1]
+                    registry[key] = (m.group("fname"), desc)
+                    entries.append((*key, m.group("fname"), desc, True))
+                    final[key] = (m.group("fname"), final[source][1])
+                continue
             if m.group("blib") is not None:
                 lib, name, handler, flag = m.group("blib"), m.group("bname"), m.group("bhandler"), m.group("bflag") or "true"
                 nids = [(_sha1_nid(name), name)]
@@ -281,31 +300,44 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
 
             desc = h_desc if handler == "h" else classify_symbol(handler)
             impl = flag != "false"
-            mod = modules[lib]
             for nid, entry_name in nids:
                 registry[(lib, nid)] = (entry_name, desc)
                 entries.append((lib, nid, entry_name, desc, impl))
-                mod["total"] += 1
                 if not impl:
-                    mod["stubbed"] += 1
                     status = "pending"
                 elif offline_file:
-                    mod["offline"] += 1
                     status = "offline"
                 elif desc == "stub":
-                    mod["offline"] += 1
-                    mod["constant"] += 1
-                    status = "offline"
+                    status = "constant"
                 else:
-                    mod["implemented"] += 1
                     status = "implemented"
-                mod["nids"].append({"name": entry_name, "implemented": status == "implemented", "status": status})
+                final[(lib, nid)] = (entry_name, status)
 
     for regfn in order:
         if regfn in reg_funcs:
             process_function(regfn)
         else:
             raise RuntimeError(f"registration function not found: {regfn}")
+
+    modules: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"implemented": 0, "offline": 0, "constant": 0, "stubbed": 0, "total": 0, "nids": []}
+    )
+    for (lib, nid), (entry_name, status) in final.items():
+        mod = modules[lib]
+        mod["total"] += 1
+        if status == "pending":
+            mod["stubbed"] += 1
+        elif status == "implemented":
+            mod["implemented"] += 1
+        else:
+            mod["offline"] += 1
+            mod["constant"] += status == "constant"
+            status = "offline"
+        mod["nids"].append({"nid": f"0x{nid:08X}", "name": entry_name,
+                            "implemented": status == "implemented", "status": status})
+    # The same function exported under several firmware NIDs counts once here.
+    functions = {(lib, name) for (lib, _nid), (name, status) in final.items()
+                 if status == "implemented"}
 
     total_impl = sum(m["implemented"] for m in modules.values())
     total_offline = sum(m["offline"] for m in modules.values())
@@ -317,6 +349,7 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
     return {
         "total_declared": total,
         "total_implemented": total_impl,
+        "distinct_functions": len(functions),
         "total_offline": total_offline,
         "total_constant_stubs": total_constant,
         "total_stubbed": total_stub,
@@ -448,8 +481,9 @@ def render_svg(data: dict[str, Any]) -> str:
                  'font-size="22" font-weight="700">Status</text>')
     bx = 20.0
     bx = _draw_badge(parts, bx, 48, "Real", f"{nids['total_implemented']} ({nids['percent_implemented']:.2f}%)", "#2ea043")
+    bx = _draw_badge(parts, bx, 48, "Functions", f"{nids['distinct_functions']}", "#2ea043")
     bx = _draw_badge(parts, bx, 48, "Stubs", f"{nids['total_offline']}", "#d29922")
-    bx = _draw_badge(parts, bx, 48, "Raw NID", f"{nids['total_stubbed']}", "#6e7681")
+    bx = _draw_badge(parts, bx, 48, "Pending", f"{nids['total_stubbed']}", "#6e7681")
     bx = _draw_badge(parts, bx, 48, "Opcodes", f"{ops['total_executed']}/{ops['total_decoded']}", "#2ea043")
     _draw_badge(parts, bx, 48, "GE cmds", f"{ge['total_commands']}/{ge['total_commands']}", "#2ea043")
 
@@ -460,15 +494,15 @@ def render_svg(data: dict[str, Any]) -> str:
         '<rect x="150" y="84" width="10" height="10" rx="2" fill="#d29922"/>'
         '<text x="165" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Safe / offline / constant-return stub</text>'
         '<rect x="410" y="84" width="10" height="10" rx="2" fill="#484f58"/>'
-        '<text x="425" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Undocumented raw-hex pending</text>'
+        '<text x="425" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Not implemented (most known only by NID)</text>'
     )
 
     parts.append(
-        f'<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">'
+        f'<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="12">'
         f'Real implementations: {nids["percent_implemented"]:.2f}% '
-        f'({nids["total_implemented"]}/{nids["total_declared"]}) · '
-        f'Safe/offline/constant stubs: {nids["total_offline"]} '
-        f'(incl. {nids["total_constant_stubs"]} constant-return handlers) · '
+        f'({nids["total_implemented"]}/{nids["total_declared"]} NIDs, {nids["distinct_functions"]} functions) · '
+        f'Stubs: {nids["total_offline"]} '
+        f'({nids["total_constant_stubs"]} constant-return) · '
         f'Pending: {nids["total_stubbed"]} across {len(mods)} libraries</text>'
     )
 
@@ -522,7 +556,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         "Measured across functions **known & declared** in `core/libs/prx` and opcodes in `core/mips/decoder.hpp`",
         "(3-tier honest classification: **Green** = handler with a non-constant, stateful/functional body, "
         "**Yellow** = safe/offline stub (named offline stub file, or a handler body that only returns constant values / halts), "
-        "**Gray** = undocumented raw-hex pending).",
+        "**Gray** = declared but not implemented; most are known only by their NID).",
         "",
         "Registrations are replayed in `register_all_prx_modules` order so alias registrations inherit the class of the handler they actually resolve to.",
         "",
@@ -530,7 +564,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         "",
         "## Summary",
         "",
-        "| Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |",
+        "| Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |",
         "|------|-----------------|-------------------|---------------------|-------------------|---------------|",
         f"| **PRX NIDs** | {nids['total_declared']} | {nids['total_implemented']} | {nids['total_offline']} | {nids['total_stubbed']} | **{nids['percent_implemented']:.2f}%** |",
         f"| **MIPS / FPU / VFPU Opcodes** | {ops['total_decoded']} | {ops['total_executed']} | 0 | {ops['total_decoded'] - ops['total_executed']} | **{ops['percent_executed']:.2f}%** |",
@@ -539,6 +573,10 @@ def render_markdown(data: dict[str, Any]) -> str:
         "",
         f"Of the {nids['total_offline']} safe/offline stubs, {nids['total_constant_stubs']} are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); "
         "these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).",
+        "",
+        f"The {nids['total_implemented']} real NIDs belong to **{nids['distinct_functions']} distinct functions** (library + name). "
+        "Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; "
+        "`tools/import_firmware_nids.py` wires those from PSPLibDoc.",
         "",
         "## PRX Library Breakdown",
         "",

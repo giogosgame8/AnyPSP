@@ -38,6 +38,8 @@ constexpr int32_t kListDrawing = 2;
 constexpr int32_t kListStalled = 3;
 constexpr int32_t kListCancelled = 4;
 constexpr uint32_t kInvalidId = 0x80000100u;
+constexpr uint32_t kAlready = 0x80000020u;
+constexpr uint32_t kInvalidMode = 0x80000107u;
 
 gpu::SoftwareGeBackend g_default_sw_backend(480, 272);
 gpu::GeBackend* g_active_backend = &g_default_sw_backend;
@@ -48,6 +50,36 @@ bool g_processing_lists = false;
 std::unordered_map<int32_t, GeCallbacks> g_ge_callbacks;
 int32_t g_next_callback_id = 0;
 std::array<uint32_t, 256> g_command_registers{};
+bool g_queue_paused = false; // sceGeBreak(0) until sceGeContinue
+
+// Matrix contents as the GE keeps them: 24-bit floats, in the order of the
+// sceGeGetMtx indices (8 bones, world, view, projection, texture generation).
+constexpr uint32_t kMtxWorld = 8, kMtxView = 9, kMtxProjection = 10, kMtxTexGen = 11, kMtxCount = 12;
+std::array<std::array<uint32_t, 16>, kMtxCount> g_matrices{};
+
+void track_matrix(uint32_t opcode, uint32_t data) {
+    static uint32_t position[5]{}; // bone, world, view, projection, texture generation
+    uint32_t bank;
+    switch (opcode & ~1u) {
+    case 0x2A: bank = 0; break;
+    case 0x3A: bank = 1; break;
+    case 0x3C: bank = 2; break;
+    case 0x3E: bank = 3; break;
+    case 0x40: bank = 4; break;
+    default: return;
+    }
+    if ((opcode & 1u) == 0) { position[bank] = data & 0x7Fu; return; }
+    const uint32_t at = position[bank]++;
+    const uint32_t size = bank == 3 ? 16u : 12u;
+    if (bank == 0) {
+        if (at < 96) g_matrices[at / 12][at % 12] = data;
+    } else if (at < size) {
+        g_matrices[kMtxWorld + bank - 1][at] = data;
+    }
+}
+
+struct GeBreakpoint { uint32_t addr, count; };
+std::vector<GeBreakpoint> g_breakpoints; // kept for the debugger interface; lists do not stop at them
 
 class TrackedGeBackend final : public gpu::GeBackend {
 public:
@@ -55,6 +87,7 @@ public:
         : backend_(backend), ctx_(ctx), list_(list) {}
     void on_command(const gpu::GeCommand& cmd) override {
         g_command_registers[cmd.opcode] = (static_cast<uint32_t>(cmd.opcode) << 24) | cmd.data;
+        track_matrix(cmd.opcode, cmd.data);
         backend_.on_command(cmd);
         const auto op = static_cast<gpu::GeCmd>(cmd.opcode);
         if (op == gpu::GeCmd::Finish) {
@@ -169,7 +202,7 @@ void run_ge_slice(CpuContext* ctx, int32_t qid) {
 // Rendering is synchronous. A stalled list keeps its place until its stall is updated.
 void process_ge_queue(CpuContext* ctx) {
     // Signal and finish handlers may queue more lists; the outer call runs them.
-    if (g_processing_lists) return;
+    if (g_processing_lists || g_queue_paused) return;
     struct Guard {
         Guard() { g_processing_lists = true; }
         ~Guard() { g_processing_lists = false; }
@@ -226,8 +259,58 @@ void sceGeDrawSync(CpuContext* ctx) {
 }
 void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 void sceGeEdramGetSize(CpuContext* ctx) { ctx->r[2] = VRAM_SIZE; }
-void sceGeBreak(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceGeContinue(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeBreak(CpuContext* ctx) {
+    const uint32_t reset_queue = ctx->r[4];
+    if (reset_queue >= 2) { ctx->r[2] = kInvalidMode; return; }
+    if (g_pending_lists.empty() || (!reset_queue && g_queue_paused)) { ctx->r[2] = kAlready; return; }
+    if (reset_queue) {
+        for (const int32_t id : g_pending_lists) g_ge_lists[id].status = kListCancelled;
+        g_pending_lists.clear();
+        g_queue_paused = false;
+        ctx->r[2] = 0;
+        return;
+    }
+    g_queue_paused = true;
+    ctx->r[2] = static_cast<uint32_t>(g_pending_lists.front());
+}
+void sceGeContinue(CpuContext* ctx) {
+    ctx->r[2] = 0;
+    if (g_pending_lists.empty()) { g_queue_paused = false; return; }
+    if (!g_queue_paused) { ctx->r[2] = kAlready; return; }
+    g_queue_paused = false;
+    process_ge_queue(ctx);
+    ctx->r[2] = 0;
+}
+void sceGeGetListIdList(CpuContext* ctx) {
+    const uint32_t out = ctx->r[4], size = ctx->r[5], total = ctx->r[6];
+    uint32_t stored = 0;
+    for (const int32_t id : g_pending_lists) {
+        if (!out || stored >= size) break;
+        ctx->mem->write_u32(out + stored++ * 4u, static_cast<uint32_t>(id));
+    }
+    if (total) ctx->mem->write_u32(total, static_cast<uint32_t>(g_pending_lists.size()));
+    ctx->r[2] = stored;
+}
+void sceGePutBreakpoint(CpuContext* ctx) {
+    const uint32_t list = ctx->r[4], size = ctx->r[5];
+    if (static_cast<int32_t>(size) > 8) { ctx->r[2] = 0x80000104u; return; }
+    g_breakpoints.clear();
+    for (uint32_t i = 0; i < size && list; ++i)
+        g_breakpoints.push_back({ctx->mem->read_u32(list + i * 8u) & ~3u, ctx->mem->read_u32(list + i * 8u + 4u)});
+    ctx->r[2] = 0;
+}
+void sceGeGetBreakpoint(CpuContext* ctx) {
+    const uint32_t out = ctx->r[4], size = ctx->r[5], total = ctx->r[6];
+    uint32_t stored = 0;
+    for (const auto& bp : g_breakpoints) {
+        if (!out || stored >= size) break;
+        ctx->mem->write_u32(out + stored * 8u, bp.addr);
+        ctx->mem->write_u32(out + stored * 8u + 4u, bp.count);
+        ++stored;
+    }
+    if (total) ctx->mem->write_u32(total, static_cast<uint32_t>(g_breakpoints.size()));
+    ctx->r[2] = stored;
+}
 void sceGeListUpdateStallAddr(CpuContext* ctx) {
     const int32_t qid = static_cast<int32_t>(ctx->r[4]);
     const uint32_t stall = ctx->r[5];
@@ -268,7 +351,13 @@ void sceGeUnsetCallback(CpuContext* ctx) {
 void sceGeGetCmd(CpuContext* ctx) {
     ctx->r[2] = ctx->r[4] < g_command_registers.size() ? g_command_registers[ctx->r[4]] : 0;
 }
-void sceGeGetMtx(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceGeGetMtx(CpuContext* ctx) {
+    const uint32_t id = ctx->r[4], out = ctx->r[5];
+    if (id >= kMtxCount) { ctx->r[2] = 0x80000102u; return; } // invalid index
+    if (!ctx->mem || !out) { ctx->r[2] = 0x80000103u; return; }
+    for (uint32_t i = 0; i < (id == kMtxProjection ? 16u : 12u); ++i) ctx->mem->write_u32(out + i * 4u, g_matrices[id][i]);
+    ctx->r[2] = 0;
+}
 void sceGeListDeQueue(CpuContext* ctx) {
     const int32_t qid = static_cast<int32_t>(ctx->r[4]);
     auto it = g_ge_lists.find(qid);
@@ -331,6 +420,13 @@ void sceGeListEnQueueHead(CpuContext* ctx) { enqueue_ge_list(ctx, true); }
 
 } // namespace
 
+void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func) {
+    if (const auto it = g_ge_callbacks.find(id); it != g_ge_callbacks.end()) {
+        it->second.signal_func = signal_func;
+        it->second.finish_func = finish_func;
+    }
+}
+
 void set_ge_backend(gpu::GeBackend* backend) {
     g_active_backend = backend ? backend : &g_default_sw_backend;
 }
@@ -338,6 +434,9 @@ void set_ge_backend(gpu::GeBackend* backend) {
 gpu::SoftwareGeBackend& default_ge_backend() { return g_default_sw_backend; }
 
 void register_sce_ge(nid::NidRegistry& reg) {
+    reg.register_handler("sceGe_driver", 0x9ACFF59Du, "sceGeGetListIdList", &sceGeGetListIdList);
+    reg.register_handler("sceGe_driver", 0xAEC21518u, "sceGePutBreakpoint", &sceGePutBreakpoint);
+    reg.register_handler("sceGe_driver", 0x7B481502u, "sceGeGetBreakpoint", &sceGeGetBreakpoint);
     reg.register_by_name("sceGe_user", "sceGeListEnQueue", &sceGeListEnQueue, true);
     reg.register_by_name("sceGe_user", "sceGeListSync", &sceGeListSync, true);
     reg.register_by_name("sceGe_user", "sceGeDrawSync", &sceGeDrawSync, true);

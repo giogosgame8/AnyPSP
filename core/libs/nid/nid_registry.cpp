@@ -43,6 +43,27 @@ void NidRegistry::register_by_name(std::string library, std::string name, NidHan
     register_handler(std::move(library), nid, std::move(name), handler, implemented);
 }
 
+bool NidRegistry::register_firmware_variants(const char* library, const char* name,
+                                             const char* source_library, uint32_t source_nid,
+                                             std::initializer_list<uint32_t> ids) {
+    const NidEntry* source = lookup(source_library, source_nid);
+    if (!source || !source->implemented || !source->handler)
+        return false;
+    const NidHandler handler = source->handler;
+    for (auto id : ids)
+        register_handler(library, id, name, handler);
+    return true;
+}
+
+void NidRegistry::name_pending(const char* library, const char* name,
+                               std::initializer_list<uint32_t> ids) {
+    for (auto id : ids) {
+        const auto it = by_lib_nid_.find(make_key(library, id));
+        if (it != by_lib_nid_.end() && !entries_[it->second].implemented)
+            entries_[it->second].name = name;
+    }
+}
+
 const NidEntry* NidRegistry::lookup(std::string_view library, uint32_t nid) const {
     const std::string key = make_key(library, nid);
     auto it = by_lib_nid_.find(key);

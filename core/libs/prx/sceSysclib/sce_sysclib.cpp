@@ -1,3 +1,4 @@
+#include "libs/prx/guest_printf.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -340,107 +341,6 @@ void sc_toupper(CpuContext* ctx) {
     ctx->r[2] = (c >= 'a' && c <= 'z') ? c - 32u : c;
 }
 
-/// Reads variadic arguments: $a0-$t3 first, then the caller's stack (PSP EABI).
-/// 64-bit values start at an even position.
-class GuestVarArgs {
-public:
-    GuestVarArgs(CpuContext* ctx, uint32_t fixed) : ctx_(ctx), index_(fixed) {}
-    uint32_t next32() {
-        const uint32_t i = index_++;
-        return i < 8u ? ctx_->r[4u + i] : ctx_->mem->read_u32(ctx_->r[29] + (i - 8u) * 4u);
-    }
-    uint64_t next64() {
-        index_ += index_ & 1u;
-        const uint64_t low = next32();
-        return low | (static_cast<uint64_t>(next32()) << 32);
-    }
-
-private:
-    CpuContext* ctx_;
-    uint32_t index_;
-};
-
-std::string format_guest_string(CpuContext* ctx, const std::string& format, GuestVarArgs args) {
-    std::string out;
-    for (size_t i = 0; i < format.size();) {
-        if (format[i] != '%') { out.push_back(format[i++]); continue; }
-        const size_t begin = i++;
-        bool left = false, zero = false, plus = false, space = false, alternate = false;
-        for (; i < format.size(); ++i) {
-            const char c = format[i];
-            if (c == '-') left = true;
-            else if (c == '0') zero = true;
-            else if (c == '+') plus = true;
-            else if (c == ' ') space = true;
-            else if (c == '#') alternate = true;
-            else break;
-        }
-        const auto number = [&](int32_t& value) {
-            if (i < format.size() && format[i] == '*') {
-                value = static_cast<int32_t>(args.next32());
-                ++i;
-                return;
-            }
-            for (; i < format.size() && format[i] >= '0' && format[i] <= '9'; ++i) {
-                value = std::min(value * 10 + (format[i] - '0'), 65536);
-            }
-        };
-        int32_t width = 0, precision = -1;
-        number(width);
-        if (width < 0) { left = true; width = -width; }
-        if (i < format.size() && format[i] == '.') { ++i; precision = 0; number(precision); }
-        width = std::min(width, 65536);
-        int longs = 0;
-        for (; i < format.size() && (format[i] == 'l' || format[i] == 'h' || format[i] == 'z'); ++i) longs += format[i] == 'l';
-        if (i >= format.size()) { out.append(format, begin); break; }
-        const char kind = format[i++];
-        std::string prefix, text;
-        const auto digits = [&](uint64_t v, uint32_t base, bool upper) {
-            const char* set = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-            do { text.insert(text.begin(), set[v % base]); v /= base; } while (v != 0);
-            if (precision == 0 && text == "0") text.clear();
-            while (static_cast<int32_t>(text.size()) < precision) text.insert(text.begin(), '0');
-        };
-        bool numeric = true;
-        switch (kind) {
-        case '%': out.push_back('%'); continue;
-        case 'c': text.push_back(static_cast<char>(args.next32())); numeric = false; break;
-        case 's': {
-            const uint32_t addr = args.next32();
-            numeric = false;
-            if (addr == 0) { text = "(null)"; break; }
-            const uint32_t len = guest_strlen(ctx, addr, precision >= 0 ? static_cast<uint32_t>(precision) : UINT32_MAX);
-            if (len != 0) text.assign(reinterpret_cast<const char*>(ctx->mem->host_ptr(addr, len)), len);
-            break;
-        }
-        case 'd':
-        case 'i': {
-            const int64_t v = longs >= 2 ? static_cast<int64_t>(args.next64()) : static_cast<int32_t>(args.next32());
-            prefix = v < 0 ? "-" : (plus ? "+" : (space ? " " : ""));
-            digits(v < 0 ? 0ull - static_cast<uint64_t>(v) : static_cast<uint64_t>(v), 10, false);
-            break;
-        }
-        case 'u': digits(longs >= 2 ? args.next64() : args.next32(), 10, false); break;
-        case 'o': digits(longs >= 2 ? args.next64() : args.next32(), 8, false); break;
-        case 'x':
-        case 'X': {
-            const uint64_t v = longs >= 2 ? args.next64() : args.next32();
-            if (alternate && v != 0) prefix = kind == 'x' ? "0x" : "0X";
-            digits(v, 16, kind == 'X');
-            break;
-        }
-        case 'p': prefix = "0x"; precision = 8; digits(args.next32(), 16, false); break;
-        default: out.append(format, begin, i - begin); continue; // not a kernel printf conversion
-        }
-        const size_t length = prefix.size() + text.size();
-        const size_t pad = length < static_cast<size_t>(width) ? static_cast<size_t>(width) - length : 0u;
-        if (left) out += prefix + text + std::string(pad, ' ');
-        else if (zero && numeric && precision < 0) out += prefix + std::string(pad, '0') + text;
-        else out += std::string(pad, ' ') + prefix + text;
-    }
-    return out;
-}
-
 std::string guest_format_argument(CpuContext* ctx, uint32_t addr) {
     const uint32_t len = guest_strlen(ctx, addr);
     return len ? std::string(reinterpret_cast<const char*>(ctx->mem->host_ptr(addr, len)), len) : std::string();
@@ -448,14 +348,14 @@ std::string guest_format_argument(CpuContext* ctx, uint32_t addr) {
 
 void sc_sprintf(CpuContext* ctx) {
     if (!ctx->mem || ctx->r[4] == 0 || ctx->r[5] == 0) { ctx->r[2] = 0; return; }
-    const std::string text = format_guest_string(ctx, guest_format_argument(ctx, ctx->r[5]), GuestVarArgs(ctx, 2));
+    const std::string text = format_guest<char>(ctx, guest_format_argument(ctx, ctx->r[5]), GuestVarArgs(ctx, 2));
     ctx->mem->write_block(ctx->r[4], text.c_str(), text.size() + 1u);
     ctx->r[2] = static_cast<uint32_t>(text.size());
 }
 
 void sc_snprintf(CpuContext* ctx) {
     if (!ctx->mem || ctx->r[6] == 0) { ctx->r[2] = 0; return; }
-    std::string text = format_guest_string(ctx, guest_format_argument(ctx, ctx->r[6]), GuestVarArgs(ctx, 3));
+    std::string text = format_guest<char>(ctx, guest_format_argument(ctx, ctx->r[6]), GuestVarArgs(ctx, 3));
     const uint32_t full = static_cast<uint32_t>(text.size());
     if (ctx->r[4] != 0 && ctx->r[5] != 0) {
         if (full >= ctx->r[5]) text.resize(ctx->r[5] - 1u);

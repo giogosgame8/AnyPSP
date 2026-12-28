@@ -38,6 +38,17 @@ public:
     void register_by_name(std::string library, std::string name, NidHandler handler,
                           bool implemented = true);
 
+    // Later firmware gives the same export new NIDs. Point `ids` at the handler
+    // already registered for (source_library, source_nid). Returns false, and
+    // registers nothing, when that source has no implemented handler.
+    bool register_firmware_variants(const char* library, const char* name,
+                                    const char* source_library, uint32_t source_nid,
+                                    std::initializer_list<uint32_t> ids);
+
+    // Give already registered, unimplemented entries their public name.
+    void name_pending(const char* library, const char* name,
+                      std::initializer_list<uint32_t> ids);
+
     const NidEntry* lookup(std::string_view library, uint32_t nid) const;
     const NidEntry* lookup_by_nid(uint32_t nid) const;
     const std::vector<NidEntry>& entries() const { return entries_; }
