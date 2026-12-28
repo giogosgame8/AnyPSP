@@ -151,16 +151,115 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - The microphone hears silence, and `sceVaudio` effects are refused. Linux keeps time but plays nothing until task 14.
 13. [ ] **Video:** `scePsmf` (0 of 27 real), `scePsmfPlayer` (0 of 29), `sceMpeg` (18 of 67), then H.264 through the same
     decoder choice. Until then, videos should end cleanly so games can go past them.
-14. [ ] **Speed and platforms:** hardware `GeBackend` (OpenGL or Vulkan) and an SDL2 window, input and audio
-    backend, so Linux gets a live window too.
+14. [ ] **Graphics card and platforms.** Today the picture is drawn by the CPU and shown by a Win32 window.
+    - A hardware `GeBackend` (Vulkan or Direct3D 11/OpenGL). It has to read back what programs draw into memory (render to
+      texture, copies out of VRAM), decode textures into a cache that notices changes, and keep the software renderer as the
+      reference: the 116 `gpu` tests must give the same results as before.
+    - One SDL backend for window, sound and gamepads, so Linux gets all three. Sound plugs in at `host_audio.hpp`.
+    - Higher internal resolution and scaling to the window come free with this.
 
-### Later
-- [ ] Networking (`sceNetInet`, `sceNetAdhoc*`, `sceNetApctl`, `sceHttp`) beyond the offline replies
-- [ ] VSH menu work (see the VSH track below). The largest gray areas have almost no public documentation, so raising the
-  NID count is not a goal in itself
+### Milestone E - From test programs to whole games
+Found on 2026-12-28 by comparing AnyPSP with what other PSP recompilers needed for their first commercial game
+([Yakumo](https://github.com/TeamGDB/Yakumo), [PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp),
+[psprism](https://github.com/anthonyhfm/psprism), [PSPLLR](https://github.com/mstan/pspllr),
+[psprecomp](https://github.com/sp00nznet/psprecomp)) and by reading our own code. The first three stop **every** large game, whatever
+the tests above say.
 
-**Suggested order:** 1, 2, 3, then 5-7 and 8-10, with 11 whenever a test program needs it. Each task ends with the
-baseline table updated here.
+15. [ ] **Programs of the size of a game.** `emitter.cpp` writes all code into one `recomp_funcs.cpp` and all data as text into
+    `main.cpp`. A 0.5 MB test program gives 4 MB of C++ in one file; a game has 5 to 15 times as much code, which no compiler takes in
+    one piece.
+    - Split the functions over many files that compile in parallel; put the program's data into a binary file beside the executable.
+    - Test with a generated program of about 400,000 instructions; record build time, memory and executable size here.
+16. [ ] **Code that changes while the program runs.** Many games load parts of their code (overlays) over older ones. The dispatch
+    table keeps the native function of the old code, so the wrong code would run.
+    - Notice it: remember a checksum of the code each function was made from, and check it after `sceKernelIcacheInvalidate*`,
+      `sceKernelDcacheWritebackInvalidate*`, file reads and module loads that touch code. Changed code runs in the interpreter.
+    - Then make it fast: recompile overlays and a game's own PRX modules ahead of time into libraries, and pick the one whose
+      checksum matches what is in memory. Until then all module code is interpreted (task 8).
+17. [ ] **Start from the user's own disc or EBOOT.PBP.** `anypsp-recomp game.iso` should find `PSP_GAME/SYSDIR`, take whichever of
+    `BOOT.BIN` and `EBOOT.BIN` is a plain ELF, use the title of `PARAM.SFO`, and pass the image on as `disc0:`. Encrypted
+    files get a clear message: decryption keys stay out of the project, so the user has to supply a decrypted file.
+18. [ ] **Finding all functions of a stripped program.** Games carry no symbols. Functions that are only reached through tables,
+    C++ vtables or callbacks are now found by relocations and prologues; what is missed runs in the interpreter. Count at the end
+    of a run which addresses were interpreted, let the recompiler read that list as extra entry points, and allow jumps into the
+    middle of a function.
+19. [ ] **Fonts.** `sceLibFont` (22 of 28) keeps handles but has no glyphs, so games that use the system font show empty text.
+    Draw glyphs from a freely licensed font (Latin, Japanese); Sony's `.pgf` files stay out of the project, but the user's own can
+    be read. The 23 `font` tests give the metrics.
+20. [ ] **Playing comfortably.** Gamepad and analog stick (only fixed keys work now), key settings, full screen, volume, pause when the
+    window loses focus, frame limiter that follows vblank.
+21. [ ] **Speed of recompiled code.** Measure first with a real frame loop. Candidates: keep guest registers in local variables inside
+    a function, inline memory access without a call, native VFPU code (task 4), direct calls instead of table lookups.
+22. [ ] **Starting another program.** `sceKernelLoadExec` (`modules/loadexec`): collections and demos start a second executable.
+23. [ ] **Time as on the PSP.** Kernel calls and disc reads take no time. Some games wait for loading threads in an order that depends
+    on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
+24. [ ] **Test programs beyond pspautotests.** Homebrew games with free licenses, run to a fixed frame and compared as pictures, in
+    CI on Windows and Linux. Then commercial games that contributors own: only a table of results goes into the repository,
+    never files or code made from them.
+25. [ ] **Help with missing things.** A run should end with a short report: functions called that are stubs, addresses interpreted,
+    GE commands ignored. `docs/dev/DIAGNOSTICS.md` has the format; the generated program does not write it yet.
+
+### Milestone F - Replace the stubs, most needed first
+`PROGRESS.md` counts 25,221 NIDs without a real implementation. That number is misleading. Compared with the functions that PPSSPP,
+which runs nearly all games, implements itself (names and NIDs only, checked on 2026-12-28):
+
+| Group | NIDs | What to do |
+|-------|-----:|------------|
+| **1. Games need them**: PPSSPP has a working version, AnyPSP a stub or nothing | 541 | Tasks 13, 19 and 26 to 31 |
+| **2. Can stay simple**: PPSSPP also only returns a fixed answer | 135 | Leave; check that the answer is the same |
+| **3. Undocumented**: only the NID is known | 16,953 | Leave as they are. Never guess names or behaviour |
+| **4. Documented, but games do not call them**: kernel, drivers, menu | 5,211 | VSH track, only when a trace needs them |
+| **5. Documented, special**: TV tuner, PSPgo, browser, private parts of network libraries | 2,381 | Leave, unless a program turns up that uses them |
+
+Group 1 by topic, in the order to do them (numbers are NIDs; the same function can have more than one):
+
+26. [ ] **Small gaps in libraries that already work (about 60).** Error returns, `sceHeap` (4), `sceUmdGetErrorStat`, `sceRtcIsAlarmed`,
+    `sceIoAssign`/`sceIoSync`, `sceKernelStdin`/`Stdout`/`Stderr`, `sceKernelPrintf`, `sceKernelTotalMemSize`,
+    `sceKernelIcacheInvalidateRange`, `sceKernelLoadModuleDNAS`, `sceVaudio` effects, shadow glyphs of `sceLibFont`. Quick, and each can stop a
+    game.
+27. [ ] **More media (about 45).** `sceJpeg` (11: pictures and motion JPEG), `sceAac` (12), `sceVideocodec` (11), `sceMpegbase` (9),
+    `sceMp4` (6), `mp4msv` (2). They share the decoders of task 13.
+28. [ ] **Custom firmware calls (about 50).** `SystemCtrl*`, `KUBridge`, `ArkCtrl`, `semaphore`: only homebrew and plugins use them.
+29. [ ] **Ad hoc multiplayer (about 85).** `sceNetAdhoc` (25), `sceNetAdhocctl` (20), `sceNetAdhocMatching` (16), `sceNetAdhocDiscover` (6),
+    `sceNet` and the `_lib` copies. Games of one local network first, then the public ad hoc server protocol, so that AnyPSP can play
+    with PPSSPP. The 126 `net` tests cover much of it.
+30. [ ] **Internet (about 110).** `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
+    it; `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
+31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
+
+Not possible without Sony's keys, so these stay refusals: `sceAmctrl_driver`, `sceChnnlsv`, `sceNpDrm`, `scePauth`, `sceChkreg_driver`
+(about 27 NIDs).
+
+### Test groups measured for the first time
+Not part of the totals above; first run on 2026-12-28 with a time limit of 20 seconds per test:
+
+| Group | Tests | Pass | Fail | Other |
+|-------|------:|-----:|-----:|------:|
+| `net` | 126 | 0 | 74 | 52 |
+| `video` | 38 | 0 | 29 | 9 |
+| `font` | 23 | 0 | 12 | 11 |
+| `jpeg` | 11 | 0 | 11 | 0 |
+| `me` | 6 | 0 | 0 | 6 |
+| `hle` | 1 | 1 | 0 | 0 |
+| `loader` | 1 | 1 | 0 | 0 |
+| `malloc` | 1 | 1 | 0 | 0 |
+| `mstick` | 1 | 1 | 0 | 0 |
+
+### Remaining differences in groups that mostly pass
+- `cpu`: 19 of 56 (last bits of VFPU functions, branches in delay slots, the data cache).
+- `gpu`: 16 of 116; `threads`: 22 of 165, mostly the time calls take (task 23); `io`, `misc` and others: 16 of 39.
+  Look at them when a game shows the same symptom.
+- VSH menu work (see the VSH track below). The largest gray areas have almost no public documentation, so raising the
+  NID count is not a goal in itself.
+
+**Order of work** (a game needs all of the first block):
+1. *A game starts:* 15, 16, 17, 18
+2. *A game can be played:* 13 (videos), 26, 19, 14 (graphics card), 20
+3. *It runs fast enough:* 21 with 4
+4. *More games:* 24, 25, 27, 22, 23
+5. *Online and extras:* 29, 30, 28, 31
+
+Each task ends with the tables here updated and a push to `main`.
 
 ## v0.1.0 - Foundation (Done)
 - [x] ELF32/PRX loader, relocations, `sceModuleInfo`, `.lib.ent`/`.lib.stub` parser
