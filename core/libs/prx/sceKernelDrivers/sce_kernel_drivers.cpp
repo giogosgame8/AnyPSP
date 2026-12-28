@@ -1,3 +1,5 @@
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 
@@ -22,63 +24,12 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("InitForKernel", "sceKernelApplicationType", &kd_ok, true);
     reg.register_by_name("InitForKernel", "sceKernelBootFrom", &kd_ok, true);
     reg.register_by_name("InitForKernel", "sceKernelGetChunk", &kd_ok, true);
-    // InterruptManagerForKernel (23 APIs)
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelCheckThreadStack", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelCpuResumeIntr", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelCpuResumeIntrWithSync", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelCpuSuspendIntr", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelDisableIntr", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelEnableIntr", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelExitGame", &kd_exit, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelGetThreadId", &kd_id, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelGetTlsAddr", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelIsCpuIntrEnable", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelIsCpuIntrSuspended", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelIsIntrContext", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelLockLwMutex", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelLockLwMutexCB", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelMemcpy", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelMemset", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelReferLwMutexStatus", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelRegisterExitCallback", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelRegisterIntrHandler", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelReleaseIntrHandler", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelTryLockLwMutex", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelTryLockLwMutex_600", &kd_ok, true);
-    reg.register_by_name("InterruptManagerForKernel", "sceKernelUnlockLwMutex", &kd_ok, true);
-    // IoFileMgrForKernel (32 APIs)
-    reg.register_by_name("IoFileMgrForKernel", "sceIoAddDrv", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoAssign", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoChangeThreadCwd", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoChdir", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoChstat", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoClose", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoCloseAll", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoDclose", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoDelDrv", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoDevctl", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoDopen", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoDread", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoGetIobUserLevel", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoGetThreadCwd", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoGetstat", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoIoctl", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoLseek", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoLseek32", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoMkdir", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoOpen", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoPollAsync", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoRead", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoReadAsync", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoRemove", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoRename", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoReopen", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoRmdir", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoSync", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoUnassign", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsync", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsyncCB", &kd_ok, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoWrite", &kd_ok, true);
+    // InterruptManagerForKernel (23 APIs): shares the Kernel_Library /
+    // InterruptManager handlers so every library alias sees the same state.
+    reg_interrupt_kernel_aliases(reg);
+    // IoFileMgrForKernel (32 APIs): 25 exports share the real IoFileMgrForUser
+    // handlers/VFS; 7 kernel-only exports remain documented safe stubs.
+    reg_io_kernel_aliases(reg);
     // LoadExecForKernel (5 APIs)
     reg.register_by_name("LoadExecForKernel", "sceKernelExitGame", &kd_exit, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelExitVSHKernel", &kd_ok, true);

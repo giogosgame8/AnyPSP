@@ -770,6 +770,49 @@ bool vfs_close_fd(int32_t fd) {
     return true;
 }
 
+namespace {
+void io_kernel_stub(CpuContext* ctx) { ctx->r[2] = 0; }
+} // namespace
+
+// IoFileMgrForKernel exports share the real IoFileMgrForUser handlers and VFS
+// state. The remaining kernel-only exports have no counterpart implemented
+// here and stay documented safe stubs (return 0; no async list, driver table,
+// reopen, or per-thread cwd state is modelled).
+void reg_io_kernel_aliases(nid::NidRegistry& reg) {
+    reg.register_by_name("IoFileMgrForKernel", "sceIoAssign", &sceIoAssign, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoChdir", &sceIoChdir, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoChstat", &sceIoChstat, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoClose", &sceIoClose, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoDclose", &sceIoDclose, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoDevctl", &sceIoDevctl, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoDopen", &sceIoDopen, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoDread", &sceIoDread, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoGetstat", &sceIoGetstat, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoIoctl", &sceIoIoctl, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoLseek", &sceIoLseek, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoLseek32", &sceIoLseek32, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoMkdir", &sceIoMkdir, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoOpen", &sceIoOpen, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoPollAsync", &sceIoPollAsync, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoRead", &sceIoRead, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoReadAsync", &sceIoReadAsync, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoRemove", &sceIoRemove, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoRename", &sceIoRename, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoRmdir", &sceIoRmdir, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoSync", &sceIoSync, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoUnassign", &sceIoUnassign, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsync", &sceIoWaitAsync, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsyncCB", &sceIoWaitAsyncCB, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoWrite", &sceIoWrite, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoAddDrv", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoDelDrv", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoCloseAll", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoReopen", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoGetThreadCwd", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoChangeThreadCwd", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoGetIobUserLevel", &io_kernel_stub, false);
+}
+
 void register_sce_io(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForUser", "sceIoOpen", &sceIoOpen, true);
     reg.register_by_name("IoFileMgrForUser", "sceIoClose", &sceIoClose, true);

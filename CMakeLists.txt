@@ -168,6 +168,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_driver_exports.cpp
         tests/unit/test_firmware_exports.cpp
         tests/unit/test_sce_deflt.cpp
+        tests/unit/test_threadman_and_utility.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
         anypsp_recompiler

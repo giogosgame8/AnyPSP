@@ -11,12 +11,12 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending (Raw NID) | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 30221 | 4160 | 5590 | 20471 | **13.77%** |
+| **PRX NIDs** | 30223 | 4429 | 5253 | 20541 | **14.65%** |
 | **MIPS / FPU / VFPU Opcodes** | 162 | 162 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 5590 safe/offline stubs, 2539 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 5253 safe/offline stubs, 2202 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
 ## PRX Library Breakdown
 
@@ -27,35 +27,35 @@ Of the 5590 safe/offline stubs, 2539 are handlers whose entire body only writes 
 | `DmacManForKernel` | 22 | 18 | 4 | 0 | 81.8% |
 | `ExceptionManagerForKernel` | 27 | 12 | 2 | 13 | 44.4% |
 | `InitForKernel` | 47 | 5 | 13 | 29 | 10.6% |
-| `InterruptManager` | 9 | 0 | 9 | 0 | 0.0% |
-| `InterruptManagerForKernel` | 147 | 23 | 69 | 55 | 15.7% |
-| `IoFileMgrForKernel` | 67 | 4 | 63 | 0 | 6.0% |
+| `InterruptManager` | 9 | 9 | 0 | 0 | 100.0% |
+| `InterruptManagerForKernel` | 147 | 57 | 35 | 55 | 38.8% |
+| `IoFileMgrForKernel` | 67 | 24 | 36 | 7 | 35.8% |
 | `IoFileMgrForUser` | 37 | 31 | 6 | 0 | 83.8% |
 | `KDebugForKernel` | 57 | 41 | 15 | 1 | 71.9% |
-| `KUBridge` | 17 | 0 | 2 | 15 | 0.0% |
-| `Kernel_Library` | 19 | 2 | 17 | 0 | 10.5% |
+| `KUBridge` | 17 | 0 | 1 | 16 | 0.0% |
+| `Kernel_Library` | 19 | 17 | 1 | 1 | 89.5% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
 | `LoadCoreForKernel` | 88 | 31 | 49 | 8 | 35.2% |
-| `LoadExecForKernel` | 219 | 0 | 25 | 194 | 0.0% |
-| `LoadExecForUser` | 7 | 0 | 7 | 0 | 0.0% |
-| `ModuleMgrForKernel` | 149 | 57 | 40 | 52 | 38.3% |
-| `ModuleMgrForUser` | 22 | 1 | 21 | 0 | 4.5% |
+| `LoadExecForKernel` | 219 | 1 | 24 | 194 | 0.5% |
+| `LoadExecForUser` | 7 | 3 | 4 | 0 | 42.9% |
+| `ModuleMgrForKernel` | 149 | 63 | 34 | 52 | 42.3% |
+| `ModuleMgrForUser` | 22 | 7 | 15 | 0 | 31.8% |
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
 | `StdioForKernel` | 19 | 10 | 9 | 0 | 52.6% |
 | `StdioForUser` | 11 | 4 | 7 | 0 | 36.4% |
-| `SysMemForKernel` | 282 | 81 | 136 | 65 | 28.7% |
-| `SysMemUserForUser` | 31 | 7 | 24 | 0 | 22.6% |
+| `SysMemForKernel` | 282 | 84 | 133 | 65 | 29.8% |
+| `SysMemUserForUser` | 31 | 8 | 23 | 0 | 25.8% |
 | `SysTimerForKernel` | 18 | 18 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 17 | 27 | 0 | 38.6% |
 | `SysclibForUser` | 6 | 0 | 6 | 0 | 0.0% |
 | `SystemCtrlForKernel` | 69 | 0 | 34 | 35 | 0.0% |
 | `SystemCtrlForUser` | 53 | 0 | 25 | 28 | 0.0% |
 | `SystemCtrlPrivate` | 2 | 0 | 0 | 2 | 0.0% |
-| `ThreadManForKernel` | 150 | 31 | 118 | 1 | 20.7% |
-| `ThreadManForUser` | 157 | 65 | 92 | 0 | 41.4% |
+| `ThreadManForKernel` | 150 | 73 | 76 | 1 | 48.7% |
+| `ThreadManForUser` | 159 | 155 | 4 | 0 | 97.5% |
 | `Uart4ForKernel` | 10 | 7 | 3 | 0 | 70.0% |
 | `UtilsForKernel` | 77 | 20 | 55 | 2 | 26.0% |
-| `UtilsForUser` | 48 | 5 | 43 | 0 | 10.4% |
+| `UtilsForUser` | 48 | 11 | 37 | 0 | 22.9% |
 | `VersionSpoofer` | 1 | 0 | 0 | 1 | 0.0% |
 | `VshCtrlLib` | 6 | 0 | 0 | 6 | 0.0% |
 | `content_browser` | 2509 | 0 | 0 | 2509 | 0.0% |
@@ -353,7 +353,7 @@ Of the 5590 safe/offline stubs, 2539 are handlers whose entire body only writes 
 | `sceUsbstor_internal` | 7 | 0 | 5 | 2 | 0.0% |
 | `sceUsbstormln` | 6 | 0 | 6 | 0 | 0.0% |
 | `sceUsbstormln_driver` | 36 | 0 | 0 | 36 | 0.0% |
-| `sceUtility` | 104 | 6 | 98 | 0 | 5.8% |
+| `sceUtility` | 104 | 39 | 4 | 61 | 37.5% |
 | `sceUtility_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUtility_netparam_internal` | 22 | 0 | 7 | 15 | 0.0% |
 | `sceUtility_private` | 269 | 0 | 29 | 240 | 0.0% |

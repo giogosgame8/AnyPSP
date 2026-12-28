@@ -22,6 +22,8 @@ void register_sce_mp3(nid::NidRegistry& reg);
 void register_sce_dmac(nid::NidRegistry& reg);
 void register_stdio_for_user(nid::NidRegistry& reg);
 void register_kernel_library(nid::NidRegistry& reg);
+void reg_interrupt_kernel_aliases(nid::NidRegistry& reg);
+void reg_io_kernel_aliases(nid::NidRegistry& reg);
 void register_sce_peripheral(nid::NidRegistry& reg);
 void register_sce_http(nid::NidRegistry& reg);
 void register_sce_extra(nid::NidRegistry& reg);
