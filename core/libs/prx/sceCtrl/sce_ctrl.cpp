@@ -1,10 +1,11 @@
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
-#include <chrono>
 #include <algorithm>
 #include <deque>
 #include <mutex>
@@ -12,13 +13,22 @@
 namespace anypsp::prx {
 namespace {
 
+// Codes from PSPSDK's public pspkerror.h (SCE_ERROR_*).
+constexpr uint32_t kErrPrivRequired = 0x80000023u;
+constexpr uint32_t kErrInvalidPointer = 0x80000103u;
+constexpr uint32_t kErrInvalidSize = 0x80000104u;
+constexpr uint32_t kErrInvalidMode = 0x80000107u;
+constexpr uint32_t kErrInvalidValue = 0x800001feu;
+constexpr size_t kBufferSize = 64;
+
 uint32_t g_buttons = 0;
+uint32_t g_tapped = 0; // pressed since the last sample, maybe released already
 uint8_t g_lx = 128;
 uint8_t g_ly = 128;
 uint32_t g_sampling_cycle = 0;
 uint32_t g_sampling_mode = 0;
-uint32_t g_idle_cancel_unpress = 0;
-uint32_t g_idle_cancel_press = 0;
+int32_t g_idle_reset = -1;
+int32_t g_idle_back = -1;
 struct CtrlSample {
     uint32_t timestamp;
     uint32_t buttons;
@@ -31,45 +41,47 @@ size_t g_unread = 0;
 uint32_t g_latch_make = 0, g_latch_break = 0, g_latch_press = 0, g_latch_release = 0;
 uint32_t g_latch_count = 0;
 
-uint32_t ctrl_timestamp() {
-    static const auto start = std::chrono::steady_clock::now();
-    return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now() - start).count());
-}
+uint64_t g_last_sample = 0; // as in host_now_us()
 
-// Host input changes are sampled immediately. Idle polls also produce a sample so
-// a single-threaded guest can make progress without a separate input timer.
-void sample_controller(uint32_t timestamp) {
+void take_sample(uint64_t time) {
     const uint32_t previous = g_samples.empty() ? 0 : g_samples.back().buttons;
-    g_latch_make |= g_buttons & ~previous;
-    g_latch_break |= previous & ~g_buttons;
-    g_latch_press |= g_buttons;
-    g_latch_release |= ~g_buttons;
+    const uint32_t buttons = g_buttons | g_tapped;
+    g_tapped = 0;
+    g_latch_make |= buttons & ~previous;
+    g_latch_break |= previous & ~buttons;
+    g_latch_press |= buttons;
+    g_latch_release |= ~buttons;
     ++g_latch_count;
-    g_samples.push_back({timestamp, g_buttons, static_cast<uint8_t>((g_sampling_mode & 1u) ? g_lx : 128),
-                         static_cast<uint8_t>((g_sampling_mode & 1u) ? g_ly : 128)});
-    if (g_samples.size() > 64) g_samples.pop_front();
+    const bool analog = (g_sampling_mode & 1u) != 0;
+    g_samples.push_back({static_cast<uint32_t>(time), buttons, analog ? g_lx : uint8_t{128},
+                         analog ? g_ly : uint8_t{128}});
+    if (g_samples.size() > kBufferSize) g_samples.pop_front();
     g_unread = std::min(g_unread + 1, g_samples.size());
+    g_last_sample = time;
 }
 
-void read_ctrl_samples(CpuContext* ctx, bool negative, bool peek) {
-    const int32_t count = static_cast<int32_t>(ctx->r[5]);
-    if (!ctx->mem || !ctx->r[4] || count < 0 || count > 64) {
-        ctx->r[2] = 0x80000103u;
+/// The controller is read at the end of every vblank, or at the period that was set.
+uint64_t next_sample_time() {
+    return g_sampling_cycle != 0 ? g_last_sample + g_sampling_cycle : vblank_end_after(g_last_sample);
+}
+
+/// Takes the samples that are due. The PSP samples from its start on, so programs find a full
+/// buffer. Without the guest runtime time stands still, and a poll takes a sample if needed.
+void update_samples() {
+    if (!guest_runtime_active()) {
+        if (g_unread == 0) take_sample(host_now_us());
         return;
     }
-    if (count == 0) { ctx->r[2] = 0; return; }
-    try { (void)ctx->mem->host_ptr(ctx->r[4], static_cast<size_t>(count) * 16); }
-    catch (const MemoryAccessError&) { ctx->r[2] = 0x80000103u; return; }
-    std::lock_guard<std::mutex> lock(g_ctrl_mutex);
-    const uint32_t now = ctrl_timestamp();
-    const uint32_t period = g_sampling_cycle ? g_sampling_cycle : 16667u;
-    if (g_samples.empty() || (!peek && !g_unread) || now - g_samples.back().timestamp >= period)
-        sample_controller(now);
-    const size_t n = std::min(static_cast<size_t>(count), peek ? g_samples.size() : g_unread);
-    const size_t first = peek ? g_samples.size() - n : g_samples.size() - g_unread;
-    for (size_t i = 0; i < n; ++i) {
-        const auto& sample = g_samples[first + i];
+    const uint64_t now = host_now_us();
+    if (g_samples.size() < kBufferSize) {
+        g_last_sample = now - std::min<uint64_t>(now, (kBufferSize + 1) * 16683u);
+    }
+    while (next_sample_time() <= now) take_sample(next_sample_time());
+}
+
+void copy_samples(CpuContext* ctx, size_t count, bool negative) {
+    for (size_t i = 0; i < count; ++i) {
+        const auto& sample = g_samples[g_samples.size() - count + i];
         const uint32_t addr = ctx->r[4] + static_cast<uint32_t>(i * 16);
         const uint32_t zero[4]{};
         ctx->mem->write_block(addr, zero, sizeof(zero));
@@ -78,18 +90,73 @@ void read_ctrl_samples(CpuContext* ctx, bool negative, bool peek) {
         ctx->mem->write_u8(addr + 8, sample.lx);
         ctx->mem->write_u8(addr + 9, sample.ly);
     }
-    if (!peek) g_unread -= n;
-    ctx->r[2] = static_cast<uint32_t>(n);
+    ctx->r[2] = static_cast<uint32_t>(count);
+}
+
+/// Checks the arguments of a Read or Peek. Returns false when $v0 already has the result.
+bool check_buffer(CpuContext* ctx) {
+    const uint32_t count = ctx->r[5];
+    ctx->r[2] = count > kBufferSize ? kErrInvalidSize : 0u;
+    if (ctx->r[2] != 0 || count == 0) return false;
+    ctx->r[2] = kErrInvalidPointer;
+    if (!ctx->mem || ctx->r[4] == 0) return false;
+    try {
+        (void)ctx->mem->host_ptr(ctx->r[4], static_cast<size_t>(count) * 16);
+    } catch (const MemoryAccessError&) {
+        return false;
+    }
+    return true;
+}
+
+/// Copies the newest samples and marks all of them as read. Waits for the next one if there
+/// is nothing new.
+void read_samples(CpuContext* ctx, bool negative) {
+    if (!check_buffer(ctx)) return;
+    for (;;) {
+        on_ctrl_poll_tick(ctx); // may call set_ctrl_state()
+        uint64_t next = 0;
+        {
+            std::lock_guard<std::mutex> lock(g_ctrl_mutex);
+            update_samples();
+            if (g_unread != 0) {
+                copy_samples(ctx, std::min<size_t>(ctx->r[5], g_unread), negative);
+                g_unread = 0;
+                return;
+            }
+            next = next_sample_time();
+        }
+        if (const uint32_t error = guest_wait_error()) {
+            ctx->r[2] = error;
+            return;
+        }
+        guest_wait_until(ctx, next);
+    }
+}
+
+void peek_samples(CpuContext* ctx, bool negative) {
+    if (!check_buffer(ctx)) return;
+    const uint64_t start = host_now_us();
+    size_t count = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_ctrl_mutex);
+        update_samples();
+        count = std::min<size_t>(ctx->r[5], g_samples.size());
+        copy_samples(ctx, count, negative);
+    }
+    // As recorded by pspautotests ctrl/peekcost.
+    if (guest_runtime_active()) host_sleep_until_us(start + 2u + count / 5u);
 }
 
 void sceCtrlSetSamplingCycle(CpuContext* ctx) {
     std::lock_guard<std::mutex> lock(g_ctrl_mutex);
     if (ctx->r[4] != 0 && (ctx->r[4] < 5555 || ctx->r[4] > 20000)) {
-        ctx->r[2] = 0x80000103u;
+        ctx->r[2] = kErrInvalidValue;
         return;
     }
+    update_samples();
     const uint32_t prev = g_sampling_cycle;
     g_sampling_cycle = ctx->r[4];
+    g_last_sample = host_now_us();
     ctx->r[2] = prev;
 }
 void sceCtrlGetSamplingCycle(CpuContext* ctx) {
@@ -99,13 +166,13 @@ void sceCtrlGetSamplingCycle(CpuContext* ctx) {
 }
 void sceCtrlSetSamplingMode(CpuContext* ctx) {
     std::lock_guard<std::mutex> lock(g_ctrl_mutex);
-    if (ctx->r[4] > 1) { ctx->r[2] = 0x80000103u; return; }
+    if (ctx->r[4] > 1) {
+        ctx->r[2] = kErrInvalidMode;
+        return;
+    }
+    update_samples();
     const uint32_t prev = g_sampling_mode;
     g_sampling_mode = ctx->r[4];
-    if (prev != g_sampling_mode) {
-        sample_controller(ctrl_timestamp());
-        g_unread = 0;
-    }
     ctx->r[2] = prev;
 }
 void sceCtrlGetSamplingMode(CpuContext* ctx) {
@@ -113,31 +180,37 @@ void sceCtrlGetSamplingMode(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4]) ctx->mem->write_u32(ctx->r[4], g_sampling_mode);
     ctx->r[2] = 0;
 }
-void sceCtrlReadBufferPositive(CpuContext* ctx) {
-    read_ctrl_samples(ctx, false, false);
-    on_ctrl_poll_tick(ctx);
-}
-void sceCtrlPeekBufferPositive(CpuContext* ctx) { read_ctrl_samples(ctx, false, true); }
-void sceCtrlReadBufferNegative(CpuContext* ctx) { read_ctrl_samples(ctx, true, false); }
-void sceCtrlPeekBufferNegative(CpuContext* ctx) { read_ctrl_samples(ctx, true, true); }
+void sceCtrlReadBufferPositive(CpuContext* ctx) { read_samples(ctx, false); }
+void sceCtrlPeekBufferPositive(CpuContext* ctx) { peek_samples(ctx, false); }
+void sceCtrlReadBufferNegative(CpuContext* ctx) { read_samples(ctx, true); }
+void sceCtrlPeekBufferNegative(CpuContext* ctx) { peek_samples(ctx, true); }
 void sceCtrlSetIdleCancelThreshold(CpuContext* ctx) {
-    g_idle_cancel_unpress = ctx->r[4];
-    g_idle_cancel_press = ctx->r[5];
+    const auto reset = static_cast<int32_t>(ctx->r[4]), back = static_cast<int32_t>(ctx->r[5]);
+    if (reset < -1 || reset > 128 || back < -1 || back > 128) {
+        ctx->r[2] = kErrInvalidValue;
+        return;
+    }
+    g_idle_reset = reset;
+    g_idle_back = back;
     ctx->r[2] = 0;
 }
 void sceCtrlGetIdleCancelThreshold(CpuContext* ctx) {
+    if ((ctx->r[4] | ctx->r[5]) & 0x80000000u) {
+        ctx->r[2] = kErrPrivRequired;
+        return;
+    }
     if (ctx->mem) {
-        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], g_idle_cancel_unpress);
-        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], g_idle_cancel_press);
+        if (ctx->r[4]) ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_idle_reset));
+        if (ctx->r[5]) ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(g_idle_back));
     }
     ctx->r[2] = 0;
 }
 void read_ctrl_latch(CpuContext* ctx, bool peek) {
-    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = 0x80000103u; return; }
+    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = kErrInvalidPointer; return; }
     try { (void)ctx->mem->host_ptr(ctx->r[4], 16); }
-    catch (const MemoryAccessError&) { ctx->r[2] = 0x80000103u; return; }
+    catch (const MemoryAccessError&) { ctx->r[2] = kErrInvalidPointer; return; }
     std::lock_guard<std::mutex> lock(g_ctrl_mutex);
-    if (g_samples.empty()) sample_controller(ctrl_timestamp());
+    if (g_samples.empty() || guest_runtime_active()) update_samples();
     ctx->mem->write_u32(ctx->r[4], g_latch_make);
     ctx->mem->write_u32(ctx->r[4] + 4, g_latch_break);
     ctx->mem->write_u32(ctx->r[4] + 8, g_latch_press);
@@ -155,10 +228,10 @@ uint32_t g_button_intercept = 0;
 
 void sceCtrlInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceCtrlPeekLatch(CpuContext* ctx) { read_ctrl_latch(ctx, true); }
-void sceCtrlReadBufferPositive2(CpuContext* ctx) { read_ctrl_samples(ctx, false, false); }
-void sceCtrlPeekBufferPositive2(CpuContext* ctx) { read_ctrl_samples(ctx, false, true); }
-void sceCtrlReadBufferNegative2(CpuContext* ctx) { read_ctrl_samples(ctx, true, false); }
-void sceCtrlPeekBufferNegative2(CpuContext* ctx) { read_ctrl_samples(ctx, true, true); }
+void sceCtrlReadBufferPositive2(CpuContext* ctx) { read_samples(ctx, false); }
+void sceCtrlPeekBufferPositive2(CpuContext* ctx) { peek_samples(ctx, false); }
+void sceCtrlReadBufferNegative2(CpuContext* ctx) { read_samples(ctx, true); }
+void sceCtrlPeekBufferNegative2(CpuContext* ctx) { peek_samples(ctx, true); }
 void sceCtrlClearRapidFire(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceCtrlSetRapidFire(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceCtrlGetSuspendingExtraSamples(CpuContext* ctx) {
@@ -183,7 +256,8 @@ void set_ctrl_state(uint32_t buttons, uint8_t lx, uint8_t ly) {
     g_buttons = buttons;
     g_lx = lx;
     g_ly = ly;
-    if (changed) sample_controller(ctrl_timestamp());
+    g_tapped |= buttons;
+    if (changed && !guest_runtime_active()) take_sample(host_now_us());
 }
 
 uint32_t get_ctrl_buttons() { std::lock_guard<std::mutex> lock(g_ctrl_mutex); return g_buttons; }

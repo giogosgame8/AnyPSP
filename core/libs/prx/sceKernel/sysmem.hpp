@@ -27,7 +27,12 @@ constexpr uint32_t kErrAllocFailed = 0x800200D9u;
 constexpr uint32_t kErrIllegalAlignment = 0x800200E4u;
 constexpr uint32_t kErrUnknownUid = 0x800200CBu;
 
-/// Result of a user program naming a partition: 0 when it may use it, otherwise
+/// Whether the running program is a kernel module, which may use every partition.
+void set_kernel_program(bool kernel);
+
+bool partition_exists(uint32_t partition);
+
+/// Result of a program naming a partition: 0 when it may use it, otherwise
 /// kErrIllegalPartition or `kernel_error`.
 uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error);
 

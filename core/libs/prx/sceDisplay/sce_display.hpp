@@ -13,6 +13,8 @@ namespace anypsp::prx {
 void service_vblanks(CpuContext* ctx);
 /// Microseconds until the next vblank.
 uint64_t us_until_vblank();
+/// Time of the first end of a vblank after `time_us`, both as in host_now_us().
+uint64_t vblank_end_after(uint64_t time_us);
 
 struct DisplayState {
     int32_t mode = 0;

@@ -413,6 +413,13 @@ uint64_t us_until_vblank() {
     const uint64_t next = g_frame_start + kFrame;
     return next > now ? (next - now + 2u) / 3u : 0u;
 }
+uint64_t vblank_end_after(uint64_t time_us) {
+    const uint64_t end = g_frame_start % kFrame + (kFrame * kBlankLines + kLines - 1) / kLines;
+    const uint64_t time = time_us * 3u;
+    const uint64_t frames = time < end ? 0u : (time - end) / kFrame + 1u;
+    const uint64_t result = (end + frames * kFrame + 2u) / 3u;
+    return result > time_us ? result : result + kFrame / 3u;
+}
 const DisplayState& get_display_state() { return g_display; }
 int32_t get_display_brightness() { return g_brightness_level; }
 void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(percent, 0, 100); }

@@ -1,23 +1,27 @@
 #include "libs/prx/prx_registry.hpp"
-#include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
 #include <map>
 #include <unordered_map>
+#include <vector>
 
 // SysMemForKernel heaps (signatures from PSPSDK's pspsysmem_kernel.h): a heap is
-// one partition block that is split into smaller allocations, first fit.
+// a partition block that is split into smaller allocations, first fit. It takes more
+// blocks from its partition when a request does not fit (pspautotests sysmem/kernel).
 
 namespace anypsp::prx {
 namespace {
 
+constexpr uint32_t kErrIllegalArgument = 0x80020001u;
 constexpr uint32_t kErrIllegalAddress = 0x800200d3u;
 constexpr uint32_t kErrNoMemory = 0x800200d9u;
+constexpr uint32_t kErrIllegalSize = 0x800200dcu;
 constexpr uint32_t kErrUnknownUid = 0x800200cbu;
 
-struct KernelHeap {
+struct HeapBlock {
     uint32_t base = 0;
     uint32_t size = 0;
     std::map<uint32_t, uint32_t> used; // address -> size
@@ -36,10 +40,37 @@ struct KernelHeap {
         used[static_cast<uint32_t>(at)] = bytes;
         return static_cast<uint32_t>(at);
     }
+};
+
+struct KernelHeap {
+    uint32_t partition = 0;
+    std::vector<HeapBlock> blocks;
+
+    bool grow(uint32_t size) {
+        const uint32_t base = sysmem::allocate(partition, sysmem::Placement::Low, size);
+        if (base != 0) blocks.push_back({base, size, {}});
+        return base != 0;
+    }
+
+    uint32_t allocate(uint32_t bytes, uint32_t align) {
+        for (HeapBlock& block : blocks) {
+            if (const uint32_t address = block.allocate(bytes, align)) return address;
+        }
+        // Partition blocks are aligned to 0x100, more than a caller may ask for.
+        return grow(bytes) ? blocks.back().allocate(bytes, align) : 0u;
+    }
+
+    bool release(uint32_t address) {
+        return std::any_of(blocks.begin(), blocks.end(),
+                           [address](HeapBlock& block) { return block.used.erase(address) != 0; });
+    }
 
     uint32_t free_size() const {
-        uint32_t total = size;
-        for (const auto& [address, length] : used) total -= length;
+        uint32_t total = 0;
+        for (const HeapBlock& block : blocks) {
+            total += block.size;
+            for (const auto& [address, length] : block.used) total -= length;
+        }
         return total;
     }
 };
@@ -54,23 +85,50 @@ KernelHeap* find_heap(uint32_t id) {
 
 // sceKernelCreateHeap(partition, size, flags, name)
 void sceKernelCreateHeap(CpuContext* ctx) {
+    const uint32_t size = ctx->r[5];
+    if (!sysmem::partition_exists(ctx->r[4])) {
+        ctx->r[2] = sysmem::kErrPartitionInUse;
+        return;
+    }
+    if (size == 0 || size > UINT32_MAX - 15u) {
+        ctx->r[2] = kErrIllegalSize;
+        return;
+    }
+    if (ctx->r[7] == 0) {
+        ctx->r[2] = kErrIllegalArgument;
+        return;
+    }
     KernelHeap heap;
-    heap.size = ctx->r[5] & ~15u;
-    heap.base = heap.size ? tm_alloc_user_memory(heap.size) : 0u;
-    if (heap.base == 0) { ctx->r[2] = kErrNoMemory; return; }
+    heap.partition = ctx->r[4];
+    if (!heap.grow((size + 15u) & ~15u)) {
+        ctx->r[2] = kErrNoMemory;
+        return;
+    }
     const uint32_t id = g_next_heap++;
-    g_heaps[id] = heap;
+    g_heaps[id] = std::move(heap);
     ctx->r[2] = id;
 }
 
 void sceKernelDeleteHeap(CpuContext* ctx) {
-    ctx->r[2] = g_heaps.erase(ctx->r[4]) ? 0u : kErrUnknownUid;
+    const KernelHeap* heap = find_heap(ctx->r[4]);
+    if (!heap) {
+        ctx->r[2] = kErrUnknownUid;
+        return;
+    }
+    for (const HeapBlock& block : heap->blocks) sysmem::release(block.base);
+    g_heaps.erase(ctx->r[4]);
+    ctx->r[2] = 0;
 }
 
 void allocate_from_heap(CpuContext* ctx, uint32_t align) {
     KernelHeap* heap = find_heap(ctx->r[4]);
-    const uint64_t bytes = (static_cast<uint64_t>(ctx->r[5]) + 15u) & ~15ull;
-    ctx->r[2] = heap && bytes != 0 && bytes <= heap->size ? heap->allocate(static_cast<uint32_t>(bytes), align) : 0u;
+    constexpr uint32_t kLargest = 0x02000000u; // more than any partition holds
+    const uint32_t bytes = ctx->r[5];
+    if (!heap || bytes > kLargest) {
+        ctx->r[2] = 0;
+        return;
+    }
+    ctx->r[2] = heap->allocate(std::max((bytes + 15u) & ~15u, 16u), align);
 }
 
 void sceKernelAllocHeapMemory(CpuContext* ctx) { allocate_from_heap(ctx, 16u); }
@@ -80,7 +138,11 @@ void sceKernelAllocHeapMemoryWithOption(CpuContext* ctx) {
     uint32_t align = 16u;
     if (ctx->mem && ctx->r[6] != 0) {
         const uint32_t requested = ctx->mem->read_u32(ctx->r[6] + 4u);
-        if ((requested & (requested - 1u)) != 0) { ctx->r[2] = 0; return; }
+        const bool allowed = requested == 0 || (requested >= 4 && requested <= 0x80 && (requested & (requested - 1u)) == 0);
+        if (!allowed) {
+            ctx->r[2] = 0;
+            return;
+        }
         align = std::max(align, requested);
     }
     allocate_from_heap(ctx, align);
@@ -89,7 +151,7 @@ void sceKernelAllocHeapMemoryWithOption(CpuContext* ctx) {
 void sceKernelFreeHeapMemory(CpuContext* ctx) {
     KernelHeap* heap = find_heap(ctx->r[4]);
     if (!heap) { ctx->r[2] = kErrUnknownUid; return; }
-    ctx->r[2] = heap->used.erase(ctx->r[5]) ? 0u : kErrIllegalAddress;
+    ctx->r[2] = heap->release(ctx->r[5]) ? 0u : kErrIllegalAddress;
 }
 
 void sceKernelHeapTotalFreeSize(CpuContext* ctx) {

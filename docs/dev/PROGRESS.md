@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35860 | 10708 | 4455 | 20697 | **29.86%** |
+| **PRX NIDs** | 35860 | 10723 | 4440 | 20697 | **29.90%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4455 safe/offline stubs, 1600 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4440 safe/offline stubs, 1585 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10708 real NIDs belong to **2373 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10723 real NIDs belong to **2388 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -351,19 +351,19 @@ The 10708 real NIDs belong to **2373 distinct functions** (library + name). Firm
 | `sceSkypeIo` | 21 | 0 | 0 | 21 | 0.0% |
 | `sceSsl` | 12 | 2 | 10 | 0 | 16.7% |
 | `sceSsl_lib` | 172 | 0 | 167 | 5 | 0.0% |
-| `sceSuspendForKernel` | 16 | 1 | 15 | 0 | 6.2% |
-| `sceSuspendForUser` | 6 | 1 | 5 | 0 | 16.7% |
+| `sceSuspendForKernel` | 16 | 6 | 10 | 0 | 37.5% |
+| `sceSuspendForUser` | 6 | 6 | 0 | 0 | 100.0% |
 | `sceSysEventForKernel` | 5 | 0 | 5 | 0 | 0.0% |
 | `sceSyscon_driver` | 1095 | 996 | 59 | 40 | 91.0% |
 | `sceSysreg_driver` | 1179 | 983 | 98 | 98 | 83.4% |
 | `sceTmdlcd_driver` | 72 | 0 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 10 | 4 | 0.0% |
-| `sceUmd` | 322 | 284 | 33 | 5 | 88.2% |
+| `sceUmd` | 322 | 286 | 31 | 5 | 88.8% |
 | `sceUmd9660_driver` | 81 | 0 | 8 | 73 | 0.0% |
 | `sceUmdCacheUser` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUmdCache_driver` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceUmdMan_driver` | 296 | 2 | 120 | 174 | 0.7% |
-| `sceUmdUser` | 18 | 9 | 9 | 0 | 50.0% |
+| `sceUmdUser` | 18 | 12 | 6 | 0 | 66.7% |
 | `sceUsb` | 19 | 6 | 5 | 8 | 31.6% |
 | `sceUsb1Seg` | 210 | 0 | 22 | 188 | 0.0% |
 | `sceUsb1Seg_driver` | 210 | 0 | 22 | 188 | 0.0% |

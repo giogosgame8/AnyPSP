@@ -29,18 +29,31 @@ void tm_refer_lwmutex_status(CpuContext* ctx);
 
 /// Runs a recompiled program from its module_start `entry` with real guest
 /// threads until it exits, every thread has ended, or all of them are stuck.
-/// `image_end` is the first guest address after the loaded segments. Returns the
-/// status passed to sceKernelExitGameWithStatus (0 otherwise); guest failures
+/// `image_end` is the first guest address after the loaded segments and
+/// `module_attributes` the attribute word of the module info. Returns the status passed to sceKernelExitGameWithStatus (0 otherwise); guest failures
 /// are rethrown.
-int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end = 0);
+int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end = 0, uint32_t module_attributes = 0);
 
 /// Blocks the current guest thread so others can run. Returns false when no
-/// guest runtime is active (the caller then decides how to wait).
+/// guest runtime is active (the caller then decides how to wait). Without `ctx` it uses
+/// the registers of the current thread, where it changes $v0.
 bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks = false);
 
 /// Blocks the current guest thread until `count` more vblanks have started. Returns
 /// false when no guest runtime is active.
 bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks);
+
+/// Blocks the current guest thread until host_now_us() reaches `time_us`. Returns at once
+/// when no guest runtime is active or waiting is not allowed.
+void guest_wait_until(CpuContext* ctx, uint64_t time_us);
+
+/// Result of a guest_wait_for() attempt that has to wait.
+constexpr uint32_t kGuestWouldBlock = 0xffffb10cu;
+
+/// Calls the non-blocking `attempt` and, while it returns kGuestWouldBlock in $v0, blocks the
+/// current guest thread. Waiting threads are served first in, first out, each time one calls
+/// guest_reschedule(). $a0 must be 0.
+void guest_wait_for(CpuContext* ctx, void (*attempt)(CpuContext*));
 
 /// Number of the vblank at which the current thread's last vblank wait ended.
 uint32_t& guest_last_vblank();

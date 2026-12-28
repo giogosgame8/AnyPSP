@@ -294,7 +294,7 @@ struct ThreadState {
 };
 
 /// Stack of the thread that runs module_start, at the top of user memory.
-constexpr uint32_t kRootStackSize = 0x10000u;
+constexpr uint32_t kRootStackSize = 0x40000u;
 constexpr uint32_t kRootStack = sysmem::kUserEnd - kRootStackSize;
 
 /// Stack for interrupt handlers, at the end of kernel memory.
@@ -345,7 +345,7 @@ struct GuestExit {};       // unwinds the whole program
 struct GuestThreadExit {}; // unwinds the current guest thread
 
 // Internal result of a non-blocking attempt; never visible to the guest.
-constexpr uint32_t TM_WOULD_BLOCK = 0xffffb10cu;
+constexpr uint32_t TM_WOULD_BLOCK = kGuestWouldBlock;
 
 struct GuestTask {
     CpuContext* ctx = nullptr;
@@ -1015,28 +1015,47 @@ struct TlsPoolState {
 class VplHeap {
 public:
     VplHeap() = default;
-    VplHeap(uint32_t start, uint32_t size) : rover_(start) {
-        free_[start] = 0; // list head
-        free_[start + 8u] = size;
+    /// `base` is the start of the pool's memory. Its header and the header of each block are
+    /// kept in guest memory as the PSP does, because some programs look at them.
+    VplHeap(GuestMemory* mem, uint32_t base, uint32_t size)
+        : mem_(mem), base_(base), end_(base + 0x18u + size), rover_(base + 0x18u) {
+        free_[base + 0x18u] = size;
+        free_[end_] = 0; // the last block is empty and never handed out
+        write(0u, base);
+        write(4u, base);
+        write(8u, base + 7u);
+        write(12u, size + 0x18u);
+        write_free(free_.begin());
+        write_free(std::prev(free_.end()));
+        write_state();
     }
-    uint32_t free_bytes() const {
-        uint32_t total = 0;
-        for (const auto& [address, size] : free_) total += size;
-        return total;
-    }
+    uint32_t free_bytes() const { return end_ - base_ - 0x18u - used_bytes_; }
+
     /// Returns the address for the program, or 0.
     uint32_t allocate(uint32_t size) {
         const uint32_t need = ((size + 7u) & ~7u) + 8u;
         auto before = free_.find(rover_);
         for (size_t i = 0; i < free_.size(); ++i) {
-            auto block = std::next(before);
-            if (block == free_.end()) block = free_.begin();
+            const auto block = next(before);
             if (block->second >= need) {
-                block->second -= need;
-                const uint32_t address = block->first + block->second;
+                // A rest with room for a header only stays part of the block.
+                const uint32_t taken = block->second - need <= 8u ? block->second : need;
+                const uint32_t address = block->first + block->second - taken;
                 rover_ = before->first;
-                if (block->second == 0) free_.erase(block);
-                used_[address] = need;
+                if (taken == block->second) {
+                    const bool only = before == block;
+                    free_.erase(block);
+                    if (only) rover_ = end_;
+                    write_free(free_.find(rover_));
+                } else {
+                    block->second -= taken;
+                    write_free(block);
+                }
+                used_[address] = taken;
+                used_bytes_ += taken;
+                write(address - base_, base_ + 8u);
+                write(address - base_ + 4u, taken / 8u);
+                write_state();
                 return address + 8u;
             }
             before = block;
@@ -1048,26 +1067,50 @@ public:
         if (it == used_.end()) return false;
         auto [start, size] = *it;
         used_.erase(it);
+        used_bytes_ -= size;
         auto after = free_.lower_bound(start);
-        if (after != free_.end() && start + size == after->first) {
+        if (after->second != 0 && start + size == after->first) {
             size += after->second;
             after = free_.erase(after);
         }
-        auto before = std::prev(after);
+        const auto before = after == free_.begin() ? std::prev(free_.end()) : std::prev(after);
         if (before->second != 0 && before->first + before->second == start) {
             before->second += size;
-            before = before == free_.begin() ? before : std::prev(before);
         } else {
-            free_[start] = size;
+            write_free(free_.emplace(start, size).first);
         }
+        write_free(before);
         rover_ = before->first;
+        write_state();
         return true;
     }
 
 private:
-    std::map<uint32_t, uint32_t> free_; // address -> size, with an empty list head first
-    std::map<uint32_t, uint32_t> used_;
+    using Blocks = std::map<uint32_t, uint32_t>; // address -> size
+
+    /// The free blocks form a ring.
+    Blocks::iterator next(Blocks::iterator block) {
+        return ++block == free_.end() ? free_.begin() : block;
+    }
+    void write(uint32_t offset, uint32_t value) {
+        if (mem_) mem_->write_u32(base_ + offset, value);
+    }
+    void write_free(Blocks::iterator block) {
+        write(block->first - base_, next(block)->first);
+        write(block->first - base_ + 4u, block->second / 8u);
+    }
+    void write_state() {
+        write(16u, used_bytes_ / 8u);
+        write(20u, rover_);
+    }
+
+    GuestMemory* mem_ = nullptr;
+    uint32_t base_ = 0;
+    uint32_t end_ = 0;
     uint32_t rover_ = 0;
+    uint32_t used_bytes_ = 0;
+    Blocks free_;
+    Blocks used_;
 };
 
 struct VplState {
@@ -1445,9 +1488,12 @@ void wait_thread_end_try(CpuContext* ctx) {
                                                : would_block(TM_ERR_WAIT_TIMEOUT);
 }
 
-void sceKernelWaitThreadEnd(CpuContext* ctx) { guest_wait(ctx, &wait_thread_end_try, 5, TM_WAIT_THREAD_END); }
-
-void sceKernelWaitThreadEndCB(CpuContext* ctx) { guest_wait(ctx, &wait_thread_end_try, 5, TM_WAIT_THREAD_END, true); }
+void wait_thread_end(CpuContext* ctx, bool callbacks) {
+    if (ctx->r[4] == 0) ctx->r[2] = TM_ERR_ILLEGAL_THID; // checked even where waiting is not allowed
+    else guest_wait(ctx, &wait_thread_end_try, 5, TM_WAIT_THREAD_END, callbacks);
+}
+void sceKernelWaitThreadEnd(CpuContext* ctx) { wait_thread_end(ctx, false); }
+void sceKernelWaitThreadEndCB(CpuContext* ctx) { wait_thread_end(ctx, true); }
 
 void sceKernelGetThreadId(CpuContext* ctx) {
     if (in_interrupt(ctx)) return;
@@ -2044,10 +2090,16 @@ void event_flag_wait_try(CpuContext* ctx) {
     ctx->r[2] = would_block(TM_OK);
 }
 
-void sceKernelWaitEventFlag(CpuContext* ctx) { guest_wait(ctx, &event_flag_wait_try, 8, TM_WAIT_EVENTFLAG); }
-void sceKernelWaitEventFlagCB(CpuContext* ctx) {
-    guest_wait(ctx, &event_flag_wait_try, 8, TM_WAIT_EVENTFLAG, true);
+void event_flag_wait(CpuContext* ctx, bool callbacks) {
+    // Bad arguments are found before disabled interrupts, but not in a handler.
+    if (const uint32_t error = event_flag_argument_error(ctx); error != 0 && g_interrupt_depth == 0) {
+        ctx->r[2] = error;
+        return;
+    }
+    guest_wait(ctx, &event_flag_wait_try, 8, TM_WAIT_EVENTFLAG, callbacks);
 }
+void sceKernelWaitEventFlag(CpuContext* ctx) { event_flag_wait(ctx, false); }
+void sceKernelWaitEventFlagCB(CpuContext* ctx) { event_flag_wait(ctx, true); }
 
 void sceKernelPollEventFlag(CpuContext* ctx) {
     if (const uint32_t error = event_flag_argument_error(ctx)) {
@@ -2145,12 +2197,16 @@ void mutex_lock_try(CpuContext* ctx) {
 
 void sceKernelLockMutex(CpuContext* ctx) { guest_wait(ctx, &mutex_lock_try, 6, TM_WAIT_MUTEX); }
 void sceKernelLockMutexCB(CpuContext* ctx) {
+    if (const uint32_t error = wait_context_error()) {
+        ctx->r[2] = error;
+        return;
+    }
     // Callbacks do not run when the call fails.
     if (const MutexState* m = find_object(ctx, g_mutexes, TM_ERR_MUTEX_NOT_FOUND)) {
         MutexState trial = *m;
         const uint32_t result =
             take_lock(trial.count, trial.owner, m->attr, static_cast<int32_t>(ctx->r[5]), kMutexErrors);
-        if (result == TM_OK || result == TM_WOULD_BLOCK || wait_context_error()) {
+        if (result == TM_OK || result == TM_WOULD_BLOCK) {
             guest_wait(ctx, &mutex_lock_try, 6, TM_WAIT_MUTEX, true);
         } else {
             ctx->r[2] = result;
@@ -2264,18 +2320,28 @@ uint32_t lwmutex_take(CpuContext* ctx) {
     if (area.id == -1) return TM_ERR_LWMUTEX_NOT_FOUND; // deleted
     const uint32_t result = take_lock(area.level, area.owner, area.attr, static_cast<int32_t>(ctx->r[5]), kLwMutexErrors);
     if (result == TM_OK) write_lwmutex(ctx, address, area);
-    else if (result == TM_WOULD_BLOCK && !g_lwmutexes.contains(area.id)) return TM_ERR_LWMUTEX_NOT_FOUND;
     return result;
 }
 
-void lwmutex_lock_try(CpuContext* ctx) {
+/// Only waiting involves the kernel, which has to know the mutex.
+uint32_t lwmutex_take_or_wait(CpuContext* ctx) {
     const uint32_t result = lwmutex_take(ctx);
+    if (result != TM_WOULD_BLOCK || g_lwmutexes.contains(read_lwmutex(ctx, ctx->r[4]).id)) return result;
+    return TM_ERR_LWMUTEX_NOT_FOUND;
+}
+
+void lwmutex_lock_try(CpuContext* ctx) {
+    const uint32_t result = lwmutex_take_or_wait(ctx);
     ctx->r[2] = result == TM_WOULD_BLOCK ? would_block(TM_ERR_WAIT_TIMEOUT) : result;
 }
 
 void lwmutex_lock(CpuContext* ctx, bool callbacks) {
+    if (const uint32_t error = wait_context_error()) {
+        ctx->r[2] = error;
+        return;
+    }
     // A free lock is taken without calling the kernel, so no callback runs then.
-    const uint32_t result = lwmutex_take(ctx);
+    const uint32_t result = lwmutex_take_or_wait(ctx);
     if (result != TM_WOULD_BLOCK) ctx->r[2] = result;
     else guest_wait(ctx, &lwmutex_lock_try, 6, TM_WAIT_LWMUTEX, callbacks);
 }
@@ -2408,11 +2474,11 @@ void sceKernelGetSystemTime(CpuContext* ctx) {
 
 void sceKernelStartModule(CpuContext* ctx) {
     ensure_tm();
-    ctx->r[2] = TM_OK;
+    ctx->r[2] = wait_context_error(); // it waits for the module's start function
 }
 void sceKernelStopModule(CpuContext* ctx) {
     ensure_tm();
-    ctx->r[2] = TM_OK;
+    ctx->r[2] = wait_context_error();
 }
 void sceKernelUnloadModule(CpuContext* ctx) {
     ensure_tm();
@@ -2778,6 +2844,10 @@ void msgpipe_receive_try(CpuContext* ctx) {
 }
 
 void pipe_wait(CpuContext* ctx, void (*attempt)(CpuContext*), bool callbacks) {
+    if (ctx->r[6] & 0x80000000u) { // checked even where waiting is not allowed
+        ctx->r[2] = TM_ERR_ACCESS;
+        return;
+    }
     const uint32_t result = ctx->r[8];
     const int32_t self = g_current_thread;
     pipe_progress(self) = 0;
@@ -3152,7 +3222,7 @@ void sceKernelCreateVpl(CpuContext* ctx) {
     v.attr = attr;
     v.base = base;
     v.pool_size = static_cast<uint32_t>(rounded) - 0x20u;
-    v.heap = VplHeap(base + 0x18u, v.pool_size);
+    v.heap = VplHeap(ctx->mem, base, v.pool_size);
     const int32_t id = next_uid();
     g_vpls[id] = std::move(v);
     ctx->r[2] = static_cast<uint32_t>(id);
@@ -3191,7 +3261,13 @@ void vpl_allocate_try(CpuContext* ctx) {
 }
 
 void sceKernelAllocateVpl(CpuContext* ctx) { guest_wait(ctx, &vpl_allocate_try, 7, TM_WAIT_VPL); }
-void sceKernelAllocateVplCB(CpuContext* ctx) { guest_wait(ctx, &vpl_allocate_try, 7, TM_WAIT_VPL, true); }
+void sceKernelAllocateVplCB(CpuContext* ctx) {
+    // Callbacks do not run when the pool can never satisfy the request.
+    const auto vpl = g_vpls.find(static_cast<int32_t>(ctx->r[4]));
+    const bool possible = vpl == g_vpls.end() || (ctx->r[5] != 0 && ctx->r[5] <= vpl->second.pool_size);
+    if (possible || wait_context_error()) guest_wait(ctx, &vpl_allocate_try, 7, TM_WAIT_VPL, true);
+    else ctx->r[2] = TM_ERR_ILLEGAL_MEMSIZE;
+}
 void sceKernelTryAllocateVpl(CpuContext* ctx) {
     VplState* vpl = find_object(ctx, g_vpls, TM_ERR_UNKNOWN_VPLID);
     if (vpl && !vpl_take(ctx, *vpl, false)) ctx->r[2] = TM_ERR_NO_MEMORY;
@@ -3777,8 +3853,10 @@ void tm_exit_game(CpuContext* ctx) {
 
 void guest_poll(CpuContext* ctx);
 
-int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
+int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end, uint32_t module_attributes) {
     if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
+    constexpr uint32_t kKernelModule = 0x1000u;
+    sysmem::set_kernel_program((module_attributes & kKernelModule) != 0u);
     g_threads.clear();
     g_alarms.clear();
     g_vtimers.clear();
@@ -3795,6 +3873,11 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end) {
     sysmem::reset(image_end);
     sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);
     sysmem::allocate(kInterruptPartition, sysmem::Placement::High, kInterruptStackSize);
+    // Like every stack it starts filled. Later stacks are placed here and show what is below.
+    if (ctx->mem && ctx->r[29] > kRootStack && ctx->r[29] < sysmem::kUserEnd) {
+        const uint32_t size = ctx->r[29] - kRootStack;
+        std::memset(ctx->mem->host_ptr(kRootStack, size), 0xff, size);
+    }
     enable_cpu_interrupts();
     reset_sub_interrupts();
     set_poll_handler(&guest_poll);
@@ -3874,6 +3957,17 @@ bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
     return true;
 }
 
+void guest_wait_until(CpuContext* ctx, uint64_t time_us) {
+    if (!g_guest_running || wait_context_error() != 0) return;
+    const auto args = ctx->r;
+    block_guest_thread(ctx, nullptr, time_us, TM_WAIT_DELAY, 0, false);
+    ctx->r = args;
+}
+
+void guest_wait_for(CpuContext* ctx, void (*attempt)(CpuContext*)) {
+    guest_wait(ctx, attempt, 0, TM_WAIT_SEMA); // no semaphore has the id 0
+}
+
 /// Timers and waiting threads get their turn in the middle of a loop.
 void guest_poll(CpuContext* ctx) {
     if (!g_guest_running || interrupts_blocked()) return;
@@ -3922,6 +4016,7 @@ uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0, uint3
 }
 
 bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks) {
+    if (!ctx && g_guest_running) ctx = guest_task(g_current_thread)->ctx;
     return guest_sleep(ctx, usec, callbacks);
 }
 

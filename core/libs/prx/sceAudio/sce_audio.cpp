@@ -124,7 +124,7 @@ public:
         if (owner != VirtualOwner::Vaudio && ch.rest_frames) return 0x80268002u;
         while (ch.rest_frames) {
             drain_virtual_locked();
-            wait_for_playback(lock);
+            if (const uint32_t error = wait_for_playback(lock)) return error;
         }
         ch = Channel{};
         virtual_owner_ = VirtualOwner::None;
@@ -167,7 +167,7 @@ public:
                 ensure_device_locked();
                 if (!ch.reserved || virtual_owner_ != owner) return kErrNotInit;
                 if (!ch.rest_frames && ring_count_ + frames <= kRingFrames) break;
-                wait_for_playback(lock);
+                if (const uint32_t error = wait_for_playback(lock)) return error;
             }
             std::vector<int16_t> input(static_cast<size_t>(count) * 2u, 0);
             if (address) {
@@ -362,7 +362,7 @@ public:
                     if (channels_[channel].rest_frames == 0 && ring_count_ + frames <= kRingFrames) {
                         break;
                     }
-                    wait_for_playback(lock);
+                    if (const uint32_t error = wait_for_playback(lock)) return error;
                 }
             } else {
                 drain_virtual_locked();
@@ -503,14 +503,17 @@ private:
     // rest lengths and blocking calls behave like real playback.
     /// Waits about a millisecond for the ring to drain. Inside a running program
     /// this blocks only the calling guest thread, so the others keep going.
-    void wait_for_playback(std::unique_lock<std::mutex>& lock) {
+    /// Returns the error when the caller may not wait, otherwise 0.
+    uint32_t wait_for_playback(std::unique_lock<std::mutex>& lock) {
         if (guest_runtime_active()) {
+            if (const uint32_t error = guest_wait_error()) return error;
             lock.unlock();
             const bool waited = guest_delay_us(nullptr, 1000);
             lock.lock();
-            if (waited) return;
+            if (waited) return 0;
         }
         cv_.wait_for(lock, std::chrono::milliseconds(1));
+        return 0;
     }
 
     void drain_virtual_locked() {

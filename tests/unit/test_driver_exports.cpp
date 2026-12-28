@@ -1,3 +1,4 @@
+#include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/scePeripheral/sce_peripheral.hpp"
@@ -137,8 +138,52 @@ void run_driver_export_tests() {
     EXPECT_EQ(mem.read_u32(buf + 4), prx::PSP_CTRL_CROSS);
     EXPECT_EQ(call("sceCtrl_driver", 0x4DE537E9u, buf, 1), 1u);
     EXPECT_EQ(mem.read_u32(buf + 4), ~prx::PSP_CTRL_CROSS);
-    EXPECT_EQ(call("sceCtrl_driver", 0x4870C6AFu, buf, 65), 0x80000103u);
+    EXPECT_EQ(call("sceCtrl_driver", 0x4870C6AFu, buf, 65), 0x80000104u);
     prx::set_ctrl_state(0);
+    const auto user = [&](const char* library, const char* name, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
+        return call(library, anypsp::nid::compute_nid(name), a, b, c);
+    };
+    EXPECT_EQ(user("sceCtrl", "sceCtrlSetSamplingMode", 2), 0x80000107u);
+    EXPECT_EQ(user("sceCtrl", "sceCtrlSetSamplingCycle", 5554), 0x800001feu);
+    EXPECT_EQ(user("sceCtrl", "sceCtrlSetIdleCancelThreshold", 128, 0xffffffffu), 0u);
+    EXPECT_EQ(user("sceCtrl", "sceCtrlSetIdleCancelThreshold", 0, 129), 0x800001feu);
+    EXPECT_EQ(user("sceCtrl", "sceCtrlGetIdleCancelThreshold", buf, buf + 4), 0u);
+    EXPECT_EQ(mem.read_u32(buf), 128u);
+    EXPECT_EQ(mem.read_u32(buf + 4), 0xffffffffu);
+    EXPECT_EQ(user("sceCtrl", "sceCtrlGetIdleCancelThreshold", 0xdeadbeefu), 0x80000023u);
+
+    // Clocks: the CPU runs at a multiple of 1/511 of the PLL, the bus at half of the PLL
+    // (pspautotests power/freq).
+    EXPECT_EQ(user("scePower", "scePowerSetCpuClockFrequency", 223), 0x800001feu);
+    EXPECT_EQ(user("scePower", "scePowerSetCpuClockFrequency", 166), 0u);
+    EXPECT_EQ(user("scePower", "scePowerGetCpuClockFrequency"), 165u);
+    EXPECT_EQ(user("scePower", "scePowerSetClockFrequency", 18, 18, 9), 0x800001feu);
+    EXPECT_EQ(user("scePower", "scePowerSetClockFrequency", 333, 333, 166), 0u);
+    EXPECT_EQ(user("scePower", "scePowerGetCpuClockFrequencyInt"), 333u);
+    EXPECT_EQ(user("scePower", "scePowerGetBusClockFrequencyInt"), 166u);
+    EXPECT_EQ(user("scePower", "scePowerSetClockFrequency", 222, 222, 111), 0u);
+    EXPECT_EQ(user("scePower", "scePowerGetPllClockFrequencyInt"), 222u);
+
+    // scePower and sceSuspend share the lock on the volatile memory.
+    EXPECT_EQ(user("sceSuspendForUser", "sceKernelVolatileMemLock", 1, buf, buf + 4), 0x80000107u);
+    EXPECT_EQ(user("sceSuspendForUser", "sceKernelVolatileMemTryLock", 0, buf, buf + 4), 0u);
+    EXPECT_EQ(mem.read_u32(buf), 0x08400000u);
+    EXPECT_EQ(user("scePower", "scePowerVolatileMemTryLock", 0), 0x802b0200u);
+    EXPECT_EQ(user("sceSuspendForUser", "sceKernelVolatileMemUnlock", 1), 0x80000107u);
+    EXPECT_EQ(user("sceSuspendForUser", "sceKernelVolatileMemUnlock", 0), 0u);
+    EXPECT_EQ(user("scePower", "scePowerVolatileMemUnlock", 0), 0x800201aeu);
+    EXPECT_EQ(user("sceSuspendForUser", "sceKernelPowerLock", 1), 0x80000107u);
+    EXPECT_EQ(user("sceSuspendForUser", "sceKernelPowerUnlock", 0), 0u);
+    EXPECT_EQ(user("scePower", "scePowerRegisterCallback", 0, 0), 0x80000100u);
+    EXPECT_EQ(user("scePower", "scePowerRegisterCallback", 31, 0), 0x80000023u);
+    EXPECT_EQ(user("scePower", "scePowerUnregisterCallback", 32), 0x80000102u);
+    EXPECT_EQ(user("scePower", "scePowerUnregisterCallback", 8), 0x80000025u);
+
+    EXPECT_EQ(user("sceDmac", "sceDmacMemcpy", 0, 0, 0), 0x80000104u);
+    EXPECT_EQ(user("sceDmac", "sceDmacMemcpy", 0, 0, 4), 0x80000103u);
+    mem.write_u32(buf, 0x12345678u);
+    EXPECT_EQ(user("sceDmac", "sceDmacTryMemcpy", buf + 8, buf, 4), 0u);
+    EXPECT_EQ(mem.read_u32(buf + 8), 0x12345678u);
 
     EXPECT_EQ(call("sceAudio_driver", 0x250F4101u), 0x80260008u);
     EXPECT_EQ(call("sceAudio", 0x01562BA3u, 1024), 0u);

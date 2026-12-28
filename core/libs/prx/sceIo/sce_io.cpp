@@ -1,5 +1,6 @@
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -50,7 +51,7 @@ constexpr int32_t PSP_SEEK_CUR = 1;
 constexpr int32_t PSP_SEEK_END = 2;
 
 constexpr uint32_t SCE_ERRNO_ENOENT = 0x80010002u;
-constexpr uint32_t SCE_ERRNO_EBADF = 0x80010009u;
+constexpr uint32_t SCE_KERNEL_ERROR_BADF = 0x80020323u;
 constexpr uint32_t SCE_ERRNO_EACCES = 0x8001000Du;
 constexpr uint32_t SCE_ERRNO_EINVAL = 0x80010016u;
 constexpr uint32_t SCE_ERRNO_EEXIST = 0x80010011u;
@@ -300,7 +301,7 @@ void sceIoClose(CpuContext* ctx) {
     if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
     auto it = g_files.find(fd);
     if (it != g_files.end()) { g_files.erase(it); ctx->r[2] = 0; return; }
-    ctx->r[2] = (fd >= 0 && fd <= 2) ? 0u : SCE_ERRNO_EBADF;
+    ctx->r[2] = (fd >= 0 && fd <= 2) ? 0u : SCE_KERNEL_ERROR_BADF;
 }
 
 void sceIoRead(CpuContext* ctx) {
@@ -308,7 +309,8 @@ void sceIoRead(CpuContext* ctx) {
     if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
     const uint32_t size = ctx->r[6];
     auto it = g_files.find(fd);
-    if (it == g_files.end() || !it->second->readable) { ctx->r[2] = SCE_ERRNO_EBADF; return; }
+    if (it == g_files.end() || !it->second->readable) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (const uint32_t error = guest_wait_error()) { ctx->r[2] = error; return; }
     if (!size) { ctx->r[2] = 0; return; }
     if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
     uint8_t* buf;
@@ -326,7 +328,8 @@ void sceIoWrite(CpuContext* ctx) {
     const uint32_t size = ctx->r[6];
     auto it = g_files.find(fd);
     const bool stdio = fd == 1 || fd == 2;
-    if (!stdio && (it == g_files.end() || !it->second->writable)) { ctx->r[2] = SCE_ERRNO_EBADF; return; }
+    if (!stdio && (it == g_files.end() || !it->second->writable)) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (const uint32_t error = stdio ? 0u : guest_wait_error()) { ctx->r[2] = error; return; }
     if (!size) { ctx->r[2] = 0; return; }
     if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
     const uint8_t* buf;
@@ -342,7 +345,7 @@ void sceIoWrite(CpuContext* ctx) {
 int64_t seek_file(int32_t fd, int64_t offset, int32_t whence, uint32_t& error) {
     if (g_async_results.contains(fd)) { error = SCE_KERNEL_ERROR_ASYNC_BUSY; return -1; }
     auto it = g_files.find(fd);
-    if (it == g_files.end()) { error = SCE_ERRNO_EBADF; return -1; }
+    if (it == g_files.end()) { error = SCE_KERNEL_ERROR_BADF; return -1; }
     if (whence < PSP_SEEK_SET || whence > PSP_SEEK_END) { error = SCE_ERRNO_EINVAL; return -1; }
     auto& f = *it->second;
     const auto dir = whence == PSP_SEEK_SET ? std::ios::beg :
@@ -458,7 +461,7 @@ void sceIoDopen(CpuContext* ctx) {
 void sceIoDread(CpuContext* ctx) {
     const int32_t dfd = static_cast<int32_t>(ctx->r[4]);
     auto it = g_dirs.find(dfd);
-    if (it == g_dirs.end()) { ctx->r[2] = SCE_ERRNO_EBADF; return; }
+    if (it == g_dirs.end()) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
     if (it->second.cursor >= it->second.entries.size()) { ctx->r[2] = 0; return; }
     if (!ctx->mem) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
     uint8_t* dest;
@@ -478,7 +481,7 @@ void sceIoDread(CpuContext* ctx) {
 }
 
 void sceIoDclose(CpuContext* ctx) {
-    ctx->r[2] = g_dirs.erase(static_cast<int32_t>(ctx->r[4])) ? 0u : SCE_ERRNO_EBADF;
+    ctx->r[2] = g_dirs.erase(static_cast<int32_t>(ctx->r[4])) ? 0u : SCE_KERNEL_ERROR_BADF;
 }
 
 void sceIoChdir(CpuContext* ctx) {
@@ -508,7 +511,7 @@ bool async_ready(CpuContext* ctx, int32_t fd, bool read = false, bool write = fa
     if (g_async_results.contains(fd)) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return false; }
     const auto it = g_files.find(fd);
     if (it == g_files.end() || (read && !it->second->readable) || (write && !it->second->writable)) {
-        ctx->r[2] = SCE_ERRNO_EBADF; return false;
+        ctx->r[2] = SCE_KERNEL_ERROR_BADF; return false;
     }
     return true;
 }
@@ -525,7 +528,7 @@ void collect_async(CpuContext* ctx, uint32_t addr) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     auto it = g_async_results.find(fd);
     if (it == g_async_results.end()) {
-        ctx->r[2] = g_files.contains(fd) ? SCE_KERNEL_ERROR_NOASYNC : SCE_ERRNO_EBADF;
+        ctx->r[2] = g_files.contains(fd) ? SCE_KERNEL_ERROR_NOASYNC : SCE_KERNEL_ERROR_BADF;
         return;
     }
     if (!ctx->mem || !addr) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
@@ -694,14 +697,14 @@ std::unordered_map<int32_t, int32_t> g_async_callbacks;
 
 void sceIoCancel(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    ctx->r[2] = g_files.contains(fd) ? 0x80020325u : SCE_ERRNO_EBADF;
+    ctx->r[2] = g_files.contains(fd) ? 0x80020325u : SCE_KERNEL_ERROR_BADF;
 }
 void sceIoGetAsyncStat(CpuContext* ctx) {
     collect_async(ctx, ctx->r[6]); // fd, poll, result pointer
 }
 void sceIoGetDevType(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    ctx->r[2] = (g_files.find(fd) != g_files.end() || (fd >= 0 && fd <= 2)) ? 0x10u : SCE_ERRNO_EBADF;
+    ctx->r[2] = (g_files.find(fd) != g_files.end() || (fd >= 0 && fd <= 2)) ? 0x10u : SCE_KERNEL_ERROR_BADF;
 }
 void sceIoGetFdList(CpuContext* ctx) {
     const uint32_t list_addr = ctx->r[4];

@@ -45,7 +45,8 @@ uint32_t kernel(CpuContext* ctx, const char* name, std::vector<uint32_t> args = 
 }
 
 constexpr uint32_t kRoot = 0x08900000u, kMain = 0x08900100u, kHigh = 0x08900200u, kLow = 0x08900300u,
-                   kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u;
+                   kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u,
+                   kLocker = 0x08900800u;
 constexpr uint32_t kNameAddr = 0x08910000u, kScratch = 0x08911000u;
 uint32_t g_sema = 0, g_callback = 0, g_callback_sum = 0, g_alarms = 0;
 
@@ -80,6 +81,12 @@ void callback_thread(CpuContext* ctx) {
 void on_callback(CpuContext* ctx) {
     g_callback_sum += ctx->r[5] * 10u + ctx->r[6];
     ctx->r[2] = 0;
+}
+void locker_thread(CpuContext* ctx) {
+    EXPECT_EQ(call(ctx, "scePower", "scePowerVolatileMemLock", {0u, kScratch, 0u}), 0u);
+    EXPECT_EQ(ctx->mem->read_u32(kScratch), 0x08400000u);
+    g_order += "v";
+    ctx->r[2] = call(ctx, "scePower", "scePowerVolatileMemUnlock", {0u});
 }
 void on_alarm(CpuContext* ctx) {
     ++g_alarms;
@@ -125,6 +132,18 @@ void main_thread(CpuContext* ctx) {
         kernel(ctx, "sceKernelDeleteThread", {id});
     }
 
+    // A locked volatile memory makes the next thread wait until it is unlocked.
+    EXPECT_EQ(call(ctx, "sceSuspendForUser", "sceKernelVolatileMemLock", {0u, 0u, 0u}), 0u);
+    const uint32_t locker = start(ctx, kLocker, 0x10u);
+    EXPECT_EQ(g_order.find('v'), std::string::npos);
+    EXPECT_EQ(call(ctx, "sceSuspendForUser", "sceKernelVolatileMemUnlock", {0u}), 0u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {locker, 0u}), 0u);
+    EXPECT_TRUE(g_order.find('v') != std::string::npos);
+
+    // Reading the controller again waits for the next sample.
+    EXPECT_EQ(call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u}), 64u);
+    EXPECT_EQ(call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u}), 1u);
+
     EXPECT_TRUE(kernel(ctx, "sceKernelSetAlarm", {100u, kAlarm, 0u}) < 0x80000000u);
     ctx->r[16] = 0xabcdu;
     kernel(ctx, "sceKernelDelayThread", {20000u});
@@ -155,6 +174,7 @@ void guest_thread_tests() {
     table.register_function(kCallback, &on_callback);
     table.register_function(kSleeper, &callback_thread);
     table.register_function(kAlarm, &on_alarm);
+    table.register_function(kLocker, &locker_thread);
     CpuContext ctx;
     ctx.mem = &mem;
     ctx.nids = &nids;
@@ -238,18 +258,27 @@ void kernel_alias_and_heap_tests() {
     const auto heap = [&](const char* name, std::vector<uint32_t> args) {
         return call(&ctx, "SysMemForKernel", name, std::move(args));
     };
-    const uint32_t id = heap("sceKernelCreateHeap", {1u, 0x1000u, 1u, 0u});
+    mem.write_block(kNameAddr, "t", 2);
+    EXPECT_EQ(heap("sceKernelCreateHeap", {7u, 0x1000u, 1u, kNameAddr}), 0x800200d6u);
+    EXPECT_EQ(heap("sceKernelCreateHeap", {1u, 0u, 1u, kNameAddr}), 0x800200dcu);
+    EXPECT_EQ(heap("sceKernelCreateHeap", {1u, 0x1000u, 1u, 0u}), 0x80020001u);
+    const uint32_t unused = heap("sceKernelPartitionTotalFreeMemSize", {1u});
+    const uint32_t id = heap("sceKernelCreateHeap", {1u, 0x1000u, 1u, kNameAddr});
     EXPECT_TRUE(id < 0x80000000u);
     EXPECT_EQ(heap("sceKernelHeapTotalFreeSize", {id}), 0x1000u);
     const uint32_t p = heap("sceKernelAllocHeapMemory", {id, 100u});
     const uint32_t q = heap("sceKernelAllocHeapMemory", {id, 100u});
     EXPECT_TRUE(p != 0u && q >= p + 100u);
     EXPECT_EQ(heap("sceKernelHeapTotalFreeSize", {id}), 0x1000u - 224u);
-    EXPECT_EQ(heap("sceKernelAllocHeapMemory", {id, 0x1000u}), 0u);
+    EXPECT_EQ(heap("sceKernelAllocHeapMemory", {id, 0xffffff00u}), 0u);
+    const uint32_t big = heap("sceKernelAllocHeapMemory", {id, 0x2000u}); // the heap grows
+    EXPECT_TRUE(big != 0u);
+    EXPECT_EQ(heap("sceKernelFreeHeapMemory", {id, big}), 0u);
     EXPECT_EQ(heap("sceKernelFreeHeapMemory", {id, p}), 0u);
     EXPECT_TRUE(heap("sceKernelFreeHeapMemory", {id, p}) >= 0x80000000u); // double free
     EXPECT_EQ(heap("sceKernelAllocHeapMemory", {id, 64u}), p);            // the gap is reused
     EXPECT_EQ(heap("sceKernelDeleteHeap", {id}), 0u);
+    EXPECT_EQ(heap("sceKernelPartitionTotalFreeMemSize", {1u}), unused);
     EXPECT_TRUE(heap("sceKernelDeleteHeap", {id}) >= 0x80000000u);
 }
 

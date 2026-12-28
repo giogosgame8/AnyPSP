@@ -245,16 +245,21 @@ void enqueue_ge_list(CpuContext* ctx, bool at_head) {
 }
 
 void sceGeListEnQueue(CpuContext* ctx) { enqueue_ge_list(ctx, false); }
+/// Mode 0 waits for the end, mode 1 only asks. Returns false with an error in $v0.
+bool check_sync_mode(CpuContext* ctx, uint32_t mode) {
+    ctx->r[2] = mode > 1 ? kInvalidMode : mode == 0 ? guest_wait_error() : 0u;
+    if (ctx->r[2] != 0) return false;
+    if (mode == 0) process_ge_queue(ctx);
+    return true;
+}
 void sceGeListSync(CpuContext* ctx) {
     const auto it = g_ge_lists.find(static_cast<int32_t>(ctx->r[4]));
     if (it == g_ge_lists.end()) { ctx->r[2] = kInvalidId; return; }
-    if (ctx->r[5] > 1) { ctx->r[2] = 0x80000103u; return; }
-    if (ctx->r[5] == 0) process_ge_queue(ctx);
+    if (!check_sync_mode(ctx, ctx->r[5])) return;
     ctx->r[2] = static_cast<uint32_t>(it->second.status);
 }
 void sceGeDrawSync(CpuContext* ctx) {
-    if (ctx->r[4] > 1) { ctx->r[2] = 0x80000103u; return; }
-    if (ctx->r[4] == 0) process_ge_queue(ctx);
+    if (!check_sync_mode(ctx, ctx->r[4])) return;
     ctx->r[2] = g_pending_lists.empty() ? kListDone : g_ge_lists.at(g_pending_lists.front()).status;
 }
 void sceGeEdramGetAddr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }

@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -14,9 +15,13 @@ bool g_umd_activated = false;
 void sceUmdCheckMedium(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceUmdActivate(CpuContext* ctx) { g_umd_activated = true; ctx->r[2] = 0; }
 void sceUmdDeactivate(CpuContext* ctx) { g_umd_activated = false; ctx->r[2] = 0; }
-void sceUmdWaitDriveStat(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUmdWaitDriveStatCB(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUmdWaitDriveStatWithTimer(CpuContext* ctx) { ctx->r[2] = 0; }
+/// The virtual drive is always ready, so only the checks of the call remain.
+void sceUmdWaitDriveStat(CpuContext* ctx) {
+    constexpr uint32_t kAnyState = 0x3fu, kErrInvalidArgument = 0x80010016u;
+    ctx->r[2] = (ctx->r[4] & kAnyState) == 0 ? kErrInvalidArgument : guest_wait_error();
+}
+void sceUmdWaitDriveStatCB(CpuContext* ctx) { sceUmdWaitDriveStat(ctx); }
+void sceUmdWaitDriveStatWithTimer(CpuContext* ctx) { sceUmdWaitDriveStat(ctx); }
 void sceUmdGetDriveStat(CpuContext* ctx) {
     ctx->r[2] = PSP_UMD_PRESENT | (g_umd_activated ? (PSP_UMD_READY | PSP_UMD_READABLE) : 0u);
 }

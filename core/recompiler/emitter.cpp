@@ -639,7 +639,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
              << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
              << "        return anypsp::prx::run_guest_main(&ctx, " << hex32(elf.entry_point) << ", "
-             << hex32(image_end) << ");\n"
+             << hex32(image_end) << ", " << hex32(elf.module_info.attributes) << ");\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
              << "        std::cerr << std::hex << \"  pc=0x\" << ctx.pc << \" ra=0x\" << ctx.r[31]"

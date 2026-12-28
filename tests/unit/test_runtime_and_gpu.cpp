@@ -408,7 +408,7 @@ void run_runtime_and_gpu_tests() {
             EXPECT_EQ(ctx.r[2], 0u);
             ctx.r[4] = 0x08910200u; ctx.r[5] = 65;
             read->handler(&ctx);
-            EXPECT_EQ(ctx.r[2], 0x80000103u);
+            EXPECT_EQ(ctx.r[2], 0x80000104u);
         }
     }
 
@@ -1166,7 +1166,7 @@ void run_runtime_and_gpu_tests() {
     const auto* pwr_cpu = nids.lookup("scePower", anypsp::nid::compute_nid("scePowerGetCpuClockFrequency"));
     EXPECT_TRUE(pwr_cpu != nullptr);
     pwr_cpu->handler(&ctx);
-    EXPECT_EQ(ctx.r[2], 333u);
+    EXPECT_EQ(ctx.r[2], 222u);
 
     const auto* edram_addr = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeEdramGetAddr"));
     const auto* edram_size = nids.lookup("sceGe_user", anypsp::nid::compute_nid("sceGeEdramGetSize"));

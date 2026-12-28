@@ -56,19 +56,28 @@ template <typename F> void free_ranges(const Partition& partition, F visit) {
     if (partition.end > cursor) visit(cursor, partition.end);
 }
 
+uint32_t g_image_end = 0; // of the program, which starts at kUserStart
+bool g_kernel_program = false;
+
 uint32_t align_up(uint32_t value, uint32_t alignment) {
     return (value + alignment - 1u) & ~(alignment - 1u);
 }
 
 } // namespace
 
+void set_kernel_program(bool kernel) { g_kernel_program = kernel; }
+
+bool partition_exists(uint32_t partition) { return find(partition) != nullptr; }
+
 uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error) {
-    if (partition == kUserPartition || partition == 5u || partition == 6u) return 0u;
-    return find(partition) ? kernel_error : kErrIllegalPartition;
+    if (!find(partition)) return kErrIllegalPartition;
+    const bool allowed = partition == kUserPartition || partition == 5u || partition == 6u || g_kernel_program;
+    return allowed ? 0u : kernel_error;
 }
 
 void reset(uint32_t image_end) {
     partitions() = Partitions{};
+    g_image_end = image_end;
     if (image_end > kUserStart) {
         partitions().user.blocks[kUserStart] = align_up(image_end, kGranularity) - kUserStart;
     }
@@ -102,7 +111,10 @@ uint32_t allocate(uint32_t id, Placement placement, uint32_t size, uint32_t argu
     return found;
 }
 
+void forget_block(uint32_t address);
+
 bool release(uint32_t address) {
+    forget_block(address);
     for (const uint32_t id : {kUserPartition, 5u, 1u, 4u}) {
         if (find(id)->blocks.erase(address)) return true;
     }
@@ -154,6 +166,29 @@ struct Block {
 std::map<uint32_t, Block> g_blocks;
 uint32_t g_next_block = 0x1000;
 
+/// Id of the block that holds an address, or 0. Memory of kernel objects, such as stacks,
+/// gets its id when a program first asks for it.
+uint32_t block_id_at(uint32_t partition, uint32_t address) {
+    for (const auto& [id, block] : g_blocks) {
+        if (address >= block.address && address - block.address < block.size) return id;
+    }
+    const auto& blocks = find(partition)->blocks;
+    auto it = blocks.upper_bound(address);
+    if (it == blocks.begin() || address - std::prev(it)->first >= std::prev(it)->second) return 0u;
+    --it;
+    const uint32_t id = g_next_block++;
+    g_blocks[id] = Block{partition, it->first, it->second, 0u};
+    return id;
+}
+
+} // namespace
+
+void sysmem::forget_block(uint32_t address) {
+    std::erase_if(g_blocks, [address](const auto& entry) { return entry.second.address == address; });
+}
+
+namespace {
+
 /// Common part of the two allocation calls. `type` has already been limited by the caller.
 uint32_t create_block(uint32_t partition, uint32_t type, uint32_t size, uint32_t argument) {
     if (type > 4u) return kErrIllegalType;
@@ -170,6 +205,10 @@ uint32_t create_block(uint32_t partition, uint32_t type, uint32_t size, uint32_t
 void alloc_partition_memory(CpuContext* ctx, bool kernel) {
     const uint32_t partition = ctx->r[4];
     if (!kernel) {
+        if (ctx->r[6] > 4u) {
+            ctx->r[2] = kErrIllegalType;
+            return;
+        }
         if (ctx->r[5] == 0u) {
             ctx->r[2] = kErrIllegalArgument;
             return;
@@ -196,7 +235,6 @@ void sceKernelFreePartitionMemory(CpuContext* ctx) {
         return;
     }
     release(it->second.address);
-    g_blocks.erase(it);
     ctx->r[2] = 0u;
 }
 
@@ -243,15 +281,16 @@ void sceKernelQueryMemoryInfo(CpuContext* ctx) {
         return;
     }
     if (block_out != 0u) {
-        const auto it = std::find_if(g_blocks.begin(), g_blocks.end(), [&](const auto& entry) {
-            const Block& block = entry.second;
-            return address >= block.address && address - block.address < block.size;
-        });
-        if (it == g_blocks.end()) {
+        if (address >= kUserStart && address < g_image_end) {
+            ctx->r[2] = kErrIllegalPermission; // the program itself is a block of the kernel's
+            return;
+        }
+        const uint32_t id = block_id_at(partition, address);
+        if (id == 0u) {
             ctx->r[2] = kErrUnknownUid;
             return;
         }
-        ctx->mem->write_u32(block_out, it->first);
+        ctx->mem->write_u32(block_out, id);
     }
     if (partition_out != 0u) ctx->mem->write_u32(partition_out, partition);
     ctx->r[2] = 0u;
@@ -353,10 +392,9 @@ void sceKernelJointMemoryBlock(CpuContext* ctx) {
         ctx->r[2] = kErrAllocFailed; // not adjacent
         return;
     }
-    release(second->second.address);
     first->second.size += second->second.size;
+    release(second->second.address); // also drops its id
     *block_size(first->second.address) = first->second.size;
-    g_blocks.erase(second);
     ctx->r[2] = first->first;
 }
 

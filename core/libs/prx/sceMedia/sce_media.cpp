@@ -519,16 +519,6 @@ void sceAtracGetSoundSample(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
-void sceKernelVolatileMemTryLock(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceKernelVolatileMemLock(CpuContext* ctx) {
-    if (ctx->mem) {
-        if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0x08400000u);
-        if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0x00400000u);
-    }
-    ctx->r[2] = 0;
-}
-void sceKernelVolatileMemUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
-
 void sceAudiocodecInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecDecode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceAudiocodecCheckNeedMem(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -582,9 +572,6 @@ void sceJpegDecodeMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegDeleteMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceJpegFinishMJpeg(CpuContext* ctx) { ctx->r[2] = 0; }
 
-void sceSuspendPowerLock(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSuspendPowerUnlock(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSuspendPowerTick(CpuContext* ctx) { ctx->r[2] = 0; }
 
 int32_t g_impose_lang = 1; // English
 int32_t g_impose_btn = 1;  // Cross confirm
@@ -967,12 +954,6 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceJpeg", "sceJpegMJpegCscWithColorOption", &sceJpegMJpegCscWithColorOption, true);
 
     // Suspend / Impose
-    reg.register_by_name("sceSuspendForUser", "sceKernelPowerLock", &sceSuspendPowerLock, true);
-    reg.register_by_name("sceSuspendForUser", "sceKernelPowerUnlock", &sceSuspendPowerUnlock, true);
-    reg.register_by_name("sceSuspendForUser", "sceKernelPowerTick", &sceSuspendPowerTick, true);
-    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemTryLock", &sceKernelVolatileMemTryLock, true);
-    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemLock", &sceKernelVolatileMemLock, true);
-    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemUnlock", &sceKernelVolatileMemUnlock, true);
     reg.register_by_name("sceImpose", "sceImposeGetHomePopup", &sceImposeGetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeSetHomePopup", &sceImposeSetHomePopup, true);
     reg.register_by_name("sceImpose", "sceImposeGetLanguageMode", &sceImposeGetLanguageMode, true);

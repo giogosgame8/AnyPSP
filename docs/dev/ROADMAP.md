@@ -13,16 +13,17 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, in the middle of task 6, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after task 6, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 137 | 26 | 2 | 0 |
-| `intr` | 12 | | | 10 | 1 | 1 | 0 |
-| `display` | 13 | | | 8 | 5 | 0 | 0 |
-| `sysmem`, `io`, `rtc`, `ctrl`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 62 | | | 5 | 53 | 4 | 0 |
-| **Total** | **308** | **15** | **177** | **197** | **99** | **12** | **0** |
+| `threads` | 165 | 10 | 135 | 139 | 26 | 0 | 0 |
+| `intr` | 12 | | | 10 | 2 | 0 | 0 |
+| `display` | 13 | | | 10 | 3 | 0 | 0 |
+| `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
+| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 3 | 34 | 2 | 0 |
+| **Total** | **308** | **15** | **177** | **220** | **81** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -66,17 +67,21 @@ details; the tasks below are ordered by what stops programs from running, not by
    - Tests that measure how long kernel calls take (`costs`, `callcosts` (stops with an error), `alarmcosts`, `handoff`, `preemptsyscall`,
      `scheduling`, `vblankwake`, `combos`): calls cost no emulated time here.
    - `callbacks/afterwait` needs real `sceUmdWaitDriveStat*` waits (task 9); `callbacks/noncbwait` needs
-     `sceCtrlReadBuffer*` to wait for the next sample and `sceGe*Sync` to wait for a stalled list (task 11).
-   - `threads/create` expects stacks above 0x0A000000 (recorded on a console with more memory); `profiler`, `vpl/order`
-     (allocator headers in guest memory) and `scheduling/dispatch` (asynchronous file calls) are open.
+     `sceGe*Sync` to wait for a stalled list (task 11).
+   - `threads/create` expects stacks above 0x0A000000 (recorded on a console with more memory); `profiler`
+     and `scheduling/dispatch` (asynchronous file calls) are open.
    - Small differences not looked into yet: `alarm/set`, `events/wait`, `semaphores/wait`, `mbx/receive`, `msgpipe/data`,
-     `lwmutex/try600`, `scheduling/delaylen`, `scheduling/preemptuser`,
+     `scheduling/delaylen`, `scheduling/preemptuser`,
      `scheduling/syscallkinds` (stops with an error), `threads/start`, `threads/kernel/priority`, `threads/threadmanidtype`,
-     `tls/delete`, `tls/kernel/partition`, `vpl/allocate`, `vpl/memory`.
-6. [ ] **Argument checks and error codes.** Done for `ThreadManForUser` (task 5), `intr` and `display`: registration errors,
-   handlers that change each other, `mfic`/`mtic`, latched frame buffers, line counters, vblank phase and length. Next: `sysmem`,
-   `ctrl`, `power`, `dmac`, and the remaining calls of `intr/waits` (waits of other libraries in handlers and with interrupts
-   disabled). `ctrl/idle` and `dmac/dmactest` crash on unchecked guest pointers; `intr/waits` stops at a missing module function.
+     `tls/delete`, `vpl/allocate`, `vpl/memory`. `mbx/receive` passed for a while and now reports 3 ms left instead of 4.
+6. [x] **Argument checks and error codes.** `ThreadManForUser`, `intr`, `display`, `sysmem` (with kernel heaps that grow and the
+   partitions a kernel program may use), `ctrl` (samples per vblank or cycle, waits for the next one), `power` (clock steps, the
+   volatile memory lock) and `dmac` follow the recorded results. Calls that wait refuse to do so in handlers and with
+   interrupts or dispatching disabled. What still differs:
+   - `intr/waits`: asynchronous file results (task 9) and `sceAudioSRCOutputBlocking`. `intr/delays`: file calls in
+     handlers, and the same checks in `sceSasCore`, `sceAtrac3plus` and `sceMpeg` (tasks 9, 12, 13).
+   - `sysmem/partition` and `sysmem/sysmem` depend on what else was loaded on the recording console (free gaps, the length of
+     the program's path). `vblanklen`, `vblankphase` and `hcountwrap` measure microseconds.
 7. [x] **TLS, timers, memory.** `sceKernelGetTlsAddr`, thread-local pools and VTimer handlers work; pools use the kernel's
    own allocation order; `sysmem.cpp` manages the real 24 MB user partition (programs load at `0x08804000`).
 

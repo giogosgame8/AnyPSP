@@ -184,13 +184,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetPSID", &kd_ok, true);
     // sceRtc_driver (1 APIs)
     reg.register_by_name("sceRtc_driver", "sceRtcSetAlarmTick", &kd_ok, true);
-    // sceSuspendForKernel (6 APIs)
-    reg.register_by_name("sceSuspendForKernel", "sceKernelPowerLock", &kd_ok, true);
-    reg.register_by_name("sceSuspendForKernel", "sceKernelPowerTick", &kd_ok, true);
-    reg.register_by_name("sceSuspendForKernel", "sceKernelPowerUnlock", &kd_ok, true);
-    reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemLock", &kd_ok, true);
-    reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemTryLock", &kd_ok, true);
-    reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemUnlock", &kd_ok, true);
     // sceSysEventForKernel (2 APIs)
     reg.register_by_name("sceSysEventForKernel", "sceKernelRegisterSysEventHandler", &kd_ok, true);
     reg.register_by_name("sceSysEventForKernel", "sceKernelUnregisterSysEventHandler", &kd_ok, true);

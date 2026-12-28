@@ -1,12 +1,14 @@
 #include "libs/prx/scePower/sce_power.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 
 namespace anypsp::prx {
@@ -17,8 +19,28 @@ using IdleClock = std::chrono::steady_clock;
 auto g_last_tick = IdleClock::now();
 bool g_idle_enabled = true;
 
-uint32_t g_cpu_mhz = 333;
-uint32_t g_bus_mhz = 166;
+// Codes from PSPSDK's public pspkerror.h (SCE_ERROR_*).
+constexpr uint32_t kErrAlready = 0x80000020u;
+constexpr uint32_t kErrOutOfMemory = 0x80000022u;
+constexpr uint32_t kErrPrivRequired = 0x80000023u;
+constexpr uint32_t kErrNotFound = 0x80000025u;
+constexpr uint32_t kErrInvalidId = 0x80000100u;
+constexpr uint32_t kErrInvalidIndex = 0x80000102u;
+constexpr uint32_t kErrInvalidMode = 0x80000107u;
+constexpr uint32_t kErrInvalidValue = 0x800001feu;
+
+// Clocks in MHz. As recorded by pspautotests power/freq, the PLL has these steps in the
+// range programs may use, the bus always runs at half of it, and the CPU gets the largest
+// multiple of 1/511 of it that is not above the requested speed.
+constexpr float kPllSteps[] = {1332.0f / 7.0f, 222.0f, 266.4f, 333.0f};
+constexpr uint32_t kClockDivider = 511;
+float g_pll_mhz = 222.0f;
+float g_cpu_mhz = 222.0f;
+
+void set_cpu_clock(uint32_t mhz) {
+    const auto part = static_cast<uint32_t>(std::floor(static_cast<double>(mhz * kClockDivider) / g_pll_mhz));
+    g_cpu_mhz = g_pll_mhz * static_cast<float>(std::min(part, kClockDivider)) / kClockDivider;
+}
 
 void return_float_in_f0(CpuContext* ctx, float v) {
     uint32_t bits = 0;
@@ -28,27 +50,39 @@ void return_float_in_f0(CpuContext* ctx, float v) {
 }
 
 void scePowerSetClockFrequency(CpuContext* ctx) {
-    g_cpu_mhz = ctx->r[5] ? ctx->r[5] : 222u;
-    g_bus_mhz = ctx->r[6] ? ctx->r[6] : 111u;
+    const uint32_t pll = ctx->r[4], cpu = ctx->r[5], bus = ctx->r[6];
+    if (pll < 19 || pll > 333 || cpu == 0 || cpu > pll || bus == 0 || bus > 166) {
+        ctx->r[2] = kErrInvalidValue;
+        return;
+    }
+    // The steps are named by their whole part, so 190 and 266 are exact matches.
+    g_pll_mhz = *std::find_if(std::begin(kPllSteps), std::end(kPllSteps),
+                              [pll](float step) { return pll <= static_cast<uint32_t>(step); });
+    set_cpu_clock(cpu);
     ctx->r[2] = 0;
 }
 void scePowerSetCpuClockFrequency(CpuContext* ctx) {
-    g_cpu_mhz = ctx->r[4] ? ctx->r[4] : 222u;
+    const uint32_t cpu = ctx->r[4];
+    if (cpu == 0 || cpu > static_cast<uint32_t>(g_pll_mhz)) {
+        ctx->r[2] = kErrInvalidValue;
+        return;
+    }
+    set_cpu_clock(cpu);
     ctx->r[2] = 0;
 }
 void scePowerSetBusClockFrequency(CpuContext* ctx) {
-    g_bus_mhz = ctx->r[4] ? ctx->r[4] : 111u;
-    ctx->r[2] = 0;
+    const uint32_t bus = ctx->r[4];
+    ctx->r[2] = bus == 0 || bus > static_cast<uint32_t>(g_pll_mhz / 2.0f) ? kErrInvalidValue : 0u;
 }
-void scePowerGetCpuClockFrequency(CpuContext* ctx) { ctx->r[2] = g_cpu_mhz; }
-void scePowerGetCpuClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = g_cpu_mhz; }
+void scePowerGetCpuClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_cpu_mhz); }
+void scePowerGetCpuClockFrequency(CpuContext* ctx) { scePowerGetCpuClockFrequencyInt(ctx); }
 void scePowerGetCpuClockFrequencyFloat(CpuContext* ctx) {
-    return_float_in_f0(ctx, static_cast<float>(g_cpu_mhz));
+    return_float_in_f0(ctx, g_cpu_mhz);
 }
-void scePowerGetBusClockFrequency(CpuContext* ctx) { ctx->r[2] = g_bus_mhz; }
-void scePowerGetBusClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = g_bus_mhz; }
+void scePowerGetBusClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_pll_mhz / 2.0f); }
+void scePowerGetBusClockFrequency(CpuContext* ctx) { scePowerGetBusClockFrequencyInt(ctx); }
 void scePowerGetBusClockFrequencyFloat(CpuContext* ctx) {
-    return_float_in_f0(ctx, static_cast<float>(g_bus_mhz));
+    return_float_in_f0(ctx, g_pll_mhz / 2.0f);
 }
 void scePowerGetBatteryLifePercent(CpuContext* ctx) {
     ctx->r[2] = battery_percent();
@@ -108,32 +142,46 @@ void send_power_event(uint32_t event) {
         if (id && !notify_kernel_callback(id, event | power_flags()))
             id = 0;
 }
+/// Programs may use the first 16 of the 32 slots. Returns 0 for one of those.
+uint32_t callback_slot_error(uint32_t slot) {
+    if (slot >= 32) return kErrInvalidIndex;
+    return slot >= g_power_callbacks.size() ? kErrPrivRequired : 0u;
+}
 void scePowerRegisterCallback(CpuContext* ctx) {
     for (auto& id : g_power_callbacks)
         if (id && !kernel_callback_exists(id))
             id = 0;
     const bool automatic = ctx->r[4] == UINT32_MAX;
     auto slot = ctx->r[4];
-    if (automatic)
+    if (automatic) {
         slot = static_cast<uint32_t>(
             std::find(g_power_callbacks.begin(), g_power_callbacks.end(), 0u) -
             g_power_callbacks.begin());
-    if (slot >= g_power_callbacks.size() || g_power_callbacks[slot] ||
-        !notify_kernel_callback(ctx->r[5], power_flags())) {
-        ctx->r[2] = 0x80000103u;
+    } else if (const uint32_t error = callback_slot_error(slot)) {
+        ctx->r[2] = error;
         return;
     }
+    if (!kernel_callback_exists(ctx->r[5])) {
+        ctx->r[2] = kErrInvalidId;
+        return;
+    }
+    if (slot >= g_power_callbacks.size() || g_power_callbacks[slot]) {
+        ctx->r[2] = automatic ? kErrOutOfMemory : kErrAlready;
+        return;
+    }
+    notify_kernel_callback(ctx->r[5], power_flags());
     g_power_callbacks[slot] = ctx->r[5];
     ctx->r[2] = automatic ? slot : 0;
 }
 void scePowerUnregisterCallback(CpuContext* ctx) {
     const auto slot = ctx->r[4];
-    if (slot >= g_power_callbacks.size() || !g_power_callbacks[slot]) {
-        ctx->r[2] = 0x80000103u;
+    ctx->r[2] = callback_slot_error(slot);
+    if (ctx->r[2] != 0) return;
+    if (!g_power_callbacks[slot]) {
+        ctx->r[2] = kErrNotFound;
         return;
     }
     g_power_callbacks[slot] = 0;
-    ctx->r[2] = 0;
 }
 void scePowerLock(CpuContext* ctx) {
     if (g_power_locks == UINT32_MAX) {
@@ -219,7 +267,6 @@ void scePowerGetIdleTimer(CpuContext* ctx) {
 
 int32_t g_callback_mode = 0;
 int32_t g_power_sw_mode = 2; // PSP_POWER_SW_MODE_NORMAL
-bool g_volatile_locked = false;
 
 void scePowerBatteryUpdateInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerCancelRequest(CpuContext* ctx) {
@@ -241,9 +288,9 @@ void scePowerSetCallbackMode(CpuContext* ctx) {
 void scePowerGetForceSuspendCapacity(CpuContext* ctx) { ctx->r[2] = 5; }
 void scePowerGetInnerTemp(CpuContext* ctx) { ctx->r[2] = 28; }
 void scePowerGetLowBatteryCapacity(CpuContext* ctx) { ctx->r[2] = 12; }
-void scePowerGetPllClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = g_cpu_mhz; }
+void scePowerGetPllClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_pll_mhz); }
 void scePowerGetPllClockFrequencyFloat(CpuContext* ctx) {
-    return_float_in_f0(ctx, static_cast<float>(g_cpu_mhz));
+    return_float_in_f0(ctx, g_pll_mhz);
 }
 void scePowerGetPowerSwMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_power_sw_mode); }
 void scePowerSetPowerSwMode(CpuContext* ctx) {
@@ -257,23 +304,73 @@ void scePowerIsRequest(CpuContext* ctx) {
     ctx->r[2] = g_pending_request != 0;
 }
 void scePowerRequestColdReset(CpuContext* ctx) { ctx->r[2] = 0; }
-void scePowerVolatileMemLock(CpuContext* ctx) {
-    g_volatile_locked = true;
-    if (ctx->mem) {
-        if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0x08400000u);
-        if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0x00400000u); // 4 MB volatile RAM
-    }
-    ctx->r[2] = 0;
+// The 4 MB below user memory, lent to one program at a time. scePower and sceSuspend
+// share the lock.
+bool g_volatile_locked = false;
+
+void write_volatile_block(CpuContext* ctx) {
+    if (!ctx->mem) return;
+    if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0x08400000u);
+    if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], 0x00400000u);
 }
-void scePowerVolatileMemTryLock(CpuContext* ctx) {
-    if (g_volatile_locked) {
-        ctx->r[2] = 0x802B0200u; // already locked
+void lock_volatile_try(CpuContext* ctx) {
+    if (g_volatile_locked && guest_runtime_active()) {
+        ctx->r[2] = kGuestWouldBlock;
         return;
     }
-    scePowerVolatileMemLock(ctx);
+    g_volatile_locked = true;
+    write_volatile_block(ctx);
+    ctx->r[2] = 0;
+}
+void scePowerVolatileMemLock(CpuContext* ctx) {
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = kErrInvalidMode;
+        return;
+    }
+    if (const uint32_t error = guest_wait_error()) {
+        write_volatile_block(ctx); // the hardware reports the block even so
+        ctx->r[2] = error;
+        return;
+    }
+    guest_wait_for(ctx, &lock_volatile_try);
+}
+void scePowerVolatileMemTryLock(CpuContext* ctx) {
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = kErrInvalidMode;
+    } else if (g_volatile_locked) {
+        ctx->r[2] = 0x802B0200u; // already locked
+    } else {
+        lock_volatile_try(ctx);
+    }
 }
 void scePowerVolatileMemUnlock(CpuContext* ctx) {
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = kErrInvalidMode;
+        return;
+    }
+    if (!g_volatile_locked) {
+        ctx->r[2] = 0x800201AEu; // semaphore overflow: it was not locked
+        return;
+    }
     g_volatile_locked = false;
+    ctx->r[2] = 0;
+    guest_reschedule();
+}
+
+// sceSuspend: the user and kernel names of the same services.
+void sceKernelPowerLock(CpuContext* ctx) {
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = kErrInvalidMode;
+        return;
+    }
+    scePowerLock(ctx);
+}
+void sceKernelPowerUnlock(CpuContext* ctx) {
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = kErrInvalidMode;
+        return;
+    }
+    if (g_power_locks) --g_power_locks; // one unlock too many is not an error here
     ctx->r[2] = 0;
 }
 
@@ -308,6 +405,18 @@ bool battery_charging() {
 }
 
 void register_sce_power(nid::NidRegistry& reg) {
+    reg.register_by_name("sceSuspendForUser", "sceKernelPowerLock", &sceKernelPowerLock, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelPowerUnlock", &sceKernelPowerUnlock, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelPowerTick", &scePowerTick, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemLock", &scePowerVolatileMemLock, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemTryLock", &scePowerVolatileMemTryLock, true);
+    reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemUnlock", &scePowerVolatileMemUnlock, true);
+    reg.register_by_name("sceSuspendForKernel", "sceKernelPowerLock", &sceKernelPowerLock, true);
+    reg.register_by_name("sceSuspendForKernel", "sceKernelPowerUnlock", &sceKernelPowerUnlock, true);
+    reg.register_by_name("sceSuspendForKernel", "sceKernelPowerTick", &scePowerTick, true);
+    reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemLock", &scePowerVolatileMemLock, true);
+    reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemTryLock", &scePowerVolatileMemTryLock, true);
+    reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemUnlock", &scePowerVolatileMemUnlock, true);
     reg.register_handler("scePower_driver", 0x3300D85Au, "scePowerWaitRequestCompletion",
                          &scePowerWaitRequestCompletion, true);
     reg.register_by_name("scePower", "scePowerSetClockFrequency", &scePowerSetClockFrequency, true);

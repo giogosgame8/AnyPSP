@@ -132,8 +132,12 @@ void parse_imports(LoadedElf& elf) {
             }
             const uint32_t stub_addr = stub_table + i * 8;
             bool dup = false;
-            for (const auto& existing : elf.imports) {
+            for (auto& existing : elf.imports) {
                 if (!existing.is_variable && existing.stub_addr == stub_addr) {
+                    // Tables can overlap (a count that is one too high). The PSP links them in
+                    // order, so the last one stays.
+                    existing.library = lib_name;
+                    existing.nid = nid;
                     dup = true;
                     break;
                 }
