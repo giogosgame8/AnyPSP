@@ -84,7 +84,8 @@ void DiscImage::read_block(uint32_t index, std::vector<uint8_t>& out) {
         read_file(start, out.data(), static_cast<size_t>(std::min<uint64_t>(block_size_, file_size_ - start)));
         return;
     }
-    std::vector<uint8_t> packed(static_cast<size_t>(std::min({end, file_size_, start + 2ull * block_size_}) - start));
+    const uint64_t last = std::min({end, file_size_, start + uint64_t{block_size_} * 2u});
+    std::vector<uint8_t> packed(static_cast<size_t>(last - start));
     read_file(start, packed.data(), packed.size());
     z_stream stream{};
     if (inflateInit2(&stream, -15) != Z_OK) throw std::runtime_error("cannot unpack the disc image");
