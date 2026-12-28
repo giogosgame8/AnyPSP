@@ -571,6 +571,101 @@ void control_flow_tests() {
     std::filesystem::remove_all(dir, ec);
 }
 
+void replaced_code_tests() {
+    // The recompiled form of `jr $ra; addiu $v0, $zero, 1`, which the program then overwrites.
+    constexpr uint32_t code = 0x08970000u;
+    static const auto native = [](CpuContext* ctx) {
+        if (anypsp::code_replaced && anypsp::run_replaced_code(ctx, code)) return;
+        ctx->r[2] = 1;
+        ctx->r[3] = 1; // only the recompiled code does this
+    };
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.dispatch_table = &table;
+    mem.write_u32(code, 0x03E00008u);
+    mem.write_u32(code + 4u, 0x24020001u);
+    table.register_code(code, 8, anypsp::code_checksum({mem.host_ptr(code, 8), 8}), native);
+    const auto run = [&](bool direct) {
+        ctx.r[2] = ctx.r[3] = 0;
+        ctx.r[31] = 0x08980000u;
+        if (direct) native(&ctx);
+        else anypsp::dispatch(&ctx, code);
+        return ctx.r[2] * 10u + ctx.r[3];
+    };
+    table.check_code(mem);
+    EXPECT_EQ(run(false), 11u);
+    mem.write_u32(code + 4u, 0x24020002u); // addiu $v0, $zero, 2
+    table.check_code(mem, code + 8u, 64); // somewhere else
+    EXPECT_EQ(run(false), 11u);
+    table.check_code(mem, (code + 4u) | 0x40000000u, 4);
+    EXPECT_EQ(run(false), 20u);
+    EXPECT_EQ(run(true), 20u);
+    mem.write_u32(code + 4u, 0x24020001u);
+    table.check_code(mem);
+    EXPECT_EQ(run(true), 11u);
+    EXPECT_TRUE(!anypsp::code_replaced);
+}
+
+/// A program as large as a game's must not end up in one source file.
+void large_program_tests() {
+    constexpr uint32_t base = 0x08804000u, functions = 6000;
+    std::vector<uint32_t> words;
+    for (uint32_t i = 0; i < functions; ++i) {
+        words.push_back(0x27BDFFF0u); // addiu $sp, $sp, -16
+        words.push_back(0x10000001u); // b to the instruction after the next
+        words.push_back(0u);
+        words.push_back(0x24020000u | i);
+        words.push_back(0x03E00008u); // jr $ra
+        words.push_back(0x27BD0010u);
+    }
+    anypsp::loader::LoadedElf elf;
+    anypsp::loader::Segment segment;
+    segment.type = 1;
+    segment.vaddr = base;
+    segment.filesz = segment.memsz = static_cast<uint32_t>(words.size() * 4u);
+    segment.flags = 5;
+    segment.data.resize(segment.memsz);
+    std::memcpy(segment.data.data(), words.data(), segment.data.size());
+    elf.segments.push_back(segment);
+    elf.entry_point = base;
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("anypsp-large-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "recomp_funcs_2.cpp") << "left over";
+    std::ofstream(dir / "recomp_funcs_3.cpp") << "left over";
+    std::ofstream(dir / "recomp_funcs_4.cpp") << "left over";
+    const auto summary = anypsp::recompiler::emit_cpp_project(elf, anypsp::recompiler::analyze_cfg(elf),
+                                                              {dir.string(), false, "test"});
+    EXPECT_EQ(summary.functions_emitted, size_t{functions});
+    size_t defined = 0, files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        const auto name = entry.path().filename().string();
+        if (name.rfind("recomp_funcs", 0) != 0 || entry.path().extension() != ".cpp") continue;
+        ++files;
+        EXPECT_TRUE(entry.file_size() < 1'100'000u);
+        std::ifstream in(entry.path());
+        for (std::string line; std::getline(in, line);) {
+            defined += line.rfind("void func_", 0) == 0 ? 1u : 0u;
+            EXPECT_TRUE(line.find("ctx->r[0] == ctx->r[0]") == std::string::npos);
+        }
+    }
+    EXPECT_TRUE(files > 1u);
+    std::ifstream project(dir / "CMakeLists.txt");
+    size_t listed = 0;
+    for (std::string line; std::getline(project, line);) listed += line.find("recomp_funcs") != std::string::npos ? 1u : 0u;
+    project.close();
+    EXPECT_EQ(files, listed); // and nothing is left over from before
+    EXPECT_EQ(defined, size_t{functions});
+    std::ifstream in(dir / "main.cpp");
+    const std::string main_cpp((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_TRUE(main_cpp.find("0x1000000127BDFFF0u, 0x2402000000000000u") != std::string::npos);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 void ge_target_tests() {
     anypsp::GuestMemory mem;
     const auto read = [&](uint32_t a) { return mem.read_u32(a); };
@@ -627,6 +722,8 @@ void run_guest_runtime_tests() {
     kernel_alias_and_heap_tests();
     sas_vag_tests();
     control_flow_tests();
+    replaced_code_tests();
+    large_program_tests();
     ge_target_tests();
     g_nids = nullptr;
 }

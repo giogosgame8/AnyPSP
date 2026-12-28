@@ -4,20 +4,41 @@
 
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace anypsp {
 
+class GuestMemory;
 using GuestFunc = void (*)(CpuContext* ctx);
+
+/// Tells whether code in memory is still what a function was recompiled from.
+inline uint64_t code_checksum(std::span<const uint8_t> code) {
+    uint64_t sum = code.size();
+    for (size_t i = 0; i + 4u <= code.size(); i += 4u) {
+        const uint32_t word = uint32_t{code[i]} | uint32_t{code[i + 1u]} << 8 | uint32_t{code[i + 2u]} << 16 |
+                              uint32_t{code[i + 3u]} << 24;
+        sum = (sum ^ word) * 0x9E3779B97F4A7C15u;
+        sum ^= sum >> 32;
+    }
+    return sum;
+}
 
 class DispatchTable {
 public:
     void register_function(uint32_t guest_addr, GuestFunc fn);
     GuestFunc lookup(uint32_t guest_addr) const;
     void remove_function(uint32_t guest_addr) { table_.erase(guest_addr); }
+
+    /// Registers a function together with the checksum of the `size` bytes of code it was made from.
+    void register_code(uint32_t guest_addr, uint32_t size, uint64_t checksum, GuestFunc fn);
+    /// Looks for functions whose code the program has replaced, as games do that load parts of
+    /// their code over others. The new code runs in the interpreter until the old one is back.
+    void check_code(const GuestMemory& mem, uint32_t start = 0, uint32_t size = UINT32_MAX);
     size_t size() const { return table_.size(); }
 
     /// Functions that loaded guest modules offer to each other.
@@ -27,6 +48,13 @@ public:
     const uint32_t* find_export(std::string_view library, uint32_t nid) const;
 
 private:
+    struct Code {
+        uint32_t address, size;
+        uint64_t checksum;
+        GuestFunc function;
+        bool replaced;
+    };
+    std::vector<Code> code_;
     std::unordered_map<uint32_t, GuestFunc> table_;
     std::map<std::pair<std::string, uint32_t>, uint32_t> exports_;
 };
@@ -34,6 +62,13 @@ private:
 /// Dispatches execution to a compiled guest function, or falls back to the
 /// Allegrex interpreter (unless ctx->strict_mode is enabled).
 void dispatch(CpuContext* ctx, uint32_t guest_addr);
+
+/// Whether check_code has found any replaced code.
+inline bool code_replaced = false;
+
+/// Called at the start of recompiled functions, which also call each other directly. Runs the
+/// new code and returns true when that of the function has been replaced.
+bool run_replaced_code(CpuContext* ctx, uint32_t guest_addr);
 
 /// Calls an imported function that AnyPSP does not provide itself: that of a loaded guest
 /// module, or, when nothing offers the library, nothing at all with the error the PSP returns.

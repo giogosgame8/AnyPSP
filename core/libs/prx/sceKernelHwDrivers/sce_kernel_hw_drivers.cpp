@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -497,7 +498,7 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
     reg.register_handler("LoadCoreForKernel", 0xCCE4A157u, "sceKernelFindModuleByUID", &sceKernelFindModuleByUID, true);
     reg.register_handler("LoadCoreForKernel", 0xCD0F3BACu, "sceKernelCreateModule", &sceKernelCreateModule, true);
     reg.register_handler("LoadCoreForKernel", 0xCF8A41B1u, "sceKernelFindModuleByName", &sceKernelFindModuleByName, true);
-    reg.register_handler("LoadCoreForKernel", 0xD8779AC6u, "sceKernelIcacheClearAll", &lc_ok, true);
+    reg.register_handler("LoadCoreForKernel", 0xD8779AC6u, "sceKernelIcacheClearAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_handler("LoadCoreForKernel", 0xDA1B09AAu, "sceKernelUnLinkLibraryEntries", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xF32A2940u, "sceKernelModuleFromUID", &sceKernelModuleFromUID, true);
     reg.register_handler("LoadCoreForKernel", 0xFB8AE27Du, "sceKernelFindModuleByAddress", &sceKernelFindModuleByAddress, true);

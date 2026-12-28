@@ -1,13 +1,17 @@
 #include "recompiler/emitter.hpp"
 #include "mips/decoder.hpp"
+#include "runtime/dispatch.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -305,6 +309,9 @@ std::string emit_non_branch(const mips::DecodedInsn& d, bool exact_fpu) {
 std::string branch_condition(const mips::DecodedInsn& d) {
     const auto rs = static_cast<int>(d.rs);
     const auto rt = static_cast<int>(d.rt);
+    // `b label` is a comparison of $zero with itself. Written like that, it crashes the
+    // optimizer of Visual C++ 2022 in some loops.
+    if ((d.op == mips::Op::Beq || d.op == mips::Op::Beql) && rs == rt) return "true";
     switch (d.op) {
     case mips::Op::Beq:
     case mips::Op::Beql: return "ctx->r[" + std::to_string(rs) + "] == ctx->r[" + std::to_string(rt) + "]";
@@ -345,6 +352,54 @@ void write_text_file(const fs::path& path, const std::string& content) {
     }
     ofs << content;
 }
+
+/// The files with the recompiled functions. A program of the size of a game is too much for one
+/// file; several of this size also compile side by side.
+class SourceFiles {
+public:
+    explicit SourceFiles(fs::path folder) : folder_(std::move(folder)) {
+        // An earlier run may have left more of them than this one writes.
+        for (int i = 2; fs::remove(folder_ / name(i)); ++i) {}
+        begin();
+    }
+
+    std::ostringstream& text() { return text_; }
+    const std::vector<std::string>& names() const { return names_; }
+
+    /// Goes on in the next file when this one is long enough.
+    void end_function() {
+        if (text_.tellp() < kLength) return;
+        finish();
+        begin();
+    }
+    void finish() { write_text_file(folder_ / names_.back(), text_.str()); }
+
+private:
+    static constexpr std::streamoff kLength = 1'000'000;
+
+    static std::string name(int number) {
+        return number == 1 ? "recomp_funcs.cpp" : "recomp_funcs_" + std::to_string(number) + ".cpp";
+    }
+    void begin() {
+        names_.push_back(name(static_cast<int>(names_.size()) + 1));
+        text_.str({});
+        text_ << "#include \"recomp_funcs.hpp\"\n"
+              << "#include \"runtime/dispatch.hpp\"\n"
+              << "#include \"runtime/fpu.hpp\"\n"
+              << "#include \"runtime/vfpu.hpp\"\n"
+              << "#include \"runtime/guest_memory.hpp\"\n"
+              << "#include \"runtime/interpreter.hpp\"\n"
+              << "#include \"libs/nid/nid_registry.hpp\"\n\n"
+              << "#include <algorithm>\n"
+              << "#include <bit>\n"
+              << "#include <climits>\n"
+              << "#include <cmath>\n\n";
+    }
+
+    fs::path folder_;
+    std::ostringstream text_;
+    std::vector<std::string> names_;
+};
 
 /// Code that describes the program to the kernel and offers its exports to modules it loads.
 std::string program_info(const loader::LoadedElf& elf) {
@@ -392,24 +447,29 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     write_text_file(out_dir / "recomp_funcs.hpp", hpp.str());
 
     // 2. Source
-    std::ostringstream cpp;
-    cpp << "#include \"recomp_funcs.hpp\"\n"
-        << "#include \"runtime/dispatch.hpp\"\n"
-        << "#include \"runtime/fpu.hpp\"\n"
-        << "#include \"runtime/vfpu.hpp\"\n"
-        << "#include \"runtime/guest_memory.hpp\"\n"
-        << "#include \"runtime/interpreter.hpp\"\n"
-        << "#include \"libs/nid/nid_registry.hpp\"\n\n"
-        << "#include <algorithm>\n"
-        << "#include <bit>\n"
-        << "#include <climits>\n"
-        << "#include <cmath>\n\n";
-
-    cpp << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table) {\n";
+    SourceFiles files(out_dir);
+    std::ostringstream& cpp = files.text();
+    cpp << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table) {\n"
+        << "    struct Entry { uint32_t address, size; uint64_t checksum; anypsp::GuestFunc function; };\n"
+        << "    static const Entry entries[] = {\n";
     for (const auto& [addr, fn] : cfg.functions) {
-        cpp << "    table.register_function(" << hex32(addr) << ", &" << fn.name << ");\n";
+        // Import stubs are not code of the program: the PSP rewrites them when it loads it.
+        const uint32_t size = fn.is_import_stub ? 0u : fn.end - fn.start;
+        std::vector<uint8_t> code;
+        for (uint32_t at = 0; at < size; at += 4u) {
+            uint32_t word = 0;
+            elf.read_u32(addr + at, word);
+            for (int shift = 0; shift < 32; shift += 8) code.push_back(static_cast<uint8_t>(word >> shift));
+        }
+        cpp << "        {" << hex32(addr) << ", " << size << "u, " << (size != 0u ? code_checksum(code) : 0u) << "u, &"
+            << fn.name << "},\n";
     }
-    cpp << "}\n\n";
+    cpp << "        {0, 0, 0, nullptr}};\n"
+        << "    for (const Entry* e = entries; e->function; ++e) {\n"
+        << "        if (e->size != 0u) table.register_code(e->address, e->size, e->checksum, e->function);\n"
+        << "        else table.register_function(e->address, e->function);\n"
+        << "    }\n"
+        << "}\n\n";
 
     for (const auto& [addr, fn] : cfg.functions) {
         if (fn.is_import_stub) {
@@ -426,6 +486,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 << "    anypsp::call_guest_import(ctx, \"" << fn.import_library << "\", "
                 << hex32(fn.import_nid) << ");\n"
                 << "}\n\n";
+            files.end_function();
             continue;
         }
 
@@ -461,6 +522,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
 
         cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
             << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
+            << "    if (anypsp::code_replaced && anypsp::run_replaced_code(ctx, " << hex32(fn.start) << ")) return;\n"
             << "    ctx->r[0] = 0;\n";
 
         for (uint32_t pc = fn.start; pc < fn.end; ) {
@@ -575,9 +637,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
             pc += 4;
         }
         cpp << "}\n\n";
+        files.end_function();
     }
-
-    write_text_file(out_dir / "recomp_funcs.cpp", cpp.str());
+    files.finish();
 
     // 3. main.cpp bootstrap
     std::ostringstream main_cpp;
@@ -637,27 +699,25 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     main_cpp << "    anypsp::CpuContext ctx;\n"
              << "    try {\n";
 
-    // Embed PT_LOAD segments as static byte arrays using a fast hex lookup table.
+    // The program's data, eight bytes to a number, which compiles much faster than single bytes.
     static constexpr char kHex[] = "0123456789ABCDEF";
     for (size_t i = 0; i < elf.segments.size(); ++i) {
-        const auto& seg = elf.segments[i];
-        if (!seg.data.empty()) {
-            std::string arr;
-            arr.reserve(seg.data.size() * 6 + 64);
-            arr += "        static const uint8_t seg_" + std::to_string(i) + "[] = {";
-            for (size_t b = 0; b < seg.data.size(); ++b) {
-                if ((b & 15u) == 0) arr += "\n            ";
-                const uint8_t byte = seg.data[b];
-                arr += "0x";
-                arr.push_back(kHex[(byte >> 4) & 0xFu]);
-                arr.push_back(kHex[byte & 0xFu]);
-                arr += ", ";
+        const auto& data = elf.segments[i].data;
+        if (data.empty()) continue;
+        std::string words;
+        words.reserve(data.size() * 5u / 2u + 64u);
+        for (size_t at = 0; at < data.size(); at += 8u) {
+            words += at % 64u == 0u ? "\n            0x" : " 0x";
+            for (size_t b = 8; b-- > 0u;) {
+                const uint8_t byte = at + b < data.size() ? data[at + b] : uint8_t{0};
+                words.push_back(kHex[byte >> 4]);
+                words.push_back(kHex[byte & 0xFu]);
             }
-            arr += "\n        };\n";
-            main_cpp << arr
-                     << "        mem.write_block(" << hex32(seg.vaddr) << ", seg_" << i
-                     << ", sizeof(seg_" << i << "));\n\n";
+            words += "u,";
         }
+        main_cpp << "        static const uint64_t seg_" << i << "[] = {" << words << "\n        };\n"
+                 << "        mem.write_block(" << hex32(elf.segments[i].vaddr) << ", seg_" << i << ", " << data.size()
+                 << "u);\n\n";
     }
 
     main_cpp << "        static const char kDefaultArgPath[] = \"ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP\";\n"
@@ -702,7 +762,10 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
           << "    message(FATAL_ERROR \"Set -DANYPSP_SOURCE_DIR=<path to AnyPSP>\")\n"
           << "endif()\n"
           << "add_subdirectory(${ANYPSP_SOURCE_DIR} ${CMAKE_BINARY_DIR}/anypsp_core)\n"
-          << "add_executable(recompiled_app main.cpp recomp_funcs.cpp)\n"
+          << "add_executable(recompiled_app main.cpp";
+    for (const auto& name : files.names()) cmake << "\n    " << name;
+    cmake << ")\n"
+          << "if(MSVC)\n    target_compile_options(recompiled_app PRIVATE /MP /bigobj)\nendif()\n"
           << "target_include_directories(recompiled_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})\n"
           << "target_link_libraries(recompiled_app PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp_gpu anypsp_mips)\n";
     write_text_file(out_dir / "CMakeLists.txt", cmake.str());

@@ -1,5 +1,6 @@
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -432,14 +433,14 @@ void register_sce_dmac_man(nid::NidRegistry& reg) {
     reg.register_handler("UtilsForKernel", 0x39F49610u, "sceKernelGetPTRIG", &sceKernelGetPTRIG, true);
     reg.register_handler("UtilsForKernel", 0x3FD3D324u, "sceKernelL1DcacheWritebackAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x41887EF4u, "sceKernelReleaseRtcFunc", &sceKernelReleaseRtcFunc, true);
-    reg.register_handler("UtilsForKernel", 0x43C9A8DBu, "sceKernelL1IcacheInvalidateRange", &util_ok, true);
+    reg.register_handler("UtilsForKernel", 0x43C9A8DBu, "sceKernelL1IcacheInvalidateRange", &sceKernelIcacheInvalidateRange, true);
     reg.register_handler("UtilsForKernel", 0x485E430Au, "sceKernelL2cacheWritebackInvalidateAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x515B4FAFu, "sceKernelL1DcacheReadTag", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x5C7F2B1Au, "sceKernelL1IcacheReadTag", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x601E43E6u, "sceKernelL2cacheWritebackRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x6231A71Du, "sceKernelSetPTRIG", &sceKernelSetPTRIG, true);
     reg.register_handler("UtilsForKernel", 0x66463BECu, "sceKernelDdrFlush", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x7333E539u, "sceKernelL1IcacheInvalidateAll", &util_ok, true);
+    reg.register_handler("UtilsForKernel", 0x7333E539u, "sceKernelL1IcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_handler("UtilsForKernel", 0x740DF7F0u, "sceKernelL1DcacheProbe", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x77DFF087u, "sceKernelDcacheProbeRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x7C5DC253u, "sceKernelL2cacheWritebackInvalidateRange", &util_ok, true);

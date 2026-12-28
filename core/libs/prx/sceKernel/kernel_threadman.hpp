@@ -133,6 +133,11 @@ uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0 = 0, u
 /// Returns $v0 and $v1.
 std::pair<uint32_t, uint32_t> call_guest_function(CpuContext* ctx, uint32_t func, const std::array<uint32_t, 12>& args);
 
+/// The program says that it changed code, all or $a1 bytes at $a0. Recompiled functions whose
+/// code is no longer the same are not used any more.
+void sceKernelIcacheInvalidateAll(CpuContext* ctx);
+void sceKernelIcacheInvalidateRange(CpuContext* ctx);
+
 /// Lets a higher-priority thread that became runnable take over.
 void guest_reschedule();
 

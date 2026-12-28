@@ -2641,7 +2641,6 @@ void sceKernelDcacheWritebackRange(CpuContext* ctx) {
 }
 void sceKernelDcacheWritebackAll(CpuContext* ctx) { sceKernelDcacheWritebackInvalidateRange(ctx); }
 void sceKernelDcacheWritebackInvalidateAll(CpuContext* ctx) { sceKernelDcacheWritebackInvalidateRange(ctx); }
-void sceKernelIcacheInvalidateAll(CpuContext* ctx) { sceKernelDcacheWritebackInvalidateRange(ctx); }
 
 // ---------------------------------------------------------------------------
 // Message pipes
@@ -3825,6 +3824,15 @@ void sceKernelExitGameWithStatus(CpuContext* ctx) {
 }
 
 } // namespace
+
+void sceKernelIcacheInvalidateAll(CpuContext* ctx) {
+    if (ctx->dispatch_table && ctx->mem) ctx->dispatch_table->check_code(*ctx->mem);
+    ctx->r[2] = 0;
+}
+void sceKernelIcacheInvalidateRange(CpuContext* ctx) {
+    if (ctx->dispatch_table && ctx->mem) ctx->dispatch_table->check_code(*ctx->mem, ctx->r[4], ctx->r[5]);
+    ctx->r[2] = 0;
+}
 
 // ---------------------------------------------------------------------------
 // Shared entry points used by Kernel_Library / InterruptManager exports.

@@ -60,7 +60,7 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("UtilsForUser", 0x37FB5C42u, "sceKernelGetGPI", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x39F49610u, "sceKernelGetPTRIG", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x3FD3D324u, "sceKernelL1DcacheWritebackAll", &ce_ok, true);
-    reg.register_handler("UtilsForUser", 0x43C9A8DBu, "sceKernelL1IcacheInvalidateRange", &ce_ok, true);
+    reg.register_handler("UtilsForUser", 0x43C9A8DBu, "sceKernelL1IcacheInvalidateRange", &sceKernelIcacheInvalidateRange, true);
     reg.register_handler("UtilsForUser", 0x485E430Au, "sceKernelL2cacheWritebackInvalidateAll", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x4FD31C9Du, "sceKernelIcacheProbe", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x515B4FAFu, "sceKernelL1DcacheReadTag", &ce_ok, true);
@@ -70,7 +70,7 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("UtilsForUser", 0x61E1E525u, "sceKernelUtilsMd5BlockUpdate", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x6231A71Du, "sceKernelSetPTRIG", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x6AD345D7u, "sceKernelSetGPO", &ce_ok, true);
-    reg.register_handler("UtilsForUser", 0x7333E539u, "sceKernelL1IcacheInvalidateAll", &ce_ok, true);
+    reg.register_handler("UtilsForUser", 0x7333E539u, "sceKernelL1IcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_handler("UtilsForUser", 0x740DF7F0u, "sceKernelL1DcacheProbe", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x77DFF087u, "sceKernelDcacheProbeRange", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x7C5DC253u, "sceKernelL2cacheWritebackInvalidateRange", &ce_ok, true);
@@ -82,7 +82,7 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("UtilsForUser", 0xAF3766BBu, "sceKernelL1DcacheWritebackInvalidateAll", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0xB83A1E76u, "sceKernelDcachePurgeRange", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0xB8D24E78u, "sceKernelUtilsMd5BlockResult", &ce_ok, true);
-    reg.register_handler("UtilsForUser", 0xC2DF770Eu, "sceKernelIcacheInvalidateRange", &ce_ok, true);
+    reg.register_handler("UtilsForUser", 0xC2DF770Eu, "sceKernelIcacheInvalidateRange", &sceKernelIcacheInvalidateRange, true);
     reg.register_handler("UtilsForUser", 0xDBBE9A46u, "sceKernelL1DcacheProbeRange", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0xF0155BCAu, "sceKernelL1IcacheProbe", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0xF8FCD5BAu, "sceKernelUtilsSha1BlockInit", &ce_ok, true);

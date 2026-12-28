@@ -75,8 +75,8 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheWritebackRange", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelDeflateDecompress", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelGzipDecompress", &kd_ok, true);
-    reg.register_by_name("UtilsForKernel", "sceKernelIcacheInvalidateAll", &kd_ok, true);
-    reg.register_by_name("UtilsForKernel", "sceKernelIcacheInvalidateRange", &kd_ok, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
+    reg.register_by_name("UtilsForKernel", "sceKernelIcacheInvalidateRange", &sceKernelIcacheInvalidateRange, true);
     reg.register_by_name("UtilsForKernel", "sceKernelLibcClock", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelLibcTime", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelUtilsMd5BlockInit", &kd_ok, true);

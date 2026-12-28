@@ -462,7 +462,7 @@ void register_sce_custom_firmware_names(nid::NidRegistry& reg) {
     reg.register_handler("SystemCtrlForKernel", 0x5FC12767u, "sctrlStopUsb", &not_implemented, false);
     reg.register_handler("KUBridge", 0xCC5F0398u, "kuKernelFindModuleByAddress", &not_implemented, false);
     reg.register_handler("KUBridge", 0x4B321167u, "kuKernelFindModuleByName", &not_implemented, false);
-    reg.register_handler("KUBridge", 0x219DE4D2u, "kuKernelIcacheInvalidateAll", &not_implemented, false);
+    reg.register_handler("KUBridge", 0x219DE4D2u, "kuKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_handler("KUBridge", 0x501E983Du, "kuKernelInitMode", &not_implemented, false);
     reg.register_handler("KUBridge", 0xC4AF12ABu, "kuKernelSetDdrMemoryProtection", &not_implemented, false);
     reg.register_handler("ARKdebug", 0xC5BB760Fu, "PRTSTR11", &not_implemented, false);

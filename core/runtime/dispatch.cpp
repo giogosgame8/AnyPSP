@@ -1,8 +1,10 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/diagnostics.hpp"
+#include "runtime/guest_memory.hpp"
 #include "runtime/interpreter.hpp"
 #include "libs/nid/nid_registry.hpp"
 
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -16,6 +18,26 @@ void DispatchTable::register_function(uint32_t guest_addr, GuestFunc fn) {
 GuestFunc DispatchTable::lookup(uint32_t guest_addr) const {
     auto it = table_.find(guest_addr);
     return (it != table_.end()) ? it->second : nullptr;
+}
+
+void DispatchTable::register_code(uint32_t guest_addr, uint32_t size, uint64_t checksum, GuestFunc fn) {
+    register_function(guest_addr, fn);
+    code_.push_back({guest_addr, size, checksum, fn, false});
+}
+
+void DispatchTable::check_code(const GuestMemory& mem, uint32_t start, uint32_t size) {
+    start &= 0x1FFFFFFFu; // cached and uncached addresses are the same memory
+    const uint64_t end = uint64_t{start} + size;
+    for (auto& code : code_) {
+        const uint32_t address = code.address & 0x1FFFFFFFu;
+        if (address >= end || uint64_t{address} + code.size <= start) continue;
+        const bool replaced = code_checksum({mem.host_ptr(code.address, code.size), code.size}) != code.checksum;
+        if (replaced == code.replaced) continue;
+        code.replaced = replaced;
+        if (replaced) remove_function(code.address);
+        else register_function(code.address, code.function);
+    }
+    code_replaced = std::any_of(code_.begin(), code_.end(), [](const Code& code) { return code.replaced; });
 }
 
 void DispatchTable::register_export(std::string_view library, uint32_t nid, uint32_t guest_addr) {
@@ -92,6 +114,12 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
 
     // Fallback to Allegrex interpreter until return ($ra sentinel)
     run_interpreter(ctx, guest_addr);
+}
+
+bool run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {
+    if (!ctx->dispatch_table || ctx->dispatch_table->lookup(guest_addr)) return false;
+    dispatch(ctx, guest_addr);
+    return true;
 }
 
 } // namespace anypsp

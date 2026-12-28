@@ -161,6 +161,10 @@ def make_disc(suite: Path) -> bytes:
     return bytes(image)
 
 
+def generated_sources(work: Path) -> list[Path]:
+    return [*sorted(work.glob("recomp_funcs*.cpp")), work / "main.cpp"]
+
+
 def compile_command(args: argparse.Namespace, work: Path, source: str) -> list[str]:
     if args.msvc:
         return [*compile_flags(args), f"/I{work}", "/c", str(work / source),
@@ -170,7 +174,7 @@ def compile_command(args: argparse.Namespace, work: Path, source: str) -> list[s
 
 
 def link_command(args: argparse.Namespace, work: Path, libs: list[Path], app: Path) -> list[str]:
-    objects = [str(work / "recomp_funcs.o"), str(work / "main.o")]
+    objects = [str(work / source.with_suffix(".o").name) for source in generated_sources(work)]
     if args.msvc:
         return [args.cl, "/nologo", "/MD", *objects, f"/Fe{app}", "/link", "/INCREMENTAL:NO",
                 *map(str, libs), "winmm.lib", "user32.lib", "gdi32.lib"]
@@ -217,7 +221,7 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
         return "RECOMP"
     app = work / ("app.exe" if args.msvc else "app")
     # The generated code of a test rarely changes, so its object files are kept by content.
-    for generated in ("recomp_funcs.cpp", "main.cpp"):
+    for generated in (path.name for path in generated_sources(work)):
         key = hashlib.sha256(args.compiler_digest + (work / "recomp_funcs.hpp").read_bytes()
                              + (work / generated).read_bytes())
         for header in sorted(included_headers(work / "recomp_funcs.hpp")
