@@ -1,6 +1,7 @@
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceAtrac/atrac_context.hpp"
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
@@ -3857,6 +3858,8 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     g_guest_exit_status = 0;
     g_guest_failure = nullptr;
     reset_ge();
+    reset_atrac();
+    reset_audiocodec();
     sysmem::reset(program.image_end);
     reset_modules(ctx, entry, program);
     sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);

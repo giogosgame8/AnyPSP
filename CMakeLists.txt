@@ -27,6 +27,21 @@ add_library(anypsp_zlib_inflate STATIC
 target_include_directories(anypsp_zlib_inflate SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib)
 target_compile_definitions(anypsp_zlib_inflate PUBLIC Z_PREFIX)
 
+add_library(anypsp_at3 STATIC
+    third_party/at3_standalone/atrac.cpp
+    third_party/at3_standalone/atrac3.cpp
+    third_party/at3_standalone/atrac3plus.cpp
+    third_party/at3_standalone/atrac3plusdec.cpp
+    third_party/at3_standalone/atrac3plusdsp.cpp
+    third_party/at3_standalone/fft.cpp
+    third_party/at3_standalone/get_bits.cpp
+    third_party/at3_standalone/mem.cpp
+    third_party/at3_standalone/shim/log.cpp
+)
+target_include_directories(anypsp_at3 SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/at3_standalone)
+target_include_directories(anypsp_at3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/at3_standalone/shim)
+target_compile_options(anypsp_at3 PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>) # not our code
+
 add_library(anypsp_nid STATIC
     core/libs/nid/sha1.cpp
     core/libs/nid/nid_registry.cpp
@@ -98,6 +113,10 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceReg/sce_reg.cpp
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/sce_font.cpp
+    core/libs/prx/sceAtrac/atrac_codec.cpp
+    core/libs/prx/sceAtrac/sce_atrac.cpp
+    core/libs/prx/sceAudiocodec/sce_audiocodec.cpp
+    core/libs/prx/sceSasCore/sas_reverb.cpp
     core/libs/prx/sceMp3/sce_mp3.cpp
     core/libs/prx/sceMp3/minimp3_impl.cpp
     core/libs/prx/sceDmac/sce_dmac.cpp
@@ -143,7 +162,7 @@ target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sfmt)
 set_source_files_properties(third_party/sfmt/SFMT.c PROPERTIES COMPILE_DEFINITIONS SFMT_MEXP=19937)
 target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu anypsp_loader)
-target_link_libraries(anypsp_prx PRIVATE anypsp_zlib_inflate)
+target_link_libraries(anypsp_prx PRIVATE anypsp_zlib_inflate anypsp_at3)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).
     target_link_libraries(anypsp_prx PUBLIC winmm)
@@ -180,6 +199,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp
+        tests/unit/test_sound_decoders.cpp
         tests/unit/test_sce_io.cpp
         tests/unit/test_hash_utils.cpp
         tests/unit/test_random_utils.cpp

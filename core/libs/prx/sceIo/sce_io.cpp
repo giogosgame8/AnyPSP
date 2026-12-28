@@ -680,7 +680,11 @@ void sceIoRead(CpuContext* ctx) {
     if (!file) return;
     if (!file->readable) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
     if (cannot_wait(ctx)) return;
-    if (const uint32_t error = buffer_error(ctx, ctx->r[5], ctx->r[6])) { ctx->r[2] = error; return; }
+    if (const uint32_t error = buffer_error(ctx, ctx->r[5], ctx->r[6])) {
+        if (ctx->r[5] == 0u) device_wait(ctx, 0u); // only the driver notices this one
+        ctx->r[2] = error;
+        return;
+    }
     const int64_t result = read_file(ctx, *file, ctx->r[5], ctx->r[6]);
     device_wait(ctx, result > 0 ? static_cast<uint64_t>(result) : 0u);
     ctx->r[2] = static_cast<uint32_t>(result);

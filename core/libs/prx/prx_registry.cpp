@@ -45,6 +45,8 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_extra(reg);
     register_sce_extended(reg);
     register_sce_media(reg);
+    register_sce_atrac(reg);
+    register_sce_audiocodec(reg);
     register_sce_catalog(reg);
     register_sce_crypto(reg);
     register_sce_sfmt(reg);

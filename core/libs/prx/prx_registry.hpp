@@ -32,6 +32,8 @@ void register_sce_http(nid::NidRegistry& reg);
 void register_sce_extra(nid::NidRegistry& reg);
 void register_sce_extended(nid::NidRegistry& reg);
 void register_sce_media(nid::NidRegistry& reg);
+void register_sce_atrac(nid::NidRegistry& reg);
+void register_sce_audiocodec(nid::NidRegistry& reg);
 void register_sce_catalog(nid::NidRegistry& reg);
 void register_sce_crypto(nid::NidRegistry& reg);
 void register_sce_parse(nid::NidRegistry& reg);

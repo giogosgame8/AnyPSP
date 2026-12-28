@@ -490,9 +490,11 @@ void sas_vag_tests() {
     EXPECT_EQ(sas("__sceSasSetADSR", {3u, 1u, 0x7FFFFFFFu, 0u, 0u, 0u}), 0u); // instant attack
     EXPECT_EQ(sas("__sceSasSetKeyOn", {3u}), 0u);
     EXPECT_EQ(sas("__sceSasCore", {out}), 0u);
-    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(out + 10u * 4u)), 0x1000);
-    EXPECT_EQ(mem.read_u16(out + 10u * 4u + 2u), 0u);  // right volume is 0
-    EXPECT_EQ(mem.read_u16(out + 40u * 4u), 0u);       // 28 samples, then silence
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(out + 45u * 4u)), 0x1000);
+    EXPECT_EQ(mem.read_u16(out + 45u * 4u + 2u), 0u);  // right volume is 0
+    // The voice starts 32 samples late, and has 28 samples after a first silent one.
+    EXPECT_EQ(mem.read_u16(out + 20u * 4u), 0u);
+    EXPECT_EQ(mem.read_u16(out + 62u * 4u), 0u);
     EXPECT_EQ(sas("__sceSasGetEndFlag", {}), 0xFFFFFFFFu);
 }
 

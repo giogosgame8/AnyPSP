@@ -77,6 +77,9 @@ void sceUtilitySetSystemParamString(CpuContext* ctx) {
 
 // Module load bookkeeping: tracks which optional system modules are loaded so
 // repeated loads/unloads are observable by guests (idempotent loads).
+constexpr uint32_t kErrModuleLoaded = 0x80111102u;
+constexpr uint32_t kErrModuleNotLoaded = 0x80111103u;
+constexpr uint64_t kModuleLoadMicroseconds = 1000;
 std::set<uint32_t> g_loaded_modules;
 std::set<uint32_t> g_loaded_net_modules;
 std::set<uint32_t> g_loaded_av_modules;
@@ -91,8 +94,15 @@ void module_unload(std::set<uint32_t>& set, CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void sceUtilityLoadModule(CpuContext* ctx) { module_load(g_loaded_modules, ctx); }
-void sceUtilityUnloadModule(CpuContext* ctx) { module_unload(g_loaded_modules, ctx); }
+void sceUtilityLoadModule(CpuContext* ctx) {
+    ctx->r[2] = g_loaded_modules.insert(ctx->r[4]).second ? 0u : kErrModuleLoaded;
+    // Reading the module from the PSP's flash memory lets other threads run.
+    if (ctx->r[2] == 0u && guest_runtime_active() && guest_wait_error() == 0u) {
+        guest_delay_us(ctx, kModuleLoadMicroseconds);
+        ctx->r[2] = 0u;
+    }
+}
+void sceUtilityUnloadModule(CpuContext* ctx) { ctx->r[2] = g_loaded_modules.erase(ctx->r[4]) != 0u ? 0u : kErrModuleNotLoaded; }
 void sceUtilityLoadNetModule(CpuContext* ctx) { module_load(g_loaded_net_modules, ctx); }
 void sceUtilityUnloadNetModule(CpuContext* ctx) { module_unload(g_loaded_net_modules, ctx); }
 void sceUtilityLoadAvModule(CpuContext* ctx) { module_load(g_loaded_av_modules, ctx); }

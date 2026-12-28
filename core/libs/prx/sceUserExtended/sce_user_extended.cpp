@@ -14,65 +14,6 @@ void ux_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 } // namespace
 
 void register_sce_user_extended(nid::NidRegistry& reg) {
-    // sceATRAC3plus_Library (37 APIs)
-    reg.register_by_name("sceATRAC3plus_Library", "_sceAtracGetContextAddress", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracAddStreamData", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracDecodeData", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetAtracID", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetBitrate", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetBufferInfoForReseting", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetBufferInfoForResetting", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetChannel", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetInternalErrorInfo", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetLoopStatus", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetMaxSample", &ux_zero, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetNextDecodePosition", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetNextSample", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetOutputChannel", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetRemainFrame", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetSecondBufferInfo", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetSoundSample", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracGetStreamDataInfo", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracIsSecondBufferNeeded", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracLowLevelDecode", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracLowLevelInitDecoder", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracReinit", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracReleaseAtracID", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracResetPlayPosition", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetAA3DataAndGetID", &ux_handle, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetAA3HalfwayBufferAndGetID", &ux_handle, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetData", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetDataAndGetID", &ux_handle, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetHalfwayBuffer", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetHalfwayBufferAndGetID", &ux_handle, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetLoopNum", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetMOutData", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetMOutDataAndGetID", &ux_handle, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetMOutHalfwayBuffer", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetMOutHalfwayBufferAndGetID", &ux_handle, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracSetSecondBuffer", &ux_ok, true);
-    reg.register_by_name("sceATRAC3plus_Library", "sceAtracStartEntry", &ux_ok, true);
-    // sceAtrac3plus (20 APIs)
-    reg.register_by_name("sceAtrac3plus", "_sceAtracGetContextAddress", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracGetAtracID", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracGetBufferInfoForResetting", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracGetInternalErrorInfo", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracGetLoopStatus", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracGetNextSample", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracGetOutputChannel", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracIsSecondBufferNeeded", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracLowLevelDecode", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracLowLevelInitDecoder", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracReinit", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetAA3DataAndGetID", &ux_handle, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetAA3HalfwayBufferAndGetID", &ux_handle, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetData", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetHalfwayBuffer", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutData", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutDataAndGetID", &ux_handle, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutHalfwayBuffer", &ux_ok, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracSetMOutHalfwayBufferAndGetID", &ux_handle, true);
-    reg.register_by_name("sceAtrac3plus", "sceAtracStartEntry", &ux_ok, true);
     // sceCcc (17 APIs)
     reg.register_by_name("sceCcc", "sceCccIsValidJIS", &ux_ok, true);
     reg.register_by_name("sceCcc", "sceCccIsValidSJIS", &ux_ok, true);
@@ -288,10 +229,6 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmOpen", &ux_handle, true);
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmRenameCheck", &ux_ok, true);
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmSetLicenseeKey", &ux_ok, true);
-    // sceSasCore (29 APIs)
-    reg.register_by_name("sceSasCore", "__sceSasConcatenateATRAC3", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasSetVoiceATRAC3", &ux_ok, true);
-    reg.register_by_name("sceSasCore", "__sceSasUnsetATRAC3", &ux_ok, true);
     // sceUsbCam (30 APIs)
     reg.register_by_name("sceUsbCam", "sceUsbCamAutoImageReverseSW", &ux_ok, true);
     reg.register_by_name("sceUsbCam", "sceUsbCamGetAntiFlicker", &ux_ok, true);

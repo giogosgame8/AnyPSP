@@ -1,18 +1,24 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceAtrac/atrac_codec.hpp"
+#include "libs/prx/sceAtrac/atrac_context.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceSasCore/sas_reverb.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 // sceSasCore: the PSP's 32-voice software mixer. The interface and error codes
 // follow PSPSDK's pspsascore.h; envelope and ADPCM behavior follows public
-// emulator documentation. Reverb settings are validated and stored, but no reverb
-// is synthesized, and ATRAC3 voices are not decoded.
+// emulator documentation. ATRAC3 voices use the decoder of
+// sceAtrac3plus.
 
 namespace anypsp::prx {
 namespace {
@@ -23,6 +29,7 @@ constexpr uint32_t kErrNoiseClock = 0x80420011u;
 constexpr uint32_t kErrPitch = 0x80420012u;
 constexpr uint32_t kErrAdsrMode = 0x80420013u;
 constexpr uint32_t kErrAdpcmSize = 0x80420014u;
+constexpr uint32_t kErrPcmSize = 0x8042001Au;
 constexpr uint32_t kErrLoopMode = 0x80420015u;
 constexpr uint32_t kErrState = 0x80420016u;
 constexpr uint32_t kErrVolume = 0x80420018u;
@@ -31,20 +38,26 @@ constexpr uint32_t kErrFxType = 0x80420020u;
 constexpr uint32_t kErrFxFeedback = 0x80420021u;
 constexpr uint32_t kErrFxDelay = 0x80420022u;
 constexpr uint32_t kErrFxVolume = 0x80420023u;
+constexpr uint32_t kErrAtracQueueFull = 0x80420042u;
+constexpr uint32_t kErrMixMode = 0x80000004u;
 constexpr uint32_t kErrNotInit = 0x80420100u;
+
+constexpr uint64_t kMixMicroseconds = 100;
 
 constexpr int32_t kVolumeMax = 0x1000;
 constexpr int32_t kPitchBase = 0x1000;
 constexpr int64_t kEnvelopeMax = 0x40000000;
 constexpr uint32_t kVagBlockSamples = 28;
+constexpr uint32_t kKeyOnDelay = 32; // samples until a voice starts
+constexpr uint32_t kVoiceOffset = 0x14, kVoiceBytes = 0x38; // in the guest's SasCore
 
-enum class Source { None, Vag, Pcm, Noise, Triangle, Steep };
+enum class Source { None, Vag, Pcm, Noise, Triangle, Steep, Atrac3 };
 enum class Phase { Off, Attack, Decay, Sustain, Release };
 enum Curve : int32_t { kLinearIncrease, kLinearDecrease, kLinearBent, kExponentDecrease, kExponentIncrease, kDirect };
 
 struct Envelope {
     std::array<int32_t, 4> rate{}; // attack, decay, sustain, release
-    std::array<int32_t, 4> curve{kLinearIncrease, kLinearDecrease, kLinearDecrease, kLinearDecrease};
+    std::array<int32_t, 4> curve{kLinearIncrease, kLinearDecrease, kLinearIncrease, kLinearDecrease};
     int64_t sustain_level = 0;
     int64_t height = 0;
     Phase phase = Phase::Off;
@@ -82,12 +95,70 @@ struct Envelope {
     }
 };
 
+/// An ATRAC3 track played by a voice. The program hands over the context of sceAtrac3plus and
+/// adds the rest of the file piece by piece; one piece can wait in the context's second buffer.
+struct AtracStream {
+    static constexpr uint32_t kNoBuffer = 0xFFFFFFFFu; ///< the next piece can be added
+
+    uint32_t context = 0;
+    std::shared_ptr<AtracCodec> codec;
+    uint32_t addr = 0, length = 0; // what is left of the piece being read
+    std::vector<uint8_t> frame; // a frame can go on in the next piece
+    std::vector<int16_t> pcm;
+    size_t position = 0;
+
+    static uint32_t field(size_t offset) { return atrac::kInfoOffset + static_cast<uint32_t>(offset); }
+
+    void rewind() {
+        addr = length = 0;
+        frame.clear();
+        pcm.clear();
+        position = 0;
+        if (codec) codec->flush();
+    }
+
+    /// Decodes the next frame. Returns false at the end or at a damaged frame.
+    bool advance(GuestMemory& mem) {
+        pcm.erase(pcm.begin(), pcm.begin() + static_cast<std::ptrdiff_t>(position));
+        position = 0;
+        const uint32_t buffer = context + field(offsetof(AtracInfo, buffer));
+        const uint32_t second = context + field(offsetof(AtracInfo, second_buffer));
+        if (const uint32_t start = mem.read_u32(buffer)) {
+            addr = start;
+            length = mem.read_u32(context + field(offsetof(AtracInfo, stream_bytes)));
+            mem.write_u32(buffer, 0u);
+        }
+        while (frame.size() < codec->frame_bytes()) {
+            if (length == 0u) {
+                const uint32_t next = mem.read_u32(second);
+                if (next == kNoBuffer) return true; // silent until the program adds more
+                length = mem.read_u32(context + field(offsetof(AtracInfo, second_buffer_bytes)));
+                if (next == 0u || length == 0u) return false;
+                addr = next;
+                mem.write_u32(second, kNoBuffer);
+            }
+            const uint32_t count = std::min(length, codec->frame_bytes() - static_cast<uint32_t>(frame.size()));
+            const size_t at = frame.size();
+            frame.resize(at + count);
+            mem.read_block(addr, frame.data() + at, count);
+            addr += count;
+            length -= count;
+        }
+        std::vector<int16_t> decoded;
+        const bool good = codec->decode(frame.data(), 1, decoded) == AtracCodec::Status::Ok;
+        frame.clear();
+        pcm.insert(pcm.end(), decoded.begin(), decoded.end());
+        return good;
+    }
+};
+
 struct SasVoice {
     Source source = Source::None;
     uint32_t addr = 0;
     uint32_t length = 0; // bytes (VAG) or samples (PCM)
     int32_t loop_start = -1; // sample index (PCM); 0 = honor loop flags (VAG)
     int32_t parameter = 0; // noise clock or duty cycle
+    AtracStream atrac;
 
     uint32_t cursor = 0; // next byte (VAG) or sample (PCM)
     uint32_t vag_loop = 0;
@@ -97,14 +168,16 @@ struct SasVoice {
     bool loop_pending = false;
     bool drained = false;
 
-    int32_t previous = 0, current = 0;
-    uint32_t phase = 0; // 12-bit fraction between previous and current
+    uint32_t delay = 0; // samples until the voice starts
+    bool primed = false; // whether current and next are set
+    int32_t current = 0, next = 0;
+    uint32_t phase = 0; // 12-bit fraction between current and next
     uint32_t wave_phase = 0;
     uint32_t noise_state = 1;
     uint32_t noise_wait = 0;
 
     int32_t pitch = kPitchBase;
-    int32_t left = 0, right = 0, send_left = 0, send_right = 0;
+    int32_t left = kVolumeMax, right = kVolumeMax, send_left = kVolumeMax, send_right = kVolumeMax;
     bool on = false;
     bool playing = false;
     bool paused = false;
@@ -115,23 +188,39 @@ struct SasVoice {
         block_pos = kVagBlockSamples;
         history1 = history2 = 0;
         loop_pending = drained = false;
-        previous = current = 0;
+        primed = false;
+        current = next = 0;
         phase = 0;
         wave_phase = 0;
         noise_state = 1;
         noise_wait = 0;
+        atrac.rewind();
+    }
+
+    static bool readable(GuestMemory& mem, uint32_t address, size_t size) {
+        try {
+            mem.host_ptr(address, size);
+            return true;
+        } catch (const MemoryAccessError&) {
+            return false;
+        }
     }
 
     bool decode_vag_block(GuestMemory& mem) {
-        static constexpr int32_t kFilter[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
+        // Only the first five are in use. The PSP has these values where the others would be, as
+        // recordings of invalid data show.
+        static constexpr int32_t kFilter[16][2] = {{0, 0},     {60, 0},  {115, -52}, {98, -55},
+                                                   {122, -60}, {0, 0},   {0, 0},     {52, 0},
+                                                   {55, -2},   {60, -125}, {0, 0},   {0, -91},
+                                                   {0, 0},     {2, -216}, {125, 0},  {0, -151}};
         if (std::exchange(loop_pending, false)) cursor = vag_loop;
-        if (cursor + 16u > length) return false;
+        if (length < 16u || cursor > length - 16u || !readable(mem, addr + cursor, 16u)) return false;
         const uint8_t* data = mem.host_ptr(addr + cursor, 16);
         const uint32_t shift = data[0] & 15u, filter = data[0] >> 4, flags = data[1];
         if (flags == 7u) return false;
         if (flags == 6u) vag_loop = cursor;
         if (flags == 3u && loop_start >= 0) loop_pending = true;
-        const auto* f = kFilter[filter < 5u ? filter : 0u];
+        const auto* f = kFilter[filter];
         for (uint32_t i = 0; i < kVagBlockSamples; ++i) {
             const uint32_t nibble = (data[2u + i / 2u] >> ((i & 1u) * 4u)) & 15u;
             const int32_t raw = static_cast<int16_t>(static_cast<uint16_t>(nibble << 12)) >> shift;
@@ -152,24 +241,38 @@ struct SasVoice {
             if (block_pos >= kVagBlockSamples && !decode_vag_block(mem)) { drained = true; return 0; }
             return block[block_pos++];
         }
+        if (source == Source::Atrac3) {
+            // The mixer reads ahead, so a frame is decoded a little before it is needed.
+            if (atrac.pcm.size() - atrac.position <= kKeyOnDelay + 1u && !atrac.advance(mem)) drained = true;
+            return atrac.position < atrac.pcm.size() ? atrac.pcm[atrac.position++] : 0;
+        }
         if (cursor >= length) {
             if (loop_start < 0) { drained = true; return 0; }
             cursor = static_cast<uint32_t>(loop_start);
         }
-        return static_cast<int16_t>(mem.read_u16(addr + 2u * cursor++));
+        const uint32_t at = addr + 2u * cursor++;
+        if (!readable(mem, at, 2u)) { drained = true; return 0; }
+        return static_cast<int16_t>(mem.read_u16(at));
     }
 
     int32_t next_output_sample(GuestMemory& mem, uint32_t sample_rate) {
         switch (source) {
         case Source::Vag:
+        case Source::Atrac3:
         case Source::Pcm: {
+            if (!std::exchange(primed, true)) {
+                // ADPCM starts from silence, the others from their first sample.
+                current = source == Source::Vag ? 0 : next_source_sample(mem);
+                next = next_source_sample(mem);
+            }
+            const int32_t value = current + (((next - current) * static_cast<int32_t>(phase)) >> 12);
             phase += static_cast<uint32_t>(pitch);
             while (phase >= static_cast<uint32_t>(kPitchBase)) {
                 phase -= static_cast<uint32_t>(kPitchBase);
-                previous = current;
-                current = next_source_sample(mem);
+                current = next;
+                next = next_source_sample(mem);
             }
-            return previous + (((current - previous) * static_cast<int32_t>(phase)) >> 12);
+            return value;
         }
         case Source::Noise:
             // The exact noise clock is undocumented: higher values change faster.
@@ -200,6 +303,8 @@ struct SasState {
     int32_t effect_type = -1;
     int32_t effect_delay = 0, effect_feedback = 0;
     int32_t effect_left = 0, effect_right = 0;
+    SasReverb reverb;
+    bool reverb_turn = true; // the effect gives a sample every second time
     bool dry = true, wet = false;
     uint32_t end_flags = 0xffffffffu;
     std::array<SasVoice, 32> voices{};
@@ -263,7 +368,6 @@ void __sceSasSetVoice(CpuContext* ctx) {
     const uint32_t addr = ctx->r[6], size = ctx->r[7], loop = ctx->r[8];
     if (size == 0 || (size & 15u) != 0) { ctx->r[2] = kErrAdpcmSize; return; }
     if (loop > 1u) { ctx->r[2] = kErrLoopMode; return; }
-    if (!mapped(ctx, addr, size)) { ctx->r[2] = kErrAddress; return; }
     v->source = Source::Vag;
     v->addr = addr;
     v->length = size;
@@ -276,14 +380,48 @@ void __sceSasSetVoicePCM(CpuContext* ctx) {
     if (!v) return;
     const uint32_t addr = ctx->r[6], samples = ctx->r[7];
     const int32_t loop = static_cast<int32_t>(ctx->r[8]);
-    if (samples == 0 || samples > 0x10000u) { ctx->r[2] = kErrAdpcmSize; return; }
-    if (loop < -1 || loop >= static_cast<int32_t>(samples)) { ctx->r[2] = kErrLoopMode; return; }
-    if (!mapped(ctx, addr, static_cast<size_t>(samples) * 2u)) { ctx->r[2] = kErrAddress; return; }
+    if (samples == 0 || samples > 0x10000u) { ctx->r[2] = kErrPcmSize; return; }
+    if (loop >= static_cast<int32_t>(samples)) { ctx->r[2] = kErrLoopMode; return; }
     v->source = Source::Pcm;
     v->addr = addr;
     v->length = samples;
-    v->loop_start = loop;
+    v->loop_start = std::max(loop, -1);
     v->rewind();
+}
+
+void __sceSasSetVoiceATRAC3(CpuContext* ctx) {
+    SasVoice* v = find_voice(ctx);
+    if (!v) return;
+    const uint32_t context = ctx->r[6];
+    if (!mapped(ctx, context, atrac::kContextBytes)) { ctx->r[2] = kErrAddress; return; }
+    AtracInfo info;
+    ctx->mem->read_block(context + atrac::kInfoOffset, &info, sizeof(info));
+    // Only ATRAC3 with one channel can be a voice.
+    auto codec = info.codec == atrac::kCodecAt3 && info.frame_bytes <= 0xC0u
+                     ? AtracCodec::create(false, 1, info.frame_bytes, false) : nullptr;
+    if (!codec) { ctx->r[2] = kErrState; return; }
+    v->source = Source::Atrac3;
+    v->atrac = {};
+    v->atrac.context = context;
+    v->atrac.codec = std::move(codec);
+    v->rewind();
+}
+
+void __sceSasConcatenateATRAC3(CpuContext* ctx) {
+    SasVoice* v = find_voice(ctx);
+    if (!v) return;
+    if (v->source != Source::Atrac3) { ctx->r[2] = kErrState; return; }
+    const uint32_t second = v->atrac.context + AtracStream::field(offsetof(AtracInfo, second_buffer));
+    if (ctx->mem->read_u32(second) != AtracStream::kNoBuffer) { ctx->r[2] = kErrAtracQueueFull; return; }
+    ctx->mem->write_u32(second, ctx->r[6]);
+    ctx->mem->write_u32(v->atrac.context + AtracStream::field(offsetof(AtracInfo, second_buffer_bytes)), ctx->r[7]);
+}
+
+void __sceSasUnsetATRAC3(CpuContext* ctx) {
+    SasVoice* v = find_voice(ctx);
+    if (!v) return;
+    if (v->source == Source::Atrac3) v->source = Source::None;
+    v->atrac = {};
 }
 
 void set_wave(CpuContext* ctx, Source source, uint32_t max_parameter, uint32_t error) {
@@ -304,6 +442,7 @@ void __sceSasSetKeyOn(CpuContext* ctx) {
     if (v->paused || v->on) { ctx->r[2] = kErrState; return; }
     v->rewind();
     v->on = v->playing = true;
+    v->delay = kKeyOnDelay;
     v->envelope.height = 0;
     v->envelope.phase = Phase::Attack;
 }
@@ -319,7 +458,7 @@ void __sceSasSetKeyOff(CpuContext* ctx) {
 void __sceSasSetPitch(CpuContext* ctx) {
     SasVoice* v = find_voice(ctx);
     if (!v) return;
-    if (ctx->r[6] == 0 || ctx->r[6] > 0x4000u) { ctx->r[2] = kErrPitch; return; }
+    if (ctx->r[6] > 0x4000u) { ctx->r[2] = kErrPitch; return; }
     v->pitch = static_cast<int32_t>(ctx->r[6]);
 }
 
@@ -337,6 +476,25 @@ void __sceSasSetVolume(CpuContext* ctx) {
     v->send_right = volume[3];
 }
 
+/// Programs can read the envelope settings of a voice in their SasCore.
+void show_envelope(CpuContext* ctx, const Envelope& envelope) {
+    const uint32_t voice = ctx->r[4] + kVoiceOffset + ctx->r[5] * kVoiceBytes;
+    if (!mapped(ctx, voice, kVoiceBytes)) return;
+    for (uint32_t i = 0; i < 4u; ++i) {
+        ctx->mem->write_u32(voice + 0x18u + i * 4u, static_cast<uint32_t>(envelope.rate[i]));
+        ctx->mem->write_u8(voice + 0x2Cu + i, static_cast<uint8_t>(envelope.curve[i]));
+    }
+    ctx->mem->write_u32(voice + 0x28u, static_cast<uint32_t>(envelope.sustain_level));
+}
+
+/// The attack only knows curves that rise, the decay and the release only ones that fall.
+bool curve_allowed(size_t stage, uint32_t curve) {
+    // The PSP only looks at the low bits of negative numbers.
+    if (static_cast<int32_t>(curve) > kDirect) return false;
+    const uint32_t allowed = stage == 0u ? 0x15u : stage == 2u ? 0x3Fu : 0x2Au;
+    return (allowed >> (curve & 31u) & 1u) != 0u;
+}
+
 void __sceSasSetADSR(CpuContext* ctx) {
     SasVoice* v = find_voice(ctx);
     if (!v) return;
@@ -347,6 +505,7 @@ void __sceSasSetADSR(CpuContext* ctx) {
     for (size_t i = 0; i < 4; ++i) {
         if (mask >> i & 1u) v->envelope.rate[i] = static_cast<int32_t>(ctx->r[7 + i]);
     }
+    show_envelope(ctx, v->envelope);
 }
 
 void __sceSasSetADSRmode(CpuContext* ctx) {
@@ -354,16 +513,19 @@ void __sceSasSetADSRmode(CpuContext* ctx) {
     if (!v) return;
     const uint32_t mask = ctx->r[6];
     for (size_t i = 0; i < 4; ++i) {
-        if ((mask >> i & 1u) && ctx->r[7 + i] > static_cast<uint32_t>(kDirect)) { ctx->r[2] = kErrAdsrMode; return; }
+        if ((mask >> i & 1u) && !curve_allowed(i, ctx->r[7 + i])) { ctx->r[2] = kErrAdsrMode; return; }
     }
     for (size_t i = 0; i < 4; ++i) {
-        if (mask >> i & 1u) v->envelope.curve[i] = static_cast<int32_t>(ctx->r[7 + i]);
+        if (mask >> i & 1u) v->envelope.curve[i] = static_cast<int32_t>(ctx->r[7 + i] & 0xFFu);
     }
+    show_envelope(ctx, v->envelope);
 }
 
 void __sceSasSetSL(CpuContext* ctx) {
     SasVoice* v = find_voice(ctx);
-    if (v) v->envelope.sustain_level = static_cast<int32_t>(ctx->r[6]);
+    if (!v) return;
+    v->envelope.sustain_level = static_cast<int32_t>(ctx->r[6]);
+    show_envelope(ctx, v->envelope);
 }
 
 // The two packed words use the PlayStation SPU envelope layout.
@@ -390,6 +552,7 @@ void __sceSasSetSimpleADSR(CpuContext* ctx) {
     else if (env2 & 0x20u) e.rate[3] = release == 0 ? 0x7fffffff : static_cast<int32_t>(0x80000000u >> release);
     else e.rate[3] = release == 30u ? 0x40000000 : release == 29u ? 1 : static_cast<int32_t>(0x10000000u >> release);
     e.sustain_level = static_cast<int64_t>((env1 & 15u) + 1u) << 26;
+    show_envelope(ctx, e);
 }
 
 void __sceSasSetPause(CpuContext* ctx) {
@@ -450,14 +613,16 @@ void __sceSasRevType(CpuContext* ctx) {
     const int32_t type = static_cast<int32_t>(ctx->r[5]);
     if (type < -1 || type > 8) { ctx->r[2] = kErrFxType; return; }
     sas->effect_type = type;
+    sas->reverb.set_type(type);
 }
 void __sceSasRevParam(CpuContext* ctx) {
     SasState* sas = find_core(ctx);
     if (!sas) return;
-    if (ctx->r[5] > 128u) { ctx->r[2] = kErrFxDelay; return; }
-    if (ctx->r[6] > 128u) { ctx->r[2] = kErrFxFeedback; return; }
+    if (ctx->r[5] > 127u) { ctx->r[2] = kErrFxDelay; return; }
+    if (ctx->r[6] > 127u) { ctx->r[2] = kErrFxFeedback; return; }
     sas->effect_delay = static_cast<int32_t>(ctx->r[5]);
     sas->effect_feedback = static_cast<int32_t>(ctx->r[6]);
+    sas->reverb.set_parameters(sas->effect_delay, sas->effect_feedback);
 }
 void __sceSasRevEVOL(CpuContext* ctx) {
     SasState* sas = find_core(ctx);
@@ -489,6 +654,7 @@ void mix_grain(CpuContext* ctx, SasState& sas, const int32_t* keep) {
         SasVoice& v = sas.voices[i];
         if (i < sas.max_voices && v.playing && !v.paused) {
             for (auto& frame : mix) {
+                if (v.delay != 0u) { --v.delay; continue; }
                 const int32_t raw = v.next_output_sample(*ctx->mem, sas.sample_rate);
                 const int32_t level = static_cast<int32_t>(v.envelope.height >> 15); // 0..0x8000
                 const int32_t s = static_cast<int32_t>((static_cast<int64_t>(raw) * level) >> 15);
@@ -507,18 +673,37 @@ void mix_grain(CpuContext* ctx, SasState& sas, const int32_t* keep) {
         }
         if (!v.playing) sas.end_flags |= 1u << i;
     }
+    if (channels == 2u && sas.effect_type >= 0) {
+        // The samples in between stay empty, as on the PSP.
+        for (auto& frame : mix) {
+            std::array<int32_t, 2> effect{};
+            if (sas.reverb_turn) effect = sas.reverb.process(sas.wet ? frame[2] : 0, sas.wet ? frame[3] : 0);
+            sas.reverb_turn = !sas.reverb_turn;
+            frame[2] = effect[0];
+            frame[3] = effect[1];
+        }
+    }
     std::vector<int16_t> samples(static_cast<size_t>(sas.grain) * channels);
     if (keep) ctx->mem->read_block(out, samples.data(), bytes);
     for (size_t i = 0; i < mix.size(); ++i) {
         for (uint32_t c = 0; c < channels; ++c) {
             // Stereo output is interleaved; the four-channel mode is planar.
             const size_t at = channels == 2u ? i * 2u + c : static_cast<size_t>(c) * sas.grain + i;
-            int32_t value = (channels == 2u && !sas.dry) ? 0 : mix[i][c];
+            int32_t value = mix[i][c];
+            if (channels == 2u) {
+                if (!sas.dry) value = 0;
+                // With no effect chosen, this adds the sound unchanged.
+                if (sas.wet)
+                    value += (mix[i][c + 2u] * (c == 0u ? sas.effect_left : sas.effect_right)) >> 12;
+            }
             if (keep) value += (samples[at] * keep[c & 1u]) >> 12;
             samples[at] = static_cast<int16_t>(std::clamp(value, -32768, 32767));
         }
     }
     ctx->mem->write_block(out, samples.data(), bytes);
+    // The Media Engine mixes while other threads run.
+    if (guest_runtime_active() && guest_wait_error() == 0u) guest_delay_us(ctx, kMixMicroseconds + sas.grain / 4u);
+    ctx->r[2] = 0u;
 }
 
 void __sceSasCore(CpuContext* ctx) {
@@ -527,6 +712,7 @@ void __sceSasCore(CpuContext* ctx) {
 void __sceSasCoreWithMix(CpuContext* ctx) {
     SasState* sas = find_core(ctx);
     if (!sas) return;
+    if (sas->output_mode != 0u) { ctx->r[2] = kErrMixMode; return; }
     const int32_t keep[2] = {static_cast<int32_t>(ctx->r[6]), static_cast<int32_t>(ctx->r[7])};
     mix_grain(ctx, *sas, keep);
 }
@@ -537,6 +723,9 @@ void register_sce_sas(nid::NidRegistry& reg) {
     reg.register_by_name("sceSasCore", "__sceSasInit", &__sceSasInit, true);
     reg.register_by_name("sceSasCore", "__sceSasSetVoice", &__sceSasSetVoice, true);
     reg.register_by_name("sceSasCore", "__sceSasSetVoicePCM", &__sceSasSetVoicePCM, true);
+    reg.register_by_name("sceSasCore", "__sceSasSetVoiceATRAC3", &__sceSasSetVoiceATRAC3, true);
+    reg.register_by_name("sceSasCore", "__sceSasConcatenateATRAC3", &__sceSasConcatenateATRAC3, true);
+    reg.register_by_name("sceSasCore", "__sceSasUnsetATRAC3", &__sceSasUnsetATRAC3, true);
     reg.register_by_name("sceSasCore", "__sceSasSetNoise", &__sceSasSetNoise, true);
     reg.register_by_name("sceSasCore", "__sceSasSetTrianglarWave", &__sceSasSetTrianglarWave, true);
     reg.register_by_name("sceSasCore", "__sceSasSetSteepWave", &__sceSasSetSteepWave, true);

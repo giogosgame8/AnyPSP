@@ -431,10 +431,11 @@ void interrupt_tests(TmFixture& f) {
 
 void utility_tests(TmFixture& f) {
     auto& m = f.mem;
-    // Module load/unload bookkeeping is idempotent and always returns OK.
+    // Modules can be loaded once.
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadModule", 0x0300u), 0u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadModule", 0x0300u), 0u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadModule", 0x0300u), 0x80111102u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadModule", 0x0300u), 0u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadModule", 0x0300u), 0x80111103u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadNetModule", 1u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadNetModule", 1u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadAvModule", 1u), 0u);

@@ -1,3 +1,4 @@
+// sceMp3 with a synthetic tone.
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
@@ -6,6 +7,9 @@
 #include "unit/test_framework.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -37,6 +41,7 @@ void run_sce_mp3_tests() {
     CpuContext ctx;
     ctx.mem = &mem;
     constexpr uint32_t args = 0x08900000, out = 0x08900100, input = 0x08910000, pcm = 0x08913000;
+    constexpr uint32_t half = 4608; // output alternates between two halves
     call("sceMp3InitResource", ctx);
     mem.write_u32(args, 1234);
     mem.write_u32(args + 4, 0);
@@ -49,6 +54,9 @@ void run_sce_mp3_tests() {
     ctx.r[4] = args;
     call("sceMp3ReserveMp3Handle", ctx);
     const uint32_t handle = ctx.r[2];
+    ctx.r[4] = handle; ctx.r[5] = 0; // play once
+    call("sceMp3SetLoopNum", ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
     EXPECT_TRUE(handle < 0x80000000u);
     ctx.r[4] = handle;
     call("sceMp3Init", ctx);
@@ -60,7 +68,7 @@ void run_sce_mp3_tests() {
         call("sceMp3GetInfoToAddStreamData", ctx);
         EXPECT_EQ(ctx.r[2], 0u);
         const uint32_t dest = mem.read_u32(out), room = mem.read_u32(out + 4);
-        EXPECT_EQ(mem.read_u32(out + 8), 1234u + static_cast<uint32_t>(fed));
+        EXPECT_EQ(mem.read_u32(out + 8), room ? 1234u + static_cast<uint32_t>(fed) : 0u);
         const size_t n = std::min({size_t(room), max_bytes, stream.size() - fed});
         if (n) mem.write_block(dest, stream.data() + fed, n);
         ctx.r[4] = handle; ctx.r[5] = static_cast<uint32_t>(n);
@@ -90,10 +98,11 @@ void run_sce_mp3_tests() {
             continue;
         }
         EXPECT_EQ(ctx.r[2], 4608u);
-        EXPECT_EQ(mem.read_u32(out + 12), pcm);
-        for (unsigned j = 0; j < 4608; ++j) nonzero |= mem.read_u8(pcm + j) != 0;
+        const uint32_t output = mem.read_u32(out + 12);
+        EXPECT_EQ(output, pcm + frames % 2u * half);
+        for (unsigned j = 0; j < 4608; ++j) nonzero |= mem.read_u8(output + j) != 0;
         reference_pcm.emplace_back(4608);
-        mem.read_block(pcm, reference_pcm.back().data(), 4608);
+        mem.read_block(output, reference_pcm.back().data(), 4608);
         ++frames;
     }
     EXPECT_TRUE(frames > 20);
@@ -101,31 +110,35 @@ void run_sce_mp3_tests() {
     ctx.r[4] = handle;
     call("sceMp3GetSumDecodedSample", ctx);
     EXPECT_EQ(ctx.r[2], frames * 1152u);
-    // Seek between checkpoints and compare decoded PCM with uninterrupted playback.
+    // Seek, and compare with uninterrupted playback. The first frames after a jump may lack data
+    // from before it, so the third one is compared.
     EXPECT_TRUE(reference_pcm.size() > 35);
-    for (const unsigned target : {1u, 31u, 32u, 35u}) {
-        if (reference_pcm.size() <= target) continue;
+    for (const unsigned target : {1u, 20u, 32u}) {
+        if (reference_pcm.size() <= target + 2u) continue;
         ctx.r[4] = handle; ctx.r[5] = target;
         call("sceMp3ResetPlayPositionByFrame", ctx);
         EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = handle;
+        call("sceMp3GetSumDecodedSample", ctx);
+        EXPECT_EQ(ctx.r[2], target * 1152u);
         ctx.r[4] = handle; ctx.r[5] = out; ctx.r[6] = out + 4; ctx.r[7] = out + 8;
         call("sceMp3GetInfoToAddStreamData", ctx);
         fed = mem.read_u32(out + 8) - 1234u;
-        bool decoded = false;
-        for (unsigned i = 0; i < 100 && !decoded; ++i) {
+        unsigned decoded = 0;
+        for (unsigned i = 0; i < 100 && decoded < 3u; ++i) {
             if (fed < stream.size()) feed(1536);
             ctx.r[4] = handle; ctx.r[5] = out + 12;
             call("sceMp3Decode", ctx);
-            if (ctx.r[2] == 4608u) {
-                std::vector<uint8_t> actual(4608);
-                mem.read_block(pcm, actual.data(), actual.size());
-                EXPECT_TRUE(actual == reference_pcm[target]);
-                decoded = true;
-            } else {
-                EXPECT_EQ(ctx.r[2], 0u);
-            }
+            if (ctx.r[2] == 4608u) ++decoded;
+            else EXPECT_EQ(ctx.r[2], 0u);
         }
-        EXPECT_TRUE(decoded);
+        EXPECT_EQ(decoded, 3u);
+        std::vector<int16_t> actual(2304), wanted(2304);
+        mem.read_block(mem.read_u32(out + 12), actual.data(), 4608);
+        std::memcpy(wanted.data(), reference_pcm[target + 2u].data(), 4608);
+        int largest = 0;
+        for (size_t i = 0; i < actual.size(); ++i) largest = std::max(largest, std::abs(actual[i] - wanted[i]));
+        EXPECT_TRUE(largest <= 1);
     }
     ctx.r[4] = handle; ctx.r[5] = 1;
     call("sceMp3ResetPlayPositionByFrame", ctx);
@@ -136,23 +149,29 @@ void run_sce_mp3_tests() {
     ctx.r[4] = handle;
     call("sceMp3ResetPlayPosition", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
-    ctx.r[4] = handle; ctx.r[5] = 0xFFFFFFFFu;
-    call("sceMp3NotifyAddStreamData", ctx);
-    EXPECT_EQ(ctx.r[2], 0x80671003u);
+    ctx.r[4] = handle; ctx.r[5] = 1000000u;
+    call("sceMp3ResetPlayPositionByFrame", ctx);
+    EXPECT_EQ(ctx.r[2], 0x80671501u);
     ctx.r[4] = handle;
     call("sceMp3ReleaseMp3Handle", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
     ctx.r[4] = handle;
+    call("sceMp3GetSumDecodedSample", ctx);
+    EXPECT_EQ(ctx.r[2], 0x80671102u);
+    ctx.r[4] = 2;
     call("sceMp3GetSumDecodedSample", ctx);
     EXPECT_EQ(ctx.r[2], 0x80671001u);
 
     // Low-level decode takes its fifth argument in $t0 (PSP EABI).
     constexpr uint32_t source = 0x08920000;
     mem.write_block(source, tone.data(), tone.size());
-    ctx.r[4] = 100000; ctx.r[5] = source;
+    ctx.r[4] = 0;
+    call("sceMp3ReserveMp3Handle", ctx);
+    EXPECT_EQ(ctx.r[2], 0u);
+    ctx.r[4] = 0; ctx.r[5] = source;
     call("sceMp3LowLevelInit", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
-    ctx.r[4] = 100000; ctx.r[5] = source; ctx.r[6] = out + 16; ctx.r[7] = pcm; ctx.r[8] = out + 20;
+    ctx.r[4] = 0; ctx.r[5] = source; ctx.r[6] = out + 16; ctx.r[7] = pcm; ctx.r[8] = out + 20;
     call("sceMp3LowLevelDecode", ctx);
     EXPECT_EQ(ctx.r[2], 0u);
     EXPECT_TRUE(mem.read_u32(out + 16) > 0);

@@ -1,58 +1,73 @@
+// sceMp3: plays MP3 files that the program loads piece by piece into a buffer.
+// Error codes, buffer handling and seeking as recorded on hardware (pspautotests audio/mp3).
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceMp3/mp3_frame.hpp"
+#include "minimp3.h"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
-#include "minimp3.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <limits>
-#include <unordered_map>
+#include <optional>
 #include <vector>
 
 namespace anypsp::prx {
 namespace {
 
-constexpr uint32_t kInvalidHandle = 0x80671001u;
+constexpr uint32_t kBadHandle = 0x80671001u;
 constexpr uint32_t kBadAddress = 0x80671002u;
 constexpr uint32_t kBadSize = 0x80671003u;
+constexpr uint32_t kNoStream = 0x80671102u;
 constexpr uint32_t kNotInitialized = 0x80671103u;
-constexpr uint32_t kNoResource = 0x80671201u;
+constexpr uint32_t kNoFreeHandle = 0x80671201u;
+constexpr uint32_t kUnsupportedVersion = 0x80671301u;
+constexpr uint32_t kUnsupportedRate = 0x80671302u;
 constexpr uint32_t kBadFrame = 0x80671501u;
 constexpr uint32_t kInvalidData = 0x807F00FDu;
-constexpr size_t kReadWindow = 8192;
-constexpr size_t kMaxSamples = MINIMP3_MAX_SAMPLES_PER_FRAME;
-constexpr uint32_t kCheckpointInterval = 32;
-constexpr size_t kMaxCheckpoints = 4096;
-constexpr size_t kMaxSeekBytes = 64 * 1024 * 1024;
 
-struct DecoderCheckpoint {
-    uint64_t offset = 0;
-    mp3dec_t decoder{};
-    std::vector<uint8_t> compressed;
-};
+constexpr uint32_t kReservedBytes = 0x5C0; // at the start of the input buffer
+constexpr uint32_t kHeaderSearchBytes = 1440;
+constexpr uint32_t kReadWindow = 4096;
+constexpr uint32_t kSdkAllRates = 0x03090500u, kSdkAllVersions = 0x06000000u;
+constexpr uint64_t kDecodeMicroseconds = 1500, kSetupMicroseconds = 200;
 
-struct Mp3Handle {
+struct Handle {
+    enum class Kind { Free, Reserved, Stream, LowLevel };
+    Kind kind = Kind::Free;
     GuestMemory* owner = nullptr;
-    uint64_t start = 0, end = 0, next = 0, consumed = 0;
-    uint32_t input = 0, input_size = 0, pcm = 0, pcm_size = 0;
-    uint32_t read = 0, write = 0, buffered = 0, offered = 0;
-    uint32_t frame = 0, samples = 0, total_frames = 0;
-    uint32_t discard_until = 0;
-    uint32_t sample_rate = 0, bitrate = 0, channels = 0, frame_samples = 0;
-    int32_t version = -1, loops = 0;
-    bool initialized = false, low_level = false;
+
+    // The part of the file to play.
+    int64_t start = 0, end = 0;
+    // The input buffer is filled in two halves, one after the other. All positions count from
+    // `origin`, the place in the stream of the last start or jump.
+    uint32_t input = 0, half = 0;
+    int64_t origin = 0, written = 0, consumed = 0;
+    uint32_t pcm = 0, pcm_bytes = 0;
+    bool second_pcm_half = false;
+
+    std::optional<Mp3FrameHeader> format; ///< known after sceMp3Init
+    int32_t loops = -1;
+    uint32_t samples = 0;
     mp3dec_t decoder{};
-    std::vector<uint64_t> frame_offsets{0};
-    std::vector<DecoderCheckpoint> checkpoints;
-    uint32_t cached_frames = 0;
-    size_t cached_bytes = 0;
-    bool seek_cache_full = false;
+
+    uint32_t capacity() const { return half * 2u; }
+    int64_t position() const { return start + origin + written; }
+    /// A half can be filled again when all of it was used.
+    int64_t room() const { return capacity() + consumed / half * half - written; }
+    int64_t available() const { return std::min(written, end - start - origin) - consumed; }
+    bool all_loaded() const { return position() >= end; }
+
+    void jump(int64_t offset) {
+        origin = offset;
+        written = consumed = 0;
+        mp3dec_init(&decoder);
+    }
 };
 
 bool g_resource = false;
-int32_t g_next_handle = 1;
-std::unordered_map<int32_t, Mp3Handle> g_handles;
+std::array<Handle, 2> g_handles;
 
 bool valid(GuestMemory* mem, uint32_t addr, size_t size) {
     if (!mem || !addr) return false;
@@ -60,369 +75,357 @@ bool valid(GuestMemory* mem, uint32_t addr, size_t size) {
     catch (const MemoryAccessError&) { return false; }
 }
 
-uint64_t read64(GuestMemory* mem, uint32_t addr) {
-    return uint64_t(mem->read_u32(addr)) | (uint64_t(mem->read_u32(addr + 4)) << 32);
+void put(CpuContext* ctx, uint32_t address, uint32_t value) {
+    if (valid(ctx->mem, address, 4u)) ctx->mem->write_u32(address, value);
 }
 
-Mp3Handle* get(CpuContext* ctx) {
-    auto it = g_handles.find(static_cast<int32_t>(ctx->r[4]));
-    return it != g_handles.end() && it->second.owner == ctx->mem ? &it->second : nullptr;
+int64_t read64(GuestMemory* mem, uint32_t addr) {
+    return static_cast<int64_t>(uint64_t(mem->read_u32(addr)) | (uint64_t(mem->read_u32(addr + 4)) << 32));
 }
 
-std::vector<uint8_t> peek(const Mp3Handle& h) {
-    const uint32_t size = std::min(h.buffered, static_cast<uint32_t>(kReadWindow));
+/// Lets other threads run while the Media Engine works, and keeps the result.
+void finish(CpuContext* ctx, uint32_t result, uint64_t microseconds = kSetupMicroseconds) {
+    if (guest_runtime_active() && guest_wait_error() == 0u) guest_delay_us(ctx, microseconds);
+    ctx->r[2] = result;
+}
+
+/// The handle in $a0, or null with the error in $v0.
+Handle* find(CpuContext* ctx) {
+    if (ctx->r[4] >= g_handles.size()) {
+        ctx->r[2] = kBadHandle;
+        return nullptr;
+    }
+    auto& handle = g_handles[ctx->r[4]];
+    if (handle.kind != Handle::Kind::Free && handle.owner != ctx->mem) handle = {};
+    ctx->r[2] = 0;
+    return &handle;
+}
+
+Handle* find_stream(CpuContext* ctx) {
+    auto* handle = find(ctx);
+    if (!handle || handle->kind == Handle::Kind::Stream) return handle;
+    ctx->r[2] = kNoStream;
+    return nullptr;
+}
+
+Handle* find_initialized(CpuContext* ctx) {
+    auto* handle = find_stream(ctx);
+    if (!handle || handle->format) return handle;
+    ctx->r[2] = kNotInitialized;
+    return nullptr;
+}
+
+/// The next bytes of the stream, at most a window.
+std::vector<uint8_t> peek(const Handle& h) {
+    const auto size = static_cast<uint32_t>(std::clamp<int64_t>(h.available(), 0, kReadWindow));
+    const auto at = static_cast<uint32_t>(h.consumed % h.capacity());
+    const uint32_t first = std::min(size, h.capacity() - at);
+    if (!valid(h.owner, h.input, h.capacity())) return {};
     std::vector<uint8_t> data(size);
-    const uint32_t first = std::min(size, h.input_size - h.read);
-    if (first) h.owner->read_block(h.input + h.read, data.data(), first);
+    h.owner->read_block(h.input + at, data.data(), first);
     if (size > first) h.owner->read_block(h.input, data.data() + first, size - first);
     return data;
 }
 
-void consume(Mp3Handle& h, uint32_t bytes) {
-    h.read = (h.read + bytes) % h.input_size;
-    h.buffered -= bytes;
-    h.consumed += bytes;
-}
+struct FoundFrame {
+    size_t offset = 0;
+    uint32_t bytes = 0; ///< 0: there is no frame header
+    bool complete = false;
+};
 
-void rewind_to(Mp3Handle& h, uint32_t frame, uint64_t offset) {
-    h.read = h.write = h.buffered = h.offered = 0;
-    h.next = h.start + offset;
-    h.consumed = offset;
-    h.frame = frame;
-    h.discard_until = frame;
-    h.samples = frame * h.frame_samples;
-    h.decoder = {};
-    mp3dec_init(&h.decoder);
-}
-
-// Output PSP's stereo PCM, expanding mono frames.
-size_t stereo_pcm(const int16_t* src, int samples, int channels, std::array<int16_t, kMaxSamples>& dst) {
-    if (samples <= 0 || samples > 1152 || (channels != 1 && channels != 2)) return 0;
-    if (channels == 2) std::copy_n(src, samples * 2, dst.begin());
-    else for (int i = 0; i < samples; ++i) dst[2 * i] = dst[2 * i + 1] = src[i];
-    return static_cast<size_t>(samples) * 4;
-}
-
-void write_pcm(GuestMemory* mem, uint32_t address, const std::array<int16_t, kMaxSamples>& pcm, size_t bytes) {
-    std::array<uint8_t, kMaxSamples * 2> little_endian{};
-    for (size_t i = 0; i < bytes / 2; ++i) {
-        const uint16_t sample = static_cast<uint16_t>(pcm[i]);
-        little_endian[2 * i] = static_cast<uint8_t>(sample);
-        little_endian[2 * i + 1] = static_cast<uint8_t>(sample >> 8);
+FoundFrame find_frame(const std::vector<uint8_t>& data, const Mp3FrameHeader& format) {
+    for (size_t i = 0; i + 4u <= data.size(); ++i) {
+        const auto header = Mp3FrameHeader::parse(&data[i]);
+        if (!header || !header->valid() || !header->same_stream(format)) continue;
+        const uint32_t bytes = header->frame_bytes();
+        return {i, bytes, i + bytes <= data.size()};
     }
-    mem->write_block(address, little_endian.data(), bytes);
+    return {data.size() >= 3u ? data.size() - 3u : 0u, 0u, false};
 }
 
-void init_resource(CpuContext* ctx) { g_resource = true; ctx->r[2] = 0; }
-void term_resource(CpuContext* ctx) { g_handles.clear(); g_resource = false; ctx->r[2] = 0; }
+/// Writes a decoded frame as stereo.
+uint32_t write_pcm(GuestMemory* mem, uint32_t address, const mp3d_sample_t* pcm, uint32_t samples, uint32_t channels) {
+    std::array<int16_t, MINIMP3_MAX_SAMPLES_PER_FRAME> stereo{};
+    for (uint32_t i = 0; i < samples; ++i) {
+        stereo[2 * i] = pcm[i * channels];
+        stereo[2 * i + 1] = pcm[i * channels + channels - 1u];
+    }
+    const uint32_t bytes = samples * 4u;
+    mem->write_block(address, stereo.data(), bytes);
+    return bytes;
+}
 
-void reserve(CpuContext* ctx) {
-    if (!g_resource) { ctx->r[2] = kNoResource; return; }
-    const uint32_t p = ctx->r[4];
-    if (!valid(ctx->mem, p, 32)) { ctx->r[2] = kBadAddress; return; }
-    Mp3Handle h;
+void sceMp3InitResource(CpuContext* ctx) {
+    if (g_resource) { ctx->r[2] = 0; return; }
+    g_resource = true;
+    finish(ctx, 0);
+}
+
+void sceMp3TermResource(CpuContext* ctx) {
+    g_handles = {};
+    if (!g_resource) { ctx->r[2] = 0; return; }
+    g_resource = false;
+    finish(ctx, 0);
+}
+
+void sceMp3ReserveMp3Handle(CpuContext* ctx) {
+    Handle h;
     h.owner = ctx->mem;
-    h.start = read64(h.owner, p);
-    h.end = read64(h.owner, p + 8);
-    h.next = h.start;
-    h.input = h.owner->read_u32(p + 16);
-    h.input_size = h.owner->read_u32(p + 20);
-    h.pcm = h.owner->read_u32(p + 24);
-    h.pcm_size = h.owner->read_u32(p + 28);
-    if (h.start >= h.end || h.input_size < 8192 || h.pcm_size < 9216) {
-        ctx->r[2] = kBadSize; return;
-    }
-    if (!valid(h.owner, h.input, h.input_size) || !valid(h.owner, h.pcm, h.pcm_size)) {
-        ctx->r[2] = kBadAddress; return;
-    }
-    while (g_handles.contains(g_next_handle)) {
-        if (g_next_handle == std::numeric_limits<int32_t>::max()) { ctx->r[2] = kNoResource; return; }
-        ++g_next_handle;
-    }
-    const int32_t id = g_next_handle;
-    g_handles.emplace(id, std::move(h));
-    if (g_next_handle < std::numeric_limits<int32_t>::max()) ++g_next_handle;
-    ctx->r[2] = static_cast<uint32_t>(id);
-}
-
-void release(CpuContext* ctx) {
-    if (!get(ctx)) { ctx->r[2] = kInvalidHandle; return; }
-    g_handles.erase(static_cast<int32_t>(ctx->r[4]));
-    ctx->r[2] = 0;
-}
-
-void init(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    auto data = peek(*h);
-    if (data.size() < 5) { ctx->r[2] = kInvalidData; return; }
-    mp3dec_t probe{};
-    mp3dec_frame_info_t info{};
-    const int samples = mp3dec_decode_frame(&probe, data.data(), static_cast<int>(data.size()), nullptr, &info);
-    if (!samples || info.layer != 3 || !info.bitrate_kbps || !info.hz) {
-        ctx->r[2] = kInvalidData; return;
-    }
-    h->sample_rate = static_cast<uint32_t>(info.hz);
-    h->bitrate = static_cast<uint32_t>(info.bitrate_kbps);
-    h->channels = static_cast<uint32_t>(info.channels);
-    h->frame_samples = static_cast<uint32_t>(samples);
-    h->version = (data[info.frame_offset + 1] >> 3) & 3;
-    const uint64_t bytes_per_sec = uint64_t(h->bitrate) * 125;
-    const uint64_t duration = h->end - h->start;
-    const long double frames = static_cast<long double>(duration) * h->sample_rate /
-                               (bytes_per_sec * h->frame_samples);
-    h->total_frames = static_cast<uint32_t>(std::min<long double>(frames, UINT32_MAX));
-    h->initialized = true;
-    ctx->r[2] = 0;
-}
-
-void term(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h) { ctx->r[2] = kInvalidHandle; return; }
-    h->initialized = false;
-    ctx->r[2] = 0;
-}
-
-void info_to_add(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    if (!valid(ctx->mem, ctx->r[5], 4) || !valid(ctx->mem, ctx->r[6], 4) ||
-        !valid(ctx->mem, ctx->r[7], 4)) { ctx->r[2] = kBadAddress; return; }
-    if (!h->buffered && h->next >= h->end && h->loops != 0) {
-        if (h->loops > 0) --h->loops;
-        rewind_to(*h, 0, 0);
-    }
-    const uint64_t remaining = h->end - h->next;
-    const uint32_t room = std::min(h->input_size - h->buffered, h->input_size - h->write);
-    h->offered = static_cast<uint32_t>(std::min<uint64_t>(room, remaining));
-    ctx->mem->write_u32(ctx->r[5], h->input + h->write);
-    ctx->mem->write_u32(ctx->r[6], h->offered);
-    ctx->mem->write_u32(ctx->r[7], static_cast<uint32_t>(h->next));
-    ctx->r[2] = 0;
-}
-
-void notify(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    const uint32_t added = ctx->r[5];
-    if (added > h->offered) { ctx->r[2] = kBadSize; return; }
-    h->write = (h->write + added) % h->input_size;
-    h->buffered += added;
-    h->next += added;
-    h->offered = 0;
-    ctx->r[2] = 0;
-}
-
-void decode(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    if (!h->initialized) { ctx->r[2] = kNotInitialized; return; }
-    if (!valid(ctx->mem, ctx->r[5], 4)) { ctx->r[2] = kBadAddress; return; }
-    // Replayed frames rebuild the bit reservoir after a seek.
-    for (unsigned attempt = 0; attempt < 128 && h->buffered >= 5; ++attempt) {
-        auto data = peek(*h);
-        std::array<int16_t, kMaxSamples> raw{}, stereo{};
-        mp3dec_frame_info_t info{};
-        mp3dec_t next_decoder = h->decoder;
-        const int samples = mp3dec_decode_frame(&next_decoder, data.data(), static_cast<int>(data.size()), raw.data(), &info);
-        if (!info.channels || !info.frame_bytes) {
-            // Preserve a possible incomplete frame at the end of the window.
-            if (data.size() > kReadWindow / 2) {
-                consume(*h, static_cast<uint32_t>(data.size() - kReadWindow / 2));
-                continue;
-            }
-            // A trailing tag or truncated frame cannot be completed at EOF.
-            if (h->next == h->end && data.size() == h->buffered)
-                consume(*h, h->buffered);
-            ctx->r[2] = 0; return;
+    h.kind = Handle::Kind::Reserved;
+    if (const uint32_t p = ctx->r[4]) {
+        if (!valid(ctx->mem, p, 32)) { ctx->r[2] = kBadAddress; return; }
+        h.kind = Handle::Kind::Stream;
+        h.start = read64(h.owner, p);
+        h.end = read64(h.owner, p + 8);
+        const uint32_t input = h.owner->read_u32(p + 16), pcm = h.owner->read_u32(p + 24);
+        const auto input_bytes = static_cast<int32_t>(h.owner->read_u32(p + 20));
+        const auto pcm_bytes = static_cast<int32_t>(h.owner->read_u32(p + 28));
+        if (!input || !pcm) { ctx->r[2] = kBadAddress; return; }
+        if (h.start < 0 || h.start >= h.end || input_bytes < 8192 || pcm_bytes < 9216) {
+            ctx->r[2] = kBadSize;
+            return;
         }
-        const size_t bytes = stereo_pcm(raw.data(), samples, info.channels, stereo);
-        if (bytes > h->pcm_size || (bytes && !valid(ctx->mem, h->pcm, bytes))) {
-            ctx->r[2] = kBadAddress; return;
-        }
-        const uint64_t frame_offset = h->consumed + static_cast<unsigned>(info.frame_offset);
-        // Keep compressed data between sparse decoder snapshots. This lets a
-        // seek restore the exact decoder state while requesting the target
-        // frame's source offset from the guest.
-        if (!h->seek_cache_full && h->frame == h->cached_frames) {
-            if (h->checkpoints.empty() ||
-                (h->frame % kCheckpointInterval == 0 && h->checkpoints.size() == h->frame / kCheckpointInterval)) {
-                if (h->checkpoints.size() == kMaxCheckpoints) h->seek_cache_full = true;
-                else h->checkpoints.push_back({h->consumed, h->decoder, {}});
-            }
-            const size_t count = static_cast<size_t>(info.frame_bytes);
-            if (count > kMaxSeekBytes - h->cached_bytes) h->seek_cache_full = true;
-            if (!h->seek_cache_full) {
-                auto& compressed = h->checkpoints.back().compressed;
-                compressed.insert(compressed.end(), data.begin(), data.begin() + count);
-                h->cached_bytes += count;
-                if (samples > 0) ++h->cached_frames;
-            }
-        }
-        h->decoder = next_decoder;
-        consume(*h, static_cast<uint32_t>(info.frame_bytes));
-        if (!bytes) continue; // A frame may need earlier bit-reservoir data.
-        if (h->frame_offsets.size() <= h->frame && h->frame < 1000000)
-            h->frame_offsets.push_back(frame_offset);
-        if (h->frame < h->discard_until) {
-            ++h->frame;
-            continue;
-        }
-        write_pcm(ctx->mem, h->pcm, stereo, bytes);
-        ctx->mem->write_u32(ctx->r[5], h->pcm);
-        ++h->frame;
-        h->samples += static_cast<uint32_t>(samples);
-        ctx->r[2] = static_cast<uint32_t>(bytes);
-        return;
+        h.input = input + kReservedBytes;
+        h.half = (static_cast<uint32_t>(input_bytes) - kReservedBytes) / 2u;
+        h.pcm = pcm;
+        h.pcm_bytes = static_cast<uint32_t>(pcm_bytes);
+        mp3dec_init(&h.decoder);
     }
-    if (h->next == h->end && h->buffered < 5) consume(*h, h->buffered);
-    ctx->r[2] = 0;
-}
-
-void check_needed(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    ctx->r[2] = (h->buffered <= h->input_size / 2 && h->next < h->end) ||
-                 (!h->buffered && h->next >= h->end && h->loops != 0);
-}
-
-void reset(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    if (!h->initialized) { ctx->r[2] = kNotInitialized; return; }
-    rewind_to(*h, 0, 0);
-    ctx->r[2] = 0;
-}
-
-void reset_frame(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    if (!h->initialized) { ctx->r[2] = kNotInitialized; return; }
-    const uint32_t frame = ctx->r[5];
-    if (frame >= h->frame_offsets.size() || h->checkpoints.empty()) { ctx->r[2] = kBadFrame; return; }
-    if (frame < h->cached_frames) {
-        const size_t index = frame / kCheckpointInterval;
-        const auto& checkpoint = h->checkpoints[index];
-        mp3dec_t decoder = checkpoint.decoder;
-        size_t cursor = 0;
-        uint32_t current = static_cast<uint32_t>(index) * kCheckpointInterval;
-        std::array<int16_t, kMaxSamples> scratch{};
-        while (current < frame && cursor < checkpoint.compressed.size()) {
-            mp3dec_frame_info_t info{};
-            const int samples = mp3dec_decode_frame(&decoder, checkpoint.compressed.data() + cursor,
-                static_cast<int>(checkpoint.compressed.size() - cursor), scratch.data(), &info);
-            if (info.frame_bytes <= 0 || static_cast<size_t>(info.frame_bytes) > checkpoint.compressed.size() - cursor)
-                break;
-            cursor += static_cast<size_t>(info.frame_bytes);
-            if (samples > 0) ++current;
-        }
-        if (current == frame) {
-            rewind_to(*h, frame, h->frame_offsets[frame]);
-            h->decoder = decoder;
-            ctx->r[2] = 0;
+    if (g_resource) {
+        for (uint32_t id = 0; id < g_handles.size(); ++id) {
+            if (g_handles[id].kind != Handle::Kind::Free && g_handles[id].owner == ctx->mem) continue;
+            g_handles[id] = h;
+            ctx->r[2] = id;
             return;
         }
     }
-    const size_t index = std::min<size_t>(frame / kCheckpointInterval, h->checkpoints.size() - 1);
-    const auto& checkpoint = h->checkpoints[index];
-    rewind_to(*h, static_cast<uint32_t>(index) * kCheckpointInterval, checkpoint.offset);
-    h->decoder = checkpoint.decoder;
-    h->discard_until = frame;
-    h->samples = frame * h->frame_samples;
-    ctx->r[2] = 0;
+    ctx->r[2] = kNoFreeHandle;
 }
 
-void set_loop(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h) { ctx->r[2] = kInvalidHandle; return; }
-    h->loops = static_cast<int32_t>(ctx->r[5]);
-    if (h->loops < 0) h->loops = -1;
-    ctx->r[2] = 0;
+void sceMp3ReleaseMp3Handle(CpuContext* ctx) {
+    if (auto* h = find(ctx)) *h = {};
 }
 
-void get_loop(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = h ? uint32_t(h->loops) : kInvalidHandle; }
-void get_frame(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = h ? h->total_frames : kInvalidHandle; }
-void get_samples(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = h ? h->samples : kInvalidHandle; }
-void get_rate(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = !h ? kInvalidHandle : h->initialized ? h->sample_rate : kNotInitialized; }
-void get_bitrate(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = !h ? kInvalidHandle : h->initialized ? h->bitrate : kNotInitialized; }
-void get_channels(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = !h ? kInvalidHandle : h->initialized ? h->channels : kNotInitialized; }
-void get_max_samples(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = !h ? kInvalidHandle : h->initialized ? h->frame_samples : kNotInitialized; }
-void get_version(CpuContext* ctx) { auto* h = get(ctx); ctx->r[2] = !h ? kInvalidHandle : h->initialized ? uint32_t(h->version) : kNotInitialized; }
-void entry(CpuContext* ctx) { ctx->r[2] = 0; }
-
-void low_init(CpuContext* ctx) {
-    if (!ctx->mem || static_cast<int32_t>(ctx->r[4]) < 0) { ctx->r[2] = kInvalidHandle; return; }
-    const int32_t id = static_cast<int32_t>(ctx->r[4]);
-    auto it = g_handles.find(id);
-    if (it != g_handles.end() && (!it->second.low_level || it->second.owner != ctx->mem)) {
-        ctx->r[2] = kInvalidHandle; return;
+/// Finds out the format from the first frame header in the buffer.
+uint32_t read_format(Handle& h) {
+    if (!valid(h.owner, h.input, kHeaderSearchBytes + 4u)) return kInvalidData;
+    const uint8_t* data = h.owner->host_ptr(h.input, kHeaderSearchBytes + 4u);
+    for (uint32_t i = 0; i < kHeaderSearchBytes; ++i) {
+        const auto header = Mp3FrameHeader::parse(data + i);
+        if (!header) continue;
+        if (header->layer != 1u || !header->valid_rates()) return kInvalidData;
+        const uint32_t sdk = compiled_sdk_version();
+        if (!header->mpeg1() && sdk < kSdkAllVersions) return kUnsupportedVersion;
+        if (header->version == 1u) return kInvalidData;
+        if (header->sample_rate() != 44100u && sdk < kSdkAllRates) return kUnsupportedRate;
+        h.format = header;
+        return 0u;
     }
-    Mp3Handle h;
-    h.owner = ctx->mem;
-    h.low_level = h.initialized = true;
-    mp3dec_init(&h.decoder);
-    g_handles[id] = std::move(h);
-    ctx->r[2] = 0;
+    return kInvalidData;
 }
 
-void low_decode(CpuContext* ctx) {
-    auto* h = get(ctx);
-    if (!h || !h->low_level) { ctx->r[2] = kInvalidHandle; return; }
-    const uint32_t size_out = ctx->r[8]; // fifth argument ($t0 in the PSP's EABI)
-    if (!valid(ctx->mem, ctx->r[5], 5) || !valid(ctx->mem, ctx->r[6], 4) ||
-        !valid(ctx->mem, ctx->r[7], 4) || !valid(ctx->mem, size_out, 4)) {
-        ctx->r[2] = kBadAddress; return;
+void sceMp3Init(CpuContext* ctx) {
+    if (auto* h = find_stream(ctx)) finish(ctx, read_format(*h));
+}
+
+void sceMp3Term(CpuContext* ctx) {
+    if (auto* h = find_stream(ctx)) h->format.reset();
+}
+
+void sceMp3GetInfoToAddStreamData(CpuContext* ctx) {
+    auto* h = find_stream(ctx);
+    if (!h) return;
+    uint32_t address = 0, bytes = 0, position = 0;
+    if (!h->all_loaded() && h->room() > 0) {
+        const int64_t at = ((h->written % h->capacity()) + h->capacity()) % h->capacity();
+        address = h->input + static_cast<uint32_t>(at);
+        bytes = static_cast<uint32_t>(h->written < 0 ? h->room() : std::min(h->room(), h->capacity() - at));
+        position = static_cast<uint32_t>(h->position());
     }
-    size_t low = 5, high = 4096;
-    while (low < high) {
-        const size_t mid = low + (high - low + 1) / 2;
-        if (valid(ctx->mem, ctx->r[5], mid)) low = mid;
-        else high = mid - 1;
+    put(ctx, ctx->r[5], address);
+    put(ctx, ctx->r[6], bytes);
+    put(ctx, ctx->r[7], position);
+}
+
+void sceMp3NotifyAddStreamData(CpuContext* ctx) {
+    if (auto* h = find_stream(ctx)) h->written += static_cast<int32_t>(ctx->r[5]);
+}
+
+void sceMp3CheckStreamDataNeeded(CpuContext* ctx) {
+    if (auto* h = find_stream(ctx)) ctx->r[2] = !h->all_loaded() && h->room() >= h->half ? 1u : 0u;
+}
+
+void sceMp3Decode(CpuContext* ctx) {
+    auto* h = find_initialized(ctx);
+    if (!h) return;
+    const uint32_t output = h->pcm + (h->second_pcm_half ? h->pcm_bytes / 2u : 0u);
+    put(ctx, ctx->r[5], output);
+    std::vector<uint8_t> data;
+    FoundFrame frame;
+    for (;;) {
+        data = peek(*h);
+        frame = find_frame(data, *h->format);
+        if (frame.complete) break;
+        h->consumed += static_cast<int64_t>(frame.offset);
+        // The rest of the frame, or the next one, may be behind the window.
+        if (frame.offset == 0u || data.size() < kReadWindow) {
+            if (h->all_loaded()) h->consumed += std::max<int64_t>(h->available(), 0);
+            finish(ctx, 0);
+            return;
+        }
     }
-    const size_t size = low;
-    std::vector<uint8_t> data(size);
-    ctx->mem->read_block(ctx->r[5], data.data(), size);
-    std::array<int16_t, kMaxSamples> raw{}, stereo{};
+
+    const auto header = *Mp3FrameHeader::parse(&data[frame.offset]);
+    std::array<mp3d_sample_t, MINIMP3_MAX_SAMPLES_PER_FRAME> pcm{};
     mp3dec_frame_info_t info{};
-    mp3dec_t next_decoder = h->decoder;
-    const int samples = mp3dec_decode_frame(&next_decoder, data.data(), static_cast<int>(size), raw.data(), &info);
-    const size_t bytes = stereo_pcm(raw.data(), samples, info.channels, stereo);
-    if (!bytes || !valid(ctx->mem, ctx->r[7], bytes)) { ctx->r[2] = kInvalidData; return; }
-    h->decoder = next_decoder;
-    write_pcm(ctx->mem, ctx->r[7], stereo, bytes);
-    ctx->mem->write_u32(ctx->r[6], static_cast<uint32_t>(info.frame_bytes));
-    ctx->mem->write_u32(size_out, static_cast<uint32_t>(bytes));
-    ctx->r[2] = 0;
+    // A frame that needs data from before the start or a jump stays silent.
+    if (mp3dec_decode_frame(&h->decoder, &data[frame.offset], static_cast<int>(frame.bytes), pcm.data(), &info) <= 0)
+        pcm.fill(0);
+    h->consumed += static_cast<int64_t>(frame.offset) + frame.bytes;
+
+    h->second_pcm_half = !h->second_pcm_half;
+    if (!valid(ctx->mem, output, size_t{header.samples()} * 4u)) { ctx->r[2] = kBadAddress; return; }
+    const uint32_t bytes = write_pcm(ctx->mem, output, pcm.data(), header.samples(), header.channels());
+    h->samples += header.samples();
+
+    // After its last frame the stream starts again, unless that was the last time.
+    if (h->all_loaded() && h->loops != 0 && h->available() < kReadWindow && !find_frame(peek(*h), *h->format).complete) {
+        if (h->loops > 0) --h->loops;
+        h->samples = 0;
+        h->jump(0);
+    }
+    finish(ctx, bytes, kDecodeMicroseconds);
+}
+
+void sceMp3ResetPlayPosition(CpuContext* ctx) {
+    auto* h = find_initialized(ctx);
+    if (!h) return;
+    h->jump(0);
+    h->samples = 0;
+}
+
+uint32_t frame_count(const Handle& h) {
+    const auto bytes = static_cast<uint32_t>(h.end - h.start);
+    const auto& f = *h.format;
+    return static_cast<uint32_t>(uint64_t{bytes} * f.sample_rate() / (uint64_t{f.kilobits()} * 125u * f.samples()));
+}
+
+void sceMp3ResetPlayPositionByFrame(CpuContext* ctx) {
+    auto* h = find_initialized(ctx);
+    if (!h) return;
+    const uint32_t frame = ctx->r[5];
+    if (frame >= frame_count(*h)) { ctx->r[2] = kBadFrame; return; }
+    const auto& f = *h->format;
+    // One byte early, so that rounding never skips the frame.
+    const uint64_t offset = uint64_t{frame} * f.samples() * f.kilobits() * 125u / f.sample_rate();
+    h->jump(frame == 0u ? 0 : static_cast<int64_t>(offset) - 1);
+    h->samples = frame * f.samples();
+}
+
+void sceMp3SetLoopNum(CpuContext* ctx) {
+    if (auto* h = find_stream(ctx)) h->loops = std::max(static_cast<int32_t>(ctx->r[5]), -1);
+}
+
+void sceMp3GetLoopNum(CpuContext* ctx) {
+    if (const auto* h = find_stream(ctx)) ctx->r[2] = static_cast<uint32_t>(h->loops);
+}
+
+void sceMp3GetSumDecodedSample(CpuContext* ctx) {
+    if (const auto* h = find_stream(ctx)) ctx->r[2] = h->samples;
+}
+
+/// Answers a question about the format. It is not known while decoding single frames.
+template <class Question>
+void answer(CpuContext* ctx, uint32_t error, Question question) {
+    const auto* h = find(ctx);
+    if (!h || h->kind == Handle::Kind::LowLevel) return;
+    ctx->r[2] = h->format ? question(*h->format) : error;
+}
+
+void sceMp3GetFrameNum(CpuContext* ctx) {
+    const auto* h = find(ctx);
+    if (h) ctx->r[2] = h->format ? frame_count(*h) : kNotInitialized;
+}
+void sceMp3GetSamplingRate(CpuContext* ctx) {
+    answer(ctx, kNotInitialized, [](const Mp3FrameHeader& f) { return f.sample_rate(); });
+}
+void sceMp3GetBitRate(CpuContext* ctx) {
+    answer(ctx, kNotInitialized, [](const Mp3FrameHeader& f) { return f.kilobits(); });
+}
+void sceMp3GetMp3ChannelNum(CpuContext* ctx) {
+    answer(ctx, kNotInitialized, [](const Mp3FrameHeader& f) { return f.channels(); });
+}
+void sceMp3GetMaxOutputSample(CpuContext* ctx) {
+    answer(ctx, kNotInitialized, [](const Mp3FrameHeader& f) { return f.samples(); });
+}
+void sceMp3GetMPEGVersion(CpuContext* ctx) {
+    answer(ctx, kNoStream, [](const Mp3FrameHeader& f) { return uint32_t{f.version}; });
+}
+void sceMp3Entry(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// Decoding without a stream: the program hands over single frames.
+
+void sceMp3LowLevelInit(CpuContext* ctx) {
+    auto* h = find(ctx);
+    if (!h) return;
+    if (h->kind == Handle::Kind::Free) { ctx->r[2] = kNoStream; return; }
+    h->kind = Handle::Kind::LowLevel;
+    h->format.reset();
+    mp3dec_init(&h->decoder);
+    finish(ctx, 0);
+}
+
+void sceMp3LowLevelDecode(CpuContext* ctx) {
+    auto* h = find(ctx);
+    if (!h) return;
+    if (h->kind != Handle::Kind::LowLevel) { ctx->r[2] = kNotInitialized; return; }
+    const uint32_t source = ctx->r[5], pcm_out = ctx->r[7];
+    if (!valid(ctx->mem, source, 4u)) { ctx->r[2] = kBadAddress; return; }
+    const auto header = Mp3FrameHeader::parse(ctx->mem->host_ptr(source, 4u));
+    if (!header || !header->valid()) { finish(ctx, kInvalidData); return; }
+    const uint32_t bytes = header->frame_bytes();
+    if (!valid(ctx->mem, source, bytes) || !valid(ctx->mem, pcm_out, size_t{header->samples()} * 4u)) {
+        ctx->r[2] = kBadAddress;
+        return;
+    }
+    std::array<mp3d_sample_t, MINIMP3_MAX_SAMPLES_PER_FRAME> pcm{};
+    mp3dec_frame_info_t info{};
+    if (mp3dec_decode_frame(&h->decoder, ctx->mem->host_ptr(source, bytes), static_cast<int>(bytes), pcm.data(),
+                            &info) <= 0)
+        pcm.fill(0);
+    put(ctx, ctx->r[6], bytes);
+    put(ctx, ctx->r[8], write_pcm(ctx->mem, pcm_out, pcm.data(), header->samples(), header->channels()));
+    finish(ctx, 0, kDecodeMicroseconds);
 }
 
 } // namespace
 
 void register_sce_mp3(nid::NidRegistry& reg) {
-    reg.register_by_name("sceMp3", "sceMp3InitResource", &init_resource, true);
-    reg.register_by_name("sceMp3", "sceMp3TermResource", &term_resource, true);
-    reg.register_by_name("sceMp3", "sceMp3ReserveMp3Handle", &reserve, true);
-    reg.register_by_name("sceMp3", "sceMp3ReleaseMp3Handle", &release, true);
-    reg.register_by_name("sceMp3", "sceMp3Init", &init, true);
-    reg.register_by_name("sceMp3", "sceMp3Term", &term, true);
-    reg.register_by_name("sceMp3", "sceMp3Decode", &decode, true);
-    reg.register_by_name("sceMp3", "sceMp3GetInfoToAddStreamData", &info_to_add, true);
-    reg.register_by_name("sceMp3", "sceMp3NotifyAddStreamData", &notify, true);
-    reg.register_by_name("sceMp3", "sceMp3CheckStreamDataNeeded", &check_needed, true);
-    reg.register_by_name("sceMp3", "sceMp3GetSamplingRate", &get_rate, true);
-    reg.register_by_name("sceMp3", "sceMp3GetBitRate", &get_bitrate, true);
-    reg.register_by_name("sceMp3", "sceMp3GetMp3ChannelNum", &get_channels, true);
-    reg.register_by_name("sceMp3", "sceMp3GetMaxOutputSample", &get_max_samples, true);
-    reg.register_by_name("sceMp3", "sceMp3ResetPlayPosition", &reset, true);
-    reg.register_by_name("sceMp3", "sceMp3SetLoopNum", &set_loop, true);
-    reg.register_by_name("sceMp3", "sceMp3EndEntry", &entry, true);
-    reg.register_by_name("sceMp3", "sceMp3GetFrameNum", &get_frame, true);
-    reg.register_by_name("sceMp3", "sceMp3GetLoopNum", &get_loop, true);
-    reg.register_by_name("sceMp3", "sceMp3GetMPEGVersion", &get_version, true);
-    reg.register_by_name("sceMp3", "sceMp3GetSumDecodedSample", &get_samples, true);
-    reg.register_by_name("sceMp3", "sceMp3LowLevelDecode", &low_decode, true);
-    reg.register_by_name("sceMp3", "sceMp3LowLevelInit", &low_init, true);
-    reg.register_by_name("sceMp3", "sceMp3ResetPlayPositionByFrame", &reset_frame, true);
-    reg.register_by_name("sceMp3", "sceMp3StartEntry", &entry, true);
+    reg.register_by_name("sceMp3", "sceMp3InitResource", &sceMp3InitResource, true);
+    reg.register_by_name("sceMp3", "sceMp3TermResource", &sceMp3TermResource, true);
+    reg.register_by_name("sceMp3", "sceMp3ReserveMp3Handle", &sceMp3ReserveMp3Handle, true);
+    reg.register_by_name("sceMp3", "sceMp3ReleaseMp3Handle", &sceMp3ReleaseMp3Handle, true);
+    reg.register_by_name("sceMp3", "sceMp3Init", &sceMp3Init, true);
+    reg.register_by_name("sceMp3", "sceMp3Term", &sceMp3Term, true);
+    reg.register_by_name("sceMp3", "sceMp3Decode", &sceMp3Decode, true);
+    reg.register_by_name("sceMp3", "sceMp3GetInfoToAddStreamData", &sceMp3GetInfoToAddStreamData, true);
+    reg.register_by_name("sceMp3", "sceMp3NotifyAddStreamData", &sceMp3NotifyAddStreamData, true);
+    reg.register_by_name("sceMp3", "sceMp3CheckStreamDataNeeded", &sceMp3CheckStreamDataNeeded, true);
+    reg.register_by_name("sceMp3", "sceMp3GetSamplingRate", &sceMp3GetSamplingRate, true);
+    reg.register_by_name("sceMp3", "sceMp3GetBitRate", &sceMp3GetBitRate, true);
+    reg.register_by_name("sceMp3", "sceMp3GetMp3ChannelNum", &sceMp3GetMp3ChannelNum, true);
+    reg.register_by_name("sceMp3", "sceMp3GetMaxOutputSample", &sceMp3GetMaxOutputSample, true);
+    reg.register_by_name("sceMp3", "sceMp3ResetPlayPosition", &sceMp3ResetPlayPosition, true);
+    reg.register_by_name("sceMp3", "sceMp3SetLoopNum", &sceMp3SetLoopNum, true);
+    reg.register_by_name("sceMp3", "sceMp3GetFrameNum", &sceMp3GetFrameNum, true);
+    reg.register_by_name("sceMp3", "sceMp3GetLoopNum", &sceMp3GetLoopNum, true);
+    reg.register_by_name("sceMp3", "sceMp3GetMPEGVersion", &sceMp3GetMPEGVersion, true);
+    reg.register_by_name("sceMp3", "sceMp3GetSumDecodedSample", &sceMp3GetSumDecodedSample, true);
+    reg.register_by_name("sceMp3", "sceMp3LowLevelDecode", &sceMp3LowLevelDecode, true);
+    reg.register_by_name("sceMp3", "sceMp3LowLevelInit", &sceMp3LowLevelInit, true);
+    reg.register_by_name("sceMp3", "sceMp3ResetPlayPositionByFrame", &sceMp3ResetPlayPositionByFrame, true);
+    reg.register_by_name("sceMp3", "sceMp3StartEntry", &sceMp3Entry, true);
+    reg.register_by_name("sceMp3", "sceMp3EndEntry", &sceMp3Entry, true);
 }
 
 } // namespace anypsp::prx

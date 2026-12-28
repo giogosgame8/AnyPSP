@@ -1406,21 +1406,16 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(sas_call("__sceSasSetVolume", 0, 0x1000u, 0x800u, 0), 0u);
     EXPECT_EQ(sas_call("__sceSasSetADSR", 0, 1u, 0x7FFFFFFFu), 0u); // instant attack
     EXPECT_EQ(sas_call("__sceSasSetVolume", 0, 0x1001u, 0, 0), 0x80420018u);
-    EXPECT_EQ(sas_call("__sceSasSetPitch", 0, 0u), 0x80420012u);
+    EXPECT_EQ(sas_call("__sceSasSetPitch", 0, 0x4001u), 0x80420012u);
     EXPECT_EQ(sas_call("__sceSasSetKeyOff", 0), 0x80420016u); // not playing yet
     EXPECT_EQ(sas_call("__sceSasSetKeyOn", 0), 0u);
     EXPECT_EQ(sas_call("__sceSasSetKeyOn", 32), 0x80420010u);
     EXPECT_EQ(sas_call("__sceSasCore", 0x0890D000u), 0u);
-    // Attack reaches full height after one sample; the resampler adds one more.
-    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 4u)), 1000);
-    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 6u)), 500);
-    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 8u)), -500);
+    // A voice starts 32 samples late, and its attack takes one more.
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 31u * 4u)), 0);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 33u * 4u)), -500);
+    EXPECT_EQ(static_cast<int16_t>(mem.read_u16(0x0890D000u + 33u * 4u + 2u)), -250);
     EXPECT_EQ(sas_call("__sceSasGetEndFlag"), 0xFFFFFFFFu); // four samples have run out
-
-    const auto* mp3_res = nids.lookup("sceMp3", anypsp::nid::compute_nid("sceMp3ReserveMp3Handle"));
-    EXPECT_TRUE(mp3_res != nullptr);
-    mp3_res->handler(&ctx);
-    EXPECT_TRUE(ctx.r[2] >= 1u);
 
     // Real MsgPipe FIFO send/receive roundtrip
     const auto* mp_create = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelCreateMsgPipe"));
@@ -2222,72 +2217,6 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = flib;
         f_done->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0u);
-    }
-
-    // Stateful sceAtrac3plus handle lifecycle, streaming buffer, loop, and bounds checks
-    {
-        auto* a_set = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracSetDataAndGetID"));
-        auto* a_dec = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracDecodeData"));
-        auto* a_rem = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracGetRemainFrame"));
-        auto* a_pos = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracGetNextDecodePosition"));
-        auto* a_rst = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracResetPlayPosition"));
-        auto* a_loop = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracSetLoopNum"));
-        auto* a_info = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracGetStreamDataInfo"));
-        auto* a_add = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracAddStreamData"));
-        auto* a_rel = nids.lookup("sceAtrac3plus", anypsp::nid::compute_nid("sceAtracReleaseAtracID"));
-        EXPECT_TRUE(a_set && a_dec && a_rem && a_pos && a_rst && a_loop && a_info && a_add && a_rel);
-
-        // 768 bytes -> 2 frames (2048 samples)
-        ctx.r[4] = 0x08910000u;
-        ctx.r[5] = 768u;
-        a_set->handler(&ctx);
-        const uint32_t aid = ctx.r[2];
-
-        ctx.r[4] = aid; ctx.r[5] = 0x08912000u;
-        a_rem->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        EXPECT_EQ(mem.read_u32(0x08912000u), 2u);
-
-        // Decode first 1024 samples
-        ctx.r[4] = aid; ctx.r[5] = 0x08912100u; ctx.r[6] = 0x08912004u; ctx.r[7] = 0x08912008u;
-        a_dec->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        EXPECT_EQ(mem.read_u32(0x08912004u), 1024u);
-        EXPECT_EQ(mem.read_u32(0x08912008u), 0u); // not end yet
-
-        ctx.r[4] = aid; ctx.r[5] = 0x0891200Cu;
-        a_pos->handler(&ctx);
-        EXPECT_EQ(mem.read_u32(0x0891200Cu), 1024u);
-
-        // Set loop=1, decode to end -> wraps on next decode
-        ctx.r[4] = aid; ctx.r[5] = 1u;
-        a_loop->handler(&ctx);
-        ctx.r[4] = aid; ctx.r[5] = 0x08912100u; ctx.r[6] = 0x08912004u; ctx.r[7] = 0x08912008u;
-        a_dec->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        EXPECT_EQ(mem.read_u32(0x08912008u), 0u); // loop remaining
-
-        // Reset play position back to 0
-        ctx.r[4] = aid; ctx.r[5] = 0u;
-        a_rst->handler(&ctx);
-        ctx.r[4] = aid; ctx.r[5] = 0x0891200Cu;
-        a_pos->handler(&ctx);
-        EXPECT_EQ(mem.read_u32(0x0891200Cu), 0u);
-
-        // Stream data tracking
-        ctx.r[4] = aid; ctx.r[5] = 256u;
-        a_add->handler(&ctx);
-        ctx.r[4] = aid; ctx.r[5] = 0x08912010u; ctx.r[6] = 0x08912014u; ctx.r[7] = 0x08912018u;
-        a_info->handler(&ctx);
-        EXPECT_EQ(mem.read_u32(0x08912018u), 1024u);
-
-        // Release & verify bad-id error
-        ctx.r[4] = aid;
-        a_rel->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        ctx.r[4] = aid; ctx.r[5] = 0x08912000u;
-        a_rem->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0x80630005u);
     }
 
     // VFPU vpfxt constant prefix (1/2, 2, 1)

@@ -6,6 +6,7 @@ void run_vfpu_tests();
 void run_runtime_and_gpu_tests();
 void run_music_common_tests();
 void run_sce_mp3_tests();
+void run_sound_decoder_tests();
 void run_sce_io_tests();
 void run_hash_utility_tests();
 void run_random_utility_tests();
@@ -26,6 +27,7 @@ int main() {
     run_runtime_and_gpu_tests();
     run_music_common_tests();
     run_sce_mp3_tests();
+    run_sound_decoder_tests();
     run_sce_io_tests();
     run_hash_utility_tests();
     run_random_utility_tests();

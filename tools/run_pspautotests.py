@@ -190,11 +190,18 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
     host_dir = run_dir / "anypsp_root" / "host0" / "tests" / Path(name).parent
     for folder in (program_dir, host_dir):
         shutil.copytree(source.parent, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.iso"))
-    # Some tests in subfolders use the modules of the folder above.
+    # Some tests in subfolders use the modules and sound files of the folder above.
     if len(Path(name).parts) > 3:
         host_dir.parent.mkdir(parents=True, exist_ok=True)
-        for module in source.parent.parent.glob("*.prx"):
-            shutil.copyfile(module, host_dir.parent / module.name)
+        for used in [*source.parent.parent.glob("*.prx"), *source.parent.parent.glob("*.at3")]:
+            for folder in (host_dir.parent, program_dir.parent):
+                shutil.copyfile(used, folder / used.name)
+    # The sound tests also use files of the groups next to theirs.
+    if name.startswith("audio/audiocodec/"):
+        for used in [*source.parent.parent.glob("atrac/*.at3"), *source.parent.parent.glob("mp3/*.mp3")]:
+            for folder in (host_dir.parent, program_dir.parent):
+                (folder / used.parent.name).mkdir(exist_ok=True)
+                shutil.copyfile(used, folder / used.parent.name / used.name)
     if name.startswith("umd/"):
         (run_dir / "anypsp_root" / "disc0.iso").write_bytes(make_disc(args.suite))
 
