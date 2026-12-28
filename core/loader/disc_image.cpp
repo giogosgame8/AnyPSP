@@ -1,4 +1,4 @@
-#include "libs/prx/sceIo/disc_image.hpp"
+#include "loader/disc_image.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -6,7 +6,7 @@
 
 #include <zlib.h>
 
-namespace anypsp::prx {
+namespace anypsp::loader {
 namespace {
 
 uint32_t le32(const uint8_t* p) {
@@ -158,4 +158,4 @@ std::optional<DiscImage::Entry> DiscImage::find(const std::string& path) {
     return current;
 }
 
-} // namespace anypsp::prx
+} // namespace anypsp::loader

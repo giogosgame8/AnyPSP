@@ -1,13 +1,24 @@
 #include "loader/elf_loader.hpp"
+#include "loader/program_file.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 
+namespace {
+
+std::string utf8(const std::filesystem::path& path) {
+    const auto text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: anypsp-recomp <input.elf> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>]\n";
+        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>]\n";
         return 1;
     }
 
@@ -34,7 +45,8 @@ int main(int argc, char** argv) {
     }
 
     try {
-        auto elf = anypsp::loader::load_elf_from_file(input_path);
+        const auto program = anypsp::loader::open_program(input_path);
+        auto elf = anypsp::loader::load_elf_from_memory(program.executable);
         // Auto-rebase relocatable PSP PRX EBOOTs (ET_PRX / vaddr < 0x08000000) into user RAM
         // so generated executables map cleanly into GuestMemory without manual flags.
         const bool needs_rebase = (elf.is_prx || elf.entry_point < 0x08000000u) &&
@@ -61,7 +73,9 @@ int main(int argc, char** argv) {
 
         const auto cfg = anypsp::recompiler::analyze_cfg(elf);
         const auto summary = anypsp::recompiler::emit_cpp_project(
-            elf, cfg, {out_dir, emit_report, input_path});
+            elf, cfg,
+            {out_dir, emit_report, input_path, program.title,
+             program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string()});
 
         std::cout << "Recompiled " << input_path << " -> " << out_dir << "\n"
                   << "  Functions emitted:    " << summary.functions_emitted << "\n"

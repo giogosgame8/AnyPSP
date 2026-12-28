@@ -1,8 +1,8 @@
-#include "libs/prx/sceUtility/param_sfo.hpp"
+#include "loader/param_sfo.hpp"
 
 #include <algorithm>
 
-namespace anypsp::prx {
+namespace anypsp::loader {
 namespace {
 
 constexpr uint32_t kMagic = 0x46535000u; // "\0PSF"
@@ -112,4 +112,4 @@ void ParamSfo::set_number(std::string_view key, uint32_t value) {
     values_[std::string(key)] = {Format::Number, std::move(data), 4};
 }
 
-} // namespace anypsp::prx
+} // namespace anypsp::loader

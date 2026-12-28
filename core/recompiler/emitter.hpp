@@ -11,6 +11,8 @@ struct EmitOptions {
     std::string output_dir;
     bool emit_report = false;
     std::string input_elf_path;
+    std::string title;
+    std::string disc_image; ///< the disc that the program comes from, or empty
 };
 
 struct EmitSummary {

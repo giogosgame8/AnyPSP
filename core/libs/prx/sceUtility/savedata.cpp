@@ -2,7 +2,7 @@
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
-#include "libs/prx/sceUtility/param_sfo.hpp"
+#include "loader/param_sfo.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -16,6 +16,8 @@
 
 namespace anypsp::prx {
 namespace {
+
+using loader::ParamSfo;
 
 namespace fs = std::filesystem;
 

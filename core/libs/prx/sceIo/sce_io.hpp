@@ -18,6 +18,9 @@ std::string get_vfs_root();
 /// Uses an ISO or CSO image as the disc. Throws std::runtime_error when it cannot be read.
 void set_disc_image(const std::string& image);
 
+/// The program comes from the disc, so relative paths start in the disc's folder for data.
+void start_on_disc();
+
 /// Resets open VFS file handles (useful in unit tests).
 void reset_vfs_handles();
 

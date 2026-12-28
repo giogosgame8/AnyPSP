@@ -49,6 +49,21 @@ std::string escape_json(const std::string& s) {
     return out;
 }
 
+/// A string as a C++ literal, which can hold any bytes.
+std::string cpp_string(const std::string& s) {
+    std::string out = "\"";
+    for (const char c : s) {
+        const auto byte = static_cast<uint8_t>(c);
+        if (byte >= 0x20u && byte < 0x7Fu && c != '\\' && c != '"' && c != '?') {
+            out.push_back(c);
+            continue;
+        }
+        out.push_back('\\');
+        for (int shift = 6; shift >= 0; shift -= 3) out.push_back(static_cast<char>('0' + ((byte >> shift) & 7)));
+    }
+    return out + "\"";
+}
+
 /// `exact_fpu` selects the FPU helpers that keep the flag bits of FCR31 up to date.
 std::string emit_non_branch(const mips::DecodedInsn& d, bool exact_fpu) {
     std::ostringstream o;
@@ -719,7 +734,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    bool use_window = false;\n"
              << "    const char* dump_frame_path = nullptr;\n"
              << "    const char* vfs_root = \"anypsp_root\"; // holds ms0/ and disc0/\n"
-             << "    const char* disc_image = nullptr; // an ISO or CSO file instead of disc0/\n"
+             << "    const char* disc_image = "
+             << (options.disc_image.empty() ? "nullptr" : cpp_string(options.disc_image))
+             << "; // an ISO or CSO file instead of disc0/\n"
              << "    uint32_t max_vblanks = 0;\n"
              << "    for (int i = 1; i < argc; ++i) {\n"
              << "        if (std::strcmp(argv[i], \"--window\") == 0) use_window = true;\n"
@@ -733,6 +750,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    try {\n"
              << "        anypsp::prx::set_vfs_root(vfs_root);\n"
              << "        if (disc_image) anypsp::prx::set_disc_image(disc_image);\n"
+             << (options.disc_image.empty() ? "" : "        anypsp::prx::start_on_disc();\n")
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP] \" << ex.what() << \"\\n\";\n"
              << "        return 1;\n"
@@ -742,7 +760,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    }\n"
              << "    std::unique_ptr<anypsp::NativeWindow> live_win;\n"
              << "    if (use_window) {\n"
-             << "        live_win = std::make_unique<anypsp::NativeWindow>(480, 272, \"AnyPSP\");\n"
+             << "        live_win = std::make_unique<anypsp::NativeWindow>(480, 272, "
+             << cpp_string(options.title.empty() ? "AnyPSP" : options.title) << ");\n"
              << "        anypsp::prx::set_display_window(live_win.get());\n"
              << "    }\n"
              << "    anypsp::GuestMemory mem;\n"
@@ -775,7 +794,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                  << "u);\n\n";
     }
 
-    main_cpp << "        static const char kDefaultArgPath[] = \"ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP\";\n"
+    const char* const own_path =
+        options.disc_image.empty() ? "ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP" : "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
+    main_cpp << "        static const char kDefaultArgPath[] = \"" << own_path << "\";\n"
              << "        constexpr uint32_t kDefaultArgAddr = 0x09FFFF40u;\n"
              << "        mem.write_block(kDefaultArgAddr, kDefaultArgPath, sizeof(kDefaultArgPath));\n"
              << "        ctx.mem = &mem;\n"

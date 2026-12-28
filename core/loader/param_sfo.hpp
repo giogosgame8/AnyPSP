@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace anypsp::prx {
+namespace anypsp::loader {
 
 /// The key/value file (`PARAM.SFO`) that describes a program or a save.
 class ParamSfo {
@@ -37,4 +37,4 @@ private:
     std::map<std::string, Value, std::less<>> values_; // the file keeps its keys sorted
 };
 
-} // namespace anypsp::prx
+} // namespace anypsp::loader

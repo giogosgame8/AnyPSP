@@ -3,7 +3,7 @@
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
-#include "libs/prx/sceUtility/param_sfo.hpp"
+#include "loader/param_sfo.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -22,6 +22,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace anypsp::prx;
+using anypsp::loader::ParamSfo;
 
 constexpr uint32_t kParam = 0x08900000u;
 constexpr uint32_t kData = 0x08910000u;

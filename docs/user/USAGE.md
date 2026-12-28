@@ -16,12 +16,21 @@ anypsp-recomp input.elf --out ./recomp_out --emit-report
 
 Generates:
 - `recomp_funcs.hpp` — declarations for every discovered `func_XXXXXXXX(anypsp::CpuContext*)`
-- `recomp_funcs.cpp` — lifted C++20 implementations
+- `recomp_funcs.cpp`, `recomp_funcs_2.cpp`, ... — lifted C++20 implementations, about 1 MB each, so that large programs compile in parallel
 - `main.cpp` — runtime bootstrap harness that loads ELF segments into `GuestMemory`, registers dispatch entries & NID handlers, and invokes the entry point
 - `CMakeLists.txt` — build file linking against `anypsp_runtime` and `anypsp_prx`
 - `recomp_report.json` (when `--emit-report` is passed) — summary of discovered functions, imports, and unimplemented/fallback instructions
 
-Use the decrypted `.prx` (the `DATA.PSP` inside an `EBOOT.PBP`) or a decrypted `.elf`.
+The input can be:
+
+| Input | What is used |
+|-------|--------------|
+| `.elf`, `.prx` | The file itself |
+| `EBOOT.PBP` | The program inside. Copy the other files of its folder to `ms0/PSP/GAME/HOMEBREW` in the root folder |
+| `.iso`, `.cso` | `EBOOT.BIN`, or `BOOT.BIN` when the first is encrypted. The generated program uses the image as its disc |
+
+AnyPSP cannot decrypt anything and has no keys. When a program is encrypted, `anypsp-recomp` says so; use a decrypted
+copy that you made from your own game.
 
 Build and run the generated project:
 

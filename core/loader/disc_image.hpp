@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace anypsp::prx {
+namespace anypsp::loader {
 
 /// Reads the files of a game disc from an ISO 9660 image, plain (.iso) or compressed (.cso).
 class DiscImage {
@@ -56,4 +56,4 @@ private:
     std::map<uint32_t, std::vector<Entry>> directories_; // by sector
 };
 
-} // namespace anypsp::prx
+} // namespace anypsp::loader

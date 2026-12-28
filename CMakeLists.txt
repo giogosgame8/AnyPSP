@@ -49,10 +49,13 @@ add_library(anypsp_nid STATIC
 target_include_directories(anypsp_nid PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 
 add_library(anypsp_loader STATIC
+    core/loader/disc_image.cpp
     core/loader/elf_loader.cpp
+    core/loader/param_sfo.cpp
+    core/loader/program_file.cpp
 )
 target_include_directories(anypsp_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
-target_link_libraries(anypsp_loader PUBLIC anypsp_nid)
+target_link_libraries(anypsp_loader PUBLIC anypsp_nid PRIVATE anypsp_zlib_inflate)
 
 add_library(anypsp_mips STATIC
     core/mips/decoder.cpp
@@ -96,7 +99,6 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceFirmwareNids/sce_extra_exports.cpp
     core/libs/prx/sceFirmwareNids/sce_firmware_nids.cpp
     core/libs/prx/sceKernel/sce_kernel.cpp
-    core/libs/prx/sceIo/disc_image.cpp
     core/libs/prx/sceIo/sce_io.cpp
     core/libs/prx/sceDisplay/sce_display.cpp
     core/libs/prx/sceGe/sce_ge.cpp
@@ -108,7 +110,6 @@ add_library(anypsp_prx STATIC
     core/libs/prx/scePower/sce_power.cpp
     core/libs/prx/sceUmd/sce_umd.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
-    core/libs/prx/sceUtility/param_sfo.cpp
     core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp
     core/libs/prx/sceNet/sce_net.cpp
@@ -201,6 +202,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp
+        tests/unit/test_program_file.cpp
         tests/unit/test_sound_decoders.cpp
         tests/unit/test_sce_io.cpp
         tests/unit/test_hash_utils.cpp

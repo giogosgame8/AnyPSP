@@ -1,8 +1,8 @@
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/prx_registry.hpp"
-#include "libs/prx/sceIo/disc_image.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "loader/disc_image.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -112,7 +112,10 @@ struct OpenFile {
     uint32_t callback = 0, callback_argument = 0;
 };
 
+using loader::DiscImage;
+
 constexpr const char* kProgramFolder = "PSP/GAME/HOMEBREW";
+constexpr const char* kDiscFolder = "PSP_GAME/USRDIR"; // where programs on a disc start
 std::string g_vfs_root;
 std::unique_ptr<DiscImage> g_disc;
 std::string g_current_device = "ms0";
@@ -1440,6 +1443,10 @@ void set_vfs_root(const std::string& host_dir) {
 std::string get_vfs_root() { return g_vfs_root; }
 void set_disc_image(const std::string& image) {
     g_disc = image.empty() ? nullptr : std::make_unique<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
+}
+void start_on_disc() {
+    g_current_device = "disc0";
+    g_working_dirs["disc0"] = kDiscFolder;
 }
 void reset_vfs_handles() {
     g_files.clear();
