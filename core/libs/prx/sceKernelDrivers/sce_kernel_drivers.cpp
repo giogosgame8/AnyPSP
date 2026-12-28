@@ -2,6 +2,7 @@
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
 
 namespace anypsp::prx {
@@ -36,16 +37,8 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("LoadExecForKernel", "sceKernelExitVSHVSH", &kd_ok, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelLoadExecVSHMs2", &kd_ok, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelRegisterExitCallback", &tm_register_exit_callback, true);
-    // ModuleMgrForKernel (9 APIs)
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelGetModuleIdList", &kd_id, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModule", &kd_id, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleForLoadExecVSHDisc", &kd_id, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleVSH", &kd_id, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelQueryModuleInfo", &kd_ok, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelSelfStopUnloadModule", &kd_ok, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelStartModule", &kd_ok, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelStopUnloadSelfModule", &kd_ok, true);
-    reg.register_by_name("ModuleMgrForKernel", "sceKernelUnloadModule", &kd_ok, true);
+    // ModuleMgrForKernel: the others are in module_manager.cpp
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleForLoadExecVSHDisc", &load_module_stand_in, true);
     // StdioForKernel (8 APIs)
     reg.register_by_name("StdioForKernel", "fdprintf", &kd_ok, true);
     reg.register_by_name("StdioForKernel", "printf", &kd_ok, true);

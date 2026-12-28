@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace anypsp {
 struct CpuContext;
@@ -27,12 +29,47 @@ void tm_trylock_lwmutex_600(CpuContext* ctx);
 void tm_unlock_lwmutex(CpuContext* ctx);
 void tm_refer_lwmutex_status(CpuContext* ctx);
 
+/// What the kernel knows about a loaded program or module.
+struct ProgramInfo {
+    std::string name;
+    uint16_t attributes = 0;
+    uint16_t version = 0;
+    uint32_t gp = 0;
+    uint32_t image_end = 0; // first address after the loaded segments
+    uint32_t text_size = 0;
+    uint32_t data_size = 0;
+    uint32_t bss_size = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> segments; // address, size
+};
+
 /// Runs a recompiled program from its module_start `entry` with real guest
 /// threads until it exits, every thread has ended, or all of them are stuck.
-/// `image_end` is the first guest address after the loaded segments and
-/// `module_attributes` the attribute word of the module info. Returns the status passed to sceKernelExitGameWithStatus (0 otherwise); guest failures
+/// Returns the status passed to sceKernelExitGameWithStatus (0 otherwise); guest failures
 /// are rethrown.
-int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end = 0, uint32_t module_attributes = 0);
+int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& program = {});
+
+/// A thread that the kernel starts for a program, such as the one that runs module_start.
+struct GuestThreadSpec {
+    std::string name;
+    uint32_t entry = 0;
+    uint32_t priority = 0;
+    uint32_t stack_size = 0;
+    uint32_t attributes = 0;
+    uint32_t gp = 0;
+};
+
+/// Runs a new thread with a copy of the arguments and waits until it ends. Returns an error
+/// when it could not be created, otherwise 0 and its exit status.
+uint32_t run_guest_thread_and_wait(CpuContext* ctx, const GuestThreadSpec& spec, uint32_t arg_size, uint32_t args,
+                                   int32_t& exit_status);
+
+/// Ends the calling thread, or the whole program.
+void exit_guest_thread(CpuContext* ctx, uint32_t exit_status);
+void exit_guest_program(CpuContext* ctx, uint32_t exit_status);
+
+/// SDK version the program has set, 0 before that.
+uint32_t compiled_sdk_version();
+void tm_set_compiled_sdk_version(CpuContext* ctx);
 
 /// Blocks the current guest thread so others can run. Returns false when no
 /// guest runtime is active (the caller then decides how to wait). Without `ctx` it uses

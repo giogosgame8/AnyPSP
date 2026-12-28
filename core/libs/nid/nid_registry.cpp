@@ -1,6 +1,7 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 
@@ -84,6 +85,11 @@ const NidEntry* NidRegistry::lookup_by_nid(uint32_t nid) const {
         return &entries_[it->second];
     }
     return nullptr;
+}
+
+bool NidRegistry::has_library(std::string_view library) const {
+    return std::any_of(entries_.begin(), entries_.end(),
+                       [library](const NidEntry& entry) { return entry.library == library; });
 }
 
 void NidRegistry::clear() {

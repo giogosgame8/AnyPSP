@@ -986,7 +986,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     h = vt_alias(reg, "ModuleMgrForKernel", 0xAB77DC5Au); reg.register_handler("ModuleMgrForKernel", 0xF7C7FEBCu, "sceKernelLoadModuleBootInitConfig", h, true);
     h = vt_alias(reg, "ModuleMgrForKernel", 0x6723BBFFu); reg.register_handler("ModuleMgrForKernel", 0xFE61F16Du, "sceKernelLoadModuleForLoadExecVSHMs1", h, true);
     // ModuleMgrForUser
-    h = vt_alias(reg, "ModuleMgrForUser", 0xCC1D3699u); reg.register_handler("ModuleMgrForUser", 0x8F2DF740u, "sceKernelStopUnloadSelfModule", h, true);
     // SysMemForKernel
     h = vt_alias(reg, "SysMemForKernel", 0x03072750u); reg.register_handler("SysMemForKernel", 0x00154B6Du, "sceKernelSysMemMaxFreeMemSize", h, true);
     h = vt_alias(reg, "SysMemForKernel", 0x7B3E7441u); reg.register_handler("SysMemForKernel", 0x1E6BB8E8u, "sceKernelMemoryExtendSize", h, true);

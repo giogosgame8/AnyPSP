@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace anypsp::prx {
 
@@ -19,5 +20,11 @@ bool vfs_is_valid_fd(int32_t fd);
 
 /// Closes an open VFS handle. Returns false when `fd` is not open.
 bool vfs_close_fd(int32_t fd);
+
+/// Reads a whole file named by a guest path. Returns 0 or an error code.
+uint32_t vfs_read_file(const std::string& guest_path, std::vector<uint8_t>& data);
+
+/// Reads an open file from its current position to the end. Returns 0 or an error code.
+uint32_t vfs_read_rest(int32_t fd, std::vector<uint8_t>& data);
 
 } // namespace anypsp::prx

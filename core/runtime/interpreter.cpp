@@ -431,16 +431,25 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                 // function, that function restores the real $ra from its stack.
                 return;
             }
-            if (d.op == mips::Op::Jal) {
-                if (ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr) {
+            const bool compiled = ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr;
+            if (d.op == mips::Op::Jal || d.op == mips::Op::Jalr) {
+                if (compiled) {
                     dispatch(ctx, next_pc);
                     pc += 8;
                     continue;
                 }
                 ++call_depth;
+            } else if (compiled && (d.op == mips::Op::J || d.op == mips::Op::Jr)) {
+                // A tail call: the called function returns to this one's caller.
+                dispatch(ctx, next_pc);
+                if (call_depth == 0) return;
+                --call_depth;
+                pc = ctx->r[31];
+                continue;
             } else if (d.is_call && taken) {
                 ++call_depth;
             }
+            if (next_pc <= pc) poll(ctx);
             pc = next_pc;
             continue;
         }

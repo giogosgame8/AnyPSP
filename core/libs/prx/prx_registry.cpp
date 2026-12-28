@@ -22,6 +22,7 @@ void register_sce_firmware_nids(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
+    register_module_manager(reg);
     register_sce_io(reg);
     register_sce_display(reg);
     register_sce_ge(reg);
@@ -83,7 +84,6 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     // Replace legacy utility entries after catalog registration.
     register_sce_utility_aliases(reg);
     register_sce_deflt(reg);
-    reg_sysmem_kernel_aliases(reg);
     register_sce_kernel_heap(reg);
     register_sysmem(reg);
     register_sce_ccc(reg);

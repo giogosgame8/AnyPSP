@@ -14,6 +14,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <iostream>
 #include <memory>
 #include <unordered_set>
@@ -773,6 +774,28 @@ void reset_vfs_handles() {
 bool vfs_is_valid_fd(int32_t fd) {
     if (fd >= 0 && fd <= 2) return true;
     return g_files.find(fd) != g_files.end();
+}
+
+uint32_t vfs_read_file(const std::string& guest_path, std::vector<uint8_t>& data) {
+    fs::path path;
+    if (guest_path.empty()) return SCE_ERRNO_ENOENT;
+    if (!resolve_guest_path(guest_path, path)) return SCE_ERRNO_EACCES;
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return SCE_ERRNO_ENOENT;
+    std::ifstream file(path, std::ios::binary);
+    if (!fs::is_regular_file(path, ec) || !file) return SCE_ERRNO_EACCES;
+    data.assign(std::istreambuf_iterator<char>(file), {});
+    return file.bad() ? SCE_ERRNO_EIO : 0u;
+}
+
+uint32_t vfs_read_rest(int32_t fd, std::vector<uint8_t>& data) {
+    const auto it = g_files.find(fd);
+    if (it == g_files.end() || !it->second->readable) return SCE_KERNEL_ERROR_BADF;
+    auto& stream = it->second->stream;
+    data.assign(std::istreambuf_iterator<char>(stream), {});
+    const bool failed = stream.bad();
+    stream.clear();
+    return failed ? SCE_ERRNO_EIO : 0u;
 }
 
 bool vfs_close_fd(int32_t fd) {

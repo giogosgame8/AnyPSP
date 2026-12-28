@@ -144,6 +144,8 @@ def _build_handler_map(prx_dir: Path) -> dict[str, list[tuple[str, str]]]:
 
 def _is_constant_body(body: str) -> bool:
     """True when a handler body only returns constants / halts the context."""
+    if re.fullmatch(r"ctx->r\[2\]\s*=\s*add_stand_in\(.*\)\s*;?", body.strip()):
+        return True  # gives an id, but loads nothing
     if not body:
         return False
     saw_reg = False

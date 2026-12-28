@@ -13,17 +13,17 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, after task 6, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after task 8, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 139 | 26 | 0 | 0 |
+| `threads` | 165 | 10 | 135 | 140 | 25 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
-| `display` | 13 | | | 10 | 3 | 0 | 0 |
+| `display` | 13 | | | 9 | 4 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
-| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 3 | 34 | 2 | 0 |
-| **Total** | **308** | **15** | **177** | **220** | **81** | **7** | **0** |
+| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 4 | 33 | 2 | 0 |
+| **Total** | **308** | **15** | **177** | **221** | **80** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -36,7 +36,7 @@ python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ 
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
 microseconds and can fail when the computer is busy. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. `gpu`, `audio`, `video`, `font`,
-`utility`, `net`, `jpeg`, `me` and `modules` have not been run. Many failures are timing or error-code
+`utility`, `net`, `jpeg` and `me` have not been run; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
 ### Milestone A - Correct CPU (do first)
@@ -72,7 +72,7 @@ details; the tasks below are ordered by what stops programs from running, not by
      and `scheduling/dispatch` (asynchronous file calls) are open.
    - Small differences not looked into yet: `alarm/set`, `events/wait`, `semaphores/wait`, `mbx/receive`, `msgpipe/data`,
      `scheduling/delaylen`, `scheduling/preemptuser`,
-     `scheduling/syscallkinds` (stops with an error), `threads/start`, `threads/kernel/priority`, `threads/threadmanidtype`,
+     `scheduling/syscallkinds` (stops with an error), `threads/kernel/priority`, `threads/threadmanidtype`,
      `tls/delete`, `vpl/allocate`, `vpl/memory`. `mbx/receive` passed for a while and now reports 3 ms left instead of 4.
 6. [x] **Argument checks and error codes.** `ThreadManForUser`, `intr`, `display`, `sysmem` (with kernel heaps that grow and the
    partitions a kernel program may use), `ctrl` (samples per vblank or cycle, waits for the next one), `power` (clock steps, the
@@ -81,13 +81,20 @@ details; the tasks below are ordered by what stops programs from running, not by
    - `intr/waits`: asynchronous file results (task 9) and `sceAudioSRCOutputBlocking`. `intr/delays`: file calls in
      handlers, and the same checks in `sceSasCore`, `sceAtrac3plus` and `sceMpeg` (tasks 9, 12, 13).
    - `sysmem/partition` and `sysmem/sysmem` depend on what else was loaded on the recording console (free gaps, the length of
-     the program's path). `vblanklen`, `vblankphase` and `hcountwrap` measure microseconds.
+     the program's path). `vblanklen`, `vblankphase` and `hcountwrap` measure microseconds; so does `hcount`,
+     which passed before and failed on a busy computer during task 8 (to be repeated on an idle one).
 7. [x] **TLS, timers, memory.** `sceKernelGetTlsAddr`, thread-local pools and VTimer handlers work; pools use the kernel's
    own allocation order; `sysmem.cpp` manages the real 24 MB user partition (programs load at `0x08804000`).
 
 ### Milestone C - Loading a whole program
-8. [ ] **Modules at run time.** `sceKernelLoadModule` only returns an id. Recompile a program's own decrypted PRX files
-   together with it, then link and start them on `sceKernelLoadModule`/`StartModule`.
+8. [x] **Modules at run time.** `module_manager.cpp` loads a program's own decrypted PRX files: it relocates them to the
+   memory they get, links their imports to AnyPSP's libraries or to other modules, runs `module_start` and `module_stop` on
+   threads of their own, and unloads them. 11 of the 13 `modules` tests pass. Encrypted modules (the firmware's) only get an
+   id, because AnyPSP provides their libraries itself. What is still open:
+   - Module code runs in the interpreter. Recompiling modules together with the program would make it faster.
+   - `sceKernelLoadExec` does not start another program (`modules/loadexec`), and imported variables are not linked.
+   - `modules/unresolved` calls a function that no library has. The PSP returns an error there; AnyPSP stops and reports it,
+     since it cannot tell such a function from one that it still lacks.
 9. [ ] **Disc and file access.** Read `disc0:` from an ISO/CSO of the user's own disc (today it is a plain folder); sector
    reads, `sceIoIoctl`/`sceIoDevctl`, default working directory, and the `sceUmd` waits, which return at once today.
 10. [ ] **Save data.** `sceUtilitySavedata*` runs through its dialog states but never reads or writes a save. Implement

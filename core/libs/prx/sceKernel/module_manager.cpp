@@ -1,0 +1,559 @@
+#include "libs/prx/sceKernel/module_manager.hpp"
+
+#include "libs/nid/nid_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
+#include "loader/elf_loader.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
+#include "runtime/guest_memory.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// ModuleMgrForUser: loads decrypted PRX files while the program runs. A module is relocated to
+// the memory it gets, its imports are linked to AnyPSP's libraries or to the exports of other
+// modules, and its code runs in the interpreter. Results follow pspautotests `modules`; error
+// names are those of PSPSDK's pspkerror.h.
+
+namespace anypsp::prx {
+namespace {
+
+constexpr uint32_t kErrError = 0x80020001u;
+constexpr uint32_t kErrIllegalAddress = 0x800200D3u;
+constexpr uint32_t kErrAllocFailed = 0x800200D9u;
+constexpr uint32_t kErrUnknownModule = 0x8002012Eu;
+constexpr uint32_t kErrIllegalPartition = 0x80020132u;
+constexpr uint32_t kErrNotStarted = 0x80020134u;
+constexpr uint32_t kErrAlreadyStopped = 0x80020135u;
+constexpr uint32_t kErrCannotStop = 0x80020136u;
+constexpr uint32_t kErrNotRemovable = 0x80020138u;
+constexpr uint32_t kErrUnsupportedType = 0x80020148u;
+constexpr uint32_t kErrIllegalSize = 0x800201BCu;
+
+constexpr uint16_t kKernelModule = 0x1000u;
+constexpr uint32_t kBreakInstruction = 0x0000004Du;
+
+enum class State { Loaded, Started, Stopped };
+
+struct Import {
+    std::string library;
+    uint32_t nid = 0;
+    const nid::NidEntry* provided = nullptr; // by AnyPSP
+};
+
+struct Export {
+    std::string library;
+    uint32_t nid = 0;
+    uint32_t address = 0;
+};
+
+struct Module {
+    ProgramInfo info;
+    State state = State::Loaded;
+    uint32_t entry = loader::kNoEntryPoint;
+    uint32_t block = 0; // its memory, 0 for the program and for stand-ins
+    std::optional<uint32_t> start, stop;
+    std::optional<std::array<uint32_t, 4>> start_thread, stop_thread; // count, priority, stack, attributes
+    std::vector<uint32_t> stubs;
+    std::vector<Export> exports;
+
+    bool contains(uint32_t address) const {
+        if (info.segments.empty()) return false;
+        const uint32_t text = info.segments[0].first;
+        return address >= text && address - text < info.text_size + info.data_size + info.bss_size;
+    }
+};
+
+std::map<uint32_t, Module> g_modules;
+uint32_t g_next_module = 0x00500001u; // outside the ranges used for other objects
+uint32_t g_program = 0;
+std::unordered_map<uint32_t, Import> g_imports; // by stub address
+
+Module* find_module(uint32_t id) {
+    const auto it = g_modules.find(id);
+    return it == g_modules.end() ? nullptr : &it->second;
+}
+
+/// Id of the module an address belongs to, or 0.
+uint32_t module_at(uint32_t address) {
+    address &= 0x1FFFFFFFu;
+    for (const auto& [id, module] : g_modules) {
+        if (module.contains(address)) return id;
+    }
+    return 0;
+}
+
+/// Id of the module that made this call. $pc is the address of its import stub.
+uint32_t calling_module(const CpuContext* ctx) {
+    const uint32_t id = module_at(ctx->pc);
+    return id ? id : g_program;
+}
+
+bool kernel_address(uint32_t address) { return (address & 0x80000000u) != 0u; }
+
+/// Runs in place of a loaded module's import stub.
+void module_import(CpuContext* ctx) {
+    const auto it = g_imports.find(ctx->pc);
+    if (it == g_imports.end()) {
+        ctx->report_missing_nid("unloaded module", ctx->pc, "");
+        return;
+    }
+    ctx->ll_bit = false;
+    if (it->second.provided) {
+        it->second.provided->handler(ctx);
+        ctx->r[0] = 0;
+        return;
+    }
+    const Import import = it->second; // the call may unload the module
+    call_guest_import(ctx, import.library.c_str(), import.nid);
+}
+
+std::optional<std::array<uint32_t, 4>> thread_parameters(const loader::LoadedElf& elf, const char* name) {
+    const auto address = elf.find_module_export(name);
+    std::array<uint32_t, 4> words{};
+    if (!address) return std::nullopt;
+    for (uint32_t i = 0; i < words.size(); ++i) {
+        if (!elf.read_u32(*address + i * 4u, words[i])) return std::nullopt;
+    }
+    return words;
+}
+
+/// Firmware modules are encrypted, and AnyPSP provides their libraries itself. Loading one only
+/// gives an id, so that programs which insist on loading them go on.
+uint32_t add_stand_in(std::string name) {
+    const uint32_t id = g_next_module++;
+    g_modules[id].info.name = std::move(name);
+    return id;
+}
+
+uint32_t place_module(CpuContext* ctx, loader::LoadedElf& elf, bool high) {
+    const uint32_t size = elf.end_address();
+    const bool kernel = (elf.module_info.attributes & kKernelModule) != 0;
+    const uint32_t partition = kernel ? 1u : sysmem::kUserPartition;
+    const auto placement = high && !kernel ? sysmem::Placement::High : sysmem::Placement::Low;
+    const uint32_t base = size ? sysmem::allocate(partition, placement, size) : 0u;
+    if (base == 0) return kErrAllocFailed;
+    elf.rebase(base);
+
+    const uint32_t id = g_next_module++;
+    Module& module = g_modules[id];
+    module.block = base;
+    module.entry = elf.entry_point;
+    module.info.name = elf.module_info.name;
+    module.info.attributes = elf.module_info.attributes;
+    module.info.version = elf.module_info.version;
+    module.info.gp = elf.module_info.gp_value;
+    module.info.image_end = elf.end_address();
+    const auto sizes = elf.memory_sizes();
+    module.info.text_size = sizes.text;
+    module.info.data_size = sizes.data;
+    module.info.bss_size = sizes.bss;
+    for (const auto& segment : elf.segments) {
+        module.info.segments.emplace_back(segment.vaddr, segment.memsz);
+        ctx->mem->write_block(segment.vaddr, segment.data.data(), segment.data.size());
+    }
+    module.start = elf.find_module_export("module_start");
+    if (!module.start && elf.entry_point != loader::kNoEntryPoint) module.start = elf.entry_point;
+    module.stop = elf.find_module_export("module_stop");
+    module.start_thread = thread_parameters(elf, "module_start_thread_parameter");
+    module.stop_thread = thread_parameters(elf, "module_stop_thread_parameter");
+    for (const auto& import : elf.imports) {
+        if (import.is_variable) {
+            std::cerr << "[AnyPSP] module " << module.info.name << ": imported variables of "
+                      << import.library << " are not linked\n";
+            continue;
+        }
+        const auto* provided = ctx->nids ? ctx->nids->lookup(import.library, import.nid) : nullptr;
+        if (provided && (!provided->handler || !provided->implemented)) provided = nullptr;
+        g_imports[import.stub_addr] = {import.library, import.nid, provided};
+        module.stubs.push_back(import.stub_addr);
+        if (ctx->dispatch_table) ctx->dispatch_table->register_function(import.stub_addr, &module_import);
+    }
+    for (const auto& entry : elf.exports) {
+        if (entry.library == "root" || entry.is_variable) continue;
+        module.exports.push_back({entry.library, entry.nid, entry.target_addr});
+        if (ctx->dispatch_table) ctx->dispatch_table->register_export(entry.library, entry.nid, entry.target_addr);
+    }
+    return id;
+}
+
+/// Loads a file's contents and returns the module id or an error.
+uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) {
+    constexpr size_t kEncryptedHeader = 0x150;
+    if (file.size() >= kEncryptedHeader && std::memcmp(file.data(), "~PSP", 4) == 0) {
+        const char* name = reinterpret_cast<const char*>(file.data()) + 0x0A;
+        return add_stand_in(std::string(name, strnlen(name, 28)));
+    }
+    loader::LoadedElf elf;
+    try {
+        elf = loader::load_elf_from_memory(file);
+    } catch (const std::runtime_error&) {
+        return kErrUnsupportedType;
+    }
+    if (elf.segments.empty() || elf.segments[0].vaddr >= 0x08000000u) return kErrUnsupportedType;
+    // Reading takes a while, in which other threads run. The memory is filled at the end.
+    guest_delay_us(ctx, 3000 + file.size() / 16);
+    return place_module(ctx, elf, high);
+}
+
+bool high_placement(CpuContext* ctx, uint32_t options) {
+    return options != 0 && (ctx->mem->read_u32(options + 16u) & 0xFFu) == 1u;
+}
+
+/// Errors that every loading call checks first. Returns true when there was one.
+bool refuse_to_wait(CpuContext* ctx) {
+    ctx->r[2] = guest_wait_error();
+    return ctx->r[2] != 0;
+}
+
+// sceKernelLoadModule(path, flags, options)
+void sceKernelLoadModule(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    if (ctx->r[4] == 0 || kernel_address(ctx->r[4])) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    const uint32_t options = ctx->r[6];
+    const std::string path = ctx->mem->read_cstr(ctx->r[4]);
+    std::vector<uint8_t> file;
+    if (const uint32_t error = vfs_read_file(path, file)) {
+        // The firmware's own modules are not there to be read.
+        ctx->r[2] = path.starts_with("flash0:") ? add_stand_in(path.substr(path.find_last_of("/:") + 1)) : error;
+        return;
+    }
+    ctx->r[2] = load_module(ctx, file, high_placement(ctx, options));
+}
+
+// sceKernelLoadModuleByID(file, flags, options)
+void sceKernelLoadModuleByID(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    const uint32_t options = ctx->r[6];
+    std::vector<uint8_t> file;
+    if (const uint32_t error = vfs_read_rest(static_cast<int32_t>(ctx->r[4]), file)) ctx->r[2] = error;
+    else ctx->r[2] = load_module(ctx, file, high_placement(ctx, options));
+}
+
+// sceKernelLoadModuleBufferUsbWlan(size, buffer, flags, options)
+void sceKernelLoadModuleBufferUsbWlan(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    const uint32_t size = ctx->r[4], buffer = ctx->r[5], options = ctx->r[7];
+    if (buffer == 0 || kernel_address(buffer) || size > sysmem::kUserEnd - sysmem::kUserStart) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    std::vector<uint8_t> file(size);
+    ctx->mem->read_block(buffer, file.data(), size);
+    ctx->r[2] = load_module(ctx, file, high_placement(ctx, options));
+}
+
+struct ThreadOptions {
+    uint32_t priority = 0x20;
+    uint32_t stack_size = 0x40000;
+    uint32_t attributes = 0;
+};
+
+/// Combines the module's own thread parameters with a SceKernelSMOption. Returns 0 or an error.
+uint32_t read_thread_options(CpuContext* ctx, const std::optional<std::array<uint32_t, 4>>& exported, uint32_t options,
+                             ThreadOptions& out) {
+    constexpr uint32_t kDefault = 0xFFFFFFFFu;
+    if (exported) {
+        const auto& [count, priority, stack_size, attributes] = *exported; // the count is not looked at
+        if (priority != kDefault) out.priority = priority;
+        if (stack_size != kDefault && stack_size != 0) out.stack_size = stack_size;
+        if (attributes != kDefault) out.attributes = attributes;
+    }
+    if (options == 0) return 0;
+    constexpr uint32_t kOptionSize = 0x14;
+    if (compiled_sdk_version() != 0 && ctx->mem->read_u32(options) != kOptionSize) return kErrIllegalSize;
+    const uint32_t partition = ctx->mem->read_u32(options + 4u);
+    const uint32_t stack_size = ctx->mem->read_u32(options + 8u);
+    const uint32_t priority = ctx->mem->read_u32(options + 12u);
+    const uint32_t attributes = ctx->mem->read_u32(options + 16u);
+    constexpr uint32_t kAllowedAttributes = 0x00706000u;
+    if (partition != 0 && partition != 5 && sysmem::check_user_partition(partition, kErrIllegalPartition) != 0) {
+        return kErrIllegalPartition;
+    }
+    if (attributes & ~kAllowedAttributes) return kErrError;
+    if (stack_size != 0) out.stack_size = stack_size;
+    if (priority != 0) out.priority = priority;
+    if (attributes != 0) out.attributes = attributes;
+    return 0;
+}
+
+/// Runs module_start or module_stop on a thread of its own and waits for it.
+uint32_t run_module_function(CpuContext* ctx, const Module& module, bool start, uint32_t function, uint32_t arg_size,
+                             uint32_t args, uint32_t options, int32_t& result) {
+    ThreadOptions thread;
+    const auto& exported = start ? module.start_thread : module.stop_thread;
+    if (const uint32_t error = read_thread_options(ctx, exported, options, thread)) return error;
+    return run_guest_thread_and_wait(ctx,
+                                     {start ? "SceModmgrStart" : "SceModmgrStop", function, thread.priority,
+                                      thread.stack_size, thread.attributes, module.info.gp},
+                                     arg_size, args, result);
+}
+
+void remove_module(CpuContext* ctx, uint32_t id) {
+    Module& module = g_modules.at(id);
+    for (const uint32_t stub : module.stubs) {
+        g_imports.erase(stub);
+        if (ctx->dispatch_table) ctx->dispatch_table->remove_function(stub);
+    }
+    for (const Export& entry : module.exports) {
+        if (ctx->dispatch_table) ctx->dispatch_table->remove_export(entry.library, entry.nid, entry.address);
+    }
+    if (module.block != 0) {
+        // The kernel overwrites the memory: code with break instructions, data with ones.
+        const uint32_t text_end = module.block + module.info.text_size;
+        for (uint32_t at = module.block; at + 4u <= module.info.image_end; at += 4u) {
+            ctx->mem->write_u32(at, at < text_end ? kBreakInstruction : 0xFFFFFFFFu);
+        }
+        sysmem::release(module.block);
+    }
+    g_modules.erase(id);
+}
+
+bool bad_status_pointer(uint32_t address) { return kernel_address(address); }
+
+// sceKernelStartModule(id, argument size, arguments, status, options)
+void sceKernelStartModule(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    const uint32_t id = ctx->r[4], arg_size = ctx->r[5], args = ctx->r[6], status = ctx->r[7], options = ctx->r[8];
+    Module* module = find_module(id);
+    if (!module) {
+        ctx->r[2] = kErrUnknownModule;
+        return;
+    }
+    if (bad_status_pointer(status)) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    if (module->state != State::Loaded) {
+        ctx->r[2] = kErrError;
+        return;
+    }
+    int32_t result = 0;
+    if (module->start) {
+        if (const uint32_t error = run_module_function(ctx, *module, true, *module->start, arg_size, args, options, result)) {
+            ctx->r[2] = error;
+            return;
+        }
+    }
+    if (status != 0) ctx->mem->write_u32(status, static_cast<uint32_t>(result));
+    if (result == 0) {
+        if ((module = find_module(id)) != nullptr) module->state = State::Started;
+        ctx->r[2] = id;
+        return;
+    }
+    // Any other value means that the module does not stay.
+    if (find_module(id)) remove_module(ctx, id);
+    ctx->r[2] = result == 1 ? 0u : static_cast<uint32_t>(result);
+}
+
+/// Returns 0 when the module has stopped, otherwise an error.
+uint32_t stop_module(CpuContext* ctx, uint32_t id, uint32_t arg_size, uint32_t args, uint32_t status, uint32_t options) {
+    Module* module = find_module(id);
+    if (!module) return kErrUnknownModule;
+    if (bad_status_pointer(status)) return kErrIllegalAddress;
+    if (module->state == State::Loaded) return kErrNotStarted;
+    if (module->state == State::Stopped) return kErrAlreadyStopped;
+    int32_t result = 0;
+    if (module->stop) {
+        if (const uint32_t error = run_module_function(ctx, *module, false, *module->stop, arg_size, args, options, result)) {
+            return error;
+        }
+        guest_delay_us(ctx, 1000);
+        if (status != 0) ctx->mem->write_u32(status, static_cast<uint32_t>(result));
+    }
+    if (result < 0) return static_cast<uint32_t>(result);
+    if (result == 1) return kErrCannotStop;
+    if (result != 0) return static_cast<uint32_t>(result);
+    if ((module = find_module(id)) != nullptr) module->state = State::Stopped;
+    return 0;
+}
+
+// sceKernelStopModule(id, argument size, arguments, status, options)
+void sceKernelStopModule(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    ctx->r[2] = stop_module(ctx, ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8]);
+}
+
+void sceKernelUnloadModule(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    const uint32_t id = ctx->r[4];
+    const Module* module = find_module(id);
+    if (!module) {
+        ctx->r[2] = kErrUnknownModule;
+        return;
+    }
+    if (module->state == State::Started) {
+        ctx->r[2] = kErrNotRemovable;
+        return;
+    }
+    guest_delay_us(ctx, 300);
+    if (find_module(id)) remove_module(ctx, id);
+    ctx->r[2] = id;
+}
+
+/// Stops and unloads the calling module and ends the calling thread. Returns only on failure.
+void stop_unload_self(CpuContext* ctx, uint32_t exit_code, uint32_t arg_size, uint32_t args, uint32_t status,
+                      uint32_t options) {
+    if (refuse_to_wait(ctx)) return;
+    const uint32_t id = calling_module(ctx);
+    if (id == g_program) {
+        exit_guest_program(ctx, exit_code);
+        return;
+    }
+    if (const uint32_t error = stop_module(ctx, id, arg_size, args, status, options)) {
+        ctx->r[2] = kernel_address(error) ? error : kErrNotRemovable;
+        return;
+    }
+    if (find_module(id)) remove_module(ctx, id);
+    exit_guest_thread(ctx, exit_code);
+}
+
+// sceKernelSelfStopUnloadModule(exit code, argument size, arguments)
+void sceKernelSelfStopUnloadModule(CpuContext* ctx) { stop_unload_self(ctx, ctx->r[4], ctx->r[5], ctx->r[6], 0u, 0u); }
+// sceKernelStopUnloadSelfModule(argument size, arguments, status, options)
+void sceKernelStopUnloadSelfModule(CpuContext* ctx) {
+    stop_unload_self(ctx, 0u, ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7]);
+}
+// sceKernelStopUnloadSelfModuleWithStatus(exit code, argument size, arguments, status, options)
+void sceKernelStopUnloadSelfModuleWithStatus(CpuContext* ctx) {
+    stop_unload_self(ctx, ctx->r[4], ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8]);
+}
+
+void sceKernelGetModuleId(CpuContext* ctx) { ctx->r[2] = calling_module(ctx); }
+
+void sceKernelGetModuleIdByAddress(CpuContext* ctx) {
+    if (kernel_address(ctx->r[4])) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    const uint32_t id = module_at(ctx->r[4]);
+    ctx->r[2] = id ? id : kErrUnknownModule;
+}
+
+void sceKernelGetModuleGPByAddress(CpuContext* ctx) {
+    const uint32_t out = ctx->r[5];
+    if (kernel_address(ctx->r[4]) || out == 0 || kernel_address(out)) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    const uint32_t id = module_at(ctx->r[4]);
+    if (id) ctx->mem->write_u32(out, g_modules.at(id).info.gp);
+    ctx->r[2] = id ? 0u : kErrUnknownModule;
+}
+
+// sceKernelGetModuleIdList(ids, size in bytes, count)
+void sceKernelGetModuleIdList(CpuContext* ctx) {
+    const uint32_t out = ctx->r[4], count = ctx->r[6];
+    const int32_t size = static_cast<int32_t>(ctx->r[5]);
+    if (out == 0 || kernel_address(out) || size < 0 || count == 0 || kernel_address(count)) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    uint32_t written = 0;
+    for (const auto& [id, module] : g_modules) {
+        if (written * 4u >= static_cast<uint32_t>(size)) break;
+        ctx->mem->write_u32(out + written++ * 4u, id);
+    }
+    ctx->mem->write_u32(count, static_cast<uint32_t>(g_modules.size()));
+    ctx->r[2] = 0;
+}
+
+// sceKernelQueryModuleInfo(id, SceKernelModuleInfo*)
+void sceKernelQueryModuleInfo(CpuContext* ctx) {
+    constexpr uint32_t kShortSize = 0x40, kFullSize = 0x60;
+    const uint32_t out = ctx->r[5];
+    if (out == 0 || kernel_address(out)) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    const Module* module = find_module(ctx->r[4]);
+    if (!module) {
+        ctx->r[2] = kErrUnknownModule;
+        return;
+    }
+    const uint32_t size = ctx->mem->read_u32(out);
+    if (compiled_sdk_version() != 0 && size != kShortSize && size != kFullSize) {
+        ctx->r[2] = kErrIllegalSize;
+        return;
+    }
+    const ProgramInfo& info = module->info;
+    const uint32_t segments = static_cast<uint32_t>(std::min<size_t>(info.segments.size(), 4));
+    ctx->mem->write_u32(out + 4u, segments);
+    for (uint32_t i = 0; i < 4; ++i) {
+        ctx->mem->write_u32(out + 8u + i * 4u, i < segments ? info.segments[i].first : 0u);
+        ctx->mem->write_u32(out + 24u + i * 4u, i < segments ? info.segments[i].second : 0u);
+    }
+    ctx->mem->write_u32(out + 40u, module->entry);
+    ctx->mem->write_u32(out + 44u, info.gp);
+    ctx->mem->write_u32(out + 48u, segments ? info.segments[0].first : 0u);
+    ctx->mem->write_u32(out + 52u, info.text_size);
+    ctx->mem->write_u32(out + 56u, info.data_size);
+    ctx->mem->write_u32(out + 60u, info.bss_size);
+    if (size == kFullSize) {
+        ctx->mem->write_u32(out + 64u, info.attributes | (static_cast<uint32_t>(info.version) << 16));
+        std::array<char, 28> name{};
+        std::copy_n(info.name.begin(), std::min(info.name.size(), name.size() - 1), name.begin());
+        ctx->mem->write_block(out + 68u, name.data(), name.size());
+    }
+    ctx->r[2] = 0;
+}
+
+} // namespace
+
+void load_module_stand_in(CpuContext* ctx) { ctx->r[2] = add_stand_in("unknown"); }
+
+void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {
+    for (const auto& [stub, import] : g_imports) {
+        if (ctx->dispatch_table) ctx->dispatch_table->remove_function(stub);
+    }
+    g_imports.clear();
+    g_modules.clear();
+    g_program = g_next_module++;
+    Module& module = g_modules[g_program];
+    module.info = program;
+    module.state = State::Started;
+    module.entry = entry;
+}
+
+void register_module_manager(nid::NidRegistry& reg) {
+    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModule", &sceKernelLoadModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModuleByID", &sceKernelLoadModuleByID, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModuleMs", &sceKernelLoadModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModuleBufferUsbWlan", &sceKernelLoadModuleBufferUsbWlan, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelStartModule", &sceKernelStartModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelStopModule", &sceKernelStopModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelUnloadModule", &sceKernelUnloadModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelSelfStopUnloadModule", &sceKernelSelfStopUnloadModule, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelStopUnloadSelfModule", &sceKernelStopUnloadSelfModule, true);
+    reg.register_handler("ModuleMgrForUser", 0xF2D8D1B4u, "sceKernelLoadModuleNpDrm", &sceKernelLoadModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModule", &sceKernelLoadModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleVSH", &sceKernelLoadModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelStartModule", &sceKernelStartModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelUnloadModule", &sceKernelUnloadModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelSelfStopUnloadModule", &sceKernelSelfStopUnloadModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelStopUnloadSelfModule", &sceKernelStopUnloadSelfModule, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelGetModuleIdList", &sceKernelGetModuleIdList, true);
+    reg.register_by_name("ModuleMgrForKernel", "sceKernelQueryModuleInfo", &sceKernelQueryModuleInfo, true);
+    // The published NID; it is not the hash of this name.
+    reg.register_handler("ModuleMgrForUser", 0x8F2DF740u, "sceKernelStopUnloadSelfModuleWithStatus",
+                         &sceKernelStopUnloadSelfModuleWithStatus, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleId", &sceKernelGetModuleId, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleIdByAddress", &sceKernelGetModuleIdByAddress, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleGPByAddress", &sceKernelGetModuleGPByAddress, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleIdList", &sceKernelGetModuleIdList, true);
+    reg.register_by_name("ModuleMgrForUser", "sceKernelQueryModuleInfo", &sceKernelQueryModuleInfo, true);
+}
+
+} // namespace anypsp::prx

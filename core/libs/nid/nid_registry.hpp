@@ -56,6 +56,8 @@ public:
 
     const NidEntry* lookup(std::string_view library, uint32_t nid) const;
     const NidEntry* lookup_by_nid(uint32_t nid) const;
+    /// Whether any function of the library is registered.
+    bool has_library(std::string_view library) const;
     const std::vector<NidEntry>& entries() const { return entries_; }
 
     void clear();

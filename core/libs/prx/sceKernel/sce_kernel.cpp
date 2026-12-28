@@ -3,6 +3,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
@@ -878,7 +879,7 @@ void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32
     c.f.fill(std::bit_cast<float>(0x7F800001u));
     c.vf.fill(std::bit_cast<float>(0x7F800001u));
     c.fcr31 = 0x00000E00u;
-    if (arglen != 0 && argp != 0 && arglen < t.stack_size - 0x200u && tm_readable(ctx, argp, arglen)) {
+    if (arglen != 0 && argp != 0 && arglen <= t.stack_size - 0x140u && tm_readable(ctx, argp, arglen)) {
         std::vector<uint8_t> args(arglen);
         ctx->mem->read_block(argp, args.data(), arglen);
         sp -= (arglen + 15u) & ~15u;
@@ -2454,11 +2455,6 @@ void sceKernelLibcGettimeofday(CpuContext* ctx) {
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelLoadModule(CpuContext* ctx) {
-    ensure_tm();
-    ctx->r[2] = static_cast<uint32_t>(next_uid());
-}
-
 void sceKernelGetSystemTimeLow(CpuContext* ctx) {
     const uint64_t us = tm_now_us();
     ctx->r[2] = static_cast<uint32_t>(us & 0xffffffffu);
@@ -2472,18 +2468,6 @@ void sceKernelGetSystemTime(CpuContext* ctx) {
     ctx->r[2] = TM_OK;
 }
 
-void sceKernelStartModule(CpuContext* ctx) {
-    ensure_tm();
-    ctx->r[2] = wait_context_error(); // it waits for the module's start function
-}
-void sceKernelStopModule(CpuContext* ctx) {
-    ensure_tm();
-    ctx->r[2] = wait_context_error();
-}
-void sceKernelUnloadModule(CpuContext* ctx) {
-    ensure_tm();
-    ctx->r[2] = TM_OK;
-}
 int32_t g_exit_callback = 0;
 
 /// Programs built before SDK 3.95 get no error for an unknown callback.
@@ -2622,12 +2606,6 @@ void sceKernelGetCallbackCount(CpuContext* ctx) {
     ensure_tm();
     auto it = g_callbacks.find(static_cast<int32_t>(ctx->r[4]));
     ctx->r[2] = it == g_callbacks.end() ? TM_ERR_UNKNOWN_CBID : it->second.notify_count;
-}
-void sceKernelSelfStopUnloadModule(CpuContext* ctx) {
-    ensure_tm();
-    ctx->halted = true;
-    ctx->r[2] = TM_OK;
-    guest_exit();
 }
 void sceKernelDevkitVersion(CpuContext* ctx) {
     ensure_tm();
@@ -3853,10 +3831,10 @@ void tm_exit_game(CpuContext* ctx) {
 
 void guest_poll(CpuContext* ctx);
 
-int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end, uint32_t module_attributes) {
+int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {
     if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
     constexpr uint32_t kKernelModule = 0x1000u;
-    sysmem::set_kernel_program((module_attributes & kKernelModule) != 0u);
+    sysmem::set_kernel_program((program.attributes & kKernelModule) != 0u);
     g_threads.clear();
     g_alarms.clear();
     g_vtimers.clear();
@@ -3870,7 +3848,8 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end, uint
     g_guest_exiting = g_guest_stalled = false;
     g_guest_exit_status = 0;
     g_guest_failure = nullptr;
-    sysmem::reset(image_end);
+    sysmem::reset(program.image_end);
+    reset_modules(ctx, entry, program);
     sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);
     sysmem::allocate(kInterruptPartition, sysmem::Placement::High, kInterruptStackSize);
     // Like every stack it starts filled. Later stacks are placed here and show what is below.
@@ -4015,6 +3994,56 @@ uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0, uint3
     return ctx->r[2];
 }
 
+uint32_t run_guest_thread_and_wait(CpuContext* ctx, const GuestThreadSpec& spec, uint32_t arg_size, uint32_t args,
+                                   int32_t& exit_status) {
+    constexpr uint32_t kKernelThread = 0x1000u;
+    ensure_tm();
+    if (!g_guest_running) return TM_ERR_ILLEGAL_CONTEXT;
+    if (spec.attributes & kKernelThread) return TM_ERR_ILLEGAL_ATTR;
+    if (spec.priority < 8u || spec.priority > 119u) return TM_ERR_ILLEGAL_PRIORITY;
+    const auto registers = ctx->r;
+    const auto finish = [&](uint32_t result) {
+        ctx->r = registers;
+        return result;
+    };
+    ThreadState created;
+    created.name = spec.name;
+    created.entry = spec.entry;
+    created.attr = (spec.attributes & TM_ATTR_KEPT) | (spec.attributes & TM_ATTR_VFPU) | TM_ATTR_USER;
+    created.init_priority = created.priority = static_cast<int32_t>(spec.priority);
+    created.stack_size = spec.stack_size;
+    created.stack_addr = allocate_stack(ctx, created.stack_size, spec.attributes);
+    if (created.stack_addr == 0) return finish(ctx->r[2]);
+    const int32_t uid = created.uid = next_uid();
+    ThreadState& thread = g_threads[uid] = std::move(created);
+    ctx->r[28] = spec.gp;
+    guest_start_thread(ctx, thread, args ? arg_size : 0u, args);
+    ctx->r = registers;
+    ctx->r[4] = static_cast<uint32_t>(uid);
+    guest_wait(ctx, &wait_thread_end_try, 0, TM_WAIT_THREAD_END);
+    exit_status = static_cast<int32_t>(ctx->r[2]);
+    if (const auto it = g_threads.find(uid); it != g_threads.end()) {
+        if (it->second.status == TM_THREAD_STOPPED) delete_thread(ctx, it->second);
+    }
+    return finish(0u);
+}
+
+void exit_guest_thread(CpuContext* ctx, uint32_t exit_status) {
+    ctx->r[4] = exit_status;
+    sceKernelExitThread(ctx);
+}
+
+void exit_guest_program(CpuContext* ctx, uint32_t exit_status) {
+    ensure_tm();
+    g_guest_exit_status = static_cast<int32_t>(exit_status);
+    ctx->halted = true;
+    ctx->r[2] = TM_OK;
+    guest_exit();
+}
+
+uint32_t compiled_sdk_version() { return g_compiled_sdk_version; }
+void tm_set_compiled_sdk_version(CpuContext* ctx) { sceKernelSetCompiledSdkVersion(ctx); }
+
 bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks) {
     if (!ctx && g_guest_running) ctx = guest_task(g_current_thread)->ctx;
     return guest_sleep(ctx, usec, callbacks);
@@ -4119,9 +4148,6 @@ void reg_threadman_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForKernel", "sceKernelWaitEventFlag", &sceKernelWaitEventFlag, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelWaitSema", &sceKernelWaitSema, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelWaitThreadEnd", &sceKernelWaitThreadEnd, true);
-}
-
-void reg_sysmem_kernel_aliases(nid::NidRegistry& reg) {
 }
 
 void register_sce_kernel(nid::NidRegistry& reg) {
@@ -4300,22 +4326,8 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackInvalidateRange", &sceKernelDcacheWritebackInvalidateRange, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheInvalidateRange", &sceKernelDcacheInvalidateRange, true);
     reg.register_by_name("UtilsForUser", "sceKernelDcacheWritebackRange", &sceKernelDcacheWritebackRange, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModule", &sceKernelLoadModule, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelStartModule", &sceKernelStartModule, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelStopModule", &sceKernelStopModule, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelUnloadModule", &sceKernelUnloadModule, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelSelfStopUnloadModule", &sceKernelSelfStopUnloadModule, true);
     // Additional ModuleMgrForUser: still safe stubs (module loading is not
     // implemented beyond ID allocation); see report.
-    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleGPByAddress", &tm_stub_ok, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleId", &tm_stub_id, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleIdByAddress", &tm_stub_id, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelGetModuleIdList", &tm_stub_ok, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModuleBufferUsbWlan", &tm_stub_id, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModuleByID", &tm_stub_id, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelLoadModuleMs", &tm_stub_id, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelQueryModuleInfo", &tm_stub_ok, true);
-    reg.register_by_name("ModuleMgrForUser", "sceKernelStopUnloadSelfModule", &sceKernelSelfStopUnloadModule, true);
     // Additional SysMemUserForUser
     reg.register_by_name("SysMemUserForUser", "sceKernelGetPTRIG", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetPTRIG", &tm_stub_ok, true);

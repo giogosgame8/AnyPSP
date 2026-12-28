@@ -1147,10 +1147,10 @@ void run_runtime_and_gpu_tests() {
     rel_elf.write_u32(0x04u, 0x0C000004u); // jal 0x10 (R_MIPS_26)
     rel_elf.write_u32(0x08u, 0x3C040000u); // lui $a0, 0 (R_MIPS_HI16)
     rel_elf.write_u32(0x0Cu, 0x24840020u); // addiu $a0, $a0, 0x20 (R_MIPS_LO16)
-    rel_elf.relocations.push_back({0x00u, anypsp::loader::R_MIPS_32, 0, ".rel.text"});
-    rel_elf.relocations.push_back({0x04u, anypsp::loader::R_MIPS_26, 0, ".rel.text"});
-    rel_elf.relocations.push_back({0x08u, anypsp::loader::R_MIPS_HI16, 0, ".rel.text"});
-    rel_elf.relocations.push_back({0x0Cu, anypsp::loader::R_MIPS_LO16, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x00u, 0u, anypsp::loader::R_MIPS_32, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x04u, 0u, anypsp::loader::R_MIPS_26, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x08u, 0u, anypsp::loader::R_MIPS_HI16, 0, ".rel.text"});
+    rel_elf.relocations.push_back({0x0Cu, 0u, anypsp::loader::R_MIPS_LO16, 0, ".rel.text"});
     EXPECT_EQ(rel_elf.apply_relocations(0x08900000u), static_cast<size_t>(4));
     uint32_t v = 0;
     EXPECT_TRUE(rel_elf.read_u32(0x00u, v));

@@ -1,4 +1,6 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
 
 namespace anypsp::prx {
@@ -7,7 +9,6 @@ namespace {
 // Clean-room implementations for the remaining core user-mode PRX APIs
 // promoted from pspdev/pspsdk and pspdev/psplibdoc.
 void ce_ok(CpuContext* ctx) { ctx->r[2] = 0; }
-void ce_one(CpuContext* ctx) { ctx->r[2] = 1; }
 void ce_total_ram(CpuContext* ctx) { ctx->r[2] = 0x02000000u; } // 32 MB PSP user RAM
 void ce_free_ram(CpuContext* ctx) { ctx->r[2] = 0x01800000u; }
 
@@ -20,30 +21,29 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("LoadExecForUser", 0x8ADA38D3u, "LoadExecForUser_8ADA38D3", &ce_ok, true);
     reg.register_handler("LoadExecForUser", 0xD1FB50DCu, "LoadExecForUser_D1FB50DC", &ce_ok, true);
     // ModuleMgrForUser (7 APIs)
-    reg.register_handler("ModuleMgrForUser", 0x1196472Eu, "sceKernelLoadModuleBufferMs", &ce_one, true);
-    reg.register_handler("ModuleMgrForUser", 0x24EC0641u, "sceKernelLoadModuleBufferApp", &ce_one, true);
+    reg.register_handler("ModuleMgrForUser", 0x1196472Eu, "sceKernelLoadModuleBufferMs", &load_module_stand_in, true);
+    reg.register_handler("ModuleMgrForUser", 0x24EC0641u, "sceKernelLoadModuleBufferApp", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForUser", 0xCDE1C1FEu, "sceKernelCheckTextSegment", &ce_ok, true);
-    reg.register_handler("ModuleMgrForUser", 0xE4C4211Cu, "sceKernelLoadModuleWithBlockOffset", &ce_one, true);
-    reg.register_handler("ModuleMgrForUser", 0xF2D8D1B4u, "sceKernelLoadModuleNpDrm", &ce_one, true);
-    reg.register_handler("ModuleMgrForUser", 0xFBE27467u, "sceKernelLoadModuleByIDWithBlockOffset", &ce_one, true);
-    reg.register_handler("ModuleMgrForUser", 0xFEF27DC1u, "sceKernelLoadModuleDNAS", &ce_one, true);
+    reg.register_handler("ModuleMgrForUser", 0xE4C4211Cu, "sceKernelLoadModuleWithBlockOffset", &load_module_stand_in, true);
+    reg.register_handler("ModuleMgrForUser", 0xFBE27467u, "sceKernelLoadModuleByIDWithBlockOffset", &load_module_stand_in, true);
+    reg.register_handler("ModuleMgrForUser", 0xFEF27DC1u, "sceKernelLoadModuleDNAS", &load_module_stand_in, true);
     // SysMemUserForUser (17 APIs)
-    reg.register_handler("SysMemUserForUser", 0x057E7380u, "sceKernelSetCompiledSdkVersion410_420", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x1B4217BCu, "sceKernelSetCompiledSdkVersion630_650", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x315AD3A0u, "sceKernelSetCompiledSdkVersion380_390", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x342061E5u, "sceKernelSetCompiledSdkVersion370", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x35669D4Cu, "sceKernelSetCompiledSdkVersion600_620", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x358CA1BBu, "sceKernelSetCompiledSdkVersion660", &ce_ok, true);
+    reg.register_handler("SysMemUserForUser", 0x057E7380u, "sceKernelSetCompiledSdkVersion410_420", &tm_set_compiled_sdk_version, true);
+    reg.register_handler("SysMemUserForUser", 0x1B4217BCu, "sceKernelSetCompiledSdkVersion630_650", &tm_set_compiled_sdk_version, true);
+    reg.register_handler("SysMemUserForUser", 0x315AD3A0u, "sceKernelSetCompiledSdkVersion380_390", &tm_set_compiled_sdk_version, true);
+    reg.register_handler("SysMemUserForUser", 0x342061E5u, "sceKernelSetCompiledSdkVersion370", &tm_set_compiled_sdk_version, true);
+    reg.register_handler("SysMemUserForUser", 0x35669D4Cu, "sceKernelSetCompiledSdkVersion600_620", &tm_set_compiled_sdk_version, true);
+    reg.register_handler("SysMemUserForUser", 0x358CA1BBu, "sceKernelSetCompiledSdkVersion660", &tm_set_compiled_sdk_version, true);
     reg.register_handler("SysMemUserForUser", 0x50F61D8Au, "sceKernelFreeMemoryBlock", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x7893F79Au, "sceKernelSetCompiledSdkVersion570", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0x91DE343Cu, "sceKernelSetCompiledSdkVersion500_550", &ce_ok, true);
+    reg.register_handler("SysMemUserForUser", 0x7893F79Au, "sceKernelSetCompiledSdkVersion570", &tm_set_compiled_sdk_version, true);
+    reg.register_handler("SysMemUserForUser", 0x91DE343Cu, "sceKernelSetCompiledSdkVersion500_550", &tm_set_compiled_sdk_version, true);
     reg.register_handler("SysMemUserForUser", 0x945E45DAu, "SysMemUserForUser_945E45DA", &ce_ok, true);
     reg.register_handler("SysMemUserForUser", 0x9697CD32u, "sceKernelPartitionTotalFreeMemSize", &ce_free_ram, true);
     reg.register_handler("SysMemUserForUser", 0xACBD88CAu, "sceKernelTotalMemSize", &ce_total_ram, true);
     reg.register_handler("SysMemUserForUser", 0xD8DE5C1Eu, "SysMemUserForUser_D8DE5C1E", &ce_ok, true);
     reg.register_handler("SysMemUserForUser", 0xDB83A952u, "sceKernelGetMemoryBlockAddr", &ce_ok, true);
     reg.register_handler("SysMemUserForUser", 0xE6581468u, "sceKernelPartitionMaxFreeMemSize", &ce_ok, true);
-    reg.register_handler("SysMemUserForUser", 0xEBD5C3E6u, "sceKernelSetCompiledSdkVersion395", &ce_ok, true);
+    reg.register_handler("SysMemUserForUser", 0xEBD5C3E6u, "sceKernelSetCompiledSdkVersion395", &tm_set_compiled_sdk_version, true);
     reg.register_handler("SysMemUserForUser", 0xFE707FDFu, "sceKernelAllocMemoryBlock", &ce_ok, true);
     // ThreadManForUser (4 APIs)
     reg.register_handler("ThreadManForUser", 0x07F527F5u, "ThreadManForUser_07F527F5", &ce_ok, true);

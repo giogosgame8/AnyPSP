@@ -2,6 +2,7 @@
 #include "gpu/software_rasterizer.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
@@ -12,6 +13,7 @@
 #include "runtime/interpreter.hpp"
 #include "unit/test_framework.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cstdint>
@@ -180,9 +182,149 @@ void guest_thread_tests() {
     ctx.nids = &nids;
     ctx.dispatch_table = &table;
     ctx.r[29] = 0x09FFFF00u;
-    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, 0x08A00000u), 9);
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 9);
     EXPECT_EQ(g_order.find('!'), std::string::npos);
     EXPECT_TRUE(!anypsp::prx::guest_runtime_active());
+}
+
+/// A small PRX without section headers. It either offers TestLib::testDouble or calls it.
+std::vector<uint8_t> make_module(const char* name, bool offers) {
+    constexpr uint32_t kImage = 0x100, kImageSize = 0x120;
+    constexpr uint32_t kStop = 0x60, kDouble = 0x70, kStub = 0x80, kInfo = 0x90, kEntries = 0xC4, kImports = 0xE4,
+                       kLibrary = 0xF8, kRootTable = 0x100, kLibraryTable = 0x110, kImportNids = 0x118;
+    std::vector<uint32_t> image(kImageSize / 4u, 0u), relocations;
+    const auto word = [&](uint32_t at) -> uint32_t& { return image[at / 4u]; };
+    const auto pointer = [&](uint32_t at, uint32_t target) {
+        word(at) = target;
+        relocations.insert(relocations.end(), {at, 2u}); // R_MIPS_32
+    };
+    // int module_start(size, {uint32_t* result, uint32_t value}) { *result = testDouble(value); return 0; }
+    const uint32_t code[] = {0x27BDFFF0u, 0xAFBF0000u, 0xAFB00004u, 0x8CA40004u, 0x8CB00000u,
+                             0x0C000000u | (kStub >> 2), 0u, 0xAE020000u, 0x8FBF0000u, 0x8FB00004u,
+                             0x00001021u, 0x03E00008u, 0x27BD0010u};
+    std::copy(std::begin(code), std::end(code), image.begin());
+    relocations.insert(relocations.end(), {0x14u, 4u}); // R_MIPS_26
+    word(kStop) = 0x03E00008u, word(kStop + 4u) = 0x00001021u; // return 0
+    word(kDouble) = 0x03E00008u, word(kDouble + 4u) = 0x00841021u; // return a * 2
+    word(kStub) = 0x03E00008u;
+    word(kInfo) = 0x01010000u;
+    std::memcpy(&word(kInfo + 4u), name, std::strlen(name));
+    pointer(kInfo + 32u, 0x120u);
+    pointer(kInfo + 36u, kEntries);
+    pointer(kInfo + 40u, kEntries + (offers ? 32u : 16u));
+    pointer(kInfo + 44u, kImports);
+    pointer(kInfo + 48u, kImports + (offers ? 0u : 20u));
+    word(kEntries + 8u) = 0x00020004u; // two functions
+    pointer(kEntries + 12u, kRootTable);
+    pointer(kEntries + 16u, kLibrary);
+    word(kEntries + 24u) = 0x00010004u;
+    pointer(kEntries + 28u, kLibraryTable);
+    pointer(kImports, kLibrary);
+    word(kImports + 8u) = 0x00010005u;
+    pointer(kImports + 12u, kImportNids);
+    pointer(kImports + 16u, kStub);
+    std::memcpy(&word(kLibrary), "TestLib", 8);
+    word(kRootTable) = anypsp::nid::compute_nid("module_start");
+    word(kRootTable + 4u) = anypsp::nid::compute_nid("module_stop");
+    pointer(kRootTable + 8u, offers ? kStop : 0u);
+    pointer(kRootTable + 12u, kStop);
+    word(kLibraryTable) = word(kImportNids) = anypsp::nid::compute_nid("testDouble");
+    pointer(kLibraryTable + 4u, kDouble);
+
+    const uint32_t relocation_size = static_cast<uint32_t>(relocations.size() * 4u);
+    std::vector<uint8_t> file(kImage + kImageSize + relocation_size, 0);
+    const uint32_t header[] = {0x464C457Fu, 0x00010101u, 0u, 0u, 0x0008FFA0u, 1u, 0xFFFFFFFFu, 52u, 0u, 0x10000000u,
+                               0x00200034u, 2u, 0u,
+                               // The loaded segment. Its physical address tells where the module info is.
+                               1u, kImage, 0u, kImage + kInfo, kImageSize, kImageSize, 5u, 16u,
+                               0x700000A0u, kImage + kImageSize, 0u, 0u, relocation_size, 0u, 0u, 16u};
+    std::memcpy(file.data(), header, sizeof header);
+    std::memcpy(file.data() + kImage, image.data(), kImageSize);
+    std::memcpy(file.data() + kImage + kImageSize, relocations.data(), relocation_size);
+    return file;
+}
+
+void module_main(CpuContext* ctx) {
+    auto& mem = *ctx->mem;
+    const auto manager = [&](const char* name, std::vector<uint32_t> args) {
+        return call(ctx, "ModuleMgrForUser", name, std::move(args));
+    };
+    constexpr uint32_t path = kScratch, args = kScratch + 0x100u, result = kScratch + 0x110u, info = kScratch + 0x200u;
+    const auto load = [&](const std::string& file) {
+        mem.write_block(path, file.c_str(), file.size() + 1u);
+        return manager("sceKernelLoadModule", {path, 0u, 0u});
+    };
+    mem.write_u32(args, result);
+    mem.write_u32(args + 4u, 21u);
+    EXPECT_EQ(load("ms0:/missing.prx"), 0x80010002u);
+    EXPECT_EQ(load("ms0:/broken.prx"), 0x80020148u);
+
+    // Nothing offers the library yet: its functions return an error and the program goes on.
+    const uint32_t early = load("ms0:/user.prx");
+    EXPECT_EQ(manager("sceKernelStartModule", {early, 8u, args, 0u, 0u}), early);
+    EXPECT_EQ(mem.read_u32(result), 0x8002013Au);
+    EXPECT_EQ(manager("sceKernelUnloadModule", {early}), 0x80020138u);
+    EXPECT_EQ(manager("sceKernelStopModule", {early, 0u, 0u, 0u, 0u}), 0u);
+    EXPECT_EQ(manager("sceKernelUnloadModule", {early}), early);
+
+    const uint32_t library = load("ms0:/library.prx");
+    EXPECT_EQ(manager("sceKernelStopModule", {library, 0u, 0u, 0u, 0u}), 0x80020134u);
+    EXPECT_EQ(manager("sceKernelStartModule", {library, 0u, 0u, 0u, 0u}), library);
+    const uint32_t user = load("ms0:/user.prx");
+    EXPECT_EQ(manager("sceKernelStartModule", {user, 8u, args, 0u, 0u}), user);
+    EXPECT_EQ(mem.read_u32(result), 42u);
+
+    mem.write_u32(info, 0x60u);
+    EXPECT_EQ(manager("sceKernelQueryModuleInfo", {user, info}), 0u);
+    EXPECT_EQ(mem.read_cstr(info + 68u), std::string("user"));
+    const uint32_t text = mem.read_u32(info + 48u);
+    EXPECT_EQ(mem.read_u32(text + 0x14u), 0x0C000000u | ((text + 0x80u) >> 2 & 0x03FFFFFFu));
+    EXPECT_EQ(manager("sceKernelGetModuleIdByAddress", {text + 0x10u}), user);
+    EXPECT_EQ(manager("sceKernelStopModule", {user, 0u, 0u, 0u, 0u}), 0u);
+    EXPECT_EQ(manager("sceKernelUnloadModule", {user}), user);
+    EXPECT_EQ(mem.read_u32(text), 0x0000004Du); // a break instruction
+    EXPECT_TRUE(ctx->dispatch_table->lookup(text + 0x80u) == nullptr);
+    EXPECT_EQ(manager("sceKernelGetModuleIdByAddress", {text + 0x10u}), 0x8002012Eu);
+    EXPECT_EQ(manager("sceKernelStartModule", {user, 0u, 0u, 0u, 0u}), 0x8002012Eu);
+
+    // An encrypted module only gets an id, which can be started, stopped and unloaded.
+    const uint32_t encrypted = load("ms0:/encrypted.prx");
+    EXPECT_EQ(manager("sceKernelStartModule", {encrypted, 0u, 0u, 0u, 0u}), encrypted);
+    EXPECT_EQ(manager("sceKernelStopModule", {encrypted, 0u, 0u, 0u, 0u}), 0u);
+    EXPECT_EQ(manager("sceKernelUnloadModule", {encrypted}), encrypted);
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {5u});
+}
+
+void module_tests() {
+    const auto root = std::filesystem::temp_directory_path() / "anypsp_module_tests";
+    std::filesystem::create_directories(root / "ms0");
+    const auto save = [&](const char* name, const std::vector<uint8_t>& data) {
+        std::ofstream(root / "ms0" / name, std::ios::binary)
+            .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+    save("library.prx", make_module("library", true));
+    save("user.prx", make_module("user", false));
+    save("broken.prx", std::vector<uint8_t>(64, 0));
+    std::vector<uint8_t> encrypted(0x200, 0); // only the marker of an encrypted file
+    std::memcpy(encrypted.data(), "~PSP", 4);
+    save("encrypted.prx", encrypted);
+
+    const std::string previous = anypsp::prx::get_vfs_root();
+    anypsp::prx::set_vfs_root(root.string());
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    g_nids = &nids;
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &module_main);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = &nids;
+    ctx.dispatch_table = &table;
+    ctx.r[29] = 0x09FFFF00u;
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 5);
+    anypsp::prx::set_vfs_root(previous);
+    std::filesystem::remove_all(root);
 }
 
 void sysclib_tests() {
@@ -429,6 +571,7 @@ void ge_target_tests() {
 
 void run_guest_runtime_tests() {
     guest_thread_tests();
+    module_tests();
     anypsp::nid::NidRegistry nids;
     anypsp::prx::register_all_prx_modules(nids);
     g_nids = &nids;

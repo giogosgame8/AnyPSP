@@ -1,5 +1,7 @@
 #include "loader/elf_loader.hpp"
 
+#include "libs/nid/sha1.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -99,6 +101,8 @@ void parse_exports(LoadedElf& elf) {
 }
 
 constexpr uint32_t SHT_PRXRELOC = 0x700000A0u;
+constexpr uint32_t PT_PRXRELOC = 0x700000A0u;
+constexpr size_t kModuleInfoSize = 52;
 constexpr uint32_t SHF_ALLOC = 0x2u;
 constexpr uint16_t SHN_UNDEF = 0u;
 constexpr uint16_t SHN_ABS = 0xFFF1u;
@@ -228,10 +232,10 @@ size_t LoadedElf::apply_relocations(uint32_t reloc_base) {
         case R_MIPS_NONE:
             break;
         case R_MIPS_32:
-            if (write_u32(rel.offset, word + reloc_base)) ++applied;
+            if (write_u32(rel.offset, word + reloc_base + rel.addend)) ++applied;
             break;
         case R_MIPS_26: {
-            const uint32_t target = (word & 0x03FFFFFFu) + (reloc_base >> 2);
+            const uint32_t target = (word & 0x03FFFFFFu) + ((reloc_base + rel.addend) >> 2);
             const uint32_t patched = (word & 0xFC000000u) | (target & 0x03FFFFFFu);
             if (write_u32(rel.offset, patched)) ++applied;
             break;
@@ -244,7 +248,7 @@ size_t LoadedElf::apply_relocations(uint32_t reloc_base) {
             for (const uint32_t hi_off : pending_hi16) {
                 uint32_t hi_word = 0;
                 if (read_u32(hi_off, hi_word)) {
-                    const uint32_t full = ((hi_word & 0xFFFFu) << 16) + static_cast<uint32_t>(lo_s) + reloc_base;
+                    const uint32_t full = ((hi_word & 0xFFFFu) << 16) + static_cast<uint32_t>(lo_s) + reloc_base + rel.addend;
                     const uint32_t new_hi = (full + 0x8000u) >> 16;
                     if (write_u32(hi_off, (hi_word & 0xFFFF0000u) | (new_hi & 0xFFFFu))) {
                         ++applied;
@@ -252,7 +256,7 @@ size_t LoadedElf::apply_relocations(uint32_t reloc_base) {
                 }
             }
             pending_hi16.clear();
-            const uint32_t new_lo = (word & 0xFFFFu) + reloc_base;
+            const uint32_t new_lo = (word & 0xFFFFu) + reloc_base + rel.addend;
             if (write_u32(rel.offset, (word & 0xFFFF0000u) | (new_lo & 0xFFFFu))) ++applied;
             break;
         }
@@ -261,6 +265,57 @@ size_t LoadedElf::apply_relocations(uint32_t reloc_base) {
         }
     }
     return applied;
+}
+
+size_t LoadedElf::rebase(uint32_t base) {
+    const size_t applied = apply_relocations(base);
+    for (auto& segment : segments) segment.vaddr += base;
+    for (auto& section : sections) {
+        if (section.flags & SHF_ALLOC) section.addr += base;
+    }
+    if (entry_point != kNoEntryPoint) entry_point += base;
+    if (module_info.valid) module_info.gp_value += base;
+    for (auto& import : imports) {
+        if (!import.is_variable) import.stub_addr += base;
+    }
+    for (auto& exported : exports) exported.target_addr += base;
+    for (auto& relocation : relocations) relocation.offset += base;
+    return applied;
+}
+
+LoadedElf::MemorySizes LoadedElf::memory_sizes() const {
+    constexpr uint32_t kProgramBits = 1;
+    constexpr uint32_t kNoBits = 8;
+    constexpr uint32_t kWritable = 0x1;
+    MemorySizes sizes;
+    for (const auto& section : sections) {
+        if (!(section.flags & SHF_ALLOC)) continue;
+        if (section.type == kNoBits) sizes.bss += section.size;
+        else if (section.type != kProgramBits) continue;
+        else if (section.flags & kWritable) sizes.data += section.size;
+        else sizes.text += section.size;
+    }
+    if (sizes.text != 0) return sizes;
+    // Stripped file: only the segments are known.
+    for (const auto& segment : segments) {
+        (segment.flags & PF_X ? sizes.text : sizes.data) += std::min(segment.filesz, segment.memsz);
+        sizes.bss += segment.memsz - std::min(segment.filesz, segment.memsz);
+    }
+    return sizes;
+}
+
+std::optional<uint32_t> LoadedElf::find_module_export(std::string_view name) const {
+    const uint32_t nid = nid::compute_nid(name);
+    for (const auto& entry : exports) {
+        if (entry.library == "root" && entry.nid == nid) return entry.target_addr;
+    }
+    return std::nullopt;
+}
+
+uint32_t LoadedElf::end_address() const {
+    uint32_t end = 0;
+    for (const auto& segment : segments) end = std::max(end, segment.vaddr + segment.memsz);
+    return end;
 }
 
 bool LoadedElf::read_cstr(uint32_t vaddr, std::string& out, size_t max_len) const {
@@ -335,6 +390,7 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
     }
 
     LoadedElf elf;
+    std::vector<std::pair<uint32_t, uint32_t>> relocation_segments; // file offset, size
     elf.type = read_le16(bytes.data() + 16);
     elf.machine = read_le16(bytes.data() + 18);
     if (elf.machine != EM_MIPS) {
@@ -377,8 +433,19 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
                 std::memcpy(seg.data.data(), bytes.data() + seg.offset, copy_len);
             }
             elf.segments.push_back(std::move(seg));
+        } else if (seg.type == PT_PRXRELOC) {
+            relocation_segments.emplace_back(seg.offset, seg.filesz);
         }
     }
+
+    // PRX relocations name the segments of the changed word and of the address in it.
+    const auto add_prx_relocation = [&elf](uint32_t offset, uint32_t info, const std::string& source) {
+        const auto start_of = [&elf](uint32_t segment) {
+            return segment < elf.segments.size() ? elf.segments[segment].vaddr : 0u;
+        };
+        elf.relocations.push_back(Relocation{offset + start_of((info >> 8) & 0xFFu), start_of((info >> 16) & 0xFFu),
+                                             static_cast<uint8_t>(info & 0xFFu), info >> 8, source});
+    };
 
     // Section headers
     if (shnum > 0 && shoff > 0 && shentsize >= 40) {
@@ -449,17 +516,34 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
                     const uint32_t r_offset = read_le32(bytes.data() + s.offset + pos);
                     const uint32_t r_info = read_le32(bytes.data() + s.offset + pos + 4);
                     if (s.type == SHT_REL && !symbol_moves(s.link, r_info >> 8)) continue;
-                    elf.relocations.push_back(Relocation{
-                        r_offset,
-                        static_cast<uint8_t>(r_info & 0xFFu),
-                        r_info >> 8,
-                        s.name,
-                    });
+                    if (s.type == SHT_PRXRELOC) {
+                        add_prx_relocation(r_offset, r_info, s.name);
+                    } else {
+                        elf.relocations.push_back(
+                            Relocation{r_offset, 0u, static_cast<uint8_t>(r_info & 0xFFu), r_info >> 8, s.name});
+                    }
                 }
             }
         }
 
         elf.sections = std::move(raw_sections);
+    }
+
+    // Files without section names or headers: the first segment's physical address is the file
+    // offset of the module info, and relocations are segments of their own.
+    if (!elf.module_info.valid && elf.is_prx && !elf.segments.empty()) {
+        const size_t offset = elf.segments[0].paddr & 0x7FFFFFFFu;
+        if (offset != 0 && offset + kModuleInfoSize <= bytes.size()) {
+            parse_module_info_from_bytes(elf, bytes.data() + offset, kModuleInfoSize);
+        }
+    }
+    if (elf.relocations.empty()) {
+        for (const auto& [offset, size] : relocation_segments) {
+            if (static_cast<size_t>(offset) + size > bytes.size()) continue;
+            for (uint32_t pos = 0; pos + 8 <= size; pos += 8) {
+                add_prx_relocation(read_le32(bytes.data() + offset + pos), read_le32(bytes.data() + offset + pos + 4), "");
+            }
+        }
     }
 
     parse_exports(elf);

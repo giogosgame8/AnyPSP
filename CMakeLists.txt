@@ -71,6 +71,7 @@ target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
 add_library(anypsp_prx STATIC
     core/libs/prx/prx_registry.cpp
     core/libs/prx/sceKernel/kernel_heap.cpp
+    core/libs/prx/sceKernel/module_manager.cpp
     core/libs/prx/sceKernel/sysmem.cpp
     core/libs/prx/sceCcc/sce_ccc.cpp
     core/libs/prx/sceCustomFirmware/sce_custom_firmware.cpp
@@ -137,7 +138,7 @@ target_include_directories(anypsp_prx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/minimp3)
 target_include_directories(anypsp_prx SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sfmt)
 set_source_files_properties(third_party/sfmt/SFMT.c PROPERTIES COMPILE_DEFINITIONS SFMT_MEXP=19937)
-target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu)
+target_link_libraries(anypsp_prx PUBLIC anypsp_runtime anypsp_nid anypsp_gpu anypsp_loader)
 target_link_libraries(anypsp_prx PRIVATE anypsp_zlib_inflate)
 if(WIN32)
     # sceAudio live output uses Win32 waveOut (no-op fallback on other platforms).

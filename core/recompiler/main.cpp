@@ -43,24 +43,7 @@ int main(int argc, char** argv) {
             reloc_base = 0x08804000u; // where the PSP loads a program
         }
         if (reloc_base != 0) {
-            const size_t applied = elf.apply_relocations(reloc_base);
-            if (needs_rebase) {
-                for (auto& s : elf.segments) s.vaddr += reloc_base;
-                for (auto& sc : elf.sections) {
-                    if (sc.addr != 0 || (sc.flags & 0x2u) != 0) sc.addr += reloc_base;
-                }
-                elf.entry_point += reloc_base;
-                if (elf.module_info.valid) elf.module_info.gp_value += reloc_base;
-                for (auto& imp : elf.imports) {
-                    if (imp.stub_addr != 0) imp.stub_addr += reloc_base;
-                }
-                for (auto& exp : elf.exports) {
-                    if (exp.target_addr != 0) exp.target_addr += reloc_base;
-                }
-                for (auto& rel : elf.relocations) {
-                    rel.offset += reloc_base;
-                }
-            }
+            const size_t applied = needs_rebase ? elf.rebase(reloc_base) : elf.apply_relocations(reloc_base);
             std::cout << "Applied " << applied << " relocations with base 0x"
                       << std::hex << reloc_base << std::dec << "\n";
         }

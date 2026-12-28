@@ -1,6 +1,7 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/interpreter.hpp"
+#include "libs/nid/nid_registry.hpp"
 
 #include <iomanip>
 #include <sstream>
@@ -15,6 +16,36 @@ void DispatchTable::register_function(uint32_t guest_addr, GuestFunc fn) {
 GuestFunc DispatchTable::lookup(uint32_t guest_addr) const {
     auto it = table_.find(guest_addr);
     return (it != table_.end()) ? it->second : nullptr;
+}
+
+void DispatchTable::register_export(std::string_view library, uint32_t nid, uint32_t guest_addr) {
+    exports_.emplace(std::pair{std::string(library), nid}, guest_addr);
+}
+
+void DispatchTable::remove_export(std::string_view library, uint32_t nid, uint32_t guest_addr) {
+    const auto it = exports_.find({std::string(library), nid});
+    if (it != exports_.end() && it->second == guest_addr) exports_.erase(it);
+}
+
+const uint32_t* DispatchTable::find_export(std::string_view library, uint32_t nid) const {
+    const auto it = exports_.find({std::string(library), nid});
+    return it == exports_.end() ? nullptr : &it->second;
+}
+
+void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
+    if (ctx->dispatch_table) {
+        if (const uint32_t* address = ctx->dispatch_table->find_export(library, nid)) {
+            dispatch(ctx, *address);
+            return;
+        }
+    }
+    if (!ctx->nids || ctx->nids->has_library(library)) {
+        ctx->report_missing_nid(library, nid, "");
+        return;
+    }
+    // A library of the program whose module is not loaded.
+    constexpr uint32_t kLibraryNotFound = 0x8002013Au;
+    ctx->r[2] = kLibraryNotFound;
 }
 
 namespace {

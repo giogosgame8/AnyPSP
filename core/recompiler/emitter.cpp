@@ -346,6 +346,30 @@ void write_text_file(const fs::path& path, const std::string& content) {
     ofs << content;
 }
 
+/// Code that describes the program to the kernel and offers its exports to modules it loads.
+std::string program_info(const loader::LoadedElf& elf) {
+    std::ostringstream out;
+    const auto sizes = elf.memory_sizes();
+    out << "        anypsp::prx::ProgramInfo program;\n"
+        << "        program.name = \"" << escape_json(elf.module_info.name) << "\";\n"
+        << "        program.attributes = " << hex32(elf.module_info.attributes) << ";\n"
+        << "        program.version = " << hex32(elf.module_info.version) << ";\n"
+        << "        program.gp = " << hex32(elf.module_info.gp_value) << ";\n"
+        << "        program.image_end = " << hex32(elf.end_address()) << ";\n"
+        << "        program.text_size = " << hex32(sizes.text) << ";\n"
+        << "        program.data_size = " << hex32(sizes.data) << ";\n"
+        << "        program.bss_size = " << hex32(sizes.bss) << ";\n";
+    for (const auto& segment : elf.segments) {
+        out << "        program.segments.push_back({" << hex32(segment.vaddr) << ", " << hex32(segment.memsz) << "});\n";
+    }
+    for (const auto& entry : elf.exports) {
+        if (entry.library == "root" || entry.is_variable) continue;
+        out << "        dispatch.register_export(\"" << escape_json(entry.library) << "\", " << hex32(entry.nid) << ", "
+            << hex32(entry.target_addr) << ");\n";
+    }
+    return out.str();
+}
+
 } // namespace
 
 EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
@@ -399,8 +423,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                 << "\", " << hex32(fn.import_nid) << ");\n"
                 << "        if (e && e->handler && e->implemented) { e->handler(ctx); ctx->r[0] = 0; return; }\n"
                 << "    }\n"
-                << "    ctx->report_missing_nid(\"" << fn.import_library << "\", "
-                << hex32(fn.import_nid) << ", \"\");\n"
+                << "    anypsp::call_guest_import(ctx, \"" << fn.import_library << "\", "
+                << hex32(fn.import_nid) << ");\n"
                 << "}\n\n";
             continue;
         }
@@ -557,8 +581,6 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
 
     // 3. main.cpp bootstrap
     std::ostringstream main_cpp;
-    uint32_t image_end = 0;
-    for (const auto& seg : elf.segments) image_end = std::max(image_end, seg.vaddr + seg.memsz);
 
     main_cpp << "#include \"recomp_funcs.hpp\"\n"
              << "#include \"runtime/cpu_context.hpp\"\n"
@@ -638,8 +660,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        ctx.r[29] = 0x09FFFF00u; // SP\n"
              << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
              << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
-             << "        return anypsp::prx::run_guest_main(&ctx, " << hex32(elf.entry_point) << ", "
-             << hex32(image_end) << ", " << hex32(elf.module_info.attributes) << ");\n"
+             << program_info(elf)
+             << "        return anypsp::prx::run_guest_main(&ctx, " << hex32(elf.entry_point) << ", program);\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
              << "        std::cerr << std::hex << \"  pc=0x\" << ctx.pc << \" ra=0x\" << ctx.r[31]"

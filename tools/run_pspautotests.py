@@ -138,6 +138,14 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
     run_dir = work / "run"
     (run_dir / "anypsp_root" / "host0").mkdir(parents=True)
     source = args.suite / "tests" / name
+    # The other modules of a test are next to the program, which AnyPSP starts from this path.
+    program_dir = run_dir / "anypsp_root" / "ms0" / "PSP" / "GAME" / "HOMEBREW"
+    host_dir = run_dir / "anypsp_root" / "host0" / "tests" / Path(name).parent
+    for module in source.parent.glob("*.prx"):
+        if module.stem != source.name:
+            for folder in (program_dir, host_dir):
+                folder.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(module, folder / module.name)
 
     def step(command: list[str], log: str, timeout: int) -> bool:
         with open(work / log, "wb") as out:
