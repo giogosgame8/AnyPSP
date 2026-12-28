@@ -76,9 +76,13 @@ target_include_directories(anypsp_mips PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 add_library(anypsp_gpu STATIC
     core/gpu/ge_parser.cpp
     core/gpu/ge_backend.cpp
+    core/gpu/pixel_pipeline.cpp
     core/gpu/software_rasterizer.cpp
+    core/gpu/worker_pool.cpp
 )
 target_include_directories(anypsp_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+find_package(Threads REQUIRED)
+target_link_libraries(anypsp_gpu PUBLIC Threads::Threads)
 
 add_library(anypsp_runtime STATIC
     core/audio/music_visualizer.cpp
@@ -205,6 +209,11 @@ add_library(anypsp_recompiler STATIC
 )
 target_include_directories(anypsp_recompiler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_recompiler PUBLIC anypsp_loader anypsp_mips anypsp_nid)
+
+# Speed of the software renderer, see tests/bench/ge_bench.cpp. Not part of the normal build.
+add_executable(anypsp_ge_bench EXCLUDE_FROM_ALL tests/bench/ge_bench.cpp)
+target_include_directories(anypsp_ge_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(anypsp_ge_bench PRIVATE anypsp_runtime anypsp_gpu)
 
 # CLI tool: anypsp-recomp
 add_executable(anypsp-recomp

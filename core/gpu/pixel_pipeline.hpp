@@ -1,0 +1,124 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <vector>
+
+/// The part of the software GE that turns shapes on the screen into pixels. Everything a shape
+/// needs is in its DrawState, so shapes can be drawn later and by several threads.
+namespace anypsp::gpu {
+
+/// Texture coordinates are premultiplied by q for perspective correction.
+struct ScreenVertex {
+    float x = 0, y = 0, z = 0;
+    float u = 0, v = 0, q = 1;
+    float fog = 1;
+    std::array<float, 4> color{};
+    std::array<float, 3> specular{};
+};
+
+struct MipLevel {
+    uint32_t width = 0; // stored texels, at most 512 in each direction
+    uint32_t height = 0;
+    std::vector<uint32_t> rgba;
+};
+
+/// How a primitive reads its texture. `level` counts sixteenths of a mip level.
+struct Sampling {
+    int32_t level = 0;
+    bool per_pixel = false; // the level changes inside the primitive
+    std::array<float, 6> gradient{}; // of u, v and q in x, then in y
+};
+
+struct Target {
+    uint8_t* color = nullptr; // null: internal surface
+    uint8_t* depth = nullptr; // only tells that there is a depth buffer, see depth_pixel()
+    uint32_t color_stride = 0; // bytes
+    uint32_t depth_stride = 0; // bytes
+    uint32_t format = 3;
+    int32_t columns = 0;
+    int32_t rows = 0;
+};
+
+using HostMemory = std::function<uint8_t*(uint32_t, size_t)>;
+
+/// Everything that does not change inside one draw.
+struct DrawState {
+    std::array<uint32_t, 256> regs{}; // last 24-bit payload of every GE command
+    Target target;
+    const HostMemory* host = nullptr;
+    uint32_t* surface = nullptr;    // internal surface
+    float* surface_depth = nullptr;
+    uint32_t surface_width = 0;
+    int32_t scissor_x0 = 0, scissor_y0 = 0, scissor_x1 = 0, scissor_y1 = 0;
+    bool through = false; // screen coordinates
+    bool blend = false;
+    bool z_test = false;
+    bool textured = false;
+    std::array<std::shared_ptr<const MipLevel>, 8> mips;
+    uint32_t mip_count = 0;
+
+    // Worked out from the registers by prepare().
+    std::array<float, 8> mip_columns{}, mip_rows{}; // sizes that coordinates refer to
+    uint32_t write_protect = 0;
+    float depth_min = 0, depth_max = 0;
+    bool clearing = false;
+    bool plain = false;         // no tests but depth, and nothing after blending
+    bool normal_blend = false;  // source alpha and its opposite, added
+
+    void prepare();
+};
+
+struct Shape {
+    enum class Kind : uint8_t { Point, Line, Triangle, Sprite };
+    Kind kind = Kind::Point;
+    const DrawState* state = nullptr;
+    int32_t x0 = 0, x1 = -1, y0 = 0, y1 = -1; // pixels that it can touch, inclusive
+    bool finish_color = false; // fog or highlights are added after the texture
+    Sampling sampling;
+    std::array<ScreenVertex, 3> v;
+
+    /// Pixels to look at, roughly.
+    uint64_t cost() const;
+};
+
+// Each of these returns false when the shape covers no pixel. Triangles are dropped by their
+// winding when `cull` is set and the program asked for it.
+bool make_point(const DrawState& state, const ScreenVertex& a, Shape& out);
+bool make_line(const DrawState& state, const ScreenVertex& a, const ScreenVertex& b, Shape& out);
+bool make_triangle(const DrawState& state, const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
+                   bool cull, Shape& out);
+bool make_sprite(const DrawState& state, const ScreenVertex& a, const ScreenVertex& b, Shape& out);
+
+/// Draws rows of shapes. Each thread has its own.
+class PixelWriter {
+public:
+    /// Draws the rows `first` to `last` of a shape.
+    void draw(const Shape& shape, int32_t first, int32_t last);
+    void write_pixel(const DrawState& s, int32_t x, int32_t y, float z, uint32_t rgba);
+    uint32_t written() const { return m_written; }
+
+private:
+    /// Color, texture coordinates with q and depth, highlight and fog of one pixel.
+    using Values = std::array<float, 12>;
+    static Values values_of(const ScreenVertex& v);
+
+    void draw_triangle(const Shape& shape, int32_t first, int32_t last);
+    void draw_sprite(const Shape& shape, int32_t first, int32_t last);
+    void draw_line(const Shape& shape, int32_t first, int32_t last);
+    static uint32_t color_of(const Values& f);
+    void draw_fragment(const Shape& shape, int32_t x, int32_t y, const Values& f, uint32_t color);
+    void write_plain(const DrawState& s, int32_t x, int32_t y, float z, uint32_t rgba);
+    uint8_t* depth_pixel(const DrawState& s, int32_t x, int32_t y);
+
+    uint32_t m_depth_block = 0; // address of the 32 bytes of depth used last
+    uint8_t* m_depth_data = nullptr;
+    uint32_t m_written = 0;
+};
+
+/// Reads one texel, or a mix of four, of a mip level.
+uint32_t sample_mip(const DrawState& s, uint32_t level, float u, float v, bool linear);
+
+} // namespace anypsp::gpu

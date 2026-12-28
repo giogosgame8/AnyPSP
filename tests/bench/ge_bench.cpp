@@ -1,0 +1,118 @@
+// Speed and results of the software renderer.
+//
+//   anypsp_ge_bench                      draws typical scenes and prints the time of each
+//   anypsp_ge_bench random N             draws N random scenes and prints a checksum of video
+//                                        memory for each, to compare two versions of the renderer
+//
+// The number of threads can follow at the end. 0 draws every shape at once.
+#include "bench/ge_scenes.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+namespace {
+
+using anypsp_test::Scene;
+
+int g_threads = -1; // the renderer's own choice
+
+void set_up(Scene& scene) {
+    scene.ge.set_deferred(g_threads != 0);
+    if (g_threads > 0) scene.ge.set_threads(static_cast<uint32_t>(g_threads));
+}
+
+template <typename Draw>
+void time_scene(const char* name, Draw draw) {
+    Scene scene(1);
+    set_up(scene);
+    using Clock = std::chrono::steady_clock;
+    const auto begin = Clock::now();
+    int frames = 0;
+    double ms = 0.0;
+    while (ms < 1000.0) {
+        scene.clear();
+        draw(scene);
+        scene.ge.on_finish();
+        ++frames;
+        ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+    }
+    std::printf("%-34s %8.2f ms per frame   %016llx\n", name, ms / frames,
+                static_cast<unsigned long long>(scene.checksum()));
+}
+
+/// A wavy floor of small triangles.
+void mesh(Scene& scene, uint32_t cells) {
+    const auto step = 8.0f / static_cast<float>(cells);
+    for (uint32_t row = 0; row < cells; ++row) {
+        for (uint32_t i = 0; i <= cells; ++i) {
+            for (uint32_t side = 0; side < 2; ++side) {
+                const float x = static_cast<float>(i) * step - 4.0f, z = -2.0f - static_cast<float>(row + side) * step;
+                scene.vertex(x, z, 0xFF000000u | (i * 0x040302u), x, static_cast<float>((i * row) % 7) * 0.1f - 1.0f, z);
+            }
+        }
+        scene.draw(4, false);
+    }
+}
+
+void typical() {
+    time_scene("clear only", [](Scene&) {});
+    time_scene("4 full screens, texture", [](Scene& s) {
+        for (int i = 0; i < 4; ++i) {
+            s.texture(static_cast<uint32_t>(i) * 0x40000, 3, 8, 8, true);
+            s.vertex(0, 0, 0xFFFFFFFF, 0, 0, 0);
+            s.vertex(1, 1, 0xFFFFFFFF, 480, 272, 0);
+            s.draw(6, true);
+        }
+    });
+    time_scene("4 full screens, blended", [](Scene& s) {
+        s.set(0x21, 1);
+        s.set(0xDF, 0x32);
+        for (int i = 0; i < 4; ++i) {
+            s.texture(static_cast<uint32_t>(i) * 0x40000, 5, 8, 8, true);
+            s.vertex(0, 0, 0x80FFFFFF, 0, 0, 0);
+            s.vertex(1, 1, 0x80FFFFFF, 480, 272, 0);
+            s.draw(6, true);
+        }
+        s.set(0x21, 0);
+    });
+    time_scene("400 sprites, 20 textures", [](Scene& s) {
+        s.set(0x21, 1);
+        s.set(0xDF, 0x32);
+        for (uint32_t i = 0; i < 400; ++i) {
+            s.texture((i % 20) * 0x4000, 5, 7, 7, false);
+            const auto x = static_cast<float>(i * 37 % 440), y = static_cast<float>(i * 53 % 240);
+            s.vertex(0, 0, 0xC0FFFFFF, x, y, 0);
+            s.vertex(1, 1, 0xC0FFFFFF, x + 32, y + 32, 0);
+            s.draw(6, true);
+        }
+        s.set(0x21, 0);
+    });
+    time_scene("20,000 triangles, texture, depth", [](Scene& s) {
+        s.set(0x23, 1);
+        s.set(0xDE, 7);
+        s.texture(0, 3, 8, 8, true);
+        mesh(s, 100);
+        s.set(0x23, 0);
+    });
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const bool random = argc >= 3 && std::string(argv[1]) == "random";
+    const int threads = random ? 3 : 1;
+    if (argc > threads) g_threads = std::atoi(argv[threads]);
+    if (!random) {
+        typical();
+        return 0;
+    }
+    const int count = std::atoi(argv[2]);
+    for (int seed = 1; seed <= count; ++seed) {
+        Scene scene(static_cast<uint32_t>(seed));
+        set_up(scene);
+        std::printf("%d %016llx\n", seed, static_cast<unsigned long long>(anypsp_test::draw_random(scene)));
+    }
+    return 0;
+}

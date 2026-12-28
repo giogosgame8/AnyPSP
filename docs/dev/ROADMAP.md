@@ -167,11 +167,16 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - `mpeg/avcdetail` and `mp4/avchold` look into the decoder's own memory and need `sceMp4` (task 27).
     - Not seen yet with the video of a real game; it was tested with the suite's own videos.
 14. [ ] **Graphics card and platforms.** Today the picture is drawn by the CPU and shown by a Win32 window.
-    - A hardware `GeBackend` (Vulkan or Direct3D 11/OpenGL). It has to read back what programs draw into memory (render to
+    - [x] A fast software renderer (2026-12-29). Shapes are collected and drawn by several threads, each with its own rows, so the
+      picture does not depend on the number of threads; decoded textures are kept while their data stays the same. 300 random
+      scenes give the same bytes in video memory as the old renderer. One picture on 8 threads of an i5-14600K, before and after:
+      four full screens blended 24.9 and 2.3 ms, 400 sprites with 20 textures 22.7 and 2.6 ms, 20,000 triangles 23.3 and 5.5 ms.
+      A PSP game has 16.7 ms for a picture. Measure with `cmake --build build --target anypsp_ge_bench`.
+    - [ ] A hardware `GeBackend` (Vulkan or Direct3D 11/OpenGL). It has to read back what programs draw into memory (render to
       texture, copies out of VRAM), decode textures into a cache that notices changes, and keep the software renderer as the
       reference: the 116 `gpu` tests must give the same results as before.
-    - One SDL backend for window, sound and gamepads, so Linux gets all three. Sound plugs in at `host_audio.hpp`.
-    - Higher internal resolution and scaling to the window come free with this.
+    - [ ] One SDL backend for window, sound and gamepads, so Linux gets all three. Sound plugs in at `host_audio.hpp`.
+    - [ ] Higher internal resolution and scaling to the window come free with this.
 
 ### Milestone E - From test programs to whole games
 Found on 2026-12-28 by comparing AnyPSP with what other PSP recompilers needed for their first commercial game

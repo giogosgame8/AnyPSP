@@ -1,10 +1,13 @@
 #pragma once
 
 #include "gpu/ge_backend.hpp"
+#include "gpu/pixel_pipeline.hpp"
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -37,6 +40,15 @@ uint32_t transform_clut_index(uint32_t index, uint32_t clut_format);
 /// Bytes per vertex (including all morph targets) for a VERTEXTYPE value.
 uint32_t ge_vertex_size(uint32_t vertex_type);
 
+/// Where the parts of a vertex are, in bytes.
+struct VertexLayout {
+    uint32_t weight_count = 0, weight_fmt = 0, tex_fmt = 0, color_fmt = 0, normal_fmt = 0, pos_fmt = 0;
+    uint32_t weight_off = 0, tex_off = 0, color_off = 0, normal_off = 0, pos_off = 0;
+    uint32_t morph_count = 1;
+    uint32_t morph_stride = 0; // one morph target
+    uint32_t stride = 0;       // the whole vertex
+};
+
 struct GeVertex {
     float x = 0.0f;
     float y = 0.0f;
@@ -54,9 +66,15 @@ struct GeVertex {
 /// Software GE renderer. With set_host_memory() and a FRAMEBUFPTR command it draws
 /// into the guest's own color/depth buffers in VRAM; otherwise it draws into an
 /// internal RGBA8888 surface (default PSP resolution: 480x272).
+///
+/// Vertices are worked out at once and turn into shapes. With set_deferred() shapes wait until
+/// flush() or until their pixels are needed, so that several threads can draw them together.
+class WorkerPool;
+
 class SoftwareGeBackend final : public GeBackend {
 public:
     explicit SoftwareGeBackend(uint32_t width = 480, uint32_t height = 272);
+    ~SoftwareGeBackend() override;
 
     /// Supplies a guest-memory word reader so on_prim() can decode real vertex/index buffers.
     void set_memory_reader(std::function<uint32_t(uint32_t)> read_u32);
@@ -72,22 +90,29 @@ public:
     void on_curve(bool spline, uint32_t data, uint32_t vaddr, uint32_t iaddr) override;
     bool on_bounding_box(uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) override;
     void on_finish() override;
+    void flush() override;
+
+    void set_deferred(bool deferred) { deferred_ = deferred; }
+    /// Threads that draw, the caller included. By default half of the processors, at most 8.
+    void set_threads(uint32_t threads);
 
     void clear(uint32_t rgba, float depth = 1.0f);
     void set_pixel(int32_t x, int32_t y, uint32_t rgba);
     void set_pixel_depth(int32_t x, int32_t y, float z, uint32_t rgba);
-    void set_blend_enabled(bool enabled) { blend_enabled_ = enabled; }
-    void set_z_test_enabled(bool enabled) { z_test_enabled_ = enabled; }
+    void set_blend_enabled(bool enabled) { blend_enabled_ = enabled; state_changed_ = true; }
+    void set_z_test_enabled(bool enabled) { z_test_enabled_ = enabled; state_changed_ = true; }
     void set_scissor(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
         scissor_x0_ = x0; scissor_y0_ = y0; scissor_x1_ = x1; scissor_y1_ = y1;
+        state_changed_ = true;
     }
     bool blend_enabled() const { return blend_enabled_; }
     bool z_test_enabled() const { return z_test_enabled_; }
     bool texture_enabled() const { return texture_enabled_; }
     bool texture_valid() const { return texture_valid_; }
-    uint32_t texture_width() const { return mips_[0].width; }
-    uint32_t texture_height() const { return mips_[0].height; }
-    const std::vector<uint32_t>& texture_rgba() const { return mips_[0].rgba; }
+    uint32_t texture_width() const { return mips_[0] ? mips_[0]->width : 0; }
+    uint32_t texture_height() const { return mips_[0] ? mips_[0]->height : 0; }
+    /// Only while texture_valid().
+    const std::vector<uint32_t>& texture_rgba() const { return mips_[0]->rgba; }
 
     /// Samples the currently decoded texture at normalized (u, v) with the GE wrap mode.
     bool sample_texture(float u, float v, uint32_t& rgba) const;
@@ -116,36 +141,29 @@ private:
         std::array<float, 4> color{};
         std::array<float, 3> specular{};
     };
-    /// Texture coordinates are premultiplied by q for perspective correction.
-    struct ScreenVertex {
-        float x = 0, y = 0, z = 0;
-        float u = 0, v = 0, q = 1;
-        float fog = 1;
-        std::array<float, 4> color{};
-        std::array<float, 3> specular{};
+    /// A vertex on the screen.
+    struct Corner {
+        ScreenVertex screen;
+        uint32_t sides = 0; // of the view volume that it lies outside of
+        bool behind = false; // the near plane
+        bool in_space = false;
     };
-    struct MipLevel {
-        uint32_t width = 0; // stored texels, at most 512 in each direction
-        uint32_t height = 0;
-        std::vector<uint32_t> rgba;
+    struct Range {
+        uint32_t start = 0, end = 0;
     };
-    /// How a primitive reads its texture. `level` counts sixteenths of a mip level.
-    struct Sampling {
-        int32_t level = 0;
-        bool per_pixel = false; // the level changes inside the primitive
-        std::array<float, 6> gradient{}; // of u, v and q in x, then in y
+    struct TextureKey {
+        std::array<uint32_t, 4> settings{};
+        std::array<uint64_t, 2> data{}, palette{};
+        auto operator<=>(const TextureKey&) const = default;
     };
-    struct Target {
-        uint8_t* color = nullptr; // null: internal surface
-        uint8_t* depth = nullptr;
-        uint32_t color_stride = 0; // bytes
-        uint32_t depth_stride = 0; // bytes
-        uint32_t format = 3;
-        int32_t columns = 0;
-        int32_t rows = 0;
+    struct CachedMip {
+        std::shared_ptr<const MipLevel> mip;
+        uint32_t last_use = 0; // value of frames_finished_
     };
 
-    bool fetch(uint32_t addr, void* dst, size_t size) const;
+    bool fetch(uint32_t addr, void* dst, size_t size);
+    const uint8_t* direct(uint32_t addr, size_t size);
+    void finish_drawing_to(uint32_t addr, size_t size);
     bool store_bytes(uint32_t addr, const uint8_t* src, size_t size);
     void immediate_vertex(uint32_t data);
     bool in_drawing_space(const ScreenVertex& v) const;
@@ -153,9 +171,18 @@ private:
     bool shade_mode_set() const { return has_3d_transform_ && target_bound_; }
     uint32_t clut_address() const;
     void transfer_block();
-    void bind_target();
-    uint8_t* depth_pixel(int32_t x, int32_t y);
-    bool read_vertex(uint32_t addr, GeVertex& out);
+    Target find_target() const;
+    void begin_draw(bool through);
+    void end_draw();
+    void draw_in_groups();
+    void add(const Shape& shape);
+    void add_point(const ScreenVertex& a);
+    void add_line(const ScreenVertex& a, const ScreenVertex& b);
+    void add_sprite(const ScreenVertex& a, const ScreenVertex& b);
+    void add_triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c, bool cull);
+    Range color_range() const;
+    Range depth_range() const;
+    void decode_vertex(const VertexLayout& layout, const uint8_t* raw, GeVertex& out);
     bool read_vertices(uint32_t count, uint32_t vaddr, uint32_t iaddr, std::vector<GeVertex>& out);
     void draw_vertices(uint32_t prim_type, const std::vector<GeVertex>& verts);
     void light_vertex(const GeVertex& in, const std::array<float, 3>& world, const std::array<float, 3>& normal,
@@ -163,20 +190,11 @@ private:
     ClipVertex to_clip(const GeVertex& in) const;
     ScreenVertex to_screen(const ClipVertex& c) const;
     ScreenVertex from_through(const GeVertex& in) const;
-    static ScreenVertex blend_vertices(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
-                                       float wa, float wb, float wc);
     void clip_triangle(const ClipVertex (&in)[3]);
-    void fill_triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c, bool cull);
-    void fill_sprite(const ScreenVertex& a, const ScreenVertex& b);
-    void fill_line(const ScreenVertex& a, const ScreenVertex& b);
-    void draw_fragment(int32_t x, int32_t y, const ScreenVertex& f, const Sampling& sampling);
-    void write_pixel(int32_t x, int32_t y, float z, uint32_t src);
-    int32_t mip_level(float texels_per_pixel) const;
-    uint32_t texture_color(float u, float v, int32_t level) const;
-    uint32_t sample_mip(const MipLevel& mip, float u, float v, bool linear) const;
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
     bool decode_texture();
-    bool decode_mip(uint32_t level, MipLevel& mip) const;
+    std::shared_ptr<const MipLevel> find_mip(uint32_t level);
+    void drop_old_textures();
 
     uint32_t width_ = 480;
     uint32_t height_ = 272;
@@ -211,9 +229,18 @@ private:
     std::function<uint8_t*(uint32_t, size_t)> host_;
     std::vector<uint32_t> fb_;
     std::vector<float> z_buf_;
-    Target target_;
-    uint32_t depth_block_ = 0; // address of the 32 bytes of depth used last
-    uint8_t* depth_block_data_ = nullptr;
+    // Shapes that wait to be drawn, all on the same target, and the states they use.
+    std::vector<Shape> shapes_;
+    std::vector<std::unique_ptr<DrawState>> states_;
+    bool state_changed_ = true;
+    bool deferred_ = false;
+    uint64_t waiting_cost_ = 0;
+    std::array<int32_t, 2> rows_{}; // first and last
+    const uint8_t* depth_ = nullptr;
+    uint32_t depth_start_ = 0;
+    uint32_t depth_stride_ = 0;
+    std::vector<std::vector<uint32_t>> groups_; // shapes in each group of rows
+    std::unique_ptr<WorkerPool> pool_;
     bool target_bound_ = false;
     bool depth_bound_ = false;
     bool blend_enabled_ = false;
@@ -228,7 +255,9 @@ private:
     bool texture_enabled_ = false;
     bool texture_dirty_ = true;
     bool texture_valid_ = false;
-    std::array<MipLevel, 8> mips_;
+    std::array<std::shared_ptr<const MipLevel>, 8> mips_;
+    std::map<TextureKey, CachedMip> textures_;
+    size_t texture_bytes_ = 0;
     uint32_t mip_count_ = 0;
     // Vertices without texture coordinates or normals use the last ones that were read.
     std::array<float, 2> last_uv_{};

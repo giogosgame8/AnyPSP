@@ -1,5 +1,6 @@
 // Display lists: the parser's jumps, calls and signals, the queue of sceGe, and drawing features
 // that need more than a rectangle. The values were compared with recordings of a PSP.
+#include "bench/ge_scenes.hpp"
 #include "gpu/ge_parser.hpp"
 #include "gpu/software_rasterizer.hpp"
 #include "libs/nid/sha1.hpp"
@@ -303,9 +304,44 @@ void test_pixels(Fixture& f) {
     EXPECT_EQ(f.mem.read_u32(0x04400100u), 0x12345678u);
 }
 
+/// Shapes that wait and are drawn by several threads give the same picture as one after the other.
+void test_threads() {
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
+        anypsp_test::Scene at_once(seed), shared(seed);
+        shared.ge.set_deferred(true);
+        shared.ge.set_threads(4);
+        EXPECT_EQ(anypsp_test::draw_random(at_once), anypsp_test::draw_random(shared));
+        EXPECT_EQ(at_once.ge.pixels_written(), shared.ge.pixels_written());
+    }
+
+    // A decoded texture is used again only while its data and palette are the same.
+    anypsp_test::Scene s(1);
+    s.set(0x1E, 1);
+    s.texture(0, 5, 4, 4, false);
+    const auto first_texel = [&] {
+        s.set(0xCB, 0);
+        s.set(0xC4, 32);
+        s.vertex(0, 0, 0xFFFFFFFF, 0, 0, 0);
+        s.vertex(1, 1, 0xFFFFFFFF, 16, 16, 0);
+        s.draw(6, true);
+        return s.mem.read_u32(0x04000000u) & 0xFFFFFFu;
+    };
+    s.mem.write_u32(anypsp_test::kPalette, 0xFF112233u);
+    s.mem.write_u32(anypsp_test::kPalette + 4, 0xFF445566u);
+    s.mem.write_u8(anypsp_test::kTextures, 0);
+    EXPECT_EQ(first_texel(), 0x112233u);
+    s.mem.write_u8(anypsp_test::kTextures, 1);
+    EXPECT_EQ(first_texel(), 0x445566u);
+    s.mem.write_u32(anypsp_test::kPalette + 4, 0xFF778899u);
+    EXPECT_EQ(first_texel(), 0x778899u);
+    s.mem.write_u8(anypsp_test::kTextures, 0);
+    EXPECT_EQ(first_texel(), 0x112233u);
+}
+
 } // namespace
 
 void run_ge_tests() {
+    test_threads();
     Fixture f;
     test_calls(f);
     test_signals(f);

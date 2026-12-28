@@ -89,6 +89,8 @@ public:
     /// Returns false when all the vertices are outside of the picture on the same side.
     virtual bool on_bounding_box(uint32_t /*vertex_count*/, uint32_t /*vaddr*/, uint32_t /*iaddr*/) { return true; }
     virtual void on_finish() = 0;
+    /// Makes everything drawn so far visible in memory.
+    virtual void flush() {}
 };
 
 class NullGeBackend final : public GeBackend {

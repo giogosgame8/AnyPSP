@@ -94,7 +94,7 @@ std::deque<int32_t> g_free_lists;
 uint32_t g_list_serial = 0;
 uint32_t g_queue_drained = 0; // times the last list has ended, for threads in sceGeDrawSync
 bool g_handling_interrupt = false;
-uint64_t g_unwaited_work = 0; // vertices and copied pixels since a thread last waited for the GE
+uint64_t g_unwaited_work = 0; // vertices and pixels since a thread last waited for the GE
 
 int32_t list_id(int32_t slot) { return slot + 1; }
 
@@ -179,6 +179,7 @@ public:
         return backend_.on_bounding_box(count, vaddr, iaddr);
     }
     void on_finish() override { backend_.on_finish(); }
+    void flush() override { backend_.flush(); }
 private:
     gpu::GeBackend& backend_;
     uint64_t work_ = 0;
@@ -241,6 +242,7 @@ void run_ge(CpuContext* ctx) {
     const uint32_t prev_written = g_default_sw_backend.pixels_written();
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
+        g_default_sw_backend.set_deferred(true);
         g_default_sw_backend.set_memory_reader(reader);
         g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {
             try {
@@ -255,7 +257,10 @@ void run_ge(CpuContext* ctx) {
     parser.stop_at_signals = true;
     gpu::resume_ge_display_list(parser, g_ge.stall, reader, tracked,
                                 g_ge.unfinished ? kMoreCommands : kMostCommands);
-    g_unwaited_work += tracked.work();
+    tracked.flush(); // the program may look at the picture now
+    // The GE fills about this many pixels in the time that one vertex takes.
+    constexpr uint32_t kPixelsPerVertex = 32;
+    g_unwaited_work += tracked.work() + (g_default_sw_backend.pixels_written() - prev_written) / kPixelsPerVertex;
     g_ge.position = parser.next_pc;
     g_ge.interrupt = parser.finished || parser.signaled;
     g_ge.running = !g_ge.interrupt;
