@@ -45,6 +45,8 @@ target_compile_options(anypsp_at3 PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>) #
 add_subdirectory(third_party/ffmpeg)
 
 add_library(anypsp_media STATIC
+    core/font/outline_font.cpp
+    core/font/pgf_font.cpp
     core/media/decoders.cpp
     core/media/mpeg_stream.cpp
 )
@@ -125,6 +127,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceNet/sce_net.cpp
     core/libs/prx/sceReg/sce_reg.cpp
     core/libs/prx/sceSasCore/sce_sas.cpp
+    core/libs/prx/sceFont/font_styles.cpp
     core/libs/prx/sceFont/sce_font.cpp
     core/libs/prx/sceAtrac/atrac_codec.cpp
     core/libs/prx/sceAtrac/sce_atrac.cpp
@@ -219,6 +222,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_runtime_and_gpu.cpp
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp
+        tests/unit/test_fonts.cpp
         tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
         tests/unit/test_sound_decoders.cpp

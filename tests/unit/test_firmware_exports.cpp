@@ -134,12 +134,9 @@ void library_tests(Fixture& f) {
     f.ctx.f[14] = 3;
     f.call("scePaf", 0xC8A758BBu);
     EXPECT_EQ(f.ctx.f[0], 8.0f);
-    const auto lib = f.call("sceLibFont_HV", 0x67F17ED7u, 0, p);
-    EXPECT_EQ(f.call("sceLibFont_HV", 0x27F6E642u, lib, p), 1u);
-    const auto font = f.call("sceLibFont_ARIB", 0xA834319Du, lib, 0, 0, p);
-    EXPECT_TRUE(font != 0);
-    EXPECT_EQ(f.call("sceLibFont_ARIB", 0x3AEA8CB6u, font), 0u);
-    EXPECT_EQ(f.call("sceLibFont_HV", 0x574B6FBCu, lib), 0u);
+    f.call("sceLibFont_HV", 0x67F17ED7u, p + 64, p); // no functions for memory
+    EXPECT_EQ(m.read_u32(p), 0x80460003u);
+    EXPECT_EQ(f.call("sceLibFont_ARIB", 0x574B6FBCu, 0), 0x80460002u);
 }
 void driver_tests(Fixture& f) {
     auto& m = f.mem;

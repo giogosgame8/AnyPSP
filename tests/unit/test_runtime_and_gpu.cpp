@@ -1349,38 +1349,6 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.vf[16], 1.0f);
     EXPECT_EQ(ctx.vf[17], 0.0f);
 
-    // sceFont & sceMp3
-    const auto* f_new_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontNewLib"));
-    const auto* f_open_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontOpen"));
-    const auto* f_info = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetFontInfo"));
-    const auto* f_glyph = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetGlyphImage"));
-    const auto* f_close_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontClose"));
-    const auto* f_done_leg = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontDoneLib"));
-    EXPECT_TRUE(f_new_leg && f_open_leg && f_info && f_glyph && f_close_leg && f_done_leg);
-    ctx.r[4] = 0u;
-    ctx.r[5] = 0u;
-    f_new_leg->handler(&ctx);
-    const uint32_t leg_flib = ctx.r[2];
-    ctx.r[4] = leg_flib;
-    ctx.r[7] = 0u;
-    f_open_leg->handler(&ctx);
-    const uint32_t leg_fhand = ctx.r[2];
-    ctx.r[4] = leg_fhand;
-    ctx.r[5] = 0x08907700u;
-    f_info->handler(&ctx);
-    EXPECT_EQ(mem.read_u32(0x08907700u), 8u);
-    EXPECT_EQ(mem.read_u32(0x08907704u), 8u);
-    mem.write_u32(0x08907720u + 16u, 0x08907800u);
-    ctx.r[4] = leg_fhand;
-    ctx.r[5] = static_cast<uint32_t>('A');
-    ctx.r[6] = 0x08907720u;
-    f_glyph->handler(&ctx);
-    EXPECT_EQ(mem.read_u8(0x08907800u), 0xFFu);
-    ctx.r[4] = leg_fhand;
-    f_close_leg->handler(&ctx);
-    ctx.r[4] = leg_flib;
-    f_done_leg->handler(&ctx);
-
     // VFPU vmmul.q (M200 = M000 * M100, identity * M100 == M100)
     ctx.vf.fill(0.0f);
     ctx.vf[0] = 1.0f; ctx.vf[5] = 1.0f; ctx.vf[10] = 1.0f; ctx.vf[15] = 1.0f; // M000 = I
@@ -2173,51 +2141,6 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(ctx.r[2], 0u);
         // Must have flushed rendered pixel back to guest VRAM 0x04000000!
         EXPECT_EQ(mem.read_u32(0x04000000u + (4u * 512u + 4u) * 4u), 0xFF445566u);
-    }
-
-    // Stateful sceFont library/handle lifecycle & per-lib resolution
-    {
-        auto* f_new = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontNewLib"));
-        auto* f_open = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontOpen"));
-        auto* f_res = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontSetResolution"));
-        auto* f_pt2px = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontPointToPixelH"));
-        auto* f_info_st = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontGetFontInfo"));
-        auto* f_close = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontClose"));
-        auto* f_done = nids.lookup("sceFont", anypsp::nid::compute_nid("sceFontDoneLib"));
-        EXPECT_TRUE(f_new && f_open && f_res && f_pt2px && f_info_st && f_close && f_done);
-
-        ctx.r[4] = 0; ctx.r[5] = 0;
-        f_new->handler(&ctx);
-        const uint32_t flib = ctx.r[2];
-        EXPECT_TRUE(flib >= 1u);
-
-        ctx.r[4] = flib; ctx.r[7] = 0;
-        f_open->handler(&ctx);
-        const uint32_t fhand = ctx.r[2];
-        EXPECT_TRUE(fhand >= 1u);
-
-        ctx.r[4] = flib; ctx.f[12] = 144.0f; ctx.f[13] = 144.0f;
-        f_res->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        ctx.r[4] = flib; ctx.f[12] = 10.0f;
-        f_pt2px->handler(&ctx);
-        EXPECT_EQ(ctx.f[0], 20.0f); // 10 * 144 / 72
-
-        ctx.r[4] = fhand; ctx.r[5] = 0x0890FA00u;
-        f_info_st->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        EXPECT_EQ(mem.read_u32(0x0890FA00u), 8u);
-
-        ctx.r[4] = fhand;
-        f_close->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        // Closed handle must return invalid-handle error
-        f_info_st->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0x80460005u);
-
-        ctx.r[4] = flib;
-        f_done->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
     }
 
     // VFPU vpfxt constant prefix (1/2, 2, 1)
