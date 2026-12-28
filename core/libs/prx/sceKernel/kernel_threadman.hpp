@@ -17,9 +17,11 @@ namespace anypsp::prx {
 void tm_exit_game(CpuContext* ctx);
 void tm_register_exit_callback(CpuContext* ctx);
 void tm_get_thread_id(CpuContext* ctx);
+void tm_get_tls_address(CpuContext* ctx);
 void tm_check_thread_stack(CpuContext* ctx);
 
 void tm_lock_lwmutex(CpuContext* ctx);
+void tm_lock_lwmutex_cb(CpuContext* ctx);
 void tm_trylock_lwmutex(CpuContext* ctx);
 void tm_trylock_lwmutex_600(CpuContext* ctx);
 void tm_unlock_lwmutex(CpuContext* ctx);
@@ -36,6 +38,10 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, uint32_t image_end = 0);
 /// guest runtime is active (the caller then decides how to wait).
 bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks = false);
 
+/// Blocks the current guest thread until `count` more vblanks have started. Returns
+/// false when no guest runtime is active.
+bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks);
+
 /// True while run_guest_main() is executing a program.
 bool guest_runtime_active();
 
@@ -43,7 +49,7 @@ bool guest_runtime_active();
 /// are preserved and no thread switch happens before the handler returns.
 /// Returns the handler's $v0.
 uint32_t call_guest_interrupt(CpuContext* ctx, uint32_t func, uint32_t a0 = 0, uint32_t a1 = 0,
-                              uint32_t a2 = 0);
+                              uint32_t a2 = 0, uint32_t a3 = 0);
 
 /// Calls a guest function with up to 12 arguments (8 in registers) on the
 /// current thread, which may block in it. Other registers are preserved.

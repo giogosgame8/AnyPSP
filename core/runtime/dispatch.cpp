@@ -17,6 +17,18 @@ GuestFunc DispatchTable::lookup(uint32_t guest_addr) const {
     return (it != table_.end()) ? it->second : nullptr;
 }
 
+namespace {
+constexpr int32_t kPollInterval = 256;
+PollHandler g_poll_handler = nullptr;
+} // namespace
+
+void set_poll_handler(PollHandler handler) { g_poll_handler = handler; }
+
+void run_poll_handler(CpuContext* ctx) {
+    ctx->poll_budget = kPollInterval;
+    if (g_poll_handler) g_poll_handler(ctx);
+}
+
 void dispatch(CpuContext* ctx, uint32_t guest_addr) {
     if (!ctx) {
         throw std::runtime_error("dispatch called with null CpuContext");

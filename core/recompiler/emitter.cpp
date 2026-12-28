@@ -511,7 +511,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                         cpp << "    " << delay_code << "\n";
                     }
                     if (emitted_labels.count(target) != 0) {
-                        cpp << "    goto " << label_name(target) << ";\n";
+                        cpp << "    " << (target <= pc ? "anypsp::poll(ctx); " : "") << "goto "
+                            << label_name(target) << ";\n";
                     } else {
                         cpp << "    anypsp::dispatch(ctx, " << hex32(target) << ");\n"
                             << "    return;\n";
@@ -522,7 +523,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                     const bool local = emitted_labels.count(target) != 0 &&
                                        (!insn.is_call || std::find(links.begin(), links.end(), pc) != links.end());
                     const std::string jump = local
-                        ? "goto " + label_name(target) + ";"
+                        ? (target <= pc ? "anypsp::poll(ctx); goto " : "goto ") + label_name(target) + ";"
                         : "anypsp::dispatch(ctx, " + hex32(target) + ");" +
                               (insn.is_call ? "" : " return;");
                     const std::string delay = delay_code.empty() ? "" : delay_code + " ";

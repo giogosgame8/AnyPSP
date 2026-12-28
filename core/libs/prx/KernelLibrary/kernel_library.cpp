@@ -44,6 +44,7 @@ void cpu_resume_intr(CpuContext* ctx) {
     g_intr_enabled = (ctx->r[4] != 0);
     g_intr_suspend_depth = g_intr_enabled ? 0u : 1u;
     ctx->r[2] = 0u;
+    guest_reschedule();
 }
 
 void kuKernelGetModel(CpuContext* ctx) { ctx->r[2] = 1; } // PSP-2000 (Slim)
@@ -51,7 +52,7 @@ void kuKernelLoadModule(CpuContext* ctx) { ctx->r[2] = 1; }
 
 // Kernel_Library variants forward to the shared ThreadMan state.
 void sceKernelLockLwMutex(CpuContext* ctx) { tm_lock_lwmutex(ctx); }
-void sceKernelLockLwMutexCB(CpuContext* ctx) { tm_lock_lwmutex(ctx); }
+void sceKernelLockLwMutexCB(CpuContext* ctx) { tm_lock_lwmutex_cb(ctx); }
 void sceKernelTryLockLwMutex(CpuContext* ctx) { tm_trylock_lwmutex(ctx); }
 void sceKernelTryLockLwMutex600(CpuContext* ctx) { tm_trylock_lwmutex_600(ctx); }
 void sceKernelUnlockLwMutex(CpuContext* ctx) { tm_unlock_lwmutex(ctx); }
@@ -61,7 +62,7 @@ void sceKernelCheckThreadStack(CpuContext* ctx) { tm_check_thread_stack(ctx); }
 void sceKernelExitGame(CpuContext* ctx) { tm_exit_game(ctx); }
 void sceKernelGetThreadId(CpuContext* ctx) { tm_get_thread_id(ctx); }
 void sceKernelRegisterExitCallback(CpuContext* ctx) { tm_register_exit_callback(ctx); }
-void sceKernelGetTlsAddr(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelGetTlsAddr(CpuContext* ctx) { tm_get_tls_address(ctx); }
 
 void sceKernelMemcpy(CpuContext* ctx) {
     const uint32_t dst = ctx->r[4];
@@ -270,6 +271,12 @@ void reg_interrupt_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("InterruptManagerForKernel", "sceKernelUnlockLwMutex", &sceKernelUnlockLwMutex, true);
 }
 
+bool cpu_interrupts_enabled() { return g_intr_enabled; }
+void enable_cpu_interrupts() {
+    g_intr_enabled = true;
+    g_intr_suspend_depth = 0;
+}
+
 bool has_sub_interrupt_handler(uint32_t interrupt) {
     for (const auto& [key, state] : g_sub_intr_handlers) {
         if ((key & ~0xffu) == sub_intr_key(interrupt, 0) && state.handler != 0 && state.enabled && !state.suspended)
@@ -313,7 +320,7 @@ void register_kernel_library(nid::NidRegistry& reg) {
     reg.register_by_name("Kernel_Library", "sceKernelExitGame", &sceKernelExitGame, true);
     reg.register_by_name("Kernel_Library", "sceKernelGetThreadId", &sceKernelGetThreadId, true);
     // Stub: thread-local storage pool addresses are not allocated yet; returns 0.
-    reg.register_by_name("Kernel_Library", "sceKernelGetTlsAddr", &sceKernelGetTlsAddr, false);
+    reg.register_by_name("Kernel_Library", "sceKernelGetTlsAddr", &sceKernelGetTlsAddr, true);
     reg.register_by_name("Kernel_Library", "sceKernelIsCpuIntrEnable", &sceKernelIsCpuIntrEnable, true);
     reg.register_by_name("Kernel_Library", "sceKernelIsCpuIntrSuspended", &sceKernelIsCpuIntrSuspended, true);
     reg.register_by_name("Kernel_Library", "sceKernelLockLwMutexCB", &sceKernelLockLwMutexCB, true);

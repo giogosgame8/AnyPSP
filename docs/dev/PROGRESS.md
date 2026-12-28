@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35860 | 10705 | 4457 | 20698 | **29.85%** |
+| **PRX NIDs** | 35860 | 10708 | 4455 | 20697 | **29.86%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4457 safe/offline stubs, 1602 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4455 safe/offline stubs, 1600 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10705 real NIDs belong to **2370 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10708 real NIDs belong to **2373 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -37,17 +37,17 @@ The 10705 real NIDs belong to **2370 distinct functions** (library + name). Firm
 | `FlashEmu` | 2 | 0 | 0 | 2 | 0.0% |
 | `InitForKernel` | 47 | 5 | 13 | 29 | 10.6% |
 | `InterruptManager` | 10 | 10 | 0 | 0 | 100.0% |
-| `InterruptManagerForKernel` | 285 | 202 | 27 | 56 | 70.9% |
+| `InterruptManagerForKernel` | 285 | 203 | 26 | 56 | 71.2% |
 | `IoFileMgrForKernel` | 96 | 68 | 20 | 8 | 70.8% |
 | `IoFileMgrForUser` | 37 | 32 | 5 | 0 | 86.5% |
 | `KDebugForKernel` | 183 | 167 | 15 | 1 | 91.3% |
 | `KModule` | 1 | 0 | 0 | 1 | 0.0% |
 | `KUBridge` | 19 | 13 | 1 | 5 | 68.4% |
-| `Kernel_Library` | 19 | 17 | 1 | 1 | 89.5% |
+| `Kernel_Library` | 19 | 18 | 1 | 0 | 94.7% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
 | `LoadCoreForKernel` | 174 | 122 | 49 | 3 | 70.1% |
 | `LoadExecForKernel` | 222 | 12 | 21 | 189 | 5.4% |
-| `LoadExecForUser` | 8 | 4 | 3 | 1 | 50.0% |
+| `LoadExecForUser` | 8 | 5 | 2 | 1 | 62.5% |
 | `ModuleMgrForKernel` | 366 | 288 | 34 | 44 | 78.7% |
 | `ModuleMgrForUser` | 22 | 7 | 15 | 0 | 31.8% |
 | `PSPCompat` | 1 | 0 | 0 | 1 | 0.0% |

@@ -51,8 +51,9 @@ void thread_tests(TmFixture& f) {
     auto& m = f.mem;
     m.write_block(kName, "worker", 7);
 
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadId"), 1u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateThread", kName, 0x08901000u, 32u, 0x4000u, 0u) >= 2u, true);
+    const uint32_t self = f.call("ThreadManForUser", "sceKernelGetThreadId");
+    EXPECT_TRUE(self >= 0x10000u && self < 0x80000000u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateThread", kName, 0x08901000u, 32u, 0x4000u, 0u) > self, true);
     const uint32_t uid = f.call("ThreadManForUser", "sceKernelCreateThread", kName, 0x08901000u, 32u, 0x4000u, 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateThread", kName, 0x08901000u, 5u, 0x4000u, 0u), 0x80020193u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateThread", kName, 0x08901000u, 32u, 0x100u, 0u), 0x80020194u);
@@ -62,6 +63,7 @@ void thread_tests(TmFixture& f) {
 
     // Status struct layout: size 104, name at +4, priority fields at +60/+64.
     m.write_block(kInfo, std::string(128, '\0').c_str(), 128);
+    m.write_u32(kInfo, 104u); // the caller says how much to write
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
     EXPECT_EQ(m.read_u32(kInfo), 104u);
     EXPECT_EQ(m.read_cstr(kInfo + 4), std::string("worker"));
@@ -78,19 +80,21 @@ void thread_tests(TmFixture& f) {
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
     EXPECT_EQ(m.read_u32(kInfo + 76), 0u);
 
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSuspendThread", uid), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 40), 8u);   // SUSPEND
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelResumeThread", uid), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", uid, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 40), 2u);   // READY
+    // A thread that is not running cannot be suspended, resumed or terminated.
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSuspendThread", uid), 0x800201a2u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelResumeThread", uid), 0x800201a5u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelTerminateThread", uid), 0x800201a2u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadExitStatus", uid), 0x800201a2u);
 
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelChangeCurrentThreadAttr", 0x4000u), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", 1u, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 36), 0x80004000u);
-
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadExitStatus", 1u), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelTerminateThread", uid), 0u);
+    // Only the VFPU attribute can be changed: $a0 is removed and $a1 is added.
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelChangeCurrentThreadAttr", 0x4000u, 0u), 0u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", self, kInfo), 0u);
+    EXPECT_EQ(m.read_u32(kInfo + 36), 0x800000ffu);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelChangeCurrentThreadAttr", 0u, 0x4000u), 0u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferThreadStatus", self, kInfo), 0u);
+    EXPECT_EQ(m.read_u32(kInfo + 36), 0x800040ffu);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelChangeCurrentThreadAttr", 0u, 0x2000u), 0x80020191u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadExitStatus", self), 0x800201a4u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteThread", uid), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteThread", uid), 0x80020198u);
 
@@ -98,8 +102,8 @@ void thread_tests(TmFixture& f) {
     const uint32_t n = f.call("ThreadManForUser", "sceKernelGetThreadmanIdList", 1u, 0x08931000u, 8u, kOut);
     EXPECT_TRUE(n >= 1u);
     EXPECT_EQ(m.read_u32(kOut), n);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadmanIdType", 1u), 1u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadmanIdType", 0x123456u), 0x800200cbu);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadmanIdType", self), 1u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetThreadmanIdType", 0x123456u), 0x800200d2u);
 
     // SysClock conversions.
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelUSec2SysClockWide", 1500000u), 1500000u);
@@ -125,7 +129,8 @@ void sync_tests(TmFixture& f) {
     m.write_block(kName, "sema", 5);
     const uint32_t sema = f.call("ThreadManForUser", "sceKernelCreateSema", kName, 0u, 1u, 2u);
     EXPECT_TRUE(sema >= 1u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateSema", kName, 0u, 3u, 2u), 0x800201bdu);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateSema", kName, 0x200u, 1u, 2u), 0x80020191u);
+    m.write_u32(kInfo, 56u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelPollSema", sema, 1u), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelPollSema", sema, 1u), 0x800201adu);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSignalSema", sema, 2u), 0u);
@@ -169,11 +174,11 @@ void sync_tests(TmFixture& f) {
     const uint32_t mtx = f.call("ThreadManForUser", "sceKernelCreateMutex", kName, 0u, 0u);
     EXPECT_TRUE(mtx >= 1u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelLockMutex", mtx, 1u), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelTryLockMutex", mtx, 1u), 0x800201c4u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelUnlockMutex", mtx, 2u), 0x800201c7u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelTryLockMutex", mtx, 1u), 0x800201c8u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelUnlockMutex", mtx, 2u), 0x800201bdu);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferMutexStatus", mtx, kInfo), 0u);
     EXPECT_EQ(m.read_u32(kInfo + 44), 1u);
-    EXPECT_EQ(m.read_u32(kInfo + 48), 1u);
+    EXPECT_EQ(m.read_u32(kInfo + 48), f.call("ThreadManForUser", "sceKernelGetThreadId"));
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelUnlockMutex", mtx, 1u), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelUnlockMutex", mtx, 1u), 0x800201c5u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteMutex", mtx), 0u);
@@ -192,13 +197,13 @@ void lwmutex_tests(TmFixture& f) {
     auto& m = f.mem;
     m.write_block(kName, "lw", 3);
     for (uint32_t off = 0; off < 32; off += 4) m.write_u32(kWork + off, 0u);
-    const uint32_t uid = f.call("ThreadManForUser", "sceKernelCreateLwMutex", kWork, kName, 0x200u, 0u, 0u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCreateLwMutex", kWork, kName, 0x200u, 0u, 0u), 0u);
+    const uint32_t uid = m.read_u32(kWork + 16);
     EXPECT_TRUE(uid >= 1u);
     EXPECT_EQ(m.read_u32(kWork + 0), 0u);
-    EXPECT_EQ(m.read_u32(kWork + 16), uid);
     EXPECT_EQ(f.call("ThreadManForUser", "_sceKernelLockLwMutex", kWork, 2u), 0u);
     EXPECT_EQ(m.read_u32(kWork + 0), 2u);
-    EXPECT_EQ(m.read_u32(kWork + 4), 1u);
+    EXPECT_EQ(m.read_u32(kWork + 4), f.call("ThreadManForUser", "sceKernelGetThreadId"));
     EXPECT_EQ(f.call("ThreadManForUser", "_sceKernelTryLockLwMutex", kWork, 1u), 0u);
     EXPECT_EQ(m.read_u32(kWork + 0), 3u);
     EXPECT_EQ(f.call("ThreadManForUser", "_sceKernelUnlockLwMutex", kWork, 2u), 0u);
@@ -207,10 +212,11 @@ void lwmutex_tests(TmFixture& f) {
     EXPECT_EQ(f.call("ThreadManForUser", "_sceKernelUnlockLwMutex", kWork, 1u), 0u);
     EXPECT_EQ(m.read_u32(kWork + 0), 0u);
     EXPECT_EQ(m.read_u32(kWork + 4), 0u);
+    m.write_u32(kInfo, 64u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferLwMutexStatusByID", uid, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 40), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 44), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 48), uid);
+    EXPECT_EQ(m.read_u32(kInfo + 40), uid);
+    EXPECT_EQ(m.read_u32(kInfo + 44), kWork);
+    EXPECT_EQ(m.read_u32(kInfo + 52), 0u);
 
     // Kernel_Library LwMutex exports operate on the same workarea state.
     const uint32_t klock = f.call("Kernel_Library", "sceKernelLockLwMutex", kWork, 1u);
@@ -218,10 +224,10 @@ void lwmutex_tests(TmFixture& f) {
     EXPECT_EQ(m.read_u32(kWork + 0), 1u);
     const uint32_t kstat = f.call("Kernel_Library", "sceKernelReferLwMutexStatus", kWork, kInfo);
     EXPECT_EQ(kstat, 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 40), 1u);
+    EXPECT_EQ(m.read_u32(kInfo + 52), 1u);
     EXPECT_EQ(f.call("Kernel_Library", "sceKernelUnlockLwMutex", kWork, 1u), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteLwMutex", kWork), 0u);
-    EXPECT_EQ(m.read_u32(kWork + 16), 0u);
+    EXPECT_EQ(m.read_u32(kWork + 16), 0xffffffffu);
     EXPECT_EQ(f.call("ThreadManForUser", "_sceKernelLockLwMutex", kWork, 1u), 0x800201cau);
 }
 
@@ -232,12 +238,11 @@ void timer_alarm_tests(TmFixture& f) {
     EXPECT_TRUE(vt >= 1u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelStartVTimer", vt), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelGetVTimerTimeWide", vt) & 0x80000000u, 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSetVTimerTimeWide", vt, 5000u, 0u) & 0x80000000u, 0u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSetVTimerTimeWide", vt, 0u, 5000u, 0u) & 0x80000000u, 0u);
     const uint32_t lo = f.call("ThreadManForUser", "sceKernelGetVTimerTimeWide", vt);
     EXPECT_TRUE(lo >= 5000u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelStopVTimer", vt, kClock), 0u);
-    EXPECT_TRUE(m.read_u32(kClock) >= 5000u);
-    EXPECT_EQ(m.read_u32(kClock + 4), 0u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelStopVTimer", vt), 1u); // it was running
+    m.write_u32(kInfo, 72u);
     m.write_u32(kClock, 123456u);
     m.write_u32(kClock + 4, 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelSetVTimerHandler", vt, kClock, 0x0890cafeu, 0x77u), 0u);
@@ -269,6 +274,7 @@ void timer_alarm_tests(TmFixture& f) {
 
 void pool_mbx_tests(TmFixture& f) {
     auto& m = f.mem;
+    m.write_u32(kInfo, 56u);
     m.write_block(kName, "fpl", 4);
     const uint32_t fpl = f.call("ThreadManForUser", "sceKernelCreateFpl", kName, 2u, 0u, 0x100u, 2u);
     EXPECT_TRUE(fpl >= 1u);
@@ -286,7 +292,7 @@ void pool_mbx_tests(TmFixture& f) {
     EXPECT_EQ(m.read_u32(kInfo + 44), 2u);
     EXPECT_EQ(m.read_u32(kInfo + 48), 1u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCancelFpl", fpl, kOut), 0u);
-    EXPECT_EQ(m.read_u32(kOut), 1u);
+    EXPECT_EQ(m.read_u32(kOut), 0u); // nobody was waiting
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteFpl", fpl), 0u);
 
     m.write_block(kName, "vpl", 4);
@@ -296,23 +302,23 @@ void pool_mbx_tests(TmFixture& f) {
     const uint32_t p1 = m.read_u32(kOut);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelAllocateVpl", vpl, 0x40u, kOut), 0u);
     const uint32_t p2 = m.read_u32(kOut);
-    EXPECT_EQ(p2, p1 + 0x40u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferVplStatus", vpl, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo), 52u);
-    EXPECT_EQ(m.read_u32(kInfo + 40), 0x100u);
-    EXPECT_EQ(m.read_u32(kInfo + 44), 0x80u);
+    // Blocks come from the end of the pool and have an 8-byte header.
+    EXPECT_EQ(p2, p1 - 0x48u);
+    const auto free_bytes = [&] {
+        m.write_u32(kInfo, 52u);
+        EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferVplStatus", vpl, kInfo), 0u);
+        EXPECT_EQ(m.read_u32(kInfo + 40), 0xe0u);
+        return m.read_u32(kInfo + 44);
+    };
+    EXPECT_EQ(free_bytes(), 0x50u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelFreeVpl", vpl, p1), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferVplStatus", vpl, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 44), 0xc0u);
+    EXPECT_EQ(free_bytes(), 0x98u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelFreeVpl", vpl, p2), 0u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferVplStatus", vpl, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 44), 0x100u);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelAllocateVpl", vpl, 0x100u, kOut), 0u);
-    EXPECT_EQ(m.read_u32(kOut), p1);
-    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferVplStatus", vpl, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 44), 0u);
+    EXPECT_EQ(free_bytes(), 0xe0u);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelAllocateVpl", vpl, 0xd8u, kOut), 0u);
+    EXPECT_EQ(free_bytes(), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelCancelVpl", vpl, kOut), 0u);
-    EXPECT_EQ(m.read_u32(kOut), 0x100u);
+    EXPECT_EQ(m.read_u32(kOut), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteVpl", vpl), 0u);
     EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteVpl", vpl), 0x8002019cu);
 
@@ -361,7 +367,8 @@ void interrupt_tests(TmFixture& f) {
     const auto* kl_suspend = f.entry("Kernel_Library", "sceKernelCpuSuspendIntr");
     const auto* imk_suspend = f.entry("InterruptManagerForKernel", "sceKernelCpuSuspendIntr");
     EXPECT_TRUE(kl_suspend && imk_suspend && kl_suspend->handler == imk_suspend->handler);
-    EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelGetThreadId"), 1u);
+    EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelGetThreadId"),
+              f.call("ThreadManForUser", "sceKernelGetThreadId"));
     const auto* kl_tid = f.entry("Kernel_Library", "sceKernelGetThreadId");
     const auto* imk_tid = f.entry("InterruptManagerForKernel", "sceKernelGetThreadId");
     EXPECT_TRUE(kl_tid && imk_tid && kl_tid->handler == imk_tid->handler);

@@ -32,6 +32,10 @@ void QueryIntrHandlerInfo(CpuContext* ctx);
 
 constexpr uint32_t kVblankInterrupt = 30; // PSP_VBLANK_INT
 
+/// False between sceKernelCpuSuspendIntr and sceKernelCpuResumeIntr.
+bool cpu_interrupts_enabled();
+void enable_cpu_interrupts();
+
 /// True if an enabled sub-interrupt handler is waiting for `interrupt`.
 bool has_sub_interrupt_handler(uint32_t interrupt);
 

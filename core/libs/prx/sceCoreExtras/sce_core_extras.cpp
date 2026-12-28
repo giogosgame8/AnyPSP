@@ -17,7 +17,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     // Kernel_Library (1 APIs)
     reg.register_handler("Kernel_Library", 0x3AD10D4Du, "sceKernelQueryLwMutexLockCount", &ce_ok, true);
     // LoadExecForUser (3 APIs)
-    reg.register_handler("LoadExecForUser", 0x362A956Bu, "LoadExecForUser_362A956B", &ce_ok, true);
     reg.register_handler("LoadExecForUser", 0x8ADA38D3u, "LoadExecForUser_8ADA38D3", &ce_ok, true);
     reg.register_handler("LoadExecForUser", 0xD1FB50DCu, "LoadExecForUser_D1FB50DC", &ce_ok, true);
     // ModuleMgrForUser (7 APIs)

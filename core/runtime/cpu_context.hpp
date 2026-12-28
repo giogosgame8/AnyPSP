@@ -44,6 +44,7 @@ struct CpuContext {
 
     std::vector<uint32_t> call_stack;
     uint64_t instructions_executed = 0;
+    int32_t poll_budget = 0; // loop iterations until the kernel looks at its timers
     bool strict_mode = false;
     bool halted = false;
 

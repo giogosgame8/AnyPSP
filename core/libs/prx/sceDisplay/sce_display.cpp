@@ -211,20 +211,18 @@ void dump_frame_to_ppm(CpuContext* ctx) {
     g_dumped_frame = true;
 }
 
-void sceDisplayWaitVblankStart(CpuContext* ctx) {
-    // Let other guest threads run until the next 59.94 Hz vblank. Threads that
-    // wait for the same vblank share it: only the first one advances the count.
-    const uint32_t waited_for = g_display.vblank_count;
-    const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
-        g_blank_start + std::chrono::microseconds(16683) - ScanClock::now());
-    const uint64_t delay = remaining.count() > 0 ? static_cast<uint64_t>(remaining.count()) : 0u;
-    if (guest_delay_us(ctx, delay) && g_display.vblank_count != waited_for) {
-        ctx->r[2] = 0;
+void wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
+    if (guest_runtime_active()) {
+        catch_up_vblanks(ctx);
+        guest_wait_vblanks(ctx, count, callbacks);
         return;
     }
     vblank_reached(ctx);
     ctx->r[2] = 0;
 }
+
+void sceDisplayWaitVblankStart(CpuContext* ctx) { wait_vblanks(ctx, 1, false); }
+void sceDisplayWaitVblankStartCB(CpuContext* ctx) { wait_vblanks(ctx, 1, true); }
 
 void vblank_reached(CpuContext* ctx) {
     ++g_display.vblank_count;
@@ -294,17 +292,18 @@ void sceDisplaySetHoldMode(CpuContext* ctx) {
 void sceDisplayIsVsync(CpuContext* ctx) {
     sceDisplayIsVblank(ctx);
 }
-void sceDisplayWaitVblankStartMulti(CpuContext* ctx) {
+void wait_vblanks_multi(CpuContext* ctx, bool callbacks) {
     const uint32_t count = ctx->r[4] > 0 ? ctx->r[4] : 1u;
     if (guest_runtime_active()) {
-        for (uint32_t i = 0; i < count; ++i) sceDisplayWaitVblankStart(ctx);
+        wait_vblanks(ctx, count, callbacks);
         return;
     }
     g_display.vblank_count += count;
     g_blank_start = ScanClock::now();
     ctx->r[2] = 0;
 }
-void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { sceDisplayWaitVblankStartMulti(ctx); }
+void sceDisplayWaitVblankStartMulti(CpuContext* ctx) { wait_vblanks_multi(ctx, false); }
+void sceDisplayWaitVblankStartMultiCB(CpuContext* ctx) { wait_vblanks_multi(ctx, true); }
 
 } // namespace
 
@@ -356,9 +355,9 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_by_name("sceDisplay", "sceDisplaySetFrameBuf", &sceDisplaySetFrameBuf, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetFrameBuf", &sceDisplayGetFrameBuf, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblank", &sceDisplayWaitVblankStart, true);
-    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankCB", &sceDisplayWaitVblankStart, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankCB", &sceDisplayWaitVblankStartCB, true);
     reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStart", &sceDisplayWaitVblankStart, true);
-    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartCB", &sceDisplayWaitVblankStart, true);
+    reg.register_by_name("sceDisplay", "sceDisplayWaitVblankStartCB", &sceDisplayWaitVblankStartCB, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetCurrentHcount", &sceDisplayGetCurrentHcount, true);
     reg.register_by_name("sceDisplay", "sceDisplayGetVcount", &sceDisplayGetVcount, true);
     reg.register_by_name("sceDisplay", "sceDisplayIsVblank", &sceDisplayIsVblank, true);
@@ -567,15 +566,15 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay_driver", 0xFBDA7A1Eu, "sceDisplayWaitVblank",
                          &sceDisplayWaitVblankStart, true);
     reg.register_handler("sceDisplay_driver", 0x01BC0BC1u, "sceDisplayWaitVblankCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0x0DC95FF8u, "sceDisplayWaitVblankCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0x770DF790u, "sceDisplayWaitVblankCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0xA10EABE8u, "sceDisplayWaitVblankCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0xFE14E0D7u, "sceDisplayWaitVblankCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0x2B4FF881u, "sceDisplayWaitVblankStart",
                          &sceDisplayWaitVblankStart, true);
     reg.register_handler("sceDisplay_driver", 0x2C21C28Eu, "sceDisplayWaitVblankStart",
@@ -587,15 +586,15 @@ void register_sce_display(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay_driver", 0xC30D327Du, "sceDisplayWaitVblankStart",
                          &sceDisplayWaitVblankStart, true);
     reg.register_handler("sceDisplay_driver", 0x0F82D90Au, "sceDisplayWaitVblankStartCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0x19D6669Au, "sceDisplayWaitVblankStartCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0x3E4B1B28u, "sceDisplayWaitVblankStartCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0xAEF4D2C8u, "sceDisplayWaitVblankStartCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
     reg.register_handler("sceDisplay_driver", 0xE2D3104Eu, "sceDisplayWaitVblankStartCB",
-                         &sceDisplayWaitVblankStart, true);
+                         &sceDisplayWaitVblankStartCB, true);
 
     // Public firmware export families from pspdev/psplibdoc e8b1ff0.
     // Group matching library symbols via obfuscation_pairs.csv, keeping

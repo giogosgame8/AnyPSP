@@ -1423,6 +1423,11 @@ void run_runtime_and_gpu_tests() {
     const auto* mp_recv = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelReceiveMsgPipe"));
     const auto* mp_del = nids.lookup("ThreadManForUser", anypsp::nid::compute_nid("sceKernelDeleteMsgPipe"));
     EXPECT_TRUE(mp_create && mp_send && mp_recv && mp_del);
+    ctx.r[4] = 0x08907900u; // name
+    ctx.r[5] = 2u;          // user partition
+    ctx.r[6] = 0u;
+    ctx.r[7] = 0x100u;      // buffer size
+    ctx.r[8] = 0u;
     mp_create->handler(&ctx);
     const uint32_t mpp_id = ctx.r[2];
     const char msgpipe_data[] = "PIPE";
@@ -1430,6 +1435,7 @@ void run_runtime_and_gpu_tests() {
     ctx.r[4] = mpp_id;
     ctx.r[5] = 0x08907A00u;
     ctx.r[6] = 4u;
+    ctx.r[7] = ctx.r[8] = ctx.r[9] = 0u;
     mp_send->handler(&ctx);
     ctx.r[5] = 0x08907A10u;
     ctx.r[6] = 4u;

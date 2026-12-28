@@ -23,4 +23,14 @@ private:
 /// Allegrex interpreter (unless ctx->strict_mode is enabled).
 void dispatch(CpuContext* ctx, uint32_t guest_addr);
 
+/// Called now and then from recompiled loops, so that a program waiting in a loop is
+/// still interrupted by timers, vblanks and threads of higher priority.
+using PollHandler = void (*)(CpuContext* ctx);
+void set_poll_handler(PollHandler handler);
+void run_poll_handler(CpuContext* ctx);
+
+inline void poll(CpuContext* ctx) {
+    if (--ctx->poll_budget < 0) [[unlikely]] run_poll_handler(ctx);
+}
+
 } // namespace anypsp

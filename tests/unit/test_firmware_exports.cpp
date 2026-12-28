@@ -181,7 +181,7 @@ void driver_tests(Fixture& f) {
     auto thread = [&](const char* name, uint32_t id = 0) {
         return f.call("ThreadManForUser", anypsp::nid::compute_nid(name), id);
     };
-    const auto id = thread("sceKernelCreateCallback");
+    const auto id = thread("sceKernelCreateCallback", 0x08900000u);
     const auto slot = f.call("scePower_driver", 0x1A41E0EDu, 0xffffffffu, id);
     EXPECT_TRUE(slot < 16);
     EXPECT_EQ(thread("sceKernelGetCallbackCount", id), 1u);

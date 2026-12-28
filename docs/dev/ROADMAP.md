@@ -13,14 +13,14 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf` and after Milestone A):
+`a3712cf` and after the scheduler rewrite of task 5):
 
 | Group | Tests | First baseline | Now | Fail | Crash | Other |
 |-------|------:|---------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 12 | 139 | 11 | 3 |
-| `sysmem`, `intr`, `io`, `rtc`, `ctrl`, `display`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 87 | 2 | 4 | 72 | 9 | 2 |
-| **Total** | **308** | **15** | **53** | **225** | **25** | **5** |
+| `threads` | 165 | 10 | 135 | 28 | 2 | 0 |
+| `sysmem`, `intr`, `io`, `rtc`, `ctrl`, `display`, `string`, `dmac`, `hash`, `ccc`, `misc`, `power`, `umd` | 87 | 2 | 5 | 77 | 5 | 0 |
+| **Total** | **308** | **15** | **177** | **119** | **12** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores):
 
@@ -55,13 +55,25 @@ details; the tasks below are ordered by what stops programs from running, not by
    `vmmul`, `vtfm`) as inline code when no prefix is pending.
 
 ### Milestone B - Kernel behaviour games depend on
-5. [ ] **Thread scheduling and waits.** Order of callbacks and wakeups, timeouts during `*CB` waits, callback counts, and
-   preemption of a thread that spins without calling the kernel.
-6. [ ] **Argument checks and error codes.** At least 37 of the 139 failing `threads` tests first differ on a bad argument
-   that is accepted or a wrong error code; `sysmem`, `intr`, `display` and `power` show the same pattern.
-7. [ ] **Missing pieces:** `sceKernelGetTlsAddr` (7 crashes) and VTimer handlers (stored, never fired). Done:
-   `sysmem.cpp` manages the real 24 MB user partition (programs load at `0x08804000`), with blocks at a requested,
-   high or aligned address, and FPL/VPL/stack memory returned on delete.
+5. [x] **Thread scheduling and waits.** `sce_kernel.cpp` completes waits itself, in the order of each object's queue, before
+   another thread can take the object. Callbacks interrupt `*CB` waits, short timeouts follow the measured timer limits,
+   vblank waits share one interrupt, and recompiled loops call `anypsp::poll()`, so a thread that spins without calling the
+   kernel is still preempted by timers, vblanks and better threads. What still differs in `threads`:
+   - Tests that measure how long kernel calls take (`costs`, `callcosts` (stops with an error), `alarmcosts`, `handoff`, `preemptsyscall`,
+     `scheduling`, `vblankwake`, `combos`): calls cost no emulated time here.
+   - `callbacks/afterwait` needs real `sceUmdWaitDriveStat*` waits (task 9); `callbacks/noncbwait` needs
+     `sceCtrlReadBuffer*` to wait for the next sample and `sceGe*Sync` to wait for a stalled list (task 11).
+   - `threads/create` expects stacks above 0x0A000000 (recorded on a console with more memory); `profiler`, `vpl/order`
+     (allocator headers in guest memory) and `scheduling/dispatch` (asynchronous file calls) are open.
+   - Small differences not looked into yet: `alarm/set`, `events/wait`, `semaphores/wait`, `mbx/receive`, `msgpipe/data`,
+     `lwmutex/try600`, `scheduling/delaylen`, `scheduling/preemptuser`,
+     `scheduling/syscallkinds` (stops with an error), `threads/start`, `threads/kernel/priority`, `threads/threadmanidtype`,
+     `tls/delete`, `tls/kernel/partition`, `vpl/allocate`, `vpl/memory`.
+6. [ ] **Argument checks and error codes.** Done for `ThreadManForUser` in the process of task 5. Next: `intr` (sub-interrupt
+   registration errors, handlers that release themselves, waits in handlers), `sysmem`, `ctrl`, `display`, `power`.
+   `ctrl/idle`, `dmac/dmactest` and `intr/waits` crash on unchecked guest pointers.
+7. [x] **TLS, timers, memory.** `sceKernelGetTlsAddr`, thread-local pools and VTimer handlers work; pools use the kernel's
+   own allocation order; `sysmem.cpp` manages the real 24 MB user partition (programs load at `0x08804000`).
 
 ### Milestone C - Loading a whole program
 8. [ ] **Modules at run time.** `sceKernelLoadModule` only returns an id. Recompile a program's own decrypted PRX files
