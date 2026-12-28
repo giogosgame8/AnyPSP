@@ -1,0 +1,238 @@
+#include "runtime/host_settings.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+
+namespace anypsp {
+namespace {
+
+struct ActionInfo {
+    HostAction action;
+    std::string_view name;
+    uint32_t button; // as in SceCtrlData, or 0
+};
+constexpr ActionInfo kActions[] = {
+    {HostAction::Up, "up", 0x000010u},
+    {HostAction::Right, "right", 0x000020u},
+    {HostAction::Down, "down", 0x000040u},
+    {HostAction::Left, "left", 0x000080u},
+    {HostAction::Cross, "cross", 0x004000u},
+    {HostAction::Circle, "circle", 0x002000u},
+    {HostAction::Square, "square", 0x008000u},
+    {HostAction::Triangle, "triangle", 0x001000u},
+    {HostAction::L, "l", 0x000100u},
+    {HostAction::R, "r", 0x000200u},
+    {HostAction::Start, "start", 0x000008u},
+    {HostAction::Select, "select", 0x000001u},
+    {HostAction::Home, "home", 0x010000u},
+    {HostAction::StickUp, "stick_up", 0},
+    {HostAction::StickRight, "stick_right", 0},
+    {HostAction::StickDown, "stick_down", 0},
+    {HostAction::StickLeft, "stick_left", 0},
+    {HostAction::FullScreen, "toggle_full_screen", 0},
+    {HostAction::Pause, "toggle_pause", 0},
+    {HostAction::VolumeUp, "volume_up", 0},
+    {HostAction::VolumeDown, "volume_down", 0},
+    {HostAction::Mute, "toggle_mute", 0},
+};
+static_assert(std::size(kActions) == kHostActionCount);
+
+struct KeyName {
+    std::string_view name;
+    uint16_t code;
+};
+constexpr KeyName kKeyNames[] = {
+    {"backspace", 0x08}, {"tab", 0x09}, {"enter", 0x0D}, {"shift", 0x10}, {"ctrl", 0x11}, {"pause", 0x13},
+    {"capslock", 0x14}, {"escape", 0x1B}, {"space", 0x20}, {"pageup", 0x21}, {"pagedown", 0x22}, {"end", 0x23},
+    {"home", 0x24}, {"left", 0x25}, {"up", 0x26}, {"right", 0x27}, {"down", 0x28}, {"insert", 0x2D},
+    {"delete", 0x2E}, {"multiply", 0x6A}, {"add", 0x6B}, {"subtract", 0x6D}, {"decimal", 0x6E}, {"divide", 0x6F},
+    {"plus", 0xBB}, {"comma", 0xBC}, {"minus", 0xBD}, {"period", 0xBE},
+    {"pada", kPadA}, {"padb", kPadB}, {"padx", kPadX}, {"pady", kPadY}, {"padlb", kPadLB}, {"padrb", kPadRB},
+    {"padlt", kPadLT}, {"padrt", kPadRT}, {"padback", kPadBack}, {"padstart", kPadStart}, {"padls", kPadLS},
+    {"padrs", kPadRS}, {"padup", kPadUp}, {"padright", kPadRight}, {"paddown", kPadDown}, {"padleft", kPadLeft},
+};
+
+std::string clean(std::string_view text) {
+    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
+    while (!text.empty() && space(text.front())) text.remove_prefix(1);
+    while (!text.empty() && space(text.back())) text.remove_suffix(1);
+    std::string out(text);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return out;
+}
+
+bool parse_number(std::string_view text, uint32_t low, uint32_t high, uint32_t& out) {
+    uint32_t value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || value < low || value > high) return false;
+    out = value;
+    return true;
+}
+
+bool parse_yes_no(std::string_view text, bool& out) {
+    if (text != "yes" && text != "no") return false;
+    out = text == "yes";
+    return true;
+}
+
+/// The code of a key by its name in small letters, or 0.
+uint16_t key_code(std::string_view name) {
+    if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') return static_cast<uint16_t>(name[0] - 'a' + 'A');
+    if (name.size() == 1 && name[0] >= '0' && name[0] <= '9') return static_cast<uint16_t>(name[0]);
+    uint32_t number = 0;
+    if (name.starts_with("f") && parse_number(name.substr(1), 1, 24, number)) return static_cast<uint16_t>(0x6Fu + number);
+    if (name.starts_with("numpad") && parse_number(name.substr(6), 0, 9, number)) return static_cast<uint16_t>(0x60u + number);
+    const auto* const found = std::find_if(std::begin(kKeyNames), std::end(kKeyNames),
+                                           [&](const KeyName& key) { return key.name == name; });
+    return found == std::end(kKeyNames) ? uint16_t{0} : found->code;
+}
+
+bool parse_keys(std::string_view text, std::vector<uint16_t>& out) {
+    std::vector<uint16_t> keys;
+    while (!text.empty()) {
+        const size_t comma = std::min(text.find(','), text.size());
+        const std::string name = clean(text.substr(0, comma));
+        text.remove_prefix(std::min(comma + 1, text.size()));
+        if (name == "none" || name.empty()) continue;
+        const uint16_t code = key_code(name);
+        if (code == 0) return false;
+        keys.push_back(code);
+    }
+    out = std::move(keys);
+    return true;
+}
+
+bool apply(HostSettings& settings, std::string_view name, std::string_view value) {
+    if (name == "volume") return parse_number(value, 0, 100, settings.volume);
+    if (name == "window_size") return parse_number(value, 1, 16, settings.window_size);
+    if (name == "dead_zone") return parse_number(value, 0, 90, settings.dead_zone);
+    if (name == "full_screen") return parse_yes_no(value, settings.full_screen);
+    if (name == "whole_pixels") return parse_yes_no(value, settings.whole_pixels);
+    if (name == "pause_in_background") return parse_yes_no(value, settings.pause_in_background);
+    for (const ActionInfo& info : kActions) {
+        if (info.name == name) return parse_keys(value, settings.keys[static_cast<size_t>(info.action)]);
+    }
+    return false;
+}
+
+std::atomic<uint32_t> g_volume{100};
+
+} // namespace
+
+std::string default_settings_text() {
+    return R"(# Settings of AnyPSP. A line that is missing keeps its default; delete the file to get all of them back.
+
+# Picture and sound
+volume = 100               # 0 to 100
+window_size = 2            # times 480 x 272
+full_screen = no
+whole_pixels = no          # yes: enlarge only by 2, 3, 4 ... with a black border around
+pause_in_background = yes  # stop while another window is active
+
+# The PSP's buttons. Each can have several keys, separated by commas.
+# Keys: A to Z, 0 to 9, F1 to F24, Up, Down, Left, Right, Enter, Space, Tab, Backspace, Escape, Shift, Ctrl,
+#   Insert, Delete, Home, End, PageUp, PageDown, Pause, CapsLock, Plus, Minus, Comma, Period, Numpad0 to
+#   Numpad9, Add, Subtract, Multiply, Divide, Decimal, or None.
+# Gamepad, with the names of an Xbox controller: PadA, PadB, PadX, PadY, PadLB, PadRB, PadLT, PadRT, PadBack,
+#   PadStart, PadLS, PadRS, PadUp, PadDown, PadLeft, PadRight. Its left stick is the PSP's stick.
+up = Up, PadUp
+down = Down, PadDown
+left = Left, PadLeft
+right = Right, PadRight
+cross = Z, PadA
+circle = X, PadB
+square = A, PadX
+triangle = S, PadY
+l = Q, PadLB, PadLT
+r = W, PadRB, PadRT
+start = Enter, PadStart
+select = Space, PadBack
+home = None
+stick_up = I
+stick_down = K
+stick_left = J
+stick_right = L
+dead_zone = 20             # percent that the gamepad's stick may move without an effect
+
+# This program. Alt+Enter also switches to full screen and back.
+toggle_full_screen = F11
+toggle_pause = F9, Pause
+toggle_mute = F6
+volume_down = F7
+volume_up = F8
+)";
+}
+
+HostSettings HostSettings::defaults() {
+    std::vector<std::string> problems;
+    return parse_settings(default_settings_text(), problems);
+}
+
+HostSettings parse_settings(std::string_view text, std::vector<std::string>& problems) {
+    static const std::string kDefaults = default_settings_text();
+    HostSettings settings;
+    if (text != kDefaults) settings = parse_settings(kDefaults, problems);
+    for (size_t number = 1; !text.empty(); ++number) {
+        const size_t end = std::min(text.find('\n'), text.size());
+        std::string_view line = text.substr(0, end);
+        text.remove_prefix(std::min(end + 1, text.size()));
+        line = line.substr(0, line.find('#'));
+        if (clean(line).empty()) continue;
+        const size_t equals = line.find('=');
+        if (equals == std::string_view::npos ||
+            !apply(settings, clean(line.substr(0, equals)), clean(line.substr(equals + 1)))) {
+            problems.push_back("line " + std::to_string(number) + " is not understood: " + clean(line));
+        }
+    }
+    return settings;
+}
+
+HostSettings load_settings(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        std::ofstream(path) << default_settings_text(); // no harm if it cannot be written
+        return HostSettings::defaults();
+    }
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    std::vector<std::string> problems;
+    HostSettings settings = parse_settings(text, problems);
+    for (const auto& problem : problems) std::cerr << "[AnyPSP] " << path << ": " << problem << "\n";
+    return settings;
+}
+
+HostInput map_input(const HostSettings& settings, const HostKeys& down, float stick_x, float stick_y) {
+    const auto held = [&](HostAction action) {
+        const auto& keys = settings.keys[static_cast<size_t>(action)];
+        return std::any_of(keys.begin(), keys.end(), [&](uint16_t key) { return down.test(key); });
+    };
+    HostInput input;
+    for (const ActionInfo& info : kActions) {
+        if (info.button != 0 && held(info.action)) input.buttons |= info.button;
+    }
+
+    // Outside of the dead zone the stick starts from zero again.
+    const float dead = static_cast<float>(settings.dead_zone) / 100.0f;
+    const float length = std::sqrt(stick_x * stick_x + stick_y * stick_y);
+    const float scale = length > dead ? std::min(1.0f, (length - dead) / (1.0f - dead)) / length : 0.0f;
+    float x = stick_x * scale, y = stick_y * scale;
+    const auto one = [&](HostAction action) { return held(action) ? 1.0f : 0.0f; };
+    x = std::clamp(x + one(HostAction::StickRight) - one(HostAction::StickLeft), -1.0f, 1.0f);
+    y = std::clamp(y + one(HostAction::StickUp) - one(HostAction::StickDown), -1.0f, 1.0f);
+    // The PSP counts from 0 to 255, up and left being 0.
+    const auto to_psp = [](float v) { return static_cast<uint8_t>(std::clamp(std::lround(128.0f + v * 128.0f), 0l, 255l)); };
+    input.lx = to_psp(x);
+    input.ly = to_psp(-y);
+    return input;
+}
+
+uint32_t host_volume() { return g_volume.load(std::memory_order_relaxed); }
+void set_host_volume(uint32_t percent) { g_volume.store(std::min(percent, 100u), std::memory_order_relaxed); }
+
+} // namespace anypsp

@@ -23,6 +23,7 @@ void run_utility_dialog_tests();
 void run_guest_runtime_tests();
 void run_paf_library_tests();
 void run_ge_tests();
+void run_host_settings_tests();
 
 int main() {
     run_nid_and_loader_tests();
@@ -48,6 +49,7 @@ int main() {
     run_guest_runtime_tests();
     run_paf_library_tests();
     run_ge_tests();
+    run_host_settings_tests();
 
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
               << anypsp_test::g_failures << " failures.\n";

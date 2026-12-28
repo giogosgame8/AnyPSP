@@ -46,21 +46,35 @@ Options of the generated program:
 |--------|--------|
 | `--root <dir>` | Folder that holds `ms0/` and `disc0/` (default: `anypsp_root`, created if missing) |
 | `--disc <file>` | Use an ISO or CSO image of your own disc as `disc0:`. `disc0.iso` or `disc0.cso` in the root folder is used without this option |
-| `--window` | Show the screen in a window (Windows only) |
+| `--window` | Show the screen in a window (Windows only). Keys and other settings: see [Playing](#playing) |
+| `--full-screen` | The same, filling the whole screen |
 | `--osk-text <text>` | What the on-screen keyboard returns when there is no window to type in |
 | `--confirm-deletes` | Without a window, also confirm questions about deleting saves (otherwise they are cancelled) |
 | `--dump-frame <file.ppm>` | Save one frame as an image |
 | `--max-vblanks <n>` | Exit after `n` screen refreshes |
 | `--report <file.json>` | When the program ends, write which system functions it called and which code was interpreted |
 
-Keys in the window:
+## Playing
 
-| Key | PSP button |
-|-----|------------|
-| Arrow keys | Directional pad |
-| `Z` / `X` / `A` / `S` | Cross / Circle / Square / Triangle |
-| `Q` / `W` | L / R |
-| `Enter` / `Space` | Start / Select |
+| PSP | Keyboard | Gamepad (Xbox names) |
+|-----|----------|----------------------|
+| Directional pad | Arrow keys | Directional pad |
+| Stick | `I` `J` `K` `L` | Left stick |
+| Cross / Circle / Square / Triangle | `Z` / `X` / `A` / `S` | A / B / X / Y |
+| L / R | `Q` / `W` | LB or LT / RB or RT |
+| Start / Select | `Enter` / `Space` | Start / Back |
+
+| Key | Effect |
+|-----|--------|
+| `F11` or `Alt+Enter` | Full screen and back |
+| `F9` or `Pause` | Pause. Time in the program stands still |
+| `F7` / `F8` / `F6` | Quieter / louder / sound off and on |
+
+The first start with a window writes `anypsp.ini` into the root folder. All keys and gamepad buttons can be changed there, as well
+as the volume, the size of the window, full screen, whether the picture is only enlarged by whole numbers, the dead zone of the
+stick, and whether the program pauses while another window is active (it does unless you change it).
+
+Gamepads work if Windows offers them through XInput, as it does for Xbox controllers. Others need a program that translates them.
 
 Messages, save lists and the on-screen keyboard appear over the picture. Type the keyboard's text on the
 computer's keyboard and confirm with `Enter`, or cancel with `Escape`. Without a window a dialog confirms

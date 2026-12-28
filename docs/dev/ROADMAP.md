@@ -218,8 +218,11 @@ the tests above say; all three have been dealt with.
     a PSP. Nothing is included in the project. 19 of 23 `font` tests pass; `fonttest`, `glyphs` and `open` need Sony's own files.
     Still open: the widths of single letters differ from Sony's fonts, so text laid out for them can be a little longer or
     shorter, and revision 3 of the format was only tested with made-up data.
-20. [ ] **Playing comfortably.** Gamepad and analog stick (only fixed keys work now), key settings, full screen, volume, pause when the
-    window loses focus, frame limiter that follows vblank.
+20. [x] **Playing comfortably.** (done 2026-12-29, Windows) Gamepads through XInput with the analog stick, a settings file for all keys and
+    buttons (`anypsp.ini`), full screen, window size, volume, and a pause, also when another window is active, during which the
+    guest's clock stops. The picture keeps its shape. Closing the window now ends the program. Vblanks come at the PSP's
+    59.94 Hz of real time, which already limits the frames. Tried with Shottrik by sending keys to its window; no gamepad was
+    connected, so that part is only covered by the unit tests of the mapping. Linux gets a window with task 14.
 21. [ ] **Speed of recompiled code.** Measure first with a real frame loop. Candidates: keep guest registers in local variables inside
     a function, inline memory access without a call, native VFPU code (task 4), direct calls instead of table lookups.
 22. [ ] **Starting another program.** `sceKernelLoadExec` (`modules/loadexec`): collections and demos start a second executable.
@@ -232,7 +235,7 @@ the tests above say; all three have been dealt with.
 
     | Program | Seen so far |
     |---------|-------------|
-    | Shottrik | Language menu is right |
+    | Shottrik | Language menu is right and reacts to keys |
     | Plants vs. Zombies (homebrew remake) | Main menu is right |
     | DDLC-LOVE | Language menu is right |
     | Geometry Dash (homebrew remake) | Loading screen |

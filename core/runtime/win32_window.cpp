@@ -1,131 +1,379 @@
 #include "runtime/win32_window.hpp"
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "runtime/host_sleep.hpp"
+
 #include <windows.h>
+#include <xinput.h>
+
+#include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 
 namespace anypsp {
 namespace {
 
-uint32_t g_last_buttons = 0;
-std::string g_typed;
-bool g_window_closed = false;
+constexpr char kWindowClass[] = "AnyPSPWindowClass";
+constexpr DWORD kWindowStyle = WS_OVERLAPPEDWINDOW;
 
-uint32_t map_vk_to_psp(WPARAM vk) {
-    switch (vk) {
-    case VK_UP: return 0x000010u;
-    case VK_RIGHT: return 0x000020u;
-    case VK_DOWN: return 0x000040u;
-    case VK_LEFT: return 0x000080u;
-    case 'Z': return 0x004000u; // Cross
-    case 'X': return 0x002000u; // Circle
-    case 'A': return 0x008000u; // Square
-    case 'S': return 0x001000u; // Triangle
-    case 'Q': return 0x000100u; // L
-    case 'W': return 0x000200u; // R
-    case VK_RETURN: return 0x000008u; // Start
-    case VK_SPACE: return 0x000001u;  // Select
-    default: return 0;
+/// Reads the first gamepad through XInput, which is a part of Windows.
+class Gamepad {
+public:
+    Gamepad() {
+        for (const char* name : {"xinput1_4.dll", "xinput9_1_0.dll"}) {
+            module_ = LoadLibraryExA(name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (module_) break;
+        }
+        if (module_) {
+            get_state_ = reinterpret_cast<GetState>(reinterpret_cast<void*>(GetProcAddress(module_, "XInputGetState")));
+        }
     }
-}
+    ~Gamepad() {
+        if (module_) FreeLibrary(module_);
+    }
+    Gamepad(const Gamepad&) = delete;
+    Gamepad& operator=(const Gamepad&) = delete;
 
-LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-    case WM_CLOSE:
-    case WM_DESTROY:
-        g_window_closed = true;
-        PostQuitMessage(0);
-        return 0;
-    case WM_KEYDOWN:
-        if ((lp & (1 << 30)) == 0) g_last_buttons |= map_vk_to_psp(wp); // not for repeats of a held key
-        return 0;
-    case WM_CHAR:
-        if (g_typed.size() < 256) g_typed += static_cast<char>(wp);
-        return 0;
-    case WM_KEYUP:
-        g_last_buttons &= ~map_vk_to_psp(wp);
-        return 0;
-    default:
-        return DefWindowProcA(hwnd, msg, wp, lp);
+    /// Adds the buttons that are held to `down`.
+    void read(HostKeys& down, float& x, float& y) {
+        x = y = 0.0f;
+        if (!get_state_) return;
+        XINPUT_STATE state{};
+        if (!connected_ || get_state_(index_, &state) != ERROR_SUCCESS) {
+            connected_ = false;
+            // Asking for a gamepad that is not there takes long, so not every time.
+            const ULONGLONG now = GetTickCount64();
+            if (now < next_search_) return;
+            next_search_ = now + 2000;
+            for (DWORD i = 0; i < XUSER_MAX_COUNT && !connected_; ++i) {
+                connected_ = get_state_(i, &state) == ERROR_SUCCESS;
+                index_ = i;
+            }
+            if (!connected_) return;
+        }
+        struct Button {
+            DWORD mask;
+            HostKey key;
+        };
+        static constexpr Button kButtons[] = {
+            {XINPUT_GAMEPAD_A, kPadA}, {XINPUT_GAMEPAD_B, kPadB}, {XINPUT_GAMEPAD_X, kPadX}, {XINPUT_GAMEPAD_Y, kPadY},
+            {XINPUT_GAMEPAD_LEFT_SHOULDER, kPadLB}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, kPadRB},
+            {XINPUT_GAMEPAD_BACK, kPadBack}, {XINPUT_GAMEPAD_START, kPadStart},
+            {XINPUT_GAMEPAD_LEFT_THUMB, kPadLS}, {XINPUT_GAMEPAD_RIGHT_THUMB, kPadRS},
+            {XINPUT_GAMEPAD_DPAD_UP, kPadUp}, {XINPUT_GAMEPAD_DPAD_RIGHT, kPadRight},
+            {XINPUT_GAMEPAD_DPAD_DOWN, kPadDown}, {XINPUT_GAMEPAD_DPAD_LEFT, kPadLeft},
+        };
+        for (const auto& [mask, key] : kButtons) {
+            if (state.Gamepad.wButtons & mask) down.set(key);
+        }
+        if (state.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) down.set(kPadLT);
+        if (state.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) down.set(kPadRT);
+        x = std::max(-1.0f, static_cast<float>(state.Gamepad.sThumbLX) / 32767.0f);
+        y = std::max(-1.0f, static_cast<float>(state.Gamepad.sThumbLY) / 32767.0f);
     }
-}
+
+private:
+    using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+    HMODULE module_ = nullptr;
+    GetState get_state_ = nullptr;
+    DWORD index_ = 0;
+    bool connected_ = false;
+    ULONGLONG next_search_ = 0;
+};
 
 } // namespace
 
-NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string& title)
-    : width_(width), height_(height) {
-    g_window_closed = false;
-    g_last_buttons = 0;
+struct NativeWindow::Impl {
+    HWND hwnd = nullptr;
+    std::string title;
+    HostSettings settings;
+    bool open = false;
+    bool active = true;       // the user works with this window
+    bool paused = false;      // by the user
+    bool held_by_system = false; // while the window is moved or a menu is open
+    bool full_screen = false;
+    WINDOWPLACEMENT placement{};
+    uint32_t volume = 100, volume_before_mute = 100;
+    HostKeys down;            // keys held now
+    HostKeys pressed;         // since the last look, maybe released already
+    HostKeys pad_before;
+    std::string typed;
+    std::vector<uint32_t> picture; // the last one, as Windows wants it
+    uint32_t picture_width = 0, picture_height = 0;
+    Gamepad gamepad;
+
+    bool stopped() const { return paused || (settings.pause_in_background && !active); }
+
+    void show_state() {
+        std::string text = title;
+        if (paused) text += " (paused)";
+        if (volume != 100) text += " - volume " + std::to_string(volume) + "%";
+        SetWindowTextA(hwnd, text.c_str());
+    }
+
+    void set_volume(uint32_t percent) {
+        volume = percent;
+        set_host_volume(percent);
+        show_state();
+    }
+
+    void set_full_screen(bool on) {
+        if (on == full_screen) return;
+        if (on) {
+            placement.length = sizeof(placement);
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
+            if (!GetWindowPlacement(hwnd, &placement) ||
+                !GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+                return;
+            }
+            full_screen = true;
+            const RECT& r = monitor.rcMonitor;
+            SetWindowLongPtrA(hwnd, GWL_STYLE, static_cast<LONG_PTR>(WS_POPUP | WS_VISIBLE));
+            SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                         SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        } else {
+            full_screen = false;
+            SetWindowLongPtrA(hwnd, GWL_STYLE, static_cast<LONG_PTR>(kWindowStyle | WS_VISIBLE));
+            SetWindowPlacement(hwnd, &placement);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+    }
+
+    bool is_key_of(HostAction action, size_t key) const {
+        const auto& keys = settings.keys[static_cast<size_t>(action)];
+        return std::find(keys.begin(), keys.end(), key) != keys.end();
+    }
+
+    /// A key or button went down.
+    void press(size_t key) {
+        pressed.set(key);
+        if (is_key_of(HostAction::FullScreen, key)) set_full_screen(!full_screen);
+        if (is_key_of(HostAction::Pause, key)) {
+            paused = !paused;
+            show_state();
+        }
+        if (is_key_of(HostAction::VolumeUp, key)) set_volume(std::min(volume + 10u, 100u));
+        if (is_key_of(HostAction::VolumeDown, key)) set_volume(volume - std::min(volume, 10u));
+        if (is_key_of(HostAction::Mute, key)) {
+            if (volume != 0) volume_before_mute = std::exchange(volume, 0u);
+            else volume = volume_before_mute;
+            set_volume(volume);
+        }
+    }
+
+    void draw(HDC hdc) const {
+        RECT client{};
+        GetClientRect(hwnd, &client);
+        const int width = client.right, height = client.bottom;
+        if (width <= 0 || height <= 0) return;
+        if (picture.empty()) {
+            FillRect(hdc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            return;
+        }
+        // As large as fits without changing the shape, in the middle.
+        const int pw = static_cast<int>(picture_width), ph = static_cast<int>(picture_height);
+        int w = width, h = height;
+        if (settings.whole_pixels && width >= pw && height >= ph) {
+            const int times = std::min(width / pw, height / ph);
+            w = pw * times;
+            h = ph * times;
+        } else if (static_cast<int64_t>(width) * ph > static_cast<int64_t>(height) * pw) {
+            w = std::max(1, MulDiv(height, pw, ph));
+        } else {
+            h = std::max(1, MulDiv(width, ph, pw));
+        }
+        const int x = (width - w) / 2, y = (height - h) / 2;
+        const auto black = [&](int left, int top, int right, int bottom) {
+            if (left < right && top < bottom) PatBlt(hdc, left, top, right - left, bottom - top, BLACKNESS);
+        };
+        black(0, 0, width, y);
+        black(0, y + h, width, height);
+        black(0, y, x, y + h);
+        black(x + w, y, width, y + h);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = pw;
+        info.bmiHeader.biHeight = -ph; // top-down
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        SetStretchBltMode(hdc, COLORONCOLOR);
+        StretchDIBits(hdc, x, y, w, h, 0, 0, pw, ph, picture.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+    }
+
+    void hold(bool on) {
+        held_by_system = on;
+        if (on) host_clock_stop();
+        else if (!stopped()) host_clock_resume();
+    }
+
+    LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
+        const bool repeated = (lp & (1 << 30)) != 0; // of a key that is held
+        switch (msg) {
+        case WM_CLOSE:
+            open = false;
+            return 0;
+        case WM_ACTIVATE:
+            active = LOWORD(wp) != WA_INACTIVE;
+            if (!active) down.reset(); // nobody tells when these keys are released
+            return 0;
+        case WM_SYSKEYDOWN:
+            if (wp == VK_RETURN) {
+                if (!repeated) set_full_screen(!full_screen);
+                return 0;
+            }
+            if (wp != VK_F10) break; // Alt+F4 and the like
+            [[fallthrough]];
+        case WM_KEYDOWN:
+            if (wp < 0x100u) {
+                down.set(wp);
+                if (!repeated) press(wp);
+            }
+            return 0;
+        case WM_SYSKEYUP:
+        case WM_KEYUP:
+            if (wp < 0x100u) down.reset(wp);
+            if (msg == WM_KEYUP || wp == VK_F10) return 0;
+            break;
+        case WM_CHAR:
+            if (typed.size() < 256) typed += static_cast<char>(wp);
+            return 0;
+        case WM_ENTERSIZEMOVE:
+        case WM_ENTERMENULOOP: hold(true); return 0;
+        case WM_EXITSIZEMOVE:
+        case WM_EXITMENULOOP: hold(false); return 0;
+        case WM_SETCURSOR:
+            if (full_screen && LOWORD(lp) == HTCLIENT) {
+                SetCursor(nullptr);
+                return TRUE;
+            }
+            break;
+        case WM_ERASEBKGND: return 1; // draw() covers everything
+        case WM_SIZE: InvalidateRect(hwnd, nullptr, FALSE); return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT paint{};
+            if (const HDC hdc = BeginPaint(hwnd, &paint)) draw(hdc);
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        default: break;
+        }
+        return DefWindowProcA(hwnd, msg, wp, lp);
+    }
+
+    static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_NCCREATE) {
+            const auto* const create = reinterpret_cast<const CREATESTRUCTA*>(lp);
+            SetWindowLongPtrA(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+        }
+        auto* const self = reinterpret_cast<Impl*>(GetWindowLongPtrA(window, GWLP_USERDATA));
+        if (!self) return DefWindowProcA(window, msg, wp, lp);
+        self->hwnd = window;
+        return self->handle(msg, wp, lp);
+    }
+
+    void handle_messages() {
+        MSG msg{};
+        while (PeekMessageA(&msg, hwnd, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+    }
+
+    HostInput read_input() {
+        HostKeys pad;
+        float x = 0.0f, y = 0.0f;
+        if (active || !settings.pause_in_background) gamepad.read(pad, x, y);
+        const HostKeys new_buttons = pad & ~std::exchange(pad_before, pad);
+        for (size_t key = kPadA; key < kHostKeyCount; ++key) {
+            if (new_buttons.test(key)) press(key);
+        }
+        const HostKeys keys = down | std::exchange(pressed, {}) | pad;
+        return map_input(settings, keys, x, y);
+    }
+};
+
+NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string& title, const HostSettings& settings)
+    : impl_(std::make_unique<Impl>()) {
+    SetProcessDPIAware(); // otherwise Windows enlarges the picture once more
+    impl_->title = title;
+    impl_->settings = settings;
     WNDCLASSA wc{};
-    wc.lpfnWndProc = wnd_proc;
+    wc.lpfnWndProc = Impl::window_proc;
     wc.hInstance = GetModuleHandleA(nullptr);
-    wc.lpszClassName = "AnyPSPWindowClass";
+    wc.hCursor = LoadCursorA(nullptr, MAKEINTRESOURCEA(32512)); // the arrow
+    wc.lpszClassName = kWindowClass;
     RegisterClassA(&wc);
 
-    RECT r{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-
-    HWND hwnd = CreateWindowExA(0, "AnyPSPWindowClass", title.c_str(),
-                                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                                CW_USEDEFAULT, CW_USEDEFAULT,
-                                r.right - r.left, r.bottom - r.top,
-                                nullptr, nullptr, wc.hInstance, nullptr);
-    hwnd_ = hwnd;
-    open_ = (hwnd != nullptr);
+    // The size that was asked for, or the largest one that fits on the screen.
+    RECT screen{};
+    SystemParametersInfoA(SPI_GETWORKAREA, 0, &screen, 0);
+    RECT r{};
+    for (uint32_t times = std::max(settings.window_size, 1u); times > 0; --times) {
+        r = {0, 0, static_cast<LONG>(width * times), static_cast<LONG>(height * times)};
+        AdjustWindowRect(&r, kWindowStyle, FALSE);
+        if (r.right - r.left <= screen.right - screen.left && r.bottom - r.top <= screen.bottom - screen.top) break;
+    }
+    impl_->hwnd = CreateWindowExA(0, kWindowClass, title.c_str(), kWindowStyle | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+                                  r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, impl_.get());
+    impl_->open = impl_->hwnd != nullptr;
+    if (!impl_->open) return;
+    // A program started from another one may not get to the front, and then must not wait for it.
+    impl_->active = true;
+    impl_->set_volume(settings.volume);
+    impl_->set_full_screen(settings.full_screen);
 }
 
 NativeWindow::~NativeWindow() {
-    if (hwnd_) {
-        DestroyWindow(static_cast<HWND>(hwnd_));
-        hwnd_ = nullptr;
-    }
+    host_clock_resume();
+    if (impl_->hwnd) DestroyWindow(impl_->hwnd);
 }
 
+bool NativeWindow::is_open() const { return impl_->open; }
+
 bool NativeWindow::pump_events() {
-    if (!open_) return false;
-    MSG msg{};
-    while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
-        TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+    if (!impl_->open) return false;
+    impl_->handle_messages();
+    input_ = impl_->read_input();
+    while (impl_->open && impl_->stopped()) {
+        host_clock_stop();
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 30, QS_ALLINPUT);
+        impl_->handle_messages();
+        input_ = impl_->read_input();
     }
-    buttons_ = g_last_buttons;
-    if (g_window_closed) open_ = false;
-    return open_;
+    host_clock_resume();
+    return impl_->open;
 }
 
 std::string NativeWindow::take_text() {
-    g_last_buttons = 0; // the keys were typed, not pressed as PSP buttons
-    return std::exchange(g_typed, {});
+    // The keys were typed, not pressed as PSP buttons.
+    impl_->down.reset();
+    impl_->pressed.reset();
+    return std::exchange(impl_->typed, {});
 }
 
 void NativeWindow::present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height) {
-    if (!open_ || !hwnd_ || !rgba_pixels || width == 0 || height == 0) return;
-    HDC hdc = GetDC(static_cast<HWND>(hwnd_));
-    if (!hdc) return;
-    // Windows GDI 32bpp BI_RGB expects BGRA byte order; swizzle R <-> B from PSP RGBA8888.
-    static std::vector<uint32_t> bgra;
-    const size_t count = static_cast<size_t>(width) * height;
-    bgra.resize(count);
-    for (size_t i = 0; i < count; ++i) {
-        const uint32_t p = rgba_pixels[i];
-        bgra[i] = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+    if (!impl_->open || !rgba_pixels || width == 0 || height == 0) return;
+    // Windows wants red and blue the other way around.
+    impl_->picture.resize(static_cast<size_t>(width) * height);
+    std::transform(rgba_pixels, rgba_pixels + impl_->picture.size(), impl_->picture.begin(), [](uint32_t p) {
+        return (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+    });
+    impl_->picture_width = width;
+    impl_->picture_height = height;
+    if (const HDC hdc = GetDC(impl_->hwnd)) {
+        impl_->draw(hdc);
+        ReleaseDC(impl_->hwnd, hdc);
     }
-    RECT rc{};
-    GetClientRect(static_cast<HWND>(hwnd_), &rc);
-    const int dst_w = (rc.right > rc.left) ? (rc.right - rc.left) : static_cast<int>(width_);
-    const int dst_h = (rc.bottom > rc.top) ? (rc.bottom - rc.top) : static_cast<int>(height_);
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = static_cast<LONG>(width);
-    bmi.bmiHeader.biHeight = -static_cast<LONG>(height); // top-down
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    StretchDIBits(hdc, 0, 0, dst_w, dst_h,
-                  0, 0, static_cast<int>(width), static_cast<int>(height),
-                  bgra.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
-    ReleaseDC(static_cast<HWND>(hwnd_), hdc);
 }
 
 } // namespace anypsp
@@ -134,9 +382,10 @@ void NativeWindow::present_rgba(const uint32_t* rgba_pixels, uint32_t width, uin
 
 namespace anypsp {
 
-NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string&)
-    : width_(width), height_(height), open_(false) {}
+struct NativeWindow::Impl {};
+NativeWindow::NativeWindow(uint32_t, uint32_t, const std::string&, const HostSettings&) {}
 NativeWindow::~NativeWindow() = default;
+bool NativeWindow::is_open() const { return false; }
 bool NativeWindow::pump_events() { return false; }
 std::string NativeWindow::take_text() { return {}; }
 void NativeWindow::present_rgba(const uint32_t*, uint32_t, uint32_t) {}

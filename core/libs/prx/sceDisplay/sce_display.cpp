@@ -192,9 +192,12 @@ void present_current_frame(CpuContext* ctx) {
         }
     }
     if (!g_window->pump_events()) {
-        ctx->halted = true;
+        // The user closed the window. Recompiled code would not notice ctx->halted.
+        std::fflush(nullptr);
+        std::exit(0);
     } else {
-        set_ctrl_state(g_window->psp_buttons());
+        const HostInput& input = g_window->input();
+        set_ctrl_state(input.buttons, input.lx, input.ly);
     }
 }
 

@@ -1,5 +1,7 @@
 #include "libs/prx/sceAudio/host_audio.hpp"
 
+#include "runtime/host_settings.hpp"
+
 #include <utility>
 
 #ifdef _WIN32
@@ -42,6 +44,11 @@ struct HostAudio::Device {
                 if (buffer.playing) continue;
                 const uint32_t frames = source(buffer.pcm.data(), kFrames);
                 if (frames == 0u) break;
+                // Loudness grows faster than the numbers, so the square gives even steps.
+                const auto volume = static_cast<int32_t>(host_volume());
+                for (uint32_t i = 0; volume < 100 && i < frames * 2u; ++i) {
+                    buffer.pcm[i] = static_cast<int16_t>(buffer.pcm[i] * (volume * volume) / 10000);
+                }
                 buffer.header = {};
                 buffer.header.lpData = reinterpret_cast<LPSTR>(buffer.pcm.data());
                 buffer.header.dwBufferLength = frames * 2u * static_cast<DWORD>(sizeof(int16_t));

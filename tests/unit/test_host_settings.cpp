@@ -1,0 +1,117 @@
+// The user's settings, what keys and gamepads do, and the clock that stops while a program is paused.
+#include "runtime/host_settings.hpp"
+#include "runtime/host_sleep.hpp"
+#include "unit/test_framework.hpp"
+
+#include <chrono>
+#include <initializer_list>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+using anypsp::HostAction;
+using anypsp::HostInput;
+using anypsp::HostKeys;
+using anypsp::HostSettings;
+
+constexpr uint32_t kUp = 0x10, kCross = 0x4000, kCircle = 0x2000, kL = 0x100;
+
+HostSettings parse(const std::string& text, size_t expected_problems) {
+    std::vector<std::string> problems;
+    HostSettings settings = anypsp::parse_settings(text, problems);
+    EXPECT_EQ(problems.size(), expected_problems);
+    return settings;
+}
+
+HostInput input(const HostSettings& settings, std::initializer_list<size_t> down, float x = 0, float y = 0) {
+    HostKeys keys;
+    for (const size_t key : down) keys.set(key);
+    return anypsp::map_input(settings, keys, x, y);
+}
+
+void test_parsing() {
+    const HostSettings defaults = parse(anypsp::default_settings_text(), 0);
+    EXPECT_EQ(defaults.volume, 100u);
+    EXPECT_EQ(defaults.window_size, 2u);
+    EXPECT_TRUE(defaults.pause_in_background && !defaults.full_screen && !defaults.whole_pixels);
+    // Every button but Home has a key, and no key does two things.
+    HostKeys used;
+    for (size_t action = 0; action < anypsp::kHostActionCount; ++action) {
+        EXPECT_EQ(defaults.keys[action].empty(), action == static_cast<size_t>(HostAction::Home));
+        for (const uint16_t key : defaults.keys[action]) {
+            EXPECT_TRUE(!used.test(key));
+            used.set(key);
+        }
+    }
+
+    const HostSettings changed = parse("volume=40 # quiet\r\n\r\n  FULL_SCREEN = Yes\r\ncross = c, Numpad5,PadY\r\nup = none", 0);
+    EXPECT_EQ(changed.volume, 40u);
+    EXPECT_TRUE(changed.full_screen);
+    EXPECT_EQ(input(changed, {'C'}).buttons, kCross);
+    EXPECT_EQ(input(changed, {0x65}).buttons, kCross);
+    EXPECT_EQ(input(changed, {anypsp::kPadY}).buttons, kCross | 0x1000u); // still triangle as well
+    EXPECT_EQ(input(changed, {'Z'}).buttons, 0u);
+    EXPECT_EQ(input(changed, {0x26}).buttons, 0u);
+    EXPECT_EQ(input(changed, {'X'}).buttons, kCircle);
+
+    // Lines that make no sense change nothing.
+    const HostSettings wrong = parse("volume = 101\nvolume\nfull_screen = 1\ncross = Z, Zebra\nsound = 3\nl = F25\nup = F0", 7);
+    EXPECT_EQ(wrong.volume, 100u);
+    EXPECT_EQ(input(wrong, {'Z'}).buttons, kCross);
+    EXPECT_EQ(input(wrong, {'Q'}).buttons, kL);
+}
+
+void test_input() {
+    const HostSettings settings = HostSettings::defaults(); // dead zone of 20 percent
+    HostInput in = input(settings, {0x26, 'Z', anypsp::kPadB, anypsp::kPadLT});
+    EXPECT_EQ(in.buttons, kUp | kCross | kCircle | kL);
+    EXPECT_EQ(in.lx, 128u);
+    EXPECT_EQ(in.ly, 128u);
+    in = input(settings, {}, 0.15f, -0.1f);
+    EXPECT_TRUE(in.lx == 128 && in.ly == 128);
+    in = input(settings, {}, 1.0f, 0.0f);
+    EXPECT_TRUE(in.lx == 255 && in.ly == 128);
+    in = input(settings, {}, 0.0f, 1.0f);
+    EXPECT_TRUE(in.lx == 128 && in.ly == 0);
+    in = input(settings, {}, -0.6f, 0.0f); // half of the way that is left
+    EXPECT_TRUE(in.lx == 64 && in.ly == 128);
+    in = input(settings, {'J', 'K'});
+    EXPECT_TRUE(in.lx == 0 && in.ly == 255 && in.buttons == 0);
+    in = input(settings, {'J', 'L'});
+    EXPECT_EQ(in.lx, 128u);
+}
+
+void test_clock() {
+    const auto pause = [] { std::this_thread::sleep_for(std::chrono::milliseconds(30)); };
+    anypsp::host_clock_stop();
+    const uint64_t stopped = anypsp::host_now_us();
+    pause();
+    EXPECT_EQ(anypsp::host_now_us(), stopped);
+    anypsp::host_clock_stop(); // once more changes nothing
+    // A thread that sleeps goes on sleeping.
+    uint64_t woken = 0;
+    std::thread sleeper([&] {
+        anypsp::host_sleep_until_us(stopped + 1000u);
+        woken = anypsp::host_now_us();
+    });
+    pause();
+    anypsp::host_clock_resume();
+    const uint64_t resumed = anypsp::host_now_us();
+    EXPECT_TRUE(resumed >= stopped && resumed < stopped + 25000u);
+    sleeper.join();
+    EXPECT_TRUE(woken >= stopped + 1000u);
+    anypsp::host_clock_resume();
+    EXPECT_TRUE(anypsp::host_now_us() >= resumed);
+}
+
+} // namespace
+
+void run_host_settings_tests() {
+    std::cout << "Running tests for the settings of the user...\n";
+    test_parsing();
+    test_input();
+    test_clock();
+}

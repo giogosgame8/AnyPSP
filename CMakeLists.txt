@@ -95,6 +95,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/run_report.cpp
     core/runtime/vfpu.cpp
     core/runtime/fiber.cpp
+    core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
     core/runtime/scheduler.cpp
     core/runtime/win32_window.cpp
@@ -245,6 +246,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_firmware_exports.cpp
         tests/unit/test_paf_libraries.cpp
         tests/unit/test_ge.cpp
+        tests/unit/test_host_settings.cpp
         tests/unit/test_sce_deflt.cpp
         tests/unit/test_threadman_and_utility.cpp
         tests/unit/test_utility_dialogs.cpp

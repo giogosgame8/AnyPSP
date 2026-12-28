@@ -1,33 +1,38 @@
 #pragma once
 
+#include "runtime/host_settings.hpp"
+
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace anypsp {
 
-/// Optional native live display window (Win32 on Windows, headless no-op on Linux).
+/// Shows the picture in a window and reads the keyboard and a gamepad. Windows only; on other
+/// systems the window never opens.
 class NativeWindow {
 public:
-    NativeWindow(uint32_t width = 480, uint32_t height = 272,
-                 const std::string& title = "AnyPSP");
+    NativeWindow(uint32_t width = 480, uint32_t height = 272, const std::string& title = "AnyPSP",
+                 const HostSettings& settings = HostSettings::defaults());
     ~NativeWindow();
 
     NativeWindow(const NativeWindow&) = delete;
     NativeWindow& operator=(const NativeWindow&) = delete;
 
-    bool is_open() const { return open_; }
+    bool is_open() const;
+    /// Handles what happened to the window. While the program is paused this does not return, and the
+    /// guest's clock stands still. False when the window was closed.
     bool pump_events();
     /// Characters typed since the last call.
     std::string take_text();
     void present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height);
-    uint32_t psp_buttons() const { return buttons_; }
+    /// The controls as of the last pump_events().
+    const HostInput& input() const { return input_; }
 
 private:
-    uint32_t width_ = 480;
-    uint32_t height_ = 272;
-    uint32_t buttons_ = 0;
-    bool open_ = false;
-    void* hwnd_ = nullptr;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    HostInput input_;
 };
 
 } // namespace anypsp
