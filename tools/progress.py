@@ -2,15 +2,23 @@
 """AnyPSP progress & coverage tracker (inspired by AnyPS5's Status progress map).
 
 3-tier honest classification across core/libs/prx/**/*.cpp:
-- GREEN  (implemented): real, stateful/functional handlers
-- YELLOW (offline):     safe/offline stub handlers (Waves E-I) that compile & return
-                        safe defaults/offline errors without full functional backing
+- GREEN  (implemented): handlers with a real, non-constant body (stateful/functional)
+- YELLOW (offline):     safe/offline stub handlers: the named offline stub files
+                        (Waves E-I) plus any registration whose handler body only
+                        writes constant values into ctx registers (e.g.
+                        ``ctx->r[2] = 0;``) or halts the context
 - GRAY   (pending):     cataloged undocumented raw-hex NIDs (implemented=false)
+
+Registrations are replayed in the order of ``register_all_prx_modules`` so that
+alias helpers (``lookup_user_handler``, ``vt_alias``) inherit the classification
+of the handler they actually resolve to, matching runtime last-registration-wins
+semantics.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import math
@@ -19,16 +27,6 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-REGISTER_RE = re.compile(
-    r'reg\.register_by_name\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*(?:,\s*(true|false))?\s*\)'
-)
-REGISTER_HANDLER_RE = re.compile(
-    r'reg\.register_handler\(\s*"([^"]+)"\s*,\s*0x[0-9A-Fa-f]+u?\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*(?:,\s*(true|false))?\s*\)'
-)
-REGISTER_VARIANTS_RE = re.compile(
-    r'reg\.register_variants\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&?\w+\s*,\s*'
-    r'\{([^{}]+)\}\s*\)'
-)
 OP_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*(?:=\s*0)?\s*,", re.MULTILINE)
 OP_CASE_RE = re.compile(r"case\s+mips::Op::([A-Z][A-Za-z0-9_]+)\s*:")
 GE_ENUM_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]+)\s*=\s*0x[0-9A-Fa-f]+\s*,", re.MULTILINE)
@@ -42,40 +40,277 @@ OFFLINE_STUB_FILES = {
     "sce_paf_wave_i.cpp",
 }
 
+_CONST_RE = r"(?:0[xX][0-9A-Fa-f]+|\d+)[uUlL]*"
+
+
+def _strip_comments(text: str) -> str:
+    """Remove // and /* */ comments while preserving string/char literals."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+        elif c in ('"', "'"):
+            quote = c
+            out.append(c)
+            i += 1
+            while i < n:
+                ch = text[i]
+                out.append(ch)
+                i += 1
+                if ch == "\\" and i < n:
+                    out.append(text[i])
+                    i += 1
+                elif ch == quote:
+                    break
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _blank_literals(code: str) -> str:
+    """Replace the contents of string/char literals with spaces (same length)."""
+    out: list[str] = []
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        if c in ('"', "'"):
+            quote = c
+            out.append(c)
+            i += 1
+            while i < n:
+                ch = code[i]
+                if ch == "\\" and i + 1 < n:
+                    out.append("  ")
+                    i += 2
+                    continue
+                if ch == quote:
+                    out.append(ch)
+                    i += 1
+                    break
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _match_braces(code: str, open_idx: int) -> int:
+    """Return the index just after the '}' matching code[open_idx] == '{'."""
+    depth = 0
+    i, n = open_idx, len(code)
+    while i < n:
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
+def _build_handler_map(prx_dir: Path) -> dict[str, list[tuple[str, str]]]:
+    """Map handler symbol -> [(file name, normalized body)] for CpuContext handlers."""
+    funcs: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    fn_pat = re.compile(r"(\w+)\s*\(\s*CpuContext\s*\*\s*\w*\s*\)\s*(?:noexcept\s*)?\{")
+    lam_pat = re.compile(
+        r"\bauto\s+(\w+)\s*=\s*\[\s*\]\s*\(\s*CpuContext\s*\*\s*\w*\s*\)\s*(?:->\s*[\w:<>]+\s*)?\{"
+    )
+    for cpp in sorted(prx_dir.rglob("*.cpp")):
+        raw = cpp.read_text(encoding="utf-8", errors="replace")
+        code = _blank_literals(_strip_comments(raw))
+        for pat in (fn_pat, lam_pat):
+            for m in pat.finditer(code):
+                start = m.end() - 1
+                end = _match_braces(code, start)
+                body = " ".join(code[start + 1:end - 1].split())
+                funcs[m.group(1)].append((cpp.name, body))
+    return funcs
+
+
+def _is_constant_body(body: str) -> bool:
+    """True when a handler body only returns constants / halts the context."""
+    if not body:
+        return False
+    saw_reg = False
+    for stmt in (s.strip() for s in body.split(";")):
+        if not stmt:
+            continue
+        if re.fullmatch(rf"ctx->r\[\d+\]\s*=\s*-?{_CONST_RE}", stmt):
+            saw_reg = True
+            continue
+        if stmt in ("ctx->halted = true", "ctx->halted = false", "return"):
+            continue
+        return False
+    return saw_reg
+
+
+def _sha1_nid(name: str) -> int:
+    digest = hashlib.sha1(name.encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "little")
+
 
 def scan_prx_nids(root: Path) -> dict[str, Any]:
     prx_dir = root / "core" / "libs" / "prx"
-    modules: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"implemented": 0, "offline": 0, "stubbed": 0, "total": 0, "nids": []}
-    )
-    total_impl = 0
-    total_offline = 0
-    total_stub = 0
+    handler_map = _build_handler_map(prx_dir)
+    symbol_memo: dict[str, str] = {}
 
-    for cpp in sorted(prx_dir.rglob("*.cpp")):
-        is_offline_file = cpp.name in OFFLINE_STUB_FILES
-        text = cpp.read_text(encoding="utf-8")
-        registrations = REGISTER_RE.findall(text) + REGISTER_HANDLER_RE.findall(text)
-        for lib, name, ids in REGISTER_VARIANTS_RE.findall(text):
-            for _ in re.findall(r"0x[0-9a-fA-F]+", ids):
-                registrations.append((lib, name, "true"))
-        for lib, name, impl_flag in registrations:
-            m = modules[lib]
-            m["total"] += 1
-            if impl_flag == "false":
-                m["stubbed"] += 1
-                total_stub += 1
-                status = "pending"
-            elif is_offline_file:
-                m["offline"] += 1
-                total_offline += 1
-                status = "offline"
+    def classify_symbol(name: str, stack: tuple[str, ...] = ()) -> str:
+        """Classify a handler function symbol: real | stub | unknown."""
+        if name in symbol_memo:
+            return symbol_memo[name]
+        defs = handler_map.get(name)
+        if not defs:
+            symbol_memo[name] = "unknown"
+            return "unknown"
+        results: list[str] = []
+        for _file, body in defs:
+            if _is_constant_body(body):
+                results.append("stub")
+                continue
+            # A pure forwarding wrapper has the same behavior as its callee.
+            forward = re.fullmatch(r"(\w+)\s*\(\s*ctx\s*\)", body)
+            if forward and forward.group(1) != name and forward.group(1) not in stack:
+                results.append(classify_symbol(forward.group(1), stack + (name,)))
             else:
-                m["implemented"] += 1
-                total_impl += 1
-                status = "implemented"
-            m["nids"].append({"name": name, "implemented": status == "implemented", "status": status})
+                results.append("real")
+        if any(r == "real" for r in results):
+            result = "real"
+        elif any(r == "stub" for r in results):
+            result = "stub"
+        else:
+            result = "unknown"
+        symbol_memo[name] = result
+        return result
 
+    # Registration functions (including generated chunk helpers) in textual order.
+    reg_fn_pat = re.compile(r"\bvoid\s+(\w+)\s*\(\s*(?:nid::)?NidRegistry\s*&\s*(?:reg)?\s*\)\s*\{")
+    reg_funcs: dict[str, tuple[str, str]] = {}
+    for cpp in sorted(prx_dir.rglob("*.cpp")):
+        code = _strip_comments(cpp.read_text(encoding="utf-8", errors="replace"))
+        blank = _blank_literals(code)
+        for m in reg_fn_pat.finditer(code):
+            start = m.end() - 1
+            end = _match_braces(blank, start)
+            reg_funcs.setdefault(m.group(1), (cpp.name, code[start + 1:end - 1]))
+
+    prx_registry = _strip_comments(
+        (prx_dir / "prx_registry.cpp").read_text(encoding="utf-8", errors="replace")
+    )
+    entry_match = re.search(r"void\s+register_all_prx_modules\s*\([^)]*\)\s*\{", prx_registry)
+    if not entry_match:
+        raise RuntimeError("register_all_prx_modules not found in prx_registry.cpp")
+    entry_end = _match_braces(_blank_literals(prx_registry), entry_match.end() - 1)
+    order = re.findall(r"\b(register_\w+)\s*\(\s*reg\s*\)\s*;", prx_registry[entry_match.end():entry_end - 1])
+
+    token_re = re.compile(
+        r"(?P<assign>\b(\w+)\s*=\s*(lookup_user_handler|vt_alias)\s*\(\s*reg\s*,\s*\"(?P<alib>[^\"]+)\"\s*,\s*"
+        r"(?:\"(?P<aname>[^\"]+)\"|(?P<anid>0x[0-9A-Fa-f]+)u?)\s*\))"
+        r"|(?:reg\.register_by_name\s*\(\s*\"(?P<blib>[^\"]+)\"\s*,\s*\"(?P<bname>[^\"]+)\"\s*,\s*&?\s*(?P<bhandler>\w+)\s*(?:,\s*(?P<bflag>true|false))?\s*\))"
+        r"|(?:reg\.register_handler\s*\(\s*\"(?P<hlib>[^\"]+)\"\s*,\s*(?P<hnid>0x[0-9A-Fa-f]+)u?\s*,\s*\"(?P<hname>[^\"]+)\"\s*,\s*&?\s*(?P<hhandler>\w+)\s*(?:,\s*(?P<hflag>true|false))?\s*\))"
+        r"|(?:reg\.register_variants\s*\(\s*\"(?P<vlib>[^\"]+)\"\s*,\s*\"(?P<vname>[^\"]+)\"\s*,\s*&?\s*(?P<vhandler>\w+)\s*,\s*\{(?P<vnids>[^{}]+)\}\s*\))"
+        r"|(?P<dir>\bh\s*=\s*&?\s*(?P<dsym>\w+)\s*;)"
+        r"|(?P<call>\b(?P<cname>reg_\w+)\s*\(\s*reg\s*\)\s*;)"
+    )
+
+    modules: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"implemented": 0, "offline": 0, "constant": 0, "stubbed": 0, "total": 0, "nids": []}
+    )
+    registry: dict[tuple[str, int], tuple[str, str]] = {}
+    entries: list[tuple[str, int, str, str, bool]] = []
+
+    def lookup_handler(lib: str, nid: int | None, name: str | None) -> str:
+        if nid is not None:
+            known = registry.get((lib, nid))
+            if known is not None:
+                return known[1]
+        if name is not None:
+            # Mirrors lookup_user_handler's fallback name scan over an existing
+            # registry with later registrations overwriting earlier pairs.
+            latest: dict[tuple[str, int], tuple[str, str, bool]] = {}
+            for lib_name, entry_nid, entry_name, desc, impl in entries:
+                latest[(lib_name, entry_nid)] = (entry_name, desc, impl)
+            for (lib_name, _entry_nid), (entry_name, desc, impl) in latest.items():
+                if impl and lib_name == lib and entry_name == name:
+                    return desc
+        return "stub"  # helper fallbacks return constant error stubs
+
+    def process_function(regfn: str, depth: int = 0) -> None:
+        fname, body = reg_funcs[regfn]
+        offline_file = fname in OFFLINE_STUB_FILES
+        h_desc = "unknown"
+        for m in token_re.finditer(body):
+            if m.group("call"):
+                cname = m.group("cname")
+                if cname in reg_funcs and depth < 4:
+                    process_function(cname, depth + 1)
+                continue
+            if m.group("assign"):
+                helper = m.group(3)
+                if helper == "lookup_user_handler":
+                    h_desc = lookup_handler(m.group("alib"), _sha1_nid(m.group("aname")), m.group("aname"))
+                else:
+                    h_desc = lookup_handler(m.group("alib"), int(m.group("anid"), 16), None)
+                continue
+            if m.group("dir"):
+                h_desc = classify_symbol(m.group("dsym"))
+                continue
+            if m.group("blib") is not None:
+                lib, name, handler, flag = m.group("blib"), m.group("bname"), m.group("bhandler"), m.group("bflag") or "true"
+                nids = [(_sha1_nid(name), name)]
+            elif m.group("hlib") is not None:
+                lib, name, handler, flag = m.group("hlib"), m.group("hname"), m.group("hhandler"), m.group("hflag") or "true"
+                nids = [(int(m.group("hnid"), 16), name)]
+            else:
+                lib, name, handler, flag = m.group("vlib"), m.group("vname"), m.group("vhandler"), "true"
+                nids = [(int(x, 16), name) for x in re.findall(r"0x[0-9A-Fa-f]+", m.group("vnids"))]
+
+            desc = h_desc if handler == "h" else classify_symbol(handler)
+            impl = flag != "false"
+            mod = modules[lib]
+            for nid, entry_name in nids:
+                registry[(lib, nid)] = (entry_name, desc)
+                entries.append((lib, nid, entry_name, desc, impl))
+                mod["total"] += 1
+                if not impl:
+                    mod["stubbed"] += 1
+                    status = "pending"
+                elif offline_file:
+                    mod["offline"] += 1
+                    status = "offline"
+                elif desc == "stub":
+                    mod["offline"] += 1
+                    mod["constant"] += 1
+                    status = "offline"
+                else:
+                    mod["implemented"] += 1
+                    status = "implemented"
+                mod["nids"].append({"name": entry_name, "implemented": status == "implemented", "status": status})
+
+    for regfn in order:
+        if regfn in reg_funcs:
+            process_function(regfn)
+        else:
+            raise RuntimeError(f"registration function not found: {regfn}")
+
+    total_impl = sum(m["implemented"] for m in modules.values())
+    total_offline = sum(m["offline"] for m in modules.values())
+    total_stub = sum(m["stubbed"] for m in modules.values())
+    total_constant = sum(m["constant"] for m in modules.values())
     total = total_impl + total_offline + total_stub
     pct_real = (total_impl / total * 100.0) if total else 0.0
     pct_wired = ((total_impl + total_offline) / total * 100.0) if total else 0.0
@@ -83,6 +318,7 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
         "total_declared": total,
         "total_implemented": total_impl,
         "total_offline": total_offline,
+        "total_constant_stubs": total_constant,
         "total_stubbed": total_stub,
         "percent_implemented": round(pct_real, 2),
         "percent_wired": round(pct_wired, 2),
@@ -90,6 +326,7 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
             k: {
                 "implemented": v["implemented"],
                 "offline": v["offline"],
+                "constant_stubs": v["constant"],
                 "stubbed": v["stubbed"],
                 "total": v["total"],
                 "percent": round((v["implemented"] / v["total"] * 100.0) if v["total"] else 0.0, 2),
@@ -171,7 +408,7 @@ def _draw_tile(parts: list[str], x: float, y: float, w: float, h: float, name: s
             if i < impl:
                 fill = "#3fb950"      # Green: real functional handler
             elif i < impl + offline:
-                fill = "#d29922"      # Yellow: safe/offline stub
+                fill = "#d29922"      # Yellow: safe/offline/constant-return stub
             else:
                 fill = "#484f58"      # Gray: undocumented raw-hex pending
             rx = ix + c * cw + gap * 0.5
@@ -211,7 +448,7 @@ def render_svg(data: dict[str, Any]) -> str:
                  'font-size="22" font-weight="700">Status</text>')
     bx = 20.0
     bx = _draw_badge(parts, bx, 48, "Real", f"{nids['total_implemented']} ({nids['percent_implemented']:.2f}%)", "#2ea043")
-    bx = _draw_badge(parts, bx, 48, "Named stubs", f"{nids['total_offline']}", "#d29922")
+    bx = _draw_badge(parts, bx, 48, "Stubs", f"{nids['total_offline']}", "#d29922")
     bx = _draw_badge(parts, bx, 48, "Raw NID", f"{nids['total_stubbed']}", "#6e7681")
     bx = _draw_badge(parts, bx, 48, "Opcodes", f"{ops['total_executed']}/{ops['total_decoded']}", "#2ea043")
     _draw_badge(parts, bx, 48, "GE cmds", f"{ge['total_commands']}/{ge['total_commands']}", "#2ea043")
@@ -219,18 +456,19 @@ def render_svg(data: dict[str, Any]) -> str:
     # Legend
     parts.append(
         '<rect x="20" y="84" width="10" height="10" rx="2" fill="#3fb950"/>'
-        '<text x="35" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Real / stateful</text>'
-        '<rect x="130" y="84" width="10" height="10" rx="2" fill="#d29922"/>'
-        '<text x="145" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Safe / offline stub (Waves E–I)</text>'
-        '<rect x="330" y="84" width="10" height="10" rx="2" fill="#484f58"/>'
-        '<text x="345" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Undocumented raw-hex pending</text>'
+        '<text x="35" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Real / stateful body</text>'
+        '<rect x="150" y="84" width="10" height="10" rx="2" fill="#d29922"/>'
+        '<text x="165" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Safe / offline / constant-return stub</text>'
+        '<rect x="410" y="84" width="10" height="10" rx="2" fill="#484f58"/>'
+        '<text x="425" y="93" fill="#c9d1d9" font-family="Segoe UI,Arial,sans-serif" font-size="11">Undocumented raw-hex pending</text>'
     )
 
     parts.append(
         f'<text x="20" y="114" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" font-size="13">'
         f'Real implementations: {nids["percent_implemented"]:.2f}% '
         f'({nids["total_implemented"]}/{nids["total_declared"]}) · '
-        f'Safe/offline stubs: {nids["total_offline"]} · '
+        f'Safe/offline/constant stubs: {nids["total_offline"]} '
+        f'(incl. {nids["total_constant_stubs"]} constant-return handlers) · '
         f'Pending: {nids["total_stubbed"]} across {len(mods)} libraries</text>'
     )
 
@@ -245,7 +483,7 @@ def render_svg(data: dict[str, Any]) -> str:
         si, so, st, sp = section_stats(items)
         parts.append(
             f'<text x="20" y="{y:.0f}" fill="#e6edf3" font-family="Segoe UI,Arial,sans-serif" '
-            f'font-size="12.5" font-weight="600">{html.escape(title)}: {sp:.2f}% real ({si}/{st}, +{so} offline stubs)</text>'
+            f'font-size="12.5" font-weight="600">{html.escape(title)}: {sp:.2f}% real ({si}/{st}, +{so} stubs)</text>'
         )
         rows = max(1, math.ceil(len(items) / cols))
         tw = 940.0 / cols
@@ -282,7 +520,11 @@ def render_markdown(data: dict[str, Any]) -> str:
         "# AnyPSP Progress & Coverage",
         "",
         "Measured across functions **known & declared** in `core/libs/prx` and opcodes in `core/mips/decoder.hpp`",
-        "(3-tier honest classification: **Green** = real/stateful implementation, **Yellow** = safe/offline stub, **Gray** = undocumented raw-hex pending).",
+        "(3-tier honest classification: **Green** = handler with a non-constant, stateful/functional body, "
+        "**Yellow** = safe/offline stub (named offline stub file, or a handler body that only returns constant values / halts), "
+        "**Gray** = undocumented raw-hex pending).",
+        "",
+        "Registrations are replayed in `register_all_prx_modules` order so alias registrations inherit the class of the handler they actually resolve to.",
         "",
         "![AnyPSP Status Map](progress-map.svg)",
         "",
@@ -294,6 +536,9 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"| **MIPS / FPU / VFPU Opcodes** | {ops['total_decoded']} | {ops['total_executed']} | 0 | {ops['total_decoded'] - ops['total_executed']} | **{ops['percent_executed']:.2f}%** |",
         "",
         "Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.",
+        "",
+        f"Of the {nids['total_offline']} safe/offline stubs, {nids['total_constant_stubs']} are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); "
+        "these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).",
         "",
         "## PRX Library Breakdown",
         "",

@@ -30,6 +30,7 @@
   - `sceDdr_driver` (3), `sceI2c_driver` (7), `sceUmd` (8), `IoFileMgrForKernel` (4), `scePower_driver` (1), `sceGe_driver` (1): DDR power-down/PLL, I2C clock/transfer/reset, UMD drive status/Detect callback id/event flag/medium check/disc info/replace permit-prohibit state, VFS-backed `sceIoValidateFd`/`sceIoTerminateFd`/`sceIoAddHook` hook list/`sceIoGetUID`, synchronous power-request completion, EDRAM base address
 - [x] Cooperative fibers on POSIX via `ucontext` (`getcontext`/`makecontext`/`swapcontext`), matching Win32 `CreateFiber`/`SwitchToFiber` interleaving (verified by the unit test on Linux CI); inline fallback remains for other platforms
 - [x] `tools/progress.py` lambda blind spot fixed: the 4 inline-lambda handlers in `sce_kernel.cpp` are now named locals and counted
+- [x] `tools/progress.py` no longer counts constant-return handlers as real: registrations are replayed in `register_all_prx_modules` order, alias helpers (`lookup_user_handler`, `vt_alias`) inherit their target's class, and handlers whose entire body only writes constants / halts are reclassified from Green to Yellow (**2,539** constant-return stubs found; headline real coverage 6,699 → 4,160, 22.14% → 13.77%)
 - [x] Registry footprint: 28,340 declared / 4,197 real / 3,163 safe stub / 20,980 pending (**14.81%** real)
 - [x] 162 / 162 decoded MIPS + FPU + VFPU opcodes executed by the interpreter
 

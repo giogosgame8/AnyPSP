@@ -16,6 +16,8 @@
 
 See [docs/dev/PROGRESS.md](docs/dev/PROGRESS.md) for the full breakdown. Regenerate anytime with `python tools/progress.py --write docs/dev/PROGRESS.md --write-svg docs/dev/progress-map.svg`.
 
+`Real` counts registered NIDs whose handler body is non-constant (stateful or functional); handlers that only return a constant or halt the context are counted as stubs, so wiring a no-op handler no longer inflates the real total.
+
 ---
 
 ## Architecture
