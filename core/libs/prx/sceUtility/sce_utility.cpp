@@ -94,19 +94,28 @@ void module_unload(std::set<uint32_t>& set, CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+/// Reading a module from the PSP's flash memory lets other threads run, and so does unloading.
+void module_delay(CpuContext* ctx) {
+    if (ctx->r[2] != 0u || !guest_runtime_active() || guest_wait_error() != 0u) return;
+    guest_delay_us(ctx, kModuleLoadMicroseconds);
+    ctx->r[2] = 0u;
+}
+
 void sceUtilityLoadModule(CpuContext* ctx) {
     ctx->r[2] = g_loaded_modules.insert(ctx->r[4]).second ? 0u : kErrModuleLoaded;
-    // Reading the module from the PSP's flash memory lets other threads run.
-    if (ctx->r[2] == 0u && guest_runtime_active() && guest_wait_error() == 0u) {
-        guest_delay_us(ctx, kModuleLoadMicroseconds);
-        ctx->r[2] = 0u;
-    }
+    module_delay(ctx);
 }
 void sceUtilityUnloadModule(CpuContext* ctx) { ctx->r[2] = g_loaded_modules.erase(ctx->r[4]) != 0u ? 0u : kErrModuleNotLoaded; }
 void sceUtilityLoadNetModule(CpuContext* ctx) { module_load(g_loaded_net_modules, ctx); }
 void sceUtilityUnloadNetModule(CpuContext* ctx) { module_unload(g_loaded_net_modules, ctx); }
-void sceUtilityLoadAvModule(CpuContext* ctx) { module_load(g_loaded_av_modules, ctx); }
-void sceUtilityUnloadAvModule(CpuContext* ctx) { module_unload(g_loaded_av_modules, ctx); }
+void sceUtilityLoadAvModule(CpuContext* ctx) {
+    module_load(g_loaded_av_modules, ctx);
+    module_delay(ctx);
+}
+void sceUtilityUnloadAvModule(CpuContext* ctx) {
+    module_unload(g_loaded_av_modules, ctx);
+    module_delay(ctx);
+}
 void sceUtilityLoadUsbModule(CpuContext* ctx) { module_load(g_loaded_usb_modules, ctx); }
 void sceUtilityUnloadUsbModule(CpuContext* ctx) { module_unload(g_loaded_usb_modules, ctx); }
 

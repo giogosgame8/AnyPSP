@@ -1088,9 +1088,10 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(read_u64_mem(0x08906660u), expected_filetime);
 
         // Inverse: SetWin32FileTime restores the original date/time including microseconds
-        write_u64_mem(0x08906670u, expected_filetime);
+        // (the time itself is passed in $a2/$a3, as recorded in pspautotests rtc/convert)
         ctx.r[4] = 0x08906680u;
-        ctx.r[5] = 0x08906670u;
+        ctx.r[6] = static_cast<uint32_t>(expected_filetime);
+        ctx.r[7] = static_cast<uint32_t>(expected_filetime >> 32);
         rtc_set_ft->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0u);
         EXPECT_EQ(mem.read_u16(0x08906680u + 0u), static_cast<uint16_t>(2024));
@@ -1186,6 +1187,7 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE(ge_enq != nullptr);
     ctx.r[4] = 0x08905100u; // same triangle DL as above
     ctx.r[5] = 0;
+    ctx.r[7] = 0; // no options
     ge_enq->handler(&ctx);
     EXPECT_TRUE(ctx.r[2] >= 1u);
     EXPECT_EQ(anypsp::prx::default_ge_backend().get_pixel(14, 14), 0xFF0000FFu);

@@ -186,10 +186,36 @@ void ccc_set_error_utf8(CpuContext* ctx) { ctx->r[2] = std::exchange(g_error_utf
 void ccc_set_error_utf16(CpuContext* ctx) { ctx->r[2] = std::exchange(g_error_utf16, ctx->r[4]); }
 void ccc_set_error_sjis(CpuContext* ctx) { ctx->r[2] = std::exchange(g_error_sjis, ctx->r[4]); }
 
+// Whether $a0 is one whole character of an encoding. Two-byte characters have the first byte in
+// the upper half. Not recorded from a PSP: these are the rules of the encodings themselves.
+void answer(CpuContext* ctx, bool valid) { ctx->r[2] = valid ? 1u : 0u; }
+
+void ccc_is_valid_unicode(CpuContext* ctx) { answer(ctx, ctx->r[4] <= 0x10FFFFu && !surrogate(ctx->r[4])); }
+void ccc_is_valid_ucs2(CpuContext* ctx) { answer(ctx, ctx->r[4] <= 0xFFFFu && !surrogate(ctx->r[4])); }
+
+void ccc_is_valid_jis(CpuContext* ctx) {
+    const uint32_t c = ctx->r[4], high = c >> 8, low = c & 0xFFu;
+    answer(ctx, c < 0x80u || (high >= 0x21u && high <= 0x7Eu && low >= 0x21u && low <= 0x7Eu));
+}
+
+void ccc_is_valid_sjis(CpuContext* ctx) {
+    const uint32_t c = ctx->r[4], high = c >> 8, low = c & 0xFFu;
+    const bool two_bytes = ((high >= 0x81u && high <= 0x9Fu) || (high >= 0xE0u && high <= 0xFCu)) && low >= 0x40u &&
+                           low <= 0xFCu && low != 0x7Fu;
+    answer(ctx, c < 0x80u || (c >= 0xA1u && c <= 0xDFu) || two_bytes);
+}
+
 } // namespace
 
 void register_sce_ccc(nid::NidRegistry& reg) {
     reg.register_by_name("sceCcc", "sceCccSetTable", &ccc_set_table);
+    reg.register_by_name("sceCcc", "sceCccIsValidJIS", &ccc_is_valid_jis);
+    reg.register_by_name("sceCcc", "sceCccIsValidSJIS", &ccc_is_valid_sjis);
+    reg.register_by_name("sceCcc", "sceCccIsValidUCS2", &ccc_is_valid_ucs2);
+    reg.register_by_name("sceCcc", "sceCccIsValidUCS4", &ccc_is_valid_unicode);
+    reg.register_by_name("sceCcc", "sceCccIsValidUTF16", &ccc_is_valid_unicode);
+    reg.register_by_name("sceCcc", "sceCccIsValidUTF8", &ccc_is_valid_unicode);
+    reg.register_by_name("sceCcc", "sceCccIsValidUnicode", &ccc_is_valid_unicode);
     reg.register_by_name("sceCcc", "sceCccUTF8toUTF16", &ccc_utf8_to_utf16);
     reg.register_by_name("sceCcc", "sceCccUTF16toUTF8", &ccc_utf16_to_utf8);
     reg.register_by_name("sceCcc", "sceCccUTF8toSJIS", &ccc_utf8_to_sjis);

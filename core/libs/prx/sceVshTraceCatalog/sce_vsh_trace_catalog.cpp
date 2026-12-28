@@ -474,7 +474,6 @@ void register_sce_vsh_trace_catalog(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x0EE8FFFFu, "scePaf_0EE8FFFF", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0F19FF55u, "scePaf_0F19FF55", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x0FC66D1Cu, "scePaf_0FC66D1C", &vt_pending_stub, false);
-    reg.register_handler("scePaf", 0x10E9CF5Bu, "scePaf_10E9CF5B", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x11D950F0u, "scePaf_11D950F0", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x126454E6u, "scePaf_126454E6", &vt_pending_stub, false);
     reg.register_handler("scePaf", 0x13B2C7BBu, "scePaf_13B2C7BB", &vt_pending_stub, false);

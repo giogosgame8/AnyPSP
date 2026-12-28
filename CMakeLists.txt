@@ -129,6 +129,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/font_styles.cpp
     core/libs/prx/sceFont/sce_font.cpp
+    core/libs/prx/sceHeap/sce_heap.cpp
     core/libs/prx/sceAtrac/atrac_codec.cpp
     core/libs/prx/sceAtrac/sce_atrac.cpp
     core/libs/prx/sceAudiocodec/sce_audiocodec.cpp
@@ -223,6 +224,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_music_common.cpp
         tests/unit/test_sce_mp3.cpp
         tests/unit/test_fonts.cpp
+        tests/unit/test_small_libraries.cpp
         tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
         tests/unit/test_sound_decoders.cpp

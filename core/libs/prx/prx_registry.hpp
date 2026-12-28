@@ -18,6 +18,7 @@ void register_sce_net(nid::NidRegistry& reg);
 void register_sce_reg(nid::NidRegistry& reg);
 void register_sce_sas(nid::NidRegistry& reg);
 void register_sce_font(nid::NidRegistry& reg);
+void register_sce_heap(nid::NidRegistry& reg);
 void register_sce_mp3(nid::NidRegistry& reg);
 void register_sce_dmac(nid::NidRegistry& reg);
 void register_stdio_for_user(nid::NidRegistry& reg);

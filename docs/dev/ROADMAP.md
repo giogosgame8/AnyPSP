@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: 2026-12-28 (`main`). NID/opcode counts come from
+> Status: 2026-12-29 (`main`). NID/opcode counts come from
 > `tools/progress.py`; VSH-trace counts come from `tools/vsh_trace_report.py` run on a
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
@@ -13,22 +13,23 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, after task 13, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after tasks 13 and 19, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 143 | 22 | 0 | 0 |
+| `threads` | 165 | 10 | 135 | 144 | 21 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
-| `display` | 13 | | | 9 | 4 | 0 | 0 |
+| `display` | 13 | | | 10 | 3 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
-| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 23 | 14 | 2 | 0 |
+| `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 26 | 11 | 2 | 0 |
 | `utility` | 28 | | | 24 | 4 | 0 | 0 |
 | `gpu` | 116 | | | 100 | 16 | 0 | 0 |
 | `audio` | 79 | 2 | | 74 | 5 | 0 | 0 |
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
-| `jpeg` | 11 | | | 6 | 5 | 0 | 0 |
-| **Total** | **580** | | | **473** | **100** | **7** | **0** |
+| `jpeg` | 11 | | | 8 | 3 | 0 | 0 |
+| `font` | 23 | | | 19 | 4 | 0 | 0 |
+| **Total** | **603** | | | **499** | **97** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -37,14 +38,14 @@ Visual Studio, and pass `--build build-msvc`):
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ rtc/ ctrl/ display/ \
     string/ dmac/ hash/ ccc/ misc/ power/ umd/ \
-    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ audio/ video/ jpeg/ --timeout 120
+    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ audio/ video/ jpeg/ font/ --timeout 120
 ```
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
 microseconds and can fail when the computer is busy. It was during tasks 8 to 11: `ctrl/vblank`, `intr/vblank`,
 `display/isstate`, `display/multiphase`, `display/waitcontext`, `threads/callbacks/recursion` and `threads/msgpipe/receive`
 passed in some runs and failed in others, and are counted as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. The totals leave out
-`font`, `net` and `me`, whose features are later tasks; `modules` is described in task 8. Many failures are timing or error-code
+`net` and `me`, whose features are later tasks; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
 ### Milestone A - Correct CPU (do first)
@@ -206,9 +207,12 @@ the tests above say; all three have been dealt with.
     | iDaft | 3,564 | 1 |
     | Bloxorz | 51 | 0 |
     | Shottrik | 35 | 0 |
-19. [ ] **Fonts.** `sceLibFont` (22 of 28) keeps handles but has no glyphs, so games that use the system font show empty text.
-    Draw glyphs from a freely licensed font (Latin, Japanese); Sony's `.pgf` files stay out of the project, but the user's own can
-    be read. The 23 `font` tests give the metrics.
+19. [x] **Fonts.** `sceLibFont` draws text (2026-12-29). `core/font` reads the PSP's own format (`.pgf`), which games bring along or
+    the user has from their own PSP (`flash0:/font/`). Without those files, the PSP's 18 fonts are drawn from fonts that are installed
+    on the computer (Latin, Japanese, Korean; `ANYPSP_FONT` names a file to prefer), with the sizes and the choice of font recorded from
+    a PSP. Nothing is included in the project. 19 of 23 `font` tests pass; `fonttest`, `glyphs` and `open` need Sony's own files.
+    Still open: the widths of single letters differ from Sony's fonts, so text laid out for them can be a little longer or
+    shorter, and revision 3 of the format was only tested with made-up data.
 20. [ ] **Playing comfortably.** Gamepad and analog stick (only fixed keys work now), key settings, full screen, volume, pause when the
     window loses focus, frame limiter that follows vblank.
 21. [ ] **Speed of recompiled code.** Measure first with a real frame loop. Candidates: keep guest registers in local variables inside
@@ -248,10 +252,12 @@ which runs nearly all games, implements itself (names and NIDs only, checked on 
 
 Group 1 by topic, in the order to do them (numbers are NIDs; the same function can have more than one):
 
-26. [ ] **Small gaps in libraries that already work (about 60).** Error returns, `sceHeap` (4), `sceUmdGetErrorStat`, `sceRtcIsAlarmed`,
-    `sceIoAssign`/`sceIoSync`, `sceKernelStdin`/`Stdout`/`Stderr`, `sceKernelPrintf`, `sceKernelTotalMemSize`,
-    `sceKernelIcacheInvalidateRange`, `sceKernelLoadModuleDNAS`, `sceVaudio` effects, shadow glyphs of `sceLibFont`. Quick, and each can stop a
-    game.
+26. [x] **Small gaps in libraries that already work.** Done on 2026-12-29: `sceHeap` (real heaps in the program's memory), `sceKernelPrintf`,
+    `sceCccIsValid*`, `sceRtcIsAlarmed`, `sceKernelQueryLwMutexLockCount`, times of `sceUtilityLoadAvModule`, shadow glyphs, and
+    `sceRtc` corrected against the recordings (Windows file times, error codes, dates out of range). A scan found six working functions that a
+    later list of simple answers replaced; `sceImposeGetBatteryIconStatus` was one of them.
+    The others keep a fixed answer, because no recording or public documentation says more: `sceUmdGetErrorStat`,
+    `sceIoAssign`/`sceIoSync`, `sceUriMerge`/`sceUriSweepPath`, `sceP3da`, `sceUsb*`, `sceKernelTotalMemSize`.
 27. [ ] **More media (about 25).** `sceJpeg` and `sceAac` are done with task 13. Left: `sceVideocodec` (11), `sceMp4` (6), `mp4msv` (2),
     `sceJpegMJpegCscWithColorOption`, `sceJpegDecompressAllImage`, and calls of `sceMpeg` that programs with their own video format use
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.
@@ -272,9 +278,6 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 | Group | Tests | Pass | Fail | Other |
 |-------|------:|-----:|-----:|------:|
 | `net` | 126 | 0 | 74 | 52 |
-| `video` | 38 | 0 | 29 | 9 |
-| `font` | 23 | 0 | 12 | 11 |
-| `jpeg` | 11 | 0 | 11 | 0 |
 | `me` | 6 | 0 | 0 | 6 |
 | `hle` | 1 | 1 | 0 | 0 |
 | `loader` | 1 | 1 | 0 | 0 |
@@ -283,7 +286,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 
 ### Remaining differences in groups that mostly pass
 - `cpu`: 19 of 56 (last bits of VFPU functions, branches in delay slots, the data cache).
-- `gpu`: 16 of 116; `threads`: 22 of 165, mostly the time calls take (task 23); `io`, `misc` and others: 16 of 39.
+- `gpu`: 16 of 116; `threads`: 21 of 165, mostly the time calls take (task 23); `io`, `misc` and others: 13 of 39.
   Look at them when a game shows the same symptom.
 - VSH menu work (see the VSH track below). The largest gray areas have almost no public documentation, so raising the
   NID count is not a goal in itself.

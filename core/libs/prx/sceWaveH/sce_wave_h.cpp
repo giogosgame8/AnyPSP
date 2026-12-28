@@ -358,7 +358,6 @@ void reg_wave_h_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("sceI2c_driver", 0xE9463B99u, "sceI2cMasterTransmit", &wh_ok, true);
     reg.register_handler("sceI2c_driver", 0xF87D1ED6u, "sceI2cMasterReceive", &wh_ok, true);
     reg.register_handler("sceIdMgr_driver", 0xF464F91Cu, "sceIdMgrRegisterCallback", &wh_ok, true);
-    reg.register_handler("sceImpose", 0x8C943191u, "sceImposeBatteryIconStatus", &wh_ok, true);
     reg.register_handler("sceImpose", 0x9BA61B49u, "sceImposeReadSpecialButton", &wh_ok, true);
     reg.register_handler("sceImpose_driver", 0x116CFF64u, "sceImposeCheckVideoOut", &wh_ok, true);
     reg.register_handler("sceImpose_driver", 0x116DDED6u, "sceImposeSetVideoOutMode", &wh_ok, true);

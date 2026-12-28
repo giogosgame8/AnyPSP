@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -364,6 +365,14 @@ void sc_snprintf(CpuContext* ctx) {
     ctx->r[2] = full;
 }
 
+/// Text for the developer, which a normal PSP throws away.
+void sceKernelPrintf(CpuContext* ctx) {
+    if (!ctx->mem || ctx->r[4] == 0) { ctx->r[2] = 0; return; }
+    const std::string text = format_guest<char>(ctx, guest_format_argument(ctx, ctx->r[4]), GuestVarArgs(ctx, 1));
+    std::fputs(text.c_str(), stdout);
+    ctx->r[2] = 0;
+}
+
 } // namespace
 
 void register_sce_sysclib(nid::NidRegistry& reg) {
@@ -372,6 +381,7 @@ void register_sce_sysclib(nid::NidRegistry& reg) {
     reg.register_by_name("SysclibForKernel", "memcpy", &sc_memcpy, true);
     reg.register_by_name("SysclibForKernel", "memmove", &sc_memcpy, true);
     reg.register_by_name("SysclibForKernel", "memset", &sc_memset, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelPrintf", &sceKernelPrintf, true);
     reg.register_by_name("SysclibForKernel", "snprintf", &sc_snprintf, true);
     reg.register_by_name("SysclibForKernel", "sprintf", &sc_sprintf, true);
     reg.register_by_name("SysclibForKernel", "strcat", &sc_strcat, true);

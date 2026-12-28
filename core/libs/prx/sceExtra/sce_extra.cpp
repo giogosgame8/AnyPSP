@@ -37,28 +37,6 @@ void sceVaudioSetAlcMode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceVaudioChReserveBuffering(CpuContext* ctx) { ctx->r[2] = 0; }
 
 
-// sceHeap_Library
-uint32_t g_heap_next = 0x09800000u;
-void sceHeapCreateHeap(CpuContext* ctx) { ctx->r[2] = 0x09800000u; }
-void sceHeapDeleteHeap(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHeapAllocHeapMemory(CpuContext* ctx) {
-    const uint64_t sz = (static_cast<uint64_t>(ctx->r[5]) + 15ull) & ~15ull;
-    if (sz == 0 || sz > (0x09F80000u - g_heap_next)) {
-        ctx->r[2] = 0;
-        return;
-    }
-    ctx->r[2] = g_heap_next;
-    g_heap_next += static_cast<uint32_t>(sz);
-}
-void sceHeapAllocHeapMemoryWithOption(CpuContext* ctx) { sceHeapAllocHeapMemory(ctx); }
-void sceHeapReallocHeapMemory(CpuContext* ctx) { ctx->r[2] = ctx->r[5]; }
-void sceHeapReallocHeapMemoryWithOption(CpuContext* ctx) { ctx->r[2] = ctx->r[5]; }
-void sceHeapFreeHeapMemory(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHeapGetMallinfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHeapGetTotalFreeSize(CpuContext* ctx) {
-    ctx->r[2] = (g_heap_next < 0x09F80000u) ? (0x09F80000u - g_heap_next) : 0u;
-}
-void sceHeapIsAllocatedHeapMemory(CpuContext* ctx) { ctx->r[2] = 1; }
 
 } // namespace
 
@@ -96,17 +74,6 @@ void register_sce_extra(nid::NidRegistry& reg) {
 
     // sceDEFLATE_Library (12 NIDs)
 
-    // sceHeap_Library (10 NIDs)
-    reg.register_by_name("sceHeap", "sceHeapCreateHeap", &sceHeapCreateHeap, true);
-    reg.register_by_name("sceHeap", "sceHeapDeleteHeap", &sceHeapDeleteHeap, true);
-    reg.register_by_name("sceHeap", "sceHeapAllocHeapMemory", &sceHeapAllocHeapMemory, true);
-    reg.register_by_name("sceHeap", "sceHeapAllocHeapMemoryWithOption", &sceHeapAllocHeapMemoryWithOption, true);
-    reg.register_by_name("sceHeap", "sceHeapReallocHeapMemory", &sceHeapReallocHeapMemory, true);
-    reg.register_by_name("sceHeap", "sceHeapReallocHeapMemoryWithOption", &sceHeapReallocHeapMemoryWithOption, true);
-    reg.register_by_name("sceHeap", "sceHeapFreeHeapMemory", &sceHeapFreeHeapMemory, true);
-    reg.register_by_name("sceHeap", "sceHeapGetMallinfo", &sceHeapGetMallinfo, true);
-    reg.register_by_name("sceHeap", "sceHeapGetTotalFreeSize", &sceHeapGetTotalFreeSize, true);
-    reg.register_by_name("sceHeap", "sceHeapIsAllocatedHeapMemory", &sceHeapIsAllocatedHeapMemory, true);
 }
 
 } // namespace anypsp::prx

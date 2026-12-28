@@ -8,8 +8,6 @@
 namespace anypsp::prx {
 namespace {
 
-void sceCccIsValidUTF8(CpuContext* ctx) { ctx->r[2] = 1; }
-
 // sceMp4
 void sceMp4Init(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMp4Finish(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -78,9 +76,6 @@ void sceNetAdhocMatchingCancelTarget(CpuContext* ctx) { ctx->r[2] = 0; }
 } // namespace
 
 void register_sce_extended(nid::NidRegistry& reg) {
-    // sceCcc
-    reg.register_by_name("sceCcc", "sceCccIsValidUTF8", &sceCccIsValidUTF8, true);
-
     // sceMp4
     reg.register_by_name("sceMp4", "sceMp4Init", &sceMp4Init, true);
     reg.register_by_name("sceMp4", "sceMp4Finish", &sceMp4Finish, true);

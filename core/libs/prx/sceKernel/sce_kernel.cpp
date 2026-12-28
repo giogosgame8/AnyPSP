@@ -2405,6 +2405,10 @@ void refer_lwmutex(CpuContext* ctx, int32_t id) {
         .put(60, count_waiters(TM_WAIT_LWMUTEX, lwmutex_queue(address)))
         .finish(ctx, ctx->r[5]);
 }
+/// How often the mutex is locked.
+void sceKernelQueryLwMutexLockCount(CpuContext* ctx) {
+    ctx->r[2] = static_cast<uint32_t>(read_lwmutex(ctx, ctx->r[4]).level);
+}
 void sceKernelReferLwMutexStatusByID(CpuContext* ctx) { refer_lwmutex(ctx, static_cast<int32_t>(ctx->r[4])); }
 void sceKernelReferLwMutexStatus(CpuContext* ctx) {
     if (!tm_readable(ctx, ctx->r[4], 32)) ctx->r[2] = TM_ERR_ACCESS;
@@ -4405,6 +4409,7 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelReferAlarmStatus", &sceKernelReferAlarmStatus, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferCallbackStatus", &sceKernelReferCallbackStatus, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferGlobalProfiler", &sceKernelReferGlobalProfiler, true);
+    reg.register_handler("Kernel_Library", 0x3AD10D4Du, "sceKernelQueryLwMutexLockCount", &sceKernelQueryLwMutexLockCount, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferLwMutexStatusByID", &sceKernelReferLwMutexStatusByID, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferMbxStatus", &sceKernelReferMbxStatus, true);
     reg.register_by_name("ThreadManForUser", "sceKernelReferMutexStatus", &sceKernelReferMutexStatus, true);
@@ -4450,7 +4455,6 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     // Additional SysMemUserForUser
     reg.register_by_name("SysMemUserForUser", "sceKernelGetPTRIG", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetPTRIG", &tm_stub_ok, true);
-    reg.register_by_name("SysMemUserForUser", "sceKernelPrintf", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelQueryMemoryInfo", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetCompilerVersion", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetUsersystemLibWork", &tm_stub_ok, true);

@@ -14,13 +14,6 @@ void ux_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 } // namespace
 
 void register_sce_user_extended(nid::NidRegistry& reg) {
-    // sceCcc (17 APIs)
-    reg.register_by_name("sceCcc", "sceCccIsValidJIS", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccIsValidSJIS", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccIsValidUCS2", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccIsValidUCS4", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccIsValidUTF16", &ux_ok, true);
-    reg.register_by_name("sceCcc", "sceCccIsValidUnicode", &ux_ok, true);
     // sceGameUpdate (4 APIs)
     reg.register_by_name("sceGameUpdate", "sceGameUpdateAbort", &ux_ok, true);
     reg.register_by_name("sceGameUpdate", "sceGameUpdateInit", &ux_ok, true);

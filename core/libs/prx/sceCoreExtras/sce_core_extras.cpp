@@ -15,8 +15,6 @@ void ce_free_ram(CpuContext* ctx) { ctx->r[2] = 0x01800000u; }
 } // namespace
 
 void register_sce_core_extras(nid::NidRegistry& reg) {
-    // Kernel_Library (1 APIs)
-    reg.register_handler("Kernel_Library", 0x3AD10D4Du, "sceKernelQueryLwMutexLockCount", &ce_ok, true);
     // LoadExecForUser (3 APIs)
     reg.register_handler("LoadExecForUser", 0x8ADA38D3u, "LoadExecForUser_8ADA38D3", &ce_ok, true);
     reg.register_handler("LoadExecForUser", 0xD1FB50DCu, "LoadExecForUser_D1FB50DC", &ce_ok, true);
@@ -48,7 +46,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     // ThreadManForUser (4 APIs)
     reg.register_handler("ThreadManForUser", 0x07F527F5u, "ThreadManForUser_07F527F5", &ce_ok, true);
     reg.register_handler("ThreadManForUser", 0x28BFD974u, "ThreadManForUser_28BFD974", &ce_ok, true);
-    reg.register_handler("ThreadManForUser", 0x8672E3D0u, "sceKernelGetCallbackNest", &ce_ok, true);
     reg.register_handler("ThreadManForUser", 0xA1F78052u, "_sceKernelReturnFromChangeStack", &ce_ok, true);
     // UtilsForUser (36 APIs)
     reg.register_handler("UtilsForUser", 0x004D4DEEu, "sceKernelL1DcacheWritebackRange", &ce_ok, true);
