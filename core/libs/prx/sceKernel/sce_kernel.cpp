@@ -13,6 +13,7 @@
 #include "runtime/host_sleep.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>

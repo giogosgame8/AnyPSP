@@ -2,6 +2,7 @@
 #include "libs/nid/sha1.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <iomanip>
 #include <sstream>
 

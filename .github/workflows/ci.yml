@@ -28,7 +28,14 @@ jobs:
         run: cmake -S . -B build -A x64 -DANYPSP_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        shell: bash
+        # Errors also become annotations, which can be read without signing in.
+        run: |
+          set -o pipefail
+          cmake --build build --config Release --parallel 2>&1 | tee build.log || {
+            grep -E "error( C[0-9]+)?:|error LNK|undefined reference" build.log | sort -u | head -9 | sed 's/^/::error::/'
+            exit 1
+          }
 
       - name: Run unit & integration tests
         working-directory: build
