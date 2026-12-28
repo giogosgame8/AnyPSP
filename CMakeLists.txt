@@ -101,6 +101,8 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceDisplay/sce_display.cpp
     core/libs/prx/sceGe/sce_ge.cpp
     core/libs/prx/sceCtrl/sce_ctrl.cpp
+    core/libs/prx/sceAudio/audio_mixer.cpp
+    core/libs/prx/sceAudio/host_audio.cpp
     core/libs/prx/sceAudio/sce_audio.cpp
     core/libs/prx/sceRtc/sce_rtc.cpp
     core/libs/prx/scePower/sce_power.cpp

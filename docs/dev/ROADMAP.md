@@ -13,7 +13,7 @@ cannot show this, so the main measure from here is
 recorded on real hardware.
 
 **Results** (pspautotests `59f23c0`, compared line by line; pass counts at the first baseline
-`a3712cf`, after the scheduler rewrite of task 5, and now, after task 11, measured with MSVC on Windows):
+`a3712cf`, after the scheduler rewrite of task 5, and now, after task 12, measured with MSVC on Windows):
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
@@ -25,7 +25,8 @@ recorded on real hardware.
 | `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 23 | 14 | 2 | 0 |
 | `utility` | 28 | | | 24 | 4 | 0 | 0 |
 | `gpu` | 116 | | | 100 | 16 | 0 | 0 |
-| **Total** | **452** | **15** | **177** | **367** | **78** | **7** | **0** |
+| `audio` | 79 | 2 | | 72 | 7 | 0 | 0 |
+| **Total** | **531** | | | **439** | **85** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -34,13 +35,13 @@ Visual Studio, and pass `--build build-msvc`):
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ rtc/ ctrl/ display/ \
     string/ dmac/ hash/ ccc/ misc/ power/ umd/ \
-    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ --timeout 120
+    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ audio/ --timeout 120
 ```
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
 microseconds and can fail when the computer is busy. It was during tasks 8 to 11: `ctrl/vblank`, `intr/vblank`,
 `display/isstate`, `display/multiphase`, `display/waitcontext`, `threads/callbacks/recursion` and `threads/msgpipe/receive`
-passed in some runs and failed in others, and are counted as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. The totals leave out `audio`,
+passed in some runs and failed in others, and are counted as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. The totals leave out
 `video`, `font`, `net`, `jpeg` and `me`, whose features are later tasks; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
@@ -134,8 +135,20 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - The SDK sample `signals` needs a stall address that its signal handler sets, which later firmware drops for programs of
       SDK 1.x. AnyPSP keeps it only for programs that declare no SDK version; no recording covers those.
     - Lists take only as long as this computer needs to draw them, not as long as a PSP would.
-12. [ ] **ATRAC3/ATRAC3+ and MP3 decoding**, including ATRAC3 voices in `sceSasCore`. Decide first whether to use an
-    optional FFmpeg dependency or a small permissive decoder.
+12. [x] **Sound.** Decoder choice: `third_party/at3_standalone`, the ATRAC3/ATRAC3plus decoder that PPSSPP cut out of FFmpeg
+    (LGPL 2.1 or later), and the bundled `minimp3`; so sound needs no FFmpeg. 72 of the 79 `audio` tests pass (2 before).
+    - `sceAtrac3plus` decodes whole files and streams, with loops, second buffers and the low-level calls. `sceMp3` follows the
+      PSP's buffer handling, seeking and error codes. `sceAudiocodec` decodes single ATRAC3, ATRAC3plus and MP3 frames.
+    - `sceSasCore` plays ATRAC3 voices and has the reverb of the PlayStation's sound chip (documented by psx-spx).
+    - `sceAudio` mixes its eight channels and the SRC/Output2/Vaudio channel; before, sounds of different channels were played one
+      after the other. Blocking calls return when the PSP's would.
+
+    What is still open:
+    - AAC frames of `sceAudiocodec` give silence (`audiocodec/basic`, `audiocodec/context`); see task 13.
+    - `reverb/upsample` and `reverb/volume` differ in one line each; no recording shows exact reverb levels.
+    - `atrac/stream` notices a damaged frame one frame later than a PSP. `blocking/overhead` and one line of `sceaudio/output`
+      measure how long calls take.
+    - The microphone hears silence, and `sceVaudio` effects are refused. Linux keeps time but plays nothing until task 14.
 13. [ ] **Video:** `scePsmf` (0 of 27 real), `scePsmfPlayer` (0 of 29), `sceMpeg` (18 of 67), then H.264 through the same
     decoder choice. Until then, videos should end cleanly so games can go past them.
 14. [ ] **Speed and platforms:** hardware `GeBackend` (OpenGL or Vulkan) and an SDL2 window, input and audio
@@ -192,7 +205,7 @@ baseline table updated here.
   - Float branches (`bc1f`/`bc1t`), which the emitter had turned into `if (false)`; FPU instructions and `switch` jump tables are now translated natively
   - The interpreter stopping at the end of a function it was entered in the middle of
   - A software GE that draws into the guest's own color/depth buffers: depth/stencil/alpha/color tests, clear mode, culling, blending, logic ops, fog, lighting, skinning, morphing, texture matrix/environment mapping, swizzled/paletted/DXT textures, block transfers, signals and finish callbacks
-- [x] `sceSasCore` mixer (**29 / 32** real): VAG and PCM voices, pitch, ADSR envelopes, noise/square/triangle waves, pause/end flags. Reverb settings are stored but not synthesized; ATRAC3 voices are not decoded
+- [x] `sceSasCore` mixer: VAG, PCM and ATRAC3 voices, pitch, ADSR envelopes, noise/square/triangle waves, reverb, pause/end flags
 - [x] `ThreadManForKernel` (**138 / 150**) shares the `ThreadManForUser` handlers; `SysclibForKernel` (**38 / 44**) string/memory/printf functions; `SysMemForKernel` heaps; `UtilsForKernel` gzip/deflate
 - [x] All decoded MIPS, FPU and VFPU instructions are executed by the interpreter
 
@@ -205,8 +218,8 @@ baseline table updated here.
 ## v0.3.0 - Graphics & Media
 - [ ] OpenGL / Vulkan `GeBackend` implementation, task 14 (software `SoftwareGeBackend` landed: 3D MVP + near-clip + viewport, scissor clipping, Z-test, alpha blend, RGB565/5551/4444 framebuffer flush to VRAM, textured `GU_SPRITES` with vertex-color modulation, GE vertex stride alignment, signed 8-bit positions, incremental `sceGeListUpdateStallAddr` execution)
 - [x] Texture swizzling & CLUT decoding
-- [ ] Optional SDL2 input & audio backends, task 14 (`sceAudio` has a zero-dependency Win32 `waveOut` ring-buffer output with virtual-clock fallback; `sceCtrl` samples are injectable; an optional SDL2 front-end is still open)
-- [ ] `sceMpeg` / `sceAtrac3plus` / `sceAudiocodec` high-level media decoding, tasks 12 and 13 (`sceMp3` and `sceAtrac3plus` handle/buffer/decode-counter state machines landed; actual codec decoding is still stubbed)
+- [ ] Optional SDL2 input & audio backends, task 14 (`sceAudio` plays through Win32 `waveOut` in `host_audio.cpp`, the place to add another backend; `sceCtrl` samples are injectable; an optional SDL2 front-end is still open)
+- [ ] `sceMpeg` video decoding, task 13 (`sceAtrac3plus`, `sceMp3` and `sceAudiocodec` decode since task 12)
 - [x] Procedural VSH music visualizer renderer (`core/audio/music_visualizer.*`: 256-point FFT, Wave Ribbon / Spectrum Bars / Oscilloscope modes)
 
 ## VSH bring-up track (from the real VSH trace capture)

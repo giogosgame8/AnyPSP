@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35860 | 10558 | 4618 | 20684 | **29.44%** |
+| **PRX NIDs** | 35858 | 10637 | 4537 | 20684 | **29.66%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4618 safe/offline stubs, 1763 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4537 safe/offline stubs, 1692 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10558 real NIDs belong to **2401 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10637 real NIDs belong to **2472 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -125,20 +125,20 @@ The 10558 real NIDs belong to **2401 distinct functions** (library + name). Firm
 | `rss_browser` | 41 | 0 | 0 | 41 | 0.0% |
 | `rss_common` | 442 | 0 | 0 | 442 | 0.0% |
 | `rss_downloader` | 96 | 0 | 0 | 96 | 0.0% |
-| `sceATRAC3plus_Library` | 38 | 17 | 20 | 1 | 44.7% |
+| `sceATRAC3plus_Library` | 38 | 36 | 1 | 1 | 94.7% |
 | `sceAac` | 17 | 0 | 17 | 0 | 0.0% |
 | `sceAdler` | 1 | 1 | 0 | 0 | 100.0% |
 | `sceAmctrl_driver` | 9 | 0 | 7 | 2 | 0.0% |
 | `sceAsfParser` | 24 | 0 | 24 | 0 | 0.0% |
 | `sceAta_driver` | 207 | 0 | 73 | 134 | 0.0% |
-| `sceAtrac3plus` | 40 | 19 | 21 | 0 | 47.5% |
-| `sceAudio` | 38 | 26 | 12 | 0 | 68.4% |
+| `sceAtrac3plus` | 38 | 36 | 2 | 0 | 94.7% |
+| `sceAudio` | 38 | 34 | 4 | 0 | 89.5% |
 | `sceAudioRouting` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 36 | 36 | 0 | 0 | 100.0% |
-| `sceAudio_driver` | 211 | 179 | 20 | 12 | 84.8% |
-| `sceAudioc` | 8 | 0 | 8 | 0 | 0.0% |
+| `sceAudio_driver` | 211 | 195 | 4 | 12 | 92.4% |
+| `sceAudioc` | 8 | 8 | 0 | 0 | 100.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0 | 0.0% |
-| `sceAudiocodec` | 10 | 0 | 9 | 1 | 0.0% |
+| `sceAudiocodec` | 10 | 8 | 1 | 1 | 80.0% |
 | `sceAudiocodec2` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceAudiocodec_driver` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceAvc_driver` | 2 | 0 | 2 | 0 | 0.0% |
@@ -340,7 +340,7 @@ The 10558 real NIDs belong to **2401 distinct functions** (library + name). Firm
 | `sceRtc` | 51 | 45 | 1 | 5 | 88.2% |
 | `sceRtc_driver` | 430 | 394 | 10 | 26 | 91.6% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
-| `sceSasCore` | 32 | 29 | 3 | 0 | 90.6% |
+| `sceSasCore` | 32 | 32 | 0 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceSemawm` | 50 | 0 | 0 | 50 | 0.0% |
 | `sceSfmt19937` | 6 | 6 | 0 | 0 | 100.0% |

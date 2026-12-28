@@ -1560,7 +1560,7 @@ void run_runtime_and_gpu_tests() {
         // SetChannelDataLen validation (aligned/nonzero) and length change.
         ctx.r[4] = 3u; ctx.r[5] = 1024u;
         a_setlen->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0x80260008u); // channel 3 not reserved
+        EXPECT_EQ(ctx.r[2], 0x80260001u); // channel 3 not reserved
         ctx.r[4] = 2u; ctx.r[5] = 100u;
         a_setlen->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0x80260006u);
@@ -1696,7 +1696,7 @@ void run_runtime_and_gpu_tests() {
         });
         ctx.r[4] = 0x4000; ctx.r[5] = 0x0890D000u;
         output->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(ctx.r[2], 256u);
         EXPECT_EQ(observed.size(), 1024u); // 22.05 kHz to 44.1 kHz
         EXPECT_EQ(observed[0], 4000);
         release->handler(&ctx);
@@ -1756,7 +1756,7 @@ void run_runtime_and_gpu_tests() {
         set_audio_pcm_observer([&](const int16_t* p, size_t frames) { observed.assign(p, p + frames * 2); });
         ctx.r[4] = 0x8000; ctx.r[5] = 0x0890D000u;
         output->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
+        EXPECT_EQ(ctx.r[2], 256u);
         EXPECT_EQ(observed[0], 4000);
         reset_audio_output();
         set_audio_pcm_observer(nullptr);
