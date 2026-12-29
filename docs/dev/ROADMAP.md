@@ -150,7 +150,7 @@ details; the tasks below are ordered by what stops programs from running, not by
     - The message and save dialogs look nothing like Sony's. They show English text in ASCII only: other characters appear as `?`.
     - **On-screen keyboard** (2026-12-29). Keys, buttons and steps follow Sony's instruction manuals (PSP-1000 to PSP go, English
       and Japanese); places, sizes and colours were measured in pictures of a real one. It has the telephone layout, numbers
-      only, web addresses and the full-size layout of system software 5.00, obeys the allowed kinds of characters, and shows its
+      only, web addresses and the full-size layout of system software 5.00, offers the input modes that the program asks for, and shows its
       words in English, French or Japanese. Not known from any source found, so left out: the symbols beyond those printed on
       `.@1` and `/=0`, accented letters, most web shortcuts, two keys of the full-size layout, the words in other languages, and
       Japanese, Korean and Russian input. How the selected key, unconfirmed letters and the help page look is a guess.

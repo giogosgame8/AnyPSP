@@ -40,15 +40,16 @@ void OnScreenKeyboard::open(std::u16string text, size_t room, size_t lines, uint
     room_ = room;
     lines_ = lines;
     held_ = held;
-    // Without any Latin characters nothing could be entered here, so then all of them are offered.
+    // Without any Latin characters nothing could be entered here, so then all modes are offered.
     types_ = input_types & (kOskDigits | kOskSymbols | kOskSmall | kOskCapitals | kOskWeb);
     capitals_ = (types_ & kOskCapitals) && !(types_ & kOskSmall);
     set_mode(offers(Mode::Letters) ? Mode::Letters : offers(Mode::Numbers) ? Mode::Numbers : Mode::Web);
 }
 
 bool OnScreenKeyboard::allowed(char16_t c) const {
-    const uint32_t type = is_digit(c) ? kOskDigits : is_small(c) ? kOskSmall : is_capital(c) ? kOskCapitals : kOskSymbols;
-    return types_ == 0 || (types_ & (type | kOskWeb)) != 0 || c == u' ';
+    // The mode with letters always has all of them, and digits too. A game that suggests a name in capitals asks for
+    // small letters only.
+    return offers(Mode::Letters) || offers(Mode::Web) || is_digit(c);
 }
 
 bool OnScreenKeyboard::offers(Mode mode) const {
@@ -184,7 +185,6 @@ DialogAnswer OnScreenKeyboard::press(const KeyPlace& place) {
         return DialogAnswer::Pending;
     }
     if (key == Key::Case) {
-        if (types_ != 0 && (types_ & (kOskSmall | kOskCapitals)) != (kOskSmall | kOskCapitals)) return DialogAnswer::Pending;
         capitals_ = !capitals_;
         // The choices of the key now start with the other case, so the same place is the same letter.
         if (pending_ == 1) text_[cursor_ - 1] = other_case(text_[cursor_ - 1]);

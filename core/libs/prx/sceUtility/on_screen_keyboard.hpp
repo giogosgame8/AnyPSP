@@ -11,7 +11,8 @@
 
 namespace anypsp::prx {
 
-/// What a program allows to be entered (`SceUtilityOskInputType`), Latin characters only. 0 allows everything.
+/// The input modes that a program lets the user choose with SELECT (`SceUtilityOskInputType`), Latin ones only.
+/// 0 stands for all.
 enum OskInput : uint32_t { kOskDigits = 1, kOskSymbols = 2, kOskSmall = 4, kOskCapitals = 8, kOskWeb = 0x80000 };
 
 /// The PSP's on-screen keyboard. Keys, buttons and steps are those of the chapter "Using the on-screen keyboard"

@@ -426,11 +426,13 @@ void keyboard_tests() {
     press({PSP_CTRL_SELECT, Right, X});
     k.type(u'x');
     EXPECT_TRUE(k.text() == u"2");
-    k.open(u"", 20, 1, 0, kOskCapitals | kOskDigits);
-    press({Right, X, X, X, X});
-    EXPECT_TRUE(k.text() == u"2");
-    press({X});
+    k.open(u"", 20, 1, 0, kOskCapitals);
+    press({Right, X});
     EXPECT_TRUE(k.text() == u"A");
+    k.open(u"", 20, 1, 0, kOskSmall); // still with capitals and symbols, but neither numbers only nor web addresses
+    EXPECT_EQ(k.picture(u"", true).choices.size(), 3u);
+    press({PSP_CTRL_SELECT});
+    EXPECT_TRUE(k.mode() == OnScreenKeyboard::Mode::FullSize);
     k.open(u"", 20, 1, 0, 0x1000); // Japanese only, which is not there
     press({Right, X});
     EXPECT_TRUE(k.text() == u"a");

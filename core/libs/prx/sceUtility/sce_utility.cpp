@@ -230,7 +230,7 @@ void message_answered(DialogAnswer answer) {
 // On-screen keyboard: SceUtilityOskParams and its SceUtilityOskData.
 constexpr uint32_t kOskCount = 48, kOskData = 52, kOskState = 56;
 constexpr uint32_t kOskVisible = 3, kOskFinished = 5; // PspUtilityOskState
-constexpr uint32_t kOskLanguage = 8, kOskInputTypes = 16;
+constexpr uint32_t kOskInputTypes = 16;
 constexpr uint32_t kOskLines = 20, kOskDescription = 28, kOskInText = 32, kOskOutLength = 36, kOskOutText = 40;
 constexpr uint32_t kOskResult = 44, kOskLimit = 48;
 constexpr uint32_t kOskCancelled = 1, kOskConfirmed = 2; // 0: nothing entered yet
@@ -304,9 +304,8 @@ void update_keyboard(CpuContext* ctx, bool automatic) {
     }
     KeyboardPicture picture =
         d.keyboard.picture(read_text16(ctx, ctx->mem->read_u32(data + kOskDescription)), d.cross_confirms);
-    // The field counts from 1, 0 stands for the language of the dialog.
-    const uint32_t field = ctx->mem->read_u32(data + kOskLanguage);
-    const uint32_t language = field != 0 ? field - 1 : param_word(ctx, 4);
+    // The language at data + 8 is that of the characters to enter: games in English ask for Japanese there.
+    const uint32_t language = param_word(ctx, 4);
     picture.language = language == 0   ? KeyboardPicture::Language::Japanese
                        : language == 2 ? KeyboardPicture::Language::French
                                        : KeyboardPicture::Language::English;
