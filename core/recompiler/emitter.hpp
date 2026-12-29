@@ -4,8 +4,17 @@
 #include "recompiler/cfg.hpp"
 
 #include <string>
+#include <vector>
 
 namespace anypsp::recompiler {
+
+/// A module that the program loads while it runs, relocated to the address it gets.
+struct RecompiledModule {
+    loader::LoadedElf elf;
+    CfgResult cfg;
+    uint64_t checksum = 0; ///< code_checksum() of its file
+    uint32_t address = 0;
+};
 
 struct EmitOptions {
     std::string output_dir;
@@ -14,6 +23,7 @@ struct EmitOptions {
     std::string title;
     std::string disc_image; ///< the disc that the program comes from, or empty
     uint64_t checksum = 0;  ///< code_checksum() of the program's ELF file
+    std::vector<RecompiledModule> modules;
 };
 
 struct EmitSummary {

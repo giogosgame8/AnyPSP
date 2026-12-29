@@ -11,6 +11,10 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -143,7 +147,39 @@ uint32_t add_stand_in(std::string name) {
     return id;
 }
 
-uint32_t place_module(CpuContext* ctx, loader::LoadedElf& elf, bool high) {
+struct RecompiledModule {
+    uint64_t checksum;
+    uint32_t address;
+    void (*register_functions)(DispatchTable& table);
+};
+std::vector<RecompiledModule> g_recompiled;
+std::string g_keep_folder;
+
+void keep_module(std::span<const uint8_t> file, uint32_t address, uint64_t checksum) {
+    char name[40];
+    std::snprintf(name, sizeof(name), "%08X_%016llX.prx", address, static_cast<unsigned long long>(checksum));
+    std::error_code error;
+    std::filesystem::create_directories(g_keep_folder, error);
+    std::ofstream out(std::filesystem::path(g_keep_folder) / name, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+    if (!out) std::cerr << "[AnyPSP] Cannot save the module " << name << "\n";
+}
+
+/// Finds native code for a module that was just placed at `address`.
+void use_recompiled_code(CpuContext* ctx, std::span<const uint8_t> file, uint32_t address) {
+    if (g_recompiled.empty() && g_keep_folder.empty()) return;
+    const uint64_t checksum = code_checksum(file);
+    if (!g_keep_folder.empty()) keep_module(file, address, checksum);
+    if (!ctx->dispatch_table) return;
+    for (const auto& module : g_recompiled) {
+        if (module.checksum == checksum && module.address == address) {
+            module.register_functions(*ctx->dispatch_table);
+            return;
+        }
+    }
+}
+
+uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::LoadedElf& elf, bool high) {
     const uint32_t size = elf.end_address();
     const bool kernel = (elf.module_info.attributes & kKernelModule) != 0;
     const uint32_t partition = kernel ? 1u : sysmem::kUserPartition;
@@ -174,6 +210,7 @@ uint32_t place_module(CpuContext* ctx, loader::LoadedElf& elf, bool high) {
     module.stop = elf.find_module_export("module_stop");
     module.start_thread = thread_parameters(elf, "module_start_thread_parameter");
     module.stop_thread = thread_parameters(elf, "module_stop_thread_parameter");
+    use_recompiled_code(ctx, file, base);
     for (const auto& import : elf.imports) {
         if (import.is_variable) {
             std::cerr << "[AnyPSP] module " << module.info.name << ": imported variables of "
@@ -207,7 +244,7 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) 
     if (elf.segments.empty() || elf.segments[0].vaddr >= 0x08000000u) return kErrUnsupportedType;
     // Reading takes a while, in which other threads run. The memory is filled at the end.
     guest_delay_us(ctx, 3000 + file.size() / 16);
-    return place_module(ctx, elf, high);
+    return place_module(ctx, file, elf, high);
 }
 
 bool high_placement(CpuContext* ctx, uint32_t options) {
@@ -316,6 +353,7 @@ void remove_module(CpuContext* ctx, uint32_t id) {
         if (ctx->dispatch_table) ctx->dispatch_table->remove_export(entry.library, entry.nid, entry.address);
     }
     if (module.block != 0) {
+        if (ctx->dispatch_table) ctx->dispatch_table->remove_code(module.block, module.info.image_end - module.block);
         // The kernel overwrites the memory: code with break instructions, data with ones.
         const uint32_t text_end = module.block + module.info.text_size;
         for (uint32_t at = module.block; at + 4u <= module.info.image_end; at += 4u) {
@@ -516,6 +554,12 @@ void sceKernelQueryModuleInfo(CpuContext* ctx) {
 }
 
 } // namespace
+
+void add_recompiled_module(uint64_t checksum, uint32_t address, void (*register_functions)(DispatchTable& table)) {
+    g_recompiled.push_back({checksum, address, register_functions});
+}
+
+void keep_modules(const std::string& folder) { g_keep_folder = folder; }
 
 void load_module_stand_in(CpuContext* ctx) { ctx->r[2] = add_stand_in("unknown"); }
 

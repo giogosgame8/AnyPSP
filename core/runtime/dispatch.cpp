@@ -41,6 +41,15 @@ void DispatchTable::check_code(const GuestMemory& mem, uint32_t start, uint32_t 
     code_replaced = std::any_of(code_.begin(), code_.end(), [](const Code& code) { return code.replaced; });
 }
 
+void DispatchTable::remove_code(uint32_t start, uint32_t size) {
+    std::erase_if(code_, [&](const Code& code) {
+        if (code.address - start >= size) return false;
+        remove_function(code.address);
+        return true;
+    });
+    code_replaced = std::any_of(code_.begin(), code_.end(), [](const Code& code) { return code.replaced; });
+}
+
 void DispatchTable::register_export(std::string_view library, uint32_t nid, uint32_t guest_addr) {
     exports_.emplace(std::pair{std::string(library), nid}, guest_addr);
 }

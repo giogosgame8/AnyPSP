@@ -115,6 +115,20 @@ interpreted, which is slower, recompile the program with what the run found:
 anypsp-recomp input.elf --out ./recomp_out --entries run.json
 ```
 
+### Programs with their own modules
+
+Many games keep part of their code in PRX files that they load while they run. This code runs in the interpreter, until you
+recompile it together with the program:
+
+```bash
+./my_program --keep-modules ./modules --report run.json
+anypsp-recomp input.elf --out ./recomp_out --modules ./modules --entries run.json
+```
+
+The first command saves each module that the program loads, with the address it got in its name. Native code is only used when a
+module is loaded at that same address again; one that gets several addresses is saved and recompiled for each of them. The
+saved files are parts of the game: keep them to yourself.
+
 ## Running Diagnostics
 
 ```bash

@@ -100,7 +100,7 @@ details; the tasks below are ordered by what stops programs from running, not by
    memory they get, links their imports to AnyPSP's libraries or to other modules, runs `module_start` and `module_stop` on
    threads of their own, and unloads them. 12 of the 13 `modules` tests pass. Encrypted modules (the firmware's) only get an
    id, because AnyPSP provides their libraries itself. What is still open:
-   - Module code runs in the interpreter. Recompiling modules together with the program would make it faster.
+   - Module code runs in the interpreter until it is recompiled with `anypsp-recomp --modules` (task 16).
    - Imported variables are not linked.
    - `modules/unresolved` calls a function that no library has. The PSP returns an error there; AnyPSP stops and reports it,
      since it cannot tell such a function from one that it still lacks.
@@ -195,8 +195,10 @@ the tests above say; all three have been dealt with.
 16. [ ] **Code that changes while the program runs.** Many games load parts of their code (overlays) over older ones.
     - [x] Notice it (2026-12-28): `DispatchTable::check_code` compares checksums after `sceKernelIcacheInvalidate*`. Changed code runs
       in the interpreter until the old code is back.
-    - [ ] Then make it fast: recompile overlays and a game's own PRX modules ahead of time into libraries, and pick the one whose
-      checksum matches what is in memory. Until then all module code is interpreted (task 8).
+    - [x] Recompile a game's own PRX modules (2026-12-29): `--keep-modules` saves the ones a program loads and
+      `anypsp-recomp --modules` makes native code of them, used when file and address match. All module recordings give the same
+      output with it, and none of their module code is interpreted any more. Not tried with a real game yet.
+    - [ ] The same for overlays, code that the program reads into memory by itself without loading it as a module.
 17. [x] **Start from the user's own disc or EBOOT.PBP.** (done 2026-12-28) `anypsp-recomp` takes the program out of an ISO or CSO image
     (`EBOOT.BIN` or `BOOT.BIN`, whichever is a plain ELF) or a PBP file. A program from a disc uses the image as `disc0:` and starts
     in `PSP_GAME/USRDIR`; the window shows the title of `PARAM.SFO`. Encrypted files get a clear message: decryption keys stay out

@@ -4,6 +4,7 @@
 #include "recompiler/emitter.hpp"
 #include "runtime/dispatch.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -34,16 +35,49 @@ std::vector<uint32_t> interpreted_addresses(const char* path) {
     return addresses;
 }
 
+/// The modules that a recompiled program saved with `--keep-modules`: `<address>_<checksum>.prx`.
+std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string& folder,
+                                                               const std::vector<uint32_t>& entries) {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".prx") files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    std::vector<anypsp::recompiler::RecompiledModule> modules;
+    for (const auto& path : files) {
+        const std::string name = path.filename().string();
+        char* end = nullptr;
+        const auto address = static_cast<uint32_t>(std::strtoul(name.c_str(), &end, 16));
+        if (end != name.c_str() + 8 || *end != '_') {
+            throw std::runtime_error(name + " is not named like a module that --keep-modules saved");
+        }
+        std::ifstream in(path, std::ios::binary);
+        const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto& module = modules.emplace_back();
+        module.elf = anypsp::loader::load_elf_from_memory(file);
+        module.elf.rebase(address);
+        module.address = address;
+        module.checksum = anypsp::code_checksum(file);
+        std::vector<uint32_t> inside;
+        std::copy_if(entries.begin(), entries.end(), std::back_inserter(inside),
+                     [&](uint32_t entry) { return module.elf.find_segment(entry) != nullptr; });
+        module.cfg = anypsp::recompiler::analyze_cfg(module.elf, inside);
+        std::cout << "Module " << module.elf.module_info.name << " at 0x" << std::hex << address << std::dec << ": "
+                  << module.cfg.functions.size() << " functions\n";
+    }
+    return modules;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json>]\n";
+        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json>] [--modules <folder>]\n";
         return 1;
     }
 
     std::string input_path = argv[1];
-    std::string out_dir;
+    std::string out_dir, module_folder;
     bool inspect = false;
     bool emit_report = false;
     uint32_t reloc_base = 0;
@@ -59,6 +93,8 @@ int main(int argc, char** argv) {
             out_dir = argv[++i];
         } else if (arg == "--reloc-base" && i + 1 < argc) {
             reloc_base = static_cast<uint32_t>(std::stoul(argv[++i], nullptr, 0));
+        } else if (arg == "--modules" && i + 1 < argc) {
+            module_folder = argv[++i];
         } else if (arg == "--entries" && i + 1 < argc) {
             entries = interpreted_addresses(argv[++i]);
         } else {
@@ -99,7 +135,9 @@ int main(int argc, char** argv) {
             elf, cfg,
             {out_dir, emit_report, input_path, program.title,
              program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string(),
-             anypsp::code_checksum(program.executable)});
+             anypsp::code_checksum(program.executable),
+             module_folder.empty() ? std::vector<anypsp::recompiler::RecompiledModule>()
+                                   : open_modules(module_folder, entries)});
 
         std::cout << "Recompiled " << input_path << " -> " << out_dir << "\n"
                   << "  Functions emitted:    " << summary.functions_emitted << "\n"

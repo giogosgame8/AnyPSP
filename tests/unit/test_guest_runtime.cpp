@@ -1,5 +1,6 @@
 #include "gpu/ge_parser.hpp"
 #include "gpu/software_rasterizer.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
@@ -17,6 +18,7 @@
 #include <bit>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -244,6 +246,14 @@ std::vector<uint8_t> make_module(const char* name, bool offers) {
     return file;
 }
 
+uint32_t g_module_address = 0;
+
+/// Stands for the native code of user.prx: its module_stop.
+void register_module_code(anypsp::DispatchTable& table) {
+    const std::vector<uint8_t> code = {0x08, 0x00, 0xE0, 0x03, 0x21, 0x10, 0x00, 0x00};
+    table.register_code(g_module_address + 0x60u, 8u, anypsp::code_checksum(code), &low_thread);
+}
+
 void module_main(CpuContext* ctx) {
     auto& mem = *ctx->mem;
     const auto manager = [&](const char* name, std::vector<uint32_t> args) {
@@ -286,6 +296,25 @@ void module_main(CpuContext* ctx) {
     EXPECT_TRUE(ctx->dispatch_table->lookup(text + 0x80u) == nullptr);
     EXPECT_EQ(manager("sceKernelGetModuleIdByAddress", {text + 0x10u}), 0x8002012Eu);
     EXPECT_EQ(manager("sceKernelStartModule", {user, 0u, 0u, 0u, 0u}), 0x8002012Eu);
+
+    // Native code is used only when the module gets the address that the code was made for.
+    g_module_address = text;
+    const uint64_t checksum = anypsp::code_checksum(make_module("user", false));
+    anypsp::prx::add_recompiled_module(checksum, text + 0x100u, [](anypsp::DispatchTable&) { EXPECT_TRUE(false); });
+    anypsp::prx::add_recompiled_module(checksum, text, &register_module_code);
+    const auto kept = std::filesystem::temp_directory_path() / "anypsp_module_tests" / "kept";
+    anypsp::prx::keep_modules(kept.string());
+    const uint32_t again = load("ms0:/user.prx");
+    anypsp::prx::keep_modules("");
+    EXPECT_EQ(manager("sceKernelGetModuleIdByAddress", {text + 0x10u}), again);
+    EXPECT_TRUE(ctx->dispatch_table->lookup(text + 0x60u) == &low_thread);
+    EXPECT_EQ(manager("sceKernelUnloadModule", {again}), again);
+    EXPECT_TRUE(ctx->dispatch_table->lookup(text + 0x60u) == nullptr);
+    ctx->dispatch_table->check_code(mem); // does not bring it back
+    EXPECT_TRUE(ctx->dispatch_table->lookup(text + 0x60u) == nullptr);
+    char name[40];
+    std::snprintf(name, sizeof(name), "%08X_%016llX.prx", text, static_cast<unsigned long long>(checksum));
+    EXPECT_TRUE(std::filesystem::exists(kept / name));
 
     // An encrypted module only gets an id, which can be started, stopped and unloaded.
     const uint32_t encrypted = load("ms0:/encrypted.prx");

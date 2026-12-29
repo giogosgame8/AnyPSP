@@ -392,7 +392,9 @@ JumpFunction jump_function(const loader::LoadedElf& elf, const DiscoveredFunctio
 /// file; several of this size also compile side by side.
 class SourceFiles {
 public:
-    explicit SourceFiles(fs::path folder) : folder_(std::move(folder)) {
+    /// `space` is the namespace of the code, or empty.
+    SourceFiles(fs::path folder, std::string base, std::string space)
+        : folder_(std::move(folder)), base_(std::move(base)), space_(std::move(space)) {
         // An earlier run may have left more of them than this one writes.
         for (int i = 2; fs::remove(folder_ / name(i)); ++i) {}
         begin();
@@ -407,18 +409,21 @@ public:
         finish();
         begin();
     }
-    void finish() { write_text_file(folder_ / names_.back(), text_.str()); }
+    void finish() {
+        if (!space_.empty()) text_ << "} // namespace " << space_ << "\n";
+        write_text_file(folder_ / names_.back(), text_.str());
+    }
 
 private:
     static constexpr std::streamoff kLength = 1'000'000;
 
-    static std::string name(int number) {
-        return number == 1 ? "recomp_funcs.cpp" : "recomp_funcs_" + std::to_string(number) + ".cpp";
+    std::string name(int number) const {
+        return base_ + (number == 1 ? "" : "_" + std::to_string(number)) + ".cpp";
     }
     void begin() {
         names_.push_back(name(static_cast<int>(names_.size()) + 1));
         text_.str({});
-        text_ << "#include \"recomp_funcs.hpp\"\n"
+        text_ << "#include \"" << base_ << ".hpp\"\n"
               << "#include \"runtime/dispatch.hpp\"\n"
               << "#include \"runtime/fpu.hpp\"\n"
               << "#include \"runtime/vfpu_fast.hpp\"\n"
@@ -429,9 +434,11 @@ private:
               << "#include <bit>\n"
               << "#include <climits>\n"
               << "#include <cmath>\n\n";
+        if (!space_.empty()) text_ << "namespace " << space_ << " {\n\n";
     }
 
     fs::path folder_;
+    std::string base_, space_;
     std::ostringstream text_;
     std::vector<std::string> names_;
 };
@@ -460,21 +467,18 @@ std::string program_info(const loader::LoadedElf& elf) {
     return out.str();
 }
 
-} // namespace
-
-EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
-                             const EmitOptions& options) {
-    const fs::path out_dir(options.output_dir);
-    fs::create_directories(out_dir);
-
-    EmitSummary summary;
-    summary.unknown_opcodes = cfg.unknown_opcodes;
-    summary.vfpu_opcodes = cfg.vfpu_opcodes;
+/// Writes the functions of a program or module into `files` and declares them in `<base>.hpp`.
+void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs::path& out_dir, const std::string& base,
+                    const std::string& space, SourceFiles& files, EmitSummary& summary) {
+    summary.unknown_opcodes += cfg.unknown_opcodes;
+    summary.vfpu_opcodes += cfg.vfpu_opcodes;
 
     // 1. Header
     std::ostringstream hpp;
     hpp << "#pragma once\n\n"
         << "#include \"runtime/cpu_context.hpp\"\n\n"
+        << "namespace anypsp {\nclass DispatchTable;\n}\n\n"
+        << (space.empty() ? "" : "namespace " + space + " {\n\n")
         << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table);\n"
         << "void anypsp_register_inner_entries(anypsp::DispatchTable& table);\n\n";
     for (const auto& [addr, fn] : cfg.functions) {
@@ -482,7 +486,6 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     }
 
     // 2. Source
-    SourceFiles files(out_dir);
     std::ostringstream& cpp = files.text();
     const auto checksum = [&](uint32_t start, uint32_t end) {
         std::vector<uint8_t> code;
@@ -746,12 +749,44 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
     }
     cpp << "void anypsp_register_inner_entries([[maybe_unused]] anypsp::DispatchTable& table) {\n" << entries.str() << "}\n";
     files.finish();
-    write_text_file(out_dir / "recomp_funcs.hpp", hpp.str());
+    if (!space.empty()) hpp << "} // namespace " << space << "\n";
+    write_text_file(out_dir / (base + ".hpp"), hpp.str());
+}
+
+} // namespace
+
+EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
+                             const EmitOptions& options) {
+    const fs::path out_dir(options.output_dir);
+    fs::create_directories(out_dir);
+    // An earlier run may have had other modules.
+    std::vector<fs::path> old;
+    for (const auto& entry : fs::directory_iterator(out_dir)) {
+        if (entry.path().filename().string().starts_with("recomp_module")) old.push_back(entry.path());
+    }
+    for (const auto& path : old) fs::remove(path);
+
+    EmitSummary summary;
+    SourceFiles files(out_dir, "recomp_funcs", "");
+    emit_functions(elf, cfg, out_dir, "recomp_funcs", "", files, summary);
+    std::vector<std::string> sources = files.names();
+    std::ostringstream module_headers, module_list;
+    for (size_t i = 0; i < options.modules.size(); ++i) {
+        const auto& module = options.modules[i];
+        const std::string name = "recomp_module" + std::to_string(i + 1u);
+        SourceFiles module_files(out_dir, name, name);
+        emit_functions(module.elf, module.cfg, out_dir, name, name, module_files, summary);
+        sources.insert(sources.end(), module_files.names().begin(), module_files.names().end());
+        module_headers << "#include \"" << name << ".hpp\"\n";
+        module_list << "    anypsp::prx::add_recompiled_module(" << module.checksum << "u, " << hex32(module.address) << ", &"
+                    << name << "::anypsp_register_recompiled_functions);\n";
+    }
 
     // 3. main.cpp bootstrap
     std::ostringstream main_cpp;
 
     main_cpp << "#include \"recomp_funcs.hpp\"\n"
+             << module_headers.str()
              << "#include \"runtime/cpu_context.hpp\"\n"
              << "#include \"runtime/dispatch.hpp\"\n"
              << "#include \"runtime/guest_memory.hpp\"\n"
@@ -763,7 +798,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "#include \"libs/prx/sceIo/sce_io.hpp\"\n"
              << "#include \"libs/prx/sceUtility/sce_utility.hpp\"\n"
              << "#include \"libs/prx/sceKernel/kernel_threadman.hpp\"\n"
-             << "#include \"libs/prx/sceKernel/load_exec.hpp\"\n\n"
+             << "#include \"libs/prx/sceKernel/load_exec.hpp\"\n"
+             << "#include \"libs/prx/sceKernel/module_manager.hpp\"\n\n"
              << "#include <cstdlib>\n"
              << "#include <cstring>\n"
              << "#include <iostream>\n"
@@ -788,6 +824,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        else if (std::strcmp(argv[i], \"--confirm-deletes\") == 0) anypsp::prx::set_confirm_deletes(true);\n"
              << "        else if (std::strcmp(argv[i], \"--osk-text\") == 0 && i + 1 < argc) anypsp::prx::set_osk_text(argv[++i]);\n"
              << "        else if (std::strcmp(argv[i], anypsp::prx::kStartOption) == 0 && i + 1 < argc) start_request = argv[++i];\n"
+             << "        else if (std::strcmp(argv[i], \"--keep-modules\") == 0 && i + 1 < argc) anypsp::prx::keep_modules(argv[++i]);\n"
              << "        else if (std::strcmp(argv[i], \"--report\") == 0 && i + 1 < argc) report_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--dump-frame\") == 0 && i + 1 < argc) dump_frame_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--max-vblanks\") == 0 && i + 1 < argc) max_vblanks = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));\n"
@@ -818,6 +855,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
              << "    const bool other = anypsp::prx::start_request_is_for_other(" << options.checksum << "u);\n"
              << "    if (!other) anypsp_register_recompiled_functions(dispatch);\n"
+             << module_list.str()
              << "    anypsp::RunReport report(report_path, nids, dispatch);\n\n";
 
     const char* const own_path =
@@ -887,7 +925,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
           << "endif()\n"
           << "add_subdirectory(${ANYPSP_SOURCE_DIR} ${CMAKE_BINARY_DIR}/anypsp_core)\n"
           << "add_executable(recompiled_app main.cpp";
-    for (const auto& name : files.names()) cmake << "\n    " << name;
+    for (const auto& name : sources) cmake << "\n    " << name;
     cmake << ")\n"
           << "if(MSVC)\n    target_compile_options(recompiled_app PRIVATE /MP /bigobj)\nendif()\n"
           << "target_include_directories(recompiled_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})\n"
