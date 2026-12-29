@@ -11,29 +11,37 @@ void sceNetInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetTerm(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetFreeThreadinfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetThreadAbort(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Writes the address as text and returns its length.
 void sceNetEtherNtostr(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] && ctx->r[5]) {
-        uint8_t mac[6]{};
-        ctx->mem->read_block(ctx->r[4], mac, 6);
-        char buf[32]{};
-        const int n = std::snprintf(buf, sizeof(buf), "%02x:%02x:%02x:%02x:%02x:%02x",
-                                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-        if (n > 0) ctx->mem->write_block(ctx->r[5], buf, static_cast<size_t>(n + 1));
-    }
+    const uint32_t from = ctx->r[4], to = ctx->r[5];
     ctx->r[2] = 0;
+    if (!ctx->mem || from == 0 || to == 0) return;
+    uint8_t mac[6]{};
+    ctx->mem->read_block(from, mac, sizeof(mac));
+    char text[18]{};
+    std::snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    ctx->mem->write_block(to, text, sizeof(text));
+    ctx->r[2] = sizeof(text) - 1;
 }
+
+/// Takes two digits, leaves out a character, and so on, whatever is there: also after the end of
+/// the text. The result is the last number.
 void sceNetEtherStrton(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] && ctx->r[5]) {
-        const std::string s = ctx->mem->read_cstr(ctx->r[4]);
-        unsigned int m[6]{};
-        if (std::sscanf(s.c_str(), "%x:%x:%x:%x:%x:%x",
-                        &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6) {
-            uint8_t mac[6]{};
-            for (int i = 0; i < 6; ++i) mac[i] = static_cast<uint8_t>(m[i] & 0xFFu);
-            ctx->mem->write_block(ctx->r[5], mac, 6);
-        }
-    }
+    const uint32_t from = ctx->r[4], to = ctx->r[5];
     ctx->r[2] = 0;
+    if (!ctx->mem || from == 0 || to == 0) return;
+    const auto digit = [&](uint32_t address) -> uint32_t {
+        constexpr uint32_t kNoDigit = 9999999; // as recordings of a PSP show
+        const uint8_t c = ctx->mem->read_u8(address);
+        if (c >= '0' && c <= '9') return c - uint32_t{'0'};
+        if (c >= 'a' && c <= 'z') return c - uint32_t{'a'} + 10u;
+        if (c >= 'A' && c <= 'Z') return c - uint32_t{'A'} + 10u;
+        return kNoDigit;
+    };
+    for (uint32_t i = 0; i < 6u; ++i) {
+        ctx->r[2] = digit(from + i * 3u) * 16u + digit(from + i * 3u + 1u);
+        ctx->mem->write_u8(to + i, static_cast<uint8_t>(ctx->r[2]));
+    }
 }
 void sceNetGetLocalEtherAddr(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4]) {

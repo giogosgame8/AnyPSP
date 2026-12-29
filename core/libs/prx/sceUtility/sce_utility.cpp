@@ -105,9 +105,18 @@ void sceUtilityLoadModule(CpuContext* ctx) {
     ctx->r[2] = g_loaded_modules.insert(ctx->r[4]).second ? 0u : kErrModuleLoaded;
     module_delay(ctx);
 }
-void sceUtilityUnloadModule(CpuContext* ctx) { ctx->r[2] = g_loaded_modules.erase(ctx->r[4]) != 0u ? 0u : kErrModuleNotLoaded; }
-void sceUtilityLoadNetModule(CpuContext* ctx) { module_load(g_loaded_net_modules, ctx); }
-void sceUtilityUnloadNetModule(CpuContext* ctx) { module_unload(g_loaded_net_modules, ctx); }
+void sceUtilityUnloadModule(CpuContext* ctx) {
+    ctx->r[2] = g_loaded_modules.erase(ctx->r[4]) != 0u ? 0u : kErrModuleNotLoaded;
+    module_delay(ctx);
+}
+void sceUtilityLoadNetModule(CpuContext* ctx) {
+    module_load(g_loaded_net_modules, ctx);
+    module_delay(ctx);
+}
+void sceUtilityUnloadNetModule(CpuContext* ctx) {
+    module_unload(g_loaded_net_modules, ctx);
+    module_delay(ctx);
+}
 void sceUtilityLoadAvModule(CpuContext* ctx) {
     module_load(g_loaded_av_modules, ctx);
     module_delay(ctx);

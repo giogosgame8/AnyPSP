@@ -1022,7 +1022,7 @@ void run_runtime_and_gpu_tests() {
     ctx.r[6] = 64u;
     ctx.r[7] = 0x08906320u;
     uri_unesc->handler(&ctx);
-    EXPECT_EQ(ctx.r[2], 0u);
+    EXPECT_EQ(ctx.r[2], 25u + 4u * 2u); // the length, and 2 more for each escaped character
     EXPECT_EQ(mem.read_cstr(0x08906380u), std::string("hello world/a?b=1"));
 
     const auto* http_status = nids.lookup("sceParseHttp", anypsp::nid::compute_nid("sceParseHttpStatusLine"));

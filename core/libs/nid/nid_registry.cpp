@@ -29,6 +29,7 @@ void NidRegistry::register_handler(std::string library, uint32_t nid, std::strin
     const std::string key = make_key(library, nid);
     auto it = by_lib_nid_.find(key);
     if (it != by_lib_nid_.end()) {
+        if (!implemented) return; // a list of missing functions never hides a finished one
         auto& e = entries_[it->second];
         e.name = std::move(name);
         e.handler = handler;
