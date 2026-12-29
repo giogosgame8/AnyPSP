@@ -3,6 +3,7 @@
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
+#include "libs/prx/sceUtility/on_screen_keyboard.hpp"
 #include "loader/param_sfo.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
 #include "runtime/cpu_context.hpp"
@@ -312,6 +313,7 @@ void dialog_tests(Fixture& f) {
         f.clear(kParam, 0x40);
         f.clear(kList, 0x400);
         f.mem.write_u32(kParam, 0x40);
+        f.mem.write_u32(kParam + 8, 1); // Cross confirms
         f.mem.write_u32(kParam + 48, 1);
         f.mem.write_u32(kParam + 52, kList);
         f.mem.write_u32(kList + 32, kList + 0x100);
@@ -328,6 +330,136 @@ void dialog_tests(Fixture& f) {
     EXPECT_EQ(enter("", "Anna"), std::string("Anna confirmed"));
     EXPECT_EQ(enter("Bob", "Christine"), std::string("Chris confirmed"));
     EXPECT_EQ(enter("Bob", ""), std::string("Bob confirmed")); // accepted as it was
+
+    // With the buttons: ".@1" is selected first.
+    enter("Bo", "");
+    EXPECT_EQ(f.call("OskInitStart", kParam), 0u);
+    EXPECT_EQ(f.call("OskGetStatus"), kRunning);
+    for (const uint32_t button : {PSP_CTRL_RIGHT, PSP_CTRL_CROSS, PSP_CTRL_CROSS, PSP_CTRL_START, PSP_CTRL_START}) {
+        for (const uint32_t held : {button, 0u}) {
+            set_ctrl_state(held);
+            f.call("OskUpdate", 1);
+        }
+    }
+    EXPECT_EQ(f.finish("Osk"), 0u);
+    EXPECT_EQ(f.mem.read_u16(kList + 0x204), static_cast<uint16_t>('b'));
+    EXPECT_EQ(f.mem.read_u16(kList + 0x206), 0u);
+}
+
+/// The steps of Sony's instruction manual, and what it says about each key.
+void keyboard_tests() {
+    OnScreenKeyboard k;
+    const auto press = [&](std::initializer_list<uint32_t> buttons) {
+        DialogAnswer answer = DialogAnswer::Pending;
+        for (const uint32_t button : buttons) {
+            answer = k.update(button, true);
+            k.update(0, true);
+        }
+        return answer;
+    };
+    constexpr uint32_t X = PSP_CTRL_CROSS, O = PSP_CTRL_CIRCLE, Up = PSP_CTRL_UP, Down = PSP_CTRL_DOWN, Left = PSP_CTRL_LEFT,
+                       Right = PSP_CTRL_RIGHT, L = PSP_CTRL_LTRIGGER, R = PSP_CTRL_RTRIGGER;
+    k.open(u"", 20, 1, X); // Cross is still held from the game
+    k.update(X, true);
+    EXPECT_TRUE(k.text().empty());
+    k.update(0, true);
+    press({Right, Right, X, X});
+    EXPECT_TRUE(k.text() == u"e");
+    press({X});
+    EXPECT_TRUE(k.text() == u"f");
+    press({X});
+    EXPECT_TRUE(k.text() == u"D"); // capitals follow, then the digit
+    press({X, X});
+    press({Down, Down, Left, X, X});
+    EXPECT_TRUE(k.text() == u"Fu");
+    press({Up, Right, X, X});
+    EXPECT_TRUE(k.text() == u"Fun");
+    press({Up, Up, Up, Left, Left, Left});
+    EXPECT_EQ(k.picture(u"", true).selected, 0u); // Space
+    EXPECT_EQ(press({Right, X}), DialogAnswer::Pending); // Enter confirms the letter first
+    EXPECT_EQ(press({X}), DialogAnswer::Confirm);
+
+    // The same key again after R types another letter. a/A changes the last one and those after it.
+    k.open(u"", 20, 1, 0);
+    press({Right});
+    EXPECT_EQ(k.picture(u"", true).choices.size(), 7u); // a b c A B C 2
+    press({X, R, X});
+    EXPECT_TRUE(k.text() == u"aa");
+    press({Down, Down, Down, Left, X});
+    EXPECT_TRUE(k.text() == u"aA");
+    press({Right, X, X, X}); // "/=0"
+    EXPECT_TRUE(k.text() == u"aA0");
+    press({X});
+    EXPECT_TRUE(k.text() == u"aA/");
+    EXPECT_EQ(press({O}), DialogAnswer::Pending); // only that one
+    EXPECT_TRUE(k.text() == u"aA");
+    press({PSP_CTRL_TRIANGLE, L, L, PSP_CTRL_SQUARE});
+    EXPECT_TRUE(k.text() == u"A ");
+    press({PSP_CTRL_SELECT, Right, X, X}); // numbers only
+    EXPECT_TRUE(k.text() == u"22A ");
+    EXPECT_EQ(press({O}), DialogAnswer::Cancel);
+
+    // Web addresses: whole shortcuts that go and come as one.
+    k.open(u"", 12, 1, 0);
+    press({PSP_CTRL_SELECT, PSP_CTRL_SELECT, Down, Down, Down, X});
+    EXPECT_TRUE(k.mode() == OnScreenKeyboard::Mode::Web && k.text() == u"http://");
+    press({Right, Right, X});
+    EXPECT_TRUE(k.text() == u"http://.com");
+    press({Up, Up, Up, Left, X, X, X, X, X}); // one more fits: a b c 2, and nothing longer
+    EXPECT_TRUE(k.text() == u"http://.coma");
+    k.open(u"", 12, 1, 0);
+    press({PSP_CTRL_SELECT, PSP_CTRL_SELECT, Right, X, X, X, X, X});
+    EXPECT_TRUE(k.text() == u".ac");
+    press({O});
+    EXPECT_TRUE(k.text().empty());
+
+    // The full-size layout. Shift is for one letter, Caps for all that follow.
+    press({PSP_CTRL_SELECT, Down, X, Down, Down, Down, X, Up, Up, Up, X, X});
+    EXPECT_TRUE(k.mode() == OnScreenKeyboard::Mode::FullSize && k.text() == u"qQq");
+    press({Down, Down, Down, Right, X, Up, X, X});
+    EXPECT_TRUE(k.text() == u"qQqXX");
+    press({PSP_CTRL_SELECT});
+    EXPECT_TRUE(k.mode() == OnScreenKeyboard::Mode::Letters);
+
+    // What the program allows.
+    k.open(u"", 20, 1, 0, kOskDigits);
+    press({PSP_CTRL_SELECT, Right, X});
+    k.type(u'x');
+    EXPECT_TRUE(k.text() == u"2");
+    k.open(u"", 20, 1, 0, kOskCapitals | kOskDigits);
+    press({Right, X, X, X, X});
+    EXPECT_TRUE(k.text() == u"2");
+    press({X});
+    EXPECT_TRUE(k.text() == u"A");
+    k.open(u"", 20, 1, 0, 0x1000); // Japanese only, which is not there
+    press({Right, X});
+    EXPECT_TRUE(k.text() == u"a");
+
+    // Lines and their limit, the limit of characters, and the picture with help.
+    k.open(u"ab", 6, 2, 0);
+    press({Down, Down, Down, Right, Right, X, X});
+    EXPECT_TRUE(k.text() == u"ab\n");
+    k.type(u'c');
+    press({Up, Up, Up, Up, Left, Left, Left, X}); // the key for the line above
+    k.type(u'd');
+    EXPECT_TRUE(k.text() == u"adb\nc");
+    k.type(u'e');
+    k.type(u'f');
+    EXPECT_TRUE(k.text() == u"adeb\nc");
+    std::vector<uint32_t> picture(480 * 272, 0xffffffffu);
+    show_keyboard(k.picture(u"Name", true));
+    EXPECT_TRUE(dialog_shown());
+    draw_dialog(picture.data(), 480, 272);
+    const auto keys = picture;
+    EXPECT_EQ(picture[0], 0xffffffffu); // the program's picture stays around the keys
+    press({Right, Right, Right, Right, X});
+    show_keyboard(k.picture(u"Name", true));
+    std::fill(picture.begin(), picture.end(), 0xffffffffu);
+    draw_dialog(picture.data(), 480, 272);
+    EXPECT_TRUE(k.picture(u"", true).help && picture != keys);
+    press({O}); // closes only the help
+    EXPECT_TRUE(!k.picture(u"", true).help);
+    hide_dialog();
 }
 
 void drawing_tests() {
@@ -352,5 +484,6 @@ void run_utility_dialog_tests() {
     Fixture f;
     dialog_tests(f);
     savedata_tests(f);
+    keyboard_tests();
     drawing_tests();
 }

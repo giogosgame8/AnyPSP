@@ -4,6 +4,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
+#include "libs/prx/sceUtility/on_screen_keyboard.hpp"
 #include "libs/prx/sceUtility/savedata.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -166,7 +167,7 @@ struct Dialog {
     uint32_t buttons = 0; // held at the last update
     DialogScreen screen;
     std::optional<SavedataDialog> savedata;
-    std::u16string text; // of the keyboard
+    OnScreenKeyboard keyboard;
 };
 Dialog g_dialog;
 std::string g_osk_text;
@@ -227,8 +228,10 @@ void message_answered(DialogAnswer answer) {
 }
 
 // On-screen keyboard: SceUtilityOskParams and its SceUtilityOskData.
-constexpr uint32_t kOskCount = 48, kOskData = 52;
-constexpr uint32_t kOskDescription = 28, kOskInText = 32, kOskOutLength = 36, kOskOutText = 40;
+constexpr uint32_t kOskCount = 48, kOskData = 52, kOskState = 56;
+constexpr uint32_t kOskVisible = 3, kOskFinished = 5; // PspUtilityOskState
+constexpr uint32_t kOskLanguage = 8, kOskInputTypes = 16;
+constexpr uint32_t kOskLines = 20, kOskDescription = 28, kOskInText = 32, kOskOutLength = 36, kOskOutText = 40;
 constexpr uint32_t kOskResult = 44, kOskLimit = 48;
 constexpr uint32_t kOskCancelled = 1, kOskConfirmed = 2; // 0: nothing entered yet
 
@@ -242,12 +245,6 @@ std::u16string read_text16(CpuContext* ctx, uint32_t addr) {
     return text;
 }
 
-std::string ascii(const std::u16string& text) {
-    std::string result;
-    for (const char16_t c : text) result += c < 0x7f ? static_cast<char>(c) : '?';
-    return result;
-}
-
 size_t keyboard_room(CpuContext* ctx, uint32_t data) {
     const uint32_t length = ctx->mem->read_u32(data + kOskOutLength);
     const uint32_t limit = ctx->mem->read_u32(data + kOskLimit);
@@ -258,20 +255,21 @@ size_t keyboard_room(CpuContext* ctx, uint32_t data) {
 void open_keyboard(CpuContext* ctx) {
     Dialog& d = g_dialog;
     const uint32_t data = param_word(ctx, kOskData);
-    d.text = read_text16(ctx, ctx->mem->read_u32(data + kOskInText));
-    d.screen.title = "Type the text on the computer's keyboard";
-    d.screen.hint = "Enter: confirm    Escape: cancel";
+    d.keyboard.open(read_text16(ctx, ctx->mem->read_u32(data + kOskInText)), keyboard_room(ctx, data),
+                    ctx->mem->read_u32(data + kOskLines), buttons_beside_text(),
+                    ctx->mem->read_u32(data + kOskInputTypes));
+    ctx->mem->write_u32(d.param + kOskState, kOskVisible);
     (void)take_window_text(); // typed before the dialog opened
 }
 
 /// Writes the entered text into every field; programs use one.
-void finish_keyboard(CpuContext* ctx, bool cancelled) {
+void finish_keyboard(CpuContext* ctx, bool cancelled, const std::u16string& entered) {
     const uint32_t count = param_word(ctx, kOskCount), first = param_word(ctx, kOskData);
     for (uint32_t i = 0; i < std::min(count, 16u); ++i) {
         const uint32_t data = first + i * 52;
         const uint32_t out = ctx->mem->read_u32(data + kOskOutText);
         const std::u16string before = read_text16(ctx, ctx->mem->read_u32(data + kOskInText));
-        const std::u16string text = (i == 0 ? g_dialog.text : before).substr(0, keyboard_room(ctx, data));
+        const std::u16string text = (i == 0 ? entered : before).substr(0, keyboard_room(ctx, data));
         if (out != 0 && !cancelled && ctx->mem->read_u32(data + kOskOutLength) != 0) {
             for (size_t c = 0; c <= text.size(); ++c) {
                 ctx->mem->write_u16(out + static_cast<uint32_t>(c * 2), c < text.size() ? text[c] : u'\0');
@@ -280,6 +278,7 @@ void finish_keyboard(CpuContext* ctx, bool cancelled) {
         // Also when the text is the same: games offer a name and expect that it can be accepted.
         ctx->mem->write_u32(data + kOskResult, cancelled ? kOskCancelled : kOskConfirmed);
     }
+    ctx->mem->write_u32(g_dialog.param + kOskState, kOskFinished);
     close_dialog(cancelled ? kCancelled : 0u);
 }
 
@@ -287,20 +286,31 @@ void update_keyboard(CpuContext* ctx, bool automatic) {
     Dialog& d = g_dialog;
     const uint32_t data = param_word(ctx, kOskData);
     if (automatic) {
-        if (!g_osk_text.empty()) d.text.assign(g_osk_text.begin(), g_osk_text.end());
-        else if (d.text.empty()) d.text = u"AnyPSP";
-        finish_keyboard(ctx, false);
+        std::u16string text = d.keyboard.text();
+        if (!g_osk_text.empty()) text.assign(g_osk_text.begin(), g_osk_text.end());
+        else if (text.empty()) text = u"AnyPSP";
+        finish_keyboard(ctx, false, text);
         return;
     }
     for (const char c : take_window_text()) {
-        if (c == '\r' || c == 0x1b) { finish_keyboard(ctx, c == 0x1b); return; }
-        if (c == '\b') {
-            if (!d.text.empty()) d.text.pop_back();
-        } else if (c >= 0x20 && c < 0x7f && d.text.size() < keyboard_room(ctx, data)) {
-            d.text += static_cast<char16_t>(c);
-        }
+        if (c == '\r' || c == 0x1b) { finish_keyboard(ctx, c == 0x1b, d.keyboard.text()); return; }
+        if (c == '\b') d.keyboard.erase();
+        else if (c >= 0x20 && c < 0x7f) d.keyboard.type(static_cast<char16_t>(c));
     }
-    d.screen.text = ascii(read_text16(ctx, ctx->mem->read_u32(data + kOskDescription))) + "\n\n" + ascii(d.text) + "_";
+    const DialogAnswer answer = d.keyboard.update(buttons_beside_text(), d.cross_confirms);
+    if (answer != DialogAnswer::Pending) {
+        finish_keyboard(ctx, answer == DialogAnswer::Cancel, d.keyboard.text());
+        return;
+    }
+    KeyboardPicture picture =
+        d.keyboard.picture(read_text16(ctx, ctx->mem->read_u32(data + kOskDescription)), d.cross_confirms);
+    // The field counts from 1, 0 stands for the language of the dialog.
+    const uint32_t field = ctx->mem->read_u32(data + kOskLanguage);
+    const uint32_t language = field != 0 ? field - 1 : param_word(ctx, 4);
+    picture.language = language == 0   ? KeyboardPicture::Language::Japanese
+                       : language == 2 ? KeyboardPicture::Language::French
+                                       : KeyboardPicture::Language::English;
+    show_keyboard(picture);
 }
 
 void update_open_dialog(CpuContext* ctx) {
@@ -327,8 +337,8 @@ void update_open_dialog(CpuContext* ctx) {
         d.updates_left = 1;
         return;
     }
-    if (d.updates_left == 0) show_dialog(d.screen);
-    else hide_dialog();
+    if (d.updates_left != 0) hide_dialog();
+    else if (d.type != DialogType::Keyboard) show_dialog(d.screen);
 }
 
 /// Goes on to the next status when its time has come. Without guest threads time stands still.

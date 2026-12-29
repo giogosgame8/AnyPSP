@@ -39,6 +39,15 @@ private:
     bool m_long_offsets = false;
 };
 
+/// A filled shape as a picture with smooth edges.
+struct Drawing {
+    int left = 0, top = 0; ///< of the picture, from the shape's origin, up is positive
+    uint32_t width = 0, height = 0;
+    std::vector<float> coverage; ///< 0 to 1, row by row
+};
+/// Draws a shape in the given numbers of pixels for its unit.
+Drawing draw(const Outlines::Shape& shape, float across, float up);
+
 /// Looks like one of the PSP's own fonts as closely as the fonts of this computer allow.
 struct Look {
     enum class Script { Latin, Japanese, Korean };

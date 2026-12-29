@@ -5,11 +5,13 @@
 #include <array>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace anypsp::prx {
 namespace {
 
 std::optional<DialogScreen> g_screen;
+std::optional<KeyboardPicture> g_keyboard;
 
 constexpr uint32_t kCellWidth = 6;
 constexpr uint32_t kCellHeight = 10;
@@ -107,12 +109,31 @@ struct Canvas {
 
 } // namespace
 
-void show_dialog(const DialogScreen& screen) { g_screen = screen; }
-void hide_dialog() { g_screen.reset(); }
-bool dialog_shown() { return g_screen.has_value(); }
+void show_dialog(const DialogScreen& screen) {
+    g_screen = screen;
+    g_keyboard.reset();
+}
+void show_keyboard(const KeyboardPicture& picture) {
+    g_keyboard = picture;
+    g_screen.reset();
+}
+void hide_dialog() {
+    g_screen.reset();
+    g_keyboard.reset();
+}
+void draw_small_text(uint32_t* pixels, uint32_t width, uint32_t height, uint32_t x, uint32_t y, const std::string& text,
+                     uint32_t color) {
+    Canvas{pixels, width, height}.line(x, y, printable(text), color);
+}
+
+bool dialog_shown() { return g_screen || g_keyboard; }
 
 void draw_dialog(uint32_t* pixels, uint32_t width, uint32_t height) {
-    if (!g_screen || width < 160 || height < 120) return;
+    if (!dialog_shown() || width < 160 || height < 120) return;
+    if (g_keyboard) { // the program's picture stays visible around the keys
+        if (width >= 480 && height >= 272) draw_keyboard(pixels, width, height, *g_keyboard);
+        return;
+    }
     const Canvas canvas{pixels, width, height};
     for (size_t i = 0; i < static_cast<size_t>(width) * height; ++i) {
         pixels[i] = 0xff000000u | ((pixels[i] >> 2) & 0x003f3f3fu); // darkens the picture

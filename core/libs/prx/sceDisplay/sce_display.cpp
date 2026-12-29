@@ -524,6 +524,7 @@ void set_display_window(NativeWindow* window) {
     draw_with_graphics_card(window && window->use_graphics_card());
 }
 bool has_display_window() { return g_window && g_window->is_open(); }
+uint32_t buttons_beside_text() { return g_window ? g_window->input().buttons_beside_text : get_ctrl_buttons(); }
 std::string take_window_text() { return g_window ? g_window->take_text() : std::string(); }
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks) {
     g_dump_ppm_path = ppm_path ? ppm_path : "";

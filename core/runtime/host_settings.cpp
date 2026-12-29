@@ -149,6 +149,7 @@ smooth_colors = yes        # no: colors with dots, as games draw them. This and 
 #   Numpad9, Add, Subtract, Multiply, Divide, Decimal, or None.
 # Gamepad, with the names of an Xbox controller: PadA, PadB, PadX, PadY, PadLB, PadRB, PadLT, PadRT, PadBack,
 #   PadStart, PadLS, PadRS, PadUp, PadDown, PadLeft, PadRight. Its left stick is the PSP's stick.
+#   On a DualSense, PadA is Cross, PadB Circle, PadX Square, PadY Triangle, PadBack Create and PadStart Options.
 up = Up, PadUp
 down = Down, PadDown
 left = Left, PadLeft
@@ -234,6 +235,20 @@ HostInput map_input(const HostSettings& settings, const HostKeys& down, float st
     y = std::clamp(y + one(HostAction::StickUp) - one(HostAction::StickDown), -1.0f, 1.0f);
     // The PSP counts from 0 to 255, up and left being 0.
     const auto to_psp = [](float v) { return static_cast<uint8_t>(std::clamp(std::lround(128.0f + v * 128.0f), 0l, 255l)); };
+    HostKeys beside_text = down;
+    for (size_t key = 0; key < kPadA; ++key) {
+        if (key < 0x25u || key > 0x28u) beside_text.reset(key);
+    }
+    const auto direction = [&](bool towards, HostAction action) {
+        const auto& keys = settings.keys[static_cast<size_t>(action)];
+        return towards || std::any_of(keys.begin(), keys.end(), [&](uint16_t key) { return beside_text.test(key); });
+    };
+    constexpr float kFar = 0.5f;
+    for (const ActionInfo& info : kActions) {
+        const bool towards = (info.action == HostAction::Up && stick_y > kFar) || (info.action == HostAction::Down && stick_y < -kFar) ||
+                             (info.action == HostAction::Right && stick_x > kFar) || (info.action == HostAction::Left && stick_x < -kFar);
+        if (info.button != 0 && direction(towards, info.action)) input.buttons_beside_text |= info.button;
+    }
     input.lx = to_psp(x);
     input.ly = to_psp(-y);
     return input;

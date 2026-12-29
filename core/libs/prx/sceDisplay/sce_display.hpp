@@ -36,6 +36,8 @@ void set_display_window(NativeWindow* window);
 bool has_display_window();
 /// What was typed in the window since the last call, with \r, \b and escape as characters.
 std::string take_window_text();
+/// Buttons that are held, without the keys that also type text.
+uint32_t buttons_beside_text();
 /// Optionally dump the guest VRAM framebuffer as a P6 PPM image after N vblanks (0 = off).
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks = 0);
 /// Fallback tick for homebrew that polls sceCtrlReadBufferPositive without calling sceDisplayWaitVblankStart.

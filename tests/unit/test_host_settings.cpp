@@ -1,4 +1,5 @@
 // The user's settings, what keys and gamepads do, and the clock that stops while a program is paused.
+#include "runtime/dualsense.hpp"
 #include "runtime/host_settings.hpp"
 #include "runtime/host_sleep.hpp"
 #include "unit/test_framework.hpp"
@@ -126,7 +127,57 @@ void test_clock() {
 
 } // namespace
 
+void test_dualsense() {
+    using namespace anypsp;
+    struct Form {
+        size_t size, stick, buttons;
+        uint8_t id;
+    };
+    for (const Form& form : {Form{64, 1, 8, 0x01}, Form{78, 1, 5, 0x01}, Form{78, 2, 9, 0x31}}) {
+        std::vector<uint8_t> report(form.size);
+        report[0] = form.id;
+        const auto read = [&](uint8_t first, uint8_t second, uint8_t right, uint8_t low, float& x, float& y) {
+            report[form.stick] = right;
+            report[form.stick + 1] = low;
+            report[form.buttons] = first;
+            report[form.buttons + 1] = second;
+            HostKeys down;
+            EXPECT_TRUE(read_dualsense_report(report, down, x, y));
+            return down;
+        };
+        float x = 0.0f, y = 0.0f;
+        EXPECT_TRUE(read(0x08, 0x00, 0x80, 0x7F, x, y).none());
+        EXPECT_TRUE(x > -0.01f && x < 0.01f && y > -0.01f && y < 0.01f);
+        HostKeys expected;
+        expected.set(kPadUp).set(kPadLeft).set(kPadA).set(kPadRB).set(kPadStart); // up and left, Cross, R1, Options
+        EXPECT_TRUE(read(0x27, 0x22, 0xFF, 0x00, x, y) == expected);
+        EXPECT_TRUE(x == 1.0f && y == 1.0f);
+        expected.reset().set(kPadRight).set(kPadDown).set(kPadX).set(kPadB).set(kPadY).set(kPadLT).set(kPadBack);
+        EXPECT_TRUE(read(0xD3, 0x14, 0x00, 0xFF, x, y) == expected);
+        EXPECT_TRUE(x == -1.0f && y == -1.0f);
+    }
+    HostKeys down;
+    float x = 0.0f, y = 0.0f;
+    EXPECT_TRUE(!read_dualsense_report({}, down, x, y));
+    EXPECT_TRUE(!read_dualsense_report(std::vector<uint8_t>(10, 1), down, x, y));
+}
+
+void test_buttons_beside_text() {
+    using namespace anypsp;
+    const HostSettings settings = HostSettings::defaults();
+    HostKeys down;
+    down.set('Z').set(0x28); // Cross and down
+    const HostInput typed = map_input(settings, down, 0.0f, 0.0f);
+    EXPECT_EQ(typed.buttons, 0x4040u);
+    EXPECT_EQ(typed.buttons_beside_text, 0x40u);
+    const HostInput pad = map_input(settings, HostKeys().set(kPadA), -0.9f, 0.0f);
+    EXPECT_EQ(pad.buttons, 0x4000u);
+    EXPECT_EQ(pad.buttons_beside_text, 0x4080u);
+}
+
 void run_host_settings_tests() {
+    test_dualsense();
+    test_buttons_beside_text();
     std::cout << "Running tests for the settings of the user...\n";
     test_parsing();
     test_input();

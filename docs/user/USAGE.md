@@ -85,9 +85,12 @@ With the graphics card, games are drawn with more pixels than a PSP has. `sharpn
 Flat pictures such as menus and videos keep the pixels they were made with. `smooth_colors = yes` leaves out the dots that games
 draw because the PSP has few colors, and that flicker on a PC screen.
 
-Gamepads work if Windows offers them through XInput, as it does for Xbox controllers. Others need a program that translates them.
+Xbox controllers and others that Windows offers through XInput work, and so does the DualSense of the PlayStation 5, by USB or
+Bluetooth: its buttons are the ones of the PSP, with Options as Start and Create as Select. Others need a program that translates them.
 
-Messages, save lists and the on-screen keyboard appear over the picture. Type the keyboard's text on the
+Messages, save lists and the on-screen keyboard appear over the picture. Type the keyboard's text with the
+gamepad as on a PSP (press Cross on a key until the right letter comes, then R; Start when it is done; Select changes between
+letters, numbers, web addresses and the full-size keyboard), or on the
 computer's keyboard and confirm with `Enter`, or cancel with `Escape`. Without a window a dialog confirms
 itself after about two seconds, except when it asks to delete something.
 

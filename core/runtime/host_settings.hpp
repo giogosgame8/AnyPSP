@@ -58,6 +58,9 @@ HostSettings load_settings(const std::string& path);
 struct HostInput {
     uint32_t buttons = 0; ///< as in SceCtrlData
     uint8_t lx = 128, ly = 128;
+    /// The buttons again, but only from the gamepad and the arrow keys: letters may be text that the user types.
+    /// The stick counts as directions.
+    uint32_t buttons_beside_text = 0;
 };
 
 /// Works out what the keys mean. `stick_x` and `stick_y` are the stick of a gamepad, -1 to 1 with up

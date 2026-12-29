@@ -102,6 +102,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/vfpu.cpp
     core/runtime/fiber.cpp
     core/runtime/guest_stacks.cpp
+    core/runtime/dualsense.cpp
     core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
     core/runtime/scheduler.cpp
@@ -136,6 +137,8 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceUmd/sce_umd.cpp
     core/libs/prx/sceUsb/sce_usb.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
+    core/libs/prx/sceUtility/keyboard_screen.cpp
+    core/libs/prx/sceUtility/on_screen_keyboard.cpp
     core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp
     core/libs/prx/sceNet/sce_net.cpp

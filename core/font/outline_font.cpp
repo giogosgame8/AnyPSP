@@ -321,6 +321,33 @@ void Outlines::add_shape(uint32_t index, const float (&matrix)[6], uint32_t dept
     }
 }
 
+Drawing draw(const Outlines::Shape& shape, float across, float up) {
+    Point low{1e9f, 1e9f}, high{-1e9f, -1e9f};
+    for (const auto& line : shape) {
+        for (const auto& point : line) {
+            low = {std::min(low.x, point.x * across), std::min(low.y, point.y * up)};
+            high = {std::max(high.x, point.x * across), std::max(high.y, point.y * up)};
+        }
+    }
+    Drawing result;
+    if (!(high.x > low.x && high.y > low.y && high.x - low.x < 1024.0f && high.y - low.y < 1024.0f)) return result;
+    result.left = static_cast<int>(std::floor(low.x));
+    result.top = static_cast<int>(std::ceil(high.y));
+    const int width = static_cast<int>(std::ceil(high.x)) - result.left;
+    const int height = result.top - static_cast<int>(std::floor(low.y));
+    Raster raster(width, height);
+    const auto place = [&](Point p) {
+        return Point{p.x * across - static_cast<float>(result.left), static_cast<float>(result.top) - p.y * up};
+    };
+    for (const auto& line : shape) {
+        for (size_t i = 1; i < line.size(); ++i) raster.line(place(line[i - 1]), place(line[i]));
+    }
+    result.width = static_cast<uint32_t>(width);
+    result.height = static_cast<uint32_t>(height);
+    result.coverage = raster.coverage();
+    return result;
+}
+
 OutlineFont::OutlineFont(std::vector<std::shared_ptr<const Outlines>> sources, const Metrics& metrics,
                          float point_size, float resolution, uint32_t glyph_count)
     : m_sources(std::move(sources)), m_metrics(metrics), m_point_size(point_size), m_resolution(resolution),

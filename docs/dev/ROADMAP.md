@@ -144,11 +144,20 @@ details; the tasks below are ordered by what stops programs from running, not by
    - `sceIoAssign` has no effect, and file calls take the time of a fast memory stick, not of a disc.
    - The `umd` tests run with a small generated image. Disc commands that no test uses follow public homebrew documentation.
 10. [x] **Save data and dialogs.** `savedata.cpp` handles all 23 modes of `sceUtilitySavedata*` with files in
-    `ms0/PSP/SAVEDATA` and `PARAM.SFO`. Message dialogs return the button, the on-screen keyboard takes its text from the
-    computer's keyboard, and all dialogs share one state as on the PSP. They are drawn over the picture in the window; without
+    `ms0/PSP/SAVEDATA` and `PARAM.SFO`. Message dialogs return the button, the on-screen keyboard is described below, and all dialogs share one state as on the PSP. They are drawn over the picture in the window; without
     one they confirm themselves (see USAGE.md). 24 of the 28 `utility` tests pass. What is still open:
     - Protected files are not encrypted, because that needs Sony's keys. Saves cannot be exchanged with a real PSP.
-    - The dialogs look nothing like Sony's. They show English text in ASCII only: other characters appear as `?`.
+    - The message and save dialogs look nothing like Sony's. They show English text in ASCII only: other characters appear as `?`.
+    - **On-screen keyboard** (2026-12-29). Keys, buttons and steps follow Sony's instruction manuals (PSP-1000 to PSP go, English
+      and Japanese); places, sizes and colours were measured in pictures of a real one. It has the telephone layout, numbers
+      only, web addresses and the full-size layout of system software 5.00, obeys the allowed kinds of characters, and shows its
+      words in English, French or Japanese. Not known from any source found, so left out: the symbols beyond those printed on
+      `.@1` and `/=0`, accented letters, most web shortcuts, two keys of the full-size layout, the words in other languages, and
+      Japanese, Korean and Russian input. How the selected key, unconfirmed letters and the help page look is a guess.
+    - Next for the keyboard: on a PSP it is `flash0:/vsh/module/osk_plugin.prx` (`sceVshOSK_Module`) with its pictures and layout in
+      `osk_plugin.rco`, `osk_plugin_500.rco` and `osk_utility.rco` under `flash0:/vsh/resource`. The programs are encrypted and need
+      `paf`, `vshbridge`, `common_gui` and `common_util`, so they cannot run here. The resource files are not encrypted (format:
+      RCOMage, LGPL). AnyPSP can read them from the user's own console, as it does with fonts, and never contains them.
     - `msgdialog/dialog` and `msgdialog/workshare` measure how much CPU time the dialog takes, `savedata/nomemstick` needs a
       console without a memory stick, and `systemparam` expects the settings of the recording console.
     - The network, screenshot, game sharing, sign-in and data install dialogs end as cancelled, and the browser reports too
