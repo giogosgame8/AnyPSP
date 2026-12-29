@@ -58,8 +58,6 @@ jobs:
   recordings:
     name: Compare with recordings of a real PSP
     runs-on: ubuntu-latest
-    # The stored results were measured on Windows. Until the differences are known, they only warn.
-    continue-on-error: true
 
     steps:
       - name: Checkout repository
@@ -77,10 +75,10 @@ jobs:
           python3 tools/run_pspautotests.py cpu/ gpu/ font/ jpeg/ string/ hash/ ccc/ video/ --build build \
             --jobs 4 --run-jobs 2 --timeout 60 --repeat 2 --json results.json \
             --baseline tests/fixtures/pspautotests_results.json 2>&1 | tee recordings.log || {
-            echo "::warning::$(grep 'No longer passes' recordings.log | sed 's/No longer passes: //' | paste -sd ' ')"
-            grep -E "^\| total" recordings.log | sed 's/^/::warning::/'
+            echo "::error::$(grep 'No longer passes' recordings.log | sed 's/No longer passes: //' | paste -sd ' ')"
             exit 1
           }
+          grep -E "^\| total" recordings.log | sed 's/^/::notice::/'
 
       - name: Keep results and differences
         if: always()

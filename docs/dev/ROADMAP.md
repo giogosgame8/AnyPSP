@@ -98,10 +98,10 @@ details; the tasks below are ordered by what stops programs from running, not by
 ### Milestone C - Loading a whole program
 8. [x] **Modules at run time.** `module_manager.cpp` loads a program's own decrypted PRX files: it relocates them to the
    memory they get, links their imports to AnyPSP's libraries or to other modules, runs `module_start` and `module_stop` on
-   threads of their own, and unloads them. 11 of the 13 `modules` tests pass. Encrypted modules (the firmware's) only get an
+   threads of their own, and unloads them. 12 of the 13 `modules` tests pass. Encrypted modules (the firmware's) only get an
    id, because AnyPSP provides their libraries itself. What is still open:
    - Module code runs in the interpreter. Recompiling modules together with the program would make it faster.
-   - `sceKernelLoadExec` does not start another program (`modules/loadexec`), and imported variables are not linked.
+   - Imported variables are not linked.
    - `modules/unresolved` calls a function that no library has. The PSP returns an error there; AnyPSP stops and reports it,
      since it cannot tell such a function from one that it still lacks.
 9. [x] **Disc and file access.** `disc_image.cpp` reads ISO and CSO images of the user's own disc (`--disc <file>`, or
@@ -249,8 +249,8 @@ the tests above say; all three have been dealt with.
     on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
 24. [ ] **Test programs beyond pspautotests.** Done 2026-12-29: the integration test also recompiles a program of its own that draws,
     and compares points of the picture on Windows and Linux. A CI job on Linux compares recordings (`cpu`, `gpu`, `font`, `jpeg`,
-    `video` and small groups) with `tests/fixtures/pspautotests_results.json`; it only warns until the differences between Linux and
-    Windows are known. Left: homebrew games with free licenses, run to a fixed frame and compared as pictures. Then commercial games that contributors own: only a table of results goes into the repository,
+    `video` and small groups) with `tests/fixtures/pspautotests_results.json` and fails when a test no longer passes. Linux passes
+    all of them that Windows does. Left: homebrew games with free licenses, run to a fixed frame and compared as pictures. Then commercial games that contributors own: only a table of results goes into the repository,
     never files or code made from them. First homebrew results (2026-12-28, copies that a contributor had on their memory stick; each ran
     for 2,400 frames without a crash, only the first screens were looked at and nobody has played them yet):
 
@@ -263,9 +263,10 @@ the tests above say; all three have been dealt with.
     | Bloxorz, iDaft, The noose | Draw a picture |
     | Minecraft: Story Mode demake | Its own error message, the copy was incomplete |
     | Buckshot | Only part of a ring is drawn; to be checked |
-25. [ ] **Help with missing things.** `--report run.json` writes the functions called and the addresses interpreted;
-    `tools/run_report.py run.json` tells which of them are stubs (2026-12-28). Still missing: GE commands that were ignored, and the
-    report in the format of `docs/dev/DIAGNOSTICS.md` when a program stops with an error.
+25. [x] **Help with missing things.** (done 2026-12-29) `--report run.json` writes the functions called, the addresses interpreted, the
+    graphics commands that were ignored, and the error when a program stops, in the format of `docs/dev/DIAGNOSTICS.md`.
+    `tools/run_report.py run.json` turns it into text. Of the documented graphics commands only two are ignored: smoothing edges
+    (0x25) and leaving out patches that face away (0x26).
 
 ### Milestone F - Replace the stubs, most needed first
 `PROGRESS.md` counts 25,221 NIDs without a real implementation. That number is misleading. Compared with the functions that PPSSPP,
@@ -324,7 +325,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 1. *A game starts:* 15, 16, 17, 18
 2. *A game can be played:* 13 (videos), 26, 19, 14 (graphics card), 20
 3. *It runs fast enough:* 21 with 4 (done)
-4. *More games:* 24, 25, 27, 22, 23
+4. *More games:* 24, 25 (done), 27, 22 (done), 23
 5. *Online and extras:* 29, 30, 28, 31
 
 Each task ends with the tables here updated and a push to `main`.

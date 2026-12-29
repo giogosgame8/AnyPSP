@@ -3,7 +3,6 @@
 
 #include <iomanip>
 #include <sstream>
-#include <stdexcept>
 
 namespace anypsp {
 
@@ -18,7 +17,7 @@ void CpuContext::report_missing_nid(const std::string& module, uint32_t nid,
     if (diagnostics) {
         diagnostics->record_missing_nid(*this, module, nid, symbol_hint, oss.str());
     }
-    throw std::runtime_error(oss.str());
+    throw MissingNidError(oss.str(), module, nid, symbol_hint);
 }
 
 } // namespace anypsp

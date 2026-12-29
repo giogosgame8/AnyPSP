@@ -6,6 +6,7 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/run_report.hpp"
 #include "runtime/host_sleep.hpp"
 
 #include <algorithm>
@@ -152,6 +153,17 @@ void track_matrix(uint32_t opcode, uint32_t data) {
 struct GeBreakpoint { uint32_t addr, count; };
 std::vector<GeBreakpoint> g_breakpoints; // kept for the debugger interface; lists do not stop at them
 
+/// Commands that the renderer does not carry out: 0x25 smooths edges, 0x26 leaves out patches that
+/// face away, and the meaning of the others is not documented.
+bool is_ignored_command(uint8_t opcode) {
+    switch (opcode) {
+    case 0x03: case 0x0D: case 0x25: case 0x26: case 0x29: case 0x34: case 0x35: case 0x39: case 0x4E:
+    case 0x4F: case 0x52: case 0x59: case 0x5A: case 0xB6: case 0xB7: case 0xCC: case 0xD1: case 0xED:
+    case 0xEF: case 0xFA: case 0xFB: case 0xFC: case 0xFD: case 0xFE: return true;
+    default: return false;
+    }
+}
+
 class TrackedGeBackend final : public gpu::GeBackend {
 public:
     explicit TrackedGeBackend(gpu::GeBackend& backend) : backend_(backend) {}
@@ -160,6 +172,8 @@ public:
     void on_command(const gpu::GeCommand& cmd) override {
         g_command_registers[cmd.opcode] = (static_cast<uint32_t>(cmd.opcode) << 24) | cmd.data;
         track_matrix(cmd.opcode, cmd.data);
+        // Programs set all registers to 0 at their start, which asks for nothing.
+        if (cmd.data != 0u && is_ignored_command(cmd.opcode)) count_ignored_ge_command(cmd.opcode);
         backend_.on_command(cmd);
         if (static_cast<gpu::GeCmd>(cmd.opcode) == gpu::GeCmd::TransferStart) {
             const uint32_t size = g_command_registers[0xEE];

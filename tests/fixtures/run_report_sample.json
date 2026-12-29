@@ -5,5 +5,10 @@
   ],
   "interpreted": [
     {"address": "0x08804000", "calls": 2}
-  ]
+  ],
+  "ignored_ge_commands": [
+    {"command": 37, "count": 60}
+  ],
+  "error": {"kind": "missing_nid", "message": "Unimplemented NID 0x12345678 in module 'sceExample'"},
+  "guest": {"pc": "0x08804100", "ra": "0x08804080"}
 }

@@ -818,7 +818,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
              << "    const bool other = anypsp::prx::start_request_is_for_other(" << options.checksum << "u);\n"
              << "    if (!other) anypsp_register_recompiled_functions(dispatch);\n"
-             << "    const anypsp::RunReport report(report_path, nids, dispatch);\n\n";
+             << "    anypsp::RunReport report(report_path, nids, dispatch);\n\n";
 
     const char* const own_path =
         options.disc_image.empty() ? "ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP" : "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
@@ -856,6 +856,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << program_info(elf)
              << "        return anypsp::prx::run_guest_main(&ctx, " << hex32(elf.entry_point) << ", program);\n"
              << "    } catch (const std::exception& ex) {\n"
+             << "        report.set_error(ctx, ex);\n"
              << "        std::cerr << \"[AnyPSP runtime error] \" << ex.what() << \"\\n\";\n"
              << "        std::cerr << std::hex << \"  pc=0x\" << ctx.pc << \" ra=0x\" << ctx.r[31]"
              << " << \" sp=0x\" << ctx.r[29] << \" gp=0x\" << ctx.r[28] << \"\\n\";\n"

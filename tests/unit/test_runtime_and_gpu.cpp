@@ -16,6 +16,7 @@
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_sleep.hpp"
 #include "runtime/interpreter.hpp"
+#include "runtime/run_report.hpp"
 #include "runtime/scheduler.hpp"
 #include "unit/test_framework.hpp"
 
@@ -27,7 +28,32 @@
 #include <thread>
 #include <vector>
 
+/// What `--report` writes about a program that stopped with an error.
+void run_report_error_tests() {
+    const anypsp::nid::NidRegistry nids;
+    const anypsp::DispatchTable dispatch;
+    anypsp::RunReport report("", nids, dispatch);
+    EXPECT_TRUE(report.to_json().find("\"status\": \"ok\"") != std::string::npos);
+    anypsp::CpuContext ctx;
+    ctx.pc = 0x08804100u;
+    try {
+        ctx.report_missing_nid("sceExample", 0x12345678u, "");
+    } catch (const std::exception& error) {
+        report.set_error(ctx, error);
+    }
+    anypsp::count_ignored_ge_command(0x25);
+    const std::string text = report.to_json();
+    for (const char* part : {"\"kind\": \"missing_nid\"", "\"nid\": \"0x12345678\"", "\"pc\": \"0x08804100\"",
+                             "\"functions\": [", "{\"command\": 37, \"count\": "}) {
+        EXPECT_TRUE(text.find(part) != std::string::npos);
+    }
+    EXPECT_EQ(std::count(text.begin(), text.end(), '{'), std::count(text.begin(), text.end(), '}'));
+    report.set_error(ctx, anypsp::MemoryAccessError(0u, "no memory"));
+    EXPECT_TRUE(report.to_json().find("\"kind\": \"bad_memory_access\"") != std::string::npos);
+}
+
 void run_runtime_and_gpu_tests() {
+    run_report_error_tests();
     anypsp::GuestMemory mem;
     mem.write_u32(0x08900000u, 0xCAFEBABEu);
     EXPECT_EQ(mem.read_u32(0x08900000u), 0xCAFEBABEu);

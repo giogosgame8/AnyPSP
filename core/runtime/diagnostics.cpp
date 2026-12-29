@@ -1,5 +1,7 @@
 #include "runtime/diagnostics.hpp"
 
+#include "runtime/guest_memory.hpp"
+
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -76,6 +78,15 @@ void DiagnosticsReporter::record_error(const CpuContext& ctx, const std::string&
     report_.message = message;
     if (kind == "unknown_instruction") ++report_.unknown_instructions;
     if (kind == "indirect_jump_miss") ++report_.indirect_jump_misses;
+}
+
+void DiagnosticsReporter::record_exception(const CpuContext& ctx, const std::exception& error) {
+    if (const auto* missing = dynamic_cast<const MissingNidError*>(&error)) {
+        record_missing_nid(ctx, missing->module, missing->nid, missing->symbol_hint, error.what());
+    } else {
+        const bool memory = dynamic_cast<const MemoryAccessError*>(&error) != nullptr;
+        record_error(ctx, memory ? "bad_memory_access" : "runtime_exception", error.what());
+    }
 }
 
 std::string DiagnosticsReporter::to_json() const {

@@ -4,6 +4,8 @@
 #include "runtime/dispatch.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -18,6 +20,7 @@ namespace anypsp {
 namespace {
 
 RunReport* g_open_report = nullptr;
+std::array<uint64_t, 256> g_ignored_ge_commands{};
 
 std::string hex(uint32_t value) {
     std::ostringstream out;
@@ -26,6 +29,8 @@ std::string hex(uint32_t value) {
 }
 
 } // namespace
+
+void count_ignored_ge_command(uint8_t command) { ++g_ignored_ge_commands[command]; }
 
 RunReport::RunReport(std::string path, const nid::NidRegistry& nids, const DispatchTable& dispatch)
     : path_(std::move(path)), nids_(nids), dispatch_(dispatch) {
@@ -49,7 +54,14 @@ std::string RunReport::to_json() const {
     }
     std::sort(called.begin(), called.end(), [](const auto* a, const auto* b) { return a->calls > b->calls; });
     std::ostringstream out;
-    out << "{\n  \"functions\": [";
+    if (error_) {
+        std::string error = error_->to_json();
+        error.resize(error.rfind("\n}"));
+        out << error << ",\n";
+    } else {
+        out << "{\n  \"status\": \"ok\",\n";
+    }
+    out << "  \"functions\": [";
     const char* separator = "\n";
     for (const auto* entry : called) {
         out << separator << "    {\"library\": \"" << entry->library << "\", \"nid\": " << hex(entry->nid)
@@ -61,6 +73,13 @@ std::string RunReport::to_json() const {
     const auto& interpreted = dispatch_.interpreted();
     for (const auto& [address, count] : std::map<uint32_t, uint64_t>(interpreted.begin(), interpreted.end())) {
         out << separator << "    {\"address\": " << hex(address) << ", \"calls\": " << count << '}';
+        separator = ",\n";
+    }
+    out << "\n  ],\n  \"ignored_ge_commands\": [";
+    separator = "\n";
+    for (size_t command = 0; command < g_ignored_ge_commands.size(); ++command) {
+        if (g_ignored_ge_commands[command] == 0u) continue;
+        out << separator << "    {\"command\": " << command << ", \"count\": " << g_ignored_ge_commands[command] << '}';
         separator = ",\n";
     }
     out << "\n  ]\n}\n";
