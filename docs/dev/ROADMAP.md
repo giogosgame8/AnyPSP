@@ -23,11 +23,17 @@ Later, when more games run (wishes of the project owner):
 
 - **A launcher**: one window with all games and their covers, which builds a game when it is chosen for the first time, starts it
   and keeps settings for each one.
-- **Modern features for each game**: wide screens, 60 pictures a second for games made for 30, smoother edges, better textures,
-  playing over the internet. Wide screens and 60 pictures a second mostly need work for every single game.
-- **Features of new graphics cards**, each with a choice in the settings and off at first: better enlarging (NVIDIA Image Scaling,
-  AMD FSR), then lighting with the choice off / ray tracing / path tracing. Games do not tell where their lights are, so lighting
-  needs work for every game. DLSS needs the motion of everything in the picture, and its license has to be checked against GPL v2 first.
+- **A graphics page in the launcher**: every feature has its own switch, for all games or for one, and presets set them together
+  (original, enhanced, maximum). Without a choice games look as on a PSP, only sharper. The features:
+  - Picture: better enlarging (NVIDIA Image Scaling, AMD FSR), smoother edges, clearer textures in the distance. These need only
+    the picture or the texture settings, so they can work for most games.
+  - Lighting: shadows, reflections, darker corners, glow, then ray tracing and path tracing. They need the depth and the shapes of a
+    scene. Games do not tell where their lights are, and many paint light into their textures, so the best ones need work for
+    every game.
+  - Motion and screen: wide screens, 60 pictures a second for games made for 30. Mostly work for every single game.
+  - Textures: packs that replace them. Packs come from their makers, never with AnyPSP.
+  - DLSS needs the motion of everything in the picture, and its license has to be checked against GPL v2 first.
+- **Playing over the internet.**
 
 ## Tasks (plan of 2026-12-28)
 

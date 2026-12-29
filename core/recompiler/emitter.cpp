@@ -609,11 +609,17 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
             cpp << "    default: break;\n    }\n";
         }
 
-        for (uint32_t pc = fn.start; pc < fn.end; ) {
+        bool runs_on = false; // whether the last instruction leads to the one behind it
+        for (uint32_t pc = fn.start; pc < fn.end || runs_on; ) {
             if (pc != fn.start && cfg.functions.count(pc) != 0) {
-                cpp << "    " << cfg.functions.at(pc).name << "(ctx);\n    return;\n";
+                if (runs_on) cpp << "    " << cfg.functions.at(pc).name << "(ctx);\n    return;\n";
                 break;
             }
+            if (pc >= fn.end) {
+                cpp << "    " << jump_away(pc - 4u, pc) << "\n";
+                break;
+            }
+            runs_on = true;
             if (emitted_labels.count(pc) != 0) {
                 cpp << label_name(pc) << ":\n";
             }
@@ -630,6 +636,7 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
                 const auto delay_insn = mips::decode(delay_raw, pc + 4);
                 const std::string delay_code = emit_non_branch(delay_insn, reads_fcr31);
 
+                runs_on = insn.op != mips::Op::Jr && insn.op != mips::Op::J;
                 if (insn.op == mips::Op::Jal) {
                     const uint32_t target = insn.branch_target();
                     cpp << "    ctx->r[31] = " << hex32(pc + 8) << ";\n";

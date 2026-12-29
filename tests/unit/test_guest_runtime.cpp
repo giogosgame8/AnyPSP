@@ -864,6 +864,39 @@ void longjmp_tests() {
     std::filesystem::remove_all(dir, ec);
 }
 
+/// A function without a jump at its end runs on into the next one.
+void function_end_tests() {
+    constexpr uint32_t base = 0x08804000u;
+    const std::vector<uint32_t> words = {
+        0x0E201006u, 0x00000000u, // 00 jal 0x18; nop
+        0x0E201007u, 0x00000000u, // 08 jal 0x1C; nop
+        0x03E00008u, 0x00000000u, // 10 jr $ra; nop
+        0x24020001u,              // 18 addiu $v0, $zero, 1
+        0x03E00008u, 0x24030002u, // 1C jr $ra; addiu $v1, $zero, 2
+    };
+    anypsp::loader::LoadedElf elf;
+    anypsp::loader::Segment segment;
+    segment.type = 1;
+    segment.vaddr = base;
+    segment.flags = 5;
+    segment.filesz = segment.memsz = static_cast<uint32_t>(words.size() * 4u);
+    const auto* bytes = reinterpret_cast<const uint8_t*>(words.data());
+    segment.data.assign(bytes, bytes + segment.filesz);
+    elf.segments.push_back(segment);
+    elf.entry_point = base;
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("anypsp-end-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    anypsp::recompiler::emit_cpp_project(elf, anypsp::recompiler::analyze_cfg(elf), {dir.string(), false, "test"});
+    std::ifstream in(dir / "recomp_funcs.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const size_t start = source.find("// Function at 0x08804018u"), end = source.find("// Function at 0x0880401Cu");
+    EXPECT_TRUE(start != std::string::npos && end != std::string::npos && start < end);
+    EXPECT_TRUE(source.substr(start, end - start).find("func_0880401C(ctx);") != std::string::npos);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 /// A program as large as a game's must not end up in one source file.
 /// Functions that only data, separate halves of an address, or a jump over another function lead to.
 void function_search_tests() {
@@ -1021,6 +1054,7 @@ void run_guest_runtime_tests() {
     control_flow_tests();
     replaced_code_tests();
     longjmp_tests();
+    function_end_tests();
     function_search_tests();
     large_program_tests();
     ge_target_tests();
