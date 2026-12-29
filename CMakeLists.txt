@@ -70,6 +70,7 @@ add_library(anypsp_loader STATIC
     core/loader/elf_loader.cpp
     core/loader/packed_relocations.cpp
     core/loader/param_sfo.cpp
+    core/loader/start_list.cpp
     core/loader/program_file.cpp
 )
 target_include_directories(anypsp_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
@@ -132,7 +133,6 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceKernel/kernel_heap.cpp
     core/libs/prx/sceKernel/load_exec.cpp
     core/libs/prx/sceKernel/module_manager.cpp
-    core/libs/prx/sceKernel/start_list.cpp
     core/libs/prx/sceVshDrivers/menu_drivers.cpp
     core/libs/prx/sceKernel/sysmem.cpp
     core/libs/prx/sceCcc/sce_ccc.cpp
@@ -264,7 +264,7 @@ add_executable(anypsp-recomp
 target_link_libraries(anypsp-recomp PRIVATE anypsp_recompiler anypsp_runtime)
 
 # The launcher: a window with all games
-add_library(anypsp_library STATIC core/launcher/library.cpp)
+add_library(anypsp_library STATIC core/launcher/library.cpp core/launcher/firmware.cpp)
 target_include_directories(anypsp_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_library PUBLIC anypsp_loader anypsp_runtime)
 if(WIN32)

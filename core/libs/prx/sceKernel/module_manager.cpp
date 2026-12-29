@@ -3,9 +3,9 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceUmd/sce_umd.hpp"
-#include "libs/prx/sceKernel/start_list.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "loader/elf_loader.hpp"
+#include "loader/start_list.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/code_recorder.hpp"
 #include "runtime/dispatch.hpp"
@@ -177,7 +177,6 @@ bool provided_module(const CpuContext* ctx, const loader::LoadedElf& elf) {
 /// The modules of the PSP's menu are there for real when a user brings them along, unlike those with drivers.
 constexpr std::string_view kMenuModules = "flash0:/vsh/module/";
 /// Of the drivers, these only pass on the menu's wishes to others, or keep its settings in files.
-constexpr std::string_view kMenuDrivers[] = {"/kd/registry.prx", "/kd/vshbridge.prx"};
 
 struct RecompiledModule {
     uint64_t checksum;
@@ -708,11 +707,8 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program) {
     };
     if (ctx->dispatch_table) ctx->dispatch_table->go_on_without_missing();
     g_menu_starts = true;
-    for (const std::string& name : read_start_list(read("flash0:/kd/pspbtcnf.bin"), kMenuMode)) {
+    for (const std::string& name : loader::menu_modules(read("flash0:/kd/pspbtcnf.bin"))) {
         const std::string path = "flash0:" + name;
-        if (!path.starts_with(kMenuModules) && std::ranges::find(kMenuDrivers, name) == std::end(kMenuDrivers)) {
-            continue; // AnyPSP stands in for the other drivers
-        }
         const uint32_t id = load_module(ctx, read(path), Place{}, true);
         Module* const module = find_module(id);
         if (!module || module->block == 0) throw std::runtime_error(path + " cannot be loaded. Is it still encrypted?");

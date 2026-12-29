@@ -130,6 +130,9 @@ no code was looked at. The order inside a block is the order to do them. Things 
   drivers below.
 - [x] In the launcher (2026-12-29): a folder with the decrypted firmware shows an entry "PSP menu", which is built and started like a
   game. Tried with the launcher's own functions and a real firmware: about 40 seconds to build. Not tried by clicking.
+- [x] *Add PSP firmware* in the launcher (2026-12-29): it checks the chosen folder and says in plain words what is missing, still
+  encrypted or unreadable ([guide](../user/USAGE.md#adding-your-firmware)). Clicked through in the window with a real decrypted firmware, a
+  made-up encrypted one, and a folder without any.
 - [x] The PSP's Initial Setup on the first start (2026-12-29): language, time zone, clock and nickname. When the program is closed in
   the middle of it, the next start skips it. Nobody has checked whether a PSP does the same.
 - [x] The menu's modules are recompiled as well (2026-12-29), after "Build again" for those that the first run has seen. 1,500 pictures

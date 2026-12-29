@@ -1,3 +1,4 @@
+#include "launcher/firmware.hpp"
 #include "launcher/library.hpp"
 #include "loader/param_sfo.hpp"
 #include "recompiler/cfg.hpp"
@@ -106,6 +107,76 @@ void test_finds_menu(const fs::path& top) {
     found.insert(found.end(), other.begin(), other.end());
     keep_one_menu(found);
     EXPECT_TRUE(found.size() == 1 && !found[0].encrypted);
+}
+
+/// A made-up list of modules in the form of `pspbtcnf.bin`: one of the menu, one that AnyPSP stands in for.
+std::string start_list() {
+    constexpr size_t kModules = 0x40, kEntry = 0x20;
+    const std::string names[] = {"/kd/registry.prx", "/kd/other.prx", "/vsh/module/common.prx"};
+    std::string out(kModules + std::size(names) * kEntry, '\0');
+    const auto put = [&](size_t at, size_t value) {
+        for (size_t i = 0; i < 4; ++i) out[at + i] = static_cast<char>(value >> (8 * i));
+    };
+    put(0, 0x0F803001);
+    put(0x20, kModules);
+    put(0x24, std::size(names));
+    put(0x30, out.size());
+    const size_t text = out.size();
+    for (size_t i = 0; i < std::size(names); ++i) {
+        put(kModules + i * kEntry, out.size() - text);
+        put(kModules + i * kEntry + 8, 1);
+        out += names[i] + '\0';
+    }
+    return out;
+}
+
+void test_checks_firmware(const fs::path& top) {
+    using Names = std::vector<std::string>;
+    const std::string program = "\x7F""ELF and so on";
+    const fs::path dump = top / "psp" / "dump", system = dump / "F0", module = system / "vsh" / "module";
+    const auto says = [](const Firmware& firmware, const char* text) { return describe(firmware).find(text) != std::string::npos; };
+
+    fs::create_directories(top / "psp");
+    auto found = check_firmware(top / "psp");
+    EXPECT_TRUE(found.folder.empty() && !found.usable() && says(found, "no PSP firmware"));
+    EXPECT_TRUE(check_firmware(top / "not_there").folder.empty());
+
+    write(system / "kd" / "pspbtcnf.bin", start_list());
+    write(system / "kd" / "registry.prx", program);
+    write(module / "vshmain.prx", program);
+    write(module / "common.prx", program);
+    write(system / "font" / "ltn0.pgf", "x");
+    write(system / "vsh" / "resource" / "a.rco", "x");
+    write(system / "vsh" / "etc" / "version.txt", "release:6.61:\nbuild:1");
+    found = check_firmware(top / "psp"); // one folder further out
+    EXPECT_TRUE(found.usable() && found.folder == dump && found.version == "6.61");
+    EXPECT_TRUE(!found.has_settings && says(found, "new settings") && !says(found, "has been tried"));
+    fs::create_directories(dump / "F1");
+    for (const fs::path& chosen : {dump, system, dump / "F1", system / ""}) {
+        found = check_firmware(chosen);
+        EXPECT_TRUE(found.usable() && found.has_settings && found.folder == dump);
+    }
+
+    write(module / "common.prx", "~PSP");
+    write(module / "late_plugin.prx", "~SCE"); // not in the list of the start, but the menu loads it later
+    write(system / "kd" / "registry.prx", "?");
+    fs::remove(module / "vshmain.prx");
+    fs::remove(system / "font" / "ltn0.pgf");
+    write(system / "vsh" / "etc" / "version.txt", "release:6.60:");
+    found = check_firmware(dump);
+    EXPECT_TRUE(!found.usable());
+    EXPECT_TRUE(found.encrypted == Names({"/vsh/module/common.prx", "/vsh/module/late_plugin.prx"}));
+    EXPECT_TRUE(found.missing == Names({"/vsh/module/vshmain.prx", "/font/"}));
+    EXPECT_TRUE(found.unreadable == Names({"/kd/registry.prx"}));
+    EXPECT_TRUE(says(found, "2 files are still encrypted") && says(found, "2 things are missing") && says(found, "1 file cannot be read"));
+    EXPECT_TRUE(says(found, "version 6.60"));
+
+    write(system / "kd" / "pspbtcnf.bin", "~PSP");
+    EXPECT_EQ(check_firmware(dump).encrypted.size(), size_t{3});
+    write(system / "kd" / "pspbtcnf.bin", "something else");
+    EXPECT_TRUE(check_firmware(dump).unreadable == Names({"/kd/pspbtcnf.bin"}));
+    fs::remove(system / "kd" / "pspbtcnf.bin");
+    EXPECT_EQ(check_firmware(dump).missing.size(), size_t{3});
 }
 
 void test_finds_homebrew(const fs::path& top) {
@@ -322,6 +393,7 @@ void run_launcher_tests() {
     test_finds_games(top);
     test_finds_homebrew(top);
     test_finds_menu(top);
+    test_checks_firmware(top);
     test_changes_settings();
     test_keys();
     test_settings_for_all();

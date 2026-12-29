@@ -5,7 +5,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/load_exec.hpp"
-#include "libs/prx/sceKernel/start_list.hpp"
+#include "loader/start_list.hpp"
 #include "libs/prx/sceUmd/sce_umd.hpp"
 #include "loader/elf_loader.hpp"
 #include "runtime/cpu_context.hpp"
@@ -38,7 +38,7 @@ void put_text(std::vector<uint8_t>& out, size_t at, const std::string& text) {
 }
 
 void start_list_tests() {
-    using anypsp::prx::read_start_list;
+    using anypsp::loader::read_start_list;
     constexpr uint32_t kGameMode = 2, kProgram = 0x00040000;
     const struct {
         std::string name;
@@ -58,7 +58,7 @@ void start_list_tests() {
         name_at += static_cast<uint32_t>(module.name.size()) + 1;
         entry += 0x20;
     }
-    EXPECT_TRUE(read_start_list(file, anypsp::prx::kMenuMode) == std::vector<std::string>({"/kd/first.prx", "/kd/last.prx"}));
+    EXPECT_TRUE(read_start_list(file, anypsp::loader::kMenuMode) == std::vector<std::string>({"/kd/first.prx", "/kd/last.prx"}));
     EXPECT_TRUE(read_start_list(file, kGameMode) == std::vector<std::string>({"/kd/first.prx", "/kd/game.prx"}));
     for (size_t size = 0; size < file.size(); ++size) read_start_list({file.data(), size}, 1); // reads nothing outside
     file[0] ^= 1;

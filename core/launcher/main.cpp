@@ -1,5 +1,6 @@
 // The launcher: one window with all games, that builds and starts them and changes their settings.
 #include "launcher/build_job.hpp"
+#include "launcher/firmware.hpp"
 #include "launcher/library.hpp"
 #include "runtime/cheats.hpp"
 #include "runtime/host_gamepad.hpp"
@@ -184,16 +185,43 @@ private:
         select(selected_);
     }
 
-    void add_folder() {
+    /// Asks for a folder. Empty when the user changed their mind.
+    fs::path ask_for_folder(const wchar_t* title) {
         ComPtr<IFileOpenDialog> dialog;
         ComPtr<IShellItem> item;
         PWSTR path = nullptr;
-        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return {};
         dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-        dialog->SetTitle(L"Folder with your games (.iso, .cso, or folders with an EBOOT.PBP)");
-        if (FAILED(dialog->Show(hwnd_)) || FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return;
-        const fs::path folder = path;
+        dialog->SetTitle(title);
+        if (FAILED(dialog->Show(hwnd_)) || FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return {};
+        fs::path folder = path;
         CoTaskMemFree(path);
+        return folder;
+    }
+
+    void add_folder() {
+        const fs::path folder = ask_for_folder(L"Folder with your games (.iso, .cso, or folders with an EBOOT.PBP)");
+        if (!folder.empty()) add(folder);
+    }
+
+    void add_firmware() {
+        const fs::path chosen = ask_for_folder(L"Folder with \u201Cflash0\u201D and \u201Cflash1\u201D of your own PSP, decrypted");
+        if (chosen.empty()) return;
+        const Firmware firmware = check_firmware(chosen);
+        std::wstring result = wide(describe(firmware));
+        if (firmware.usable()) {
+            add(firmware.folder);
+            const auto menu = std::find_if(games_.begin(), games_.end(), [](const Game& game) { return game.menu; });
+            if (menu != games_.end()) {
+                select(static_cast<size_t>(menu - games_.begin()));
+                const fs::path used = menu->file.parent_path().parent_path().parent_path().parent_path();
+                if (used != firmware.folder) result += L"\n\nThe list has one PSP menu. It still uses the firmware that you added first:\n" + used.wstring();
+            }
+        }
+        MessageBoxW(hwnd_, result.c_str(), L"PSP firmware", MB_OK | (firmware.usable() ? MB_ICONINFORMATION : MB_ICONWARNING));
+    }
+
+    void add(const fs::path& folder) {
         if (std::find(folders_.begin(), folders_.end(), folder) == folders_.end()) {
             std::error_code ignored;
             fs::create_directories(data_, ignored);
@@ -674,7 +702,7 @@ private:
     void draw_bar(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
         const Game& game = games_[selected_];
-        const std::wstring needed = game.menu ? std::wstring(L"This firmware is encrypted, and AnyPSP has no keys. The menu needs decrypted files from your own PSP.")
+        const std::wstring needed = game.menu ? std::wstring(L"This firmware is encrypted, and AnyPSP has no keys. \u201CAdd PSP firmware\u201D says which files the menu needs.")
                                               : L"The program on this disc is encrypted, and AnyPSP has no keys. It needs a decrypted copy, made from your own game, "
                                                 L"beside the disc image: " + game.file.stem().wstring() + L".elf";
         std::wstring state = game_        ? L"Running"
@@ -732,6 +760,7 @@ private:
         text(L"AnyPSP", D2D1::RectF(kLeft, 16, 300, 64), title_font_.Get(), 0xFFFFFF);
         button(L"Add a folder", D2D1::RectF(size.width - kLeft - 140, 20, size.width - kLeft, 56), 0x27364D, [this] { add_folder(); });
         button(L"Look again", D2D1::RectF(size.width - kLeft - 290, 20, size.width - kLeft - 154, 56), 0x27364D, [this] { search(); });
+        button(L"Add PSP firmware", D2D1::RectF(size.width - kLeft - 464, 20, size.width - kLeft - 304, 56), 0x27364D, [this] { add_firmware(); });
         if (games_.empty()) {
             text(folders_.empty() ? L"Add the folder where the images (.iso or .cso) of your own games or the folders of homebrew are." : L"There are no games in your folders.",
                  D2D1::RectF(0, 0, size.width, size.height), font_.Get(), 0xB8C0CC, DWRITE_TEXT_ALIGNMENT_CENTER);

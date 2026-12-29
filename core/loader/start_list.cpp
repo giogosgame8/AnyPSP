@@ -1,9 +1,11 @@
-#include "libs/prx/sceKernel/start_list.hpp"
+#include "loader/start_list.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <string_view>
 
-namespace anypsp::prx {
+namespace anypsp::loader {
 
 std::vector<std::string> read_start_list(std::span<const uint8_t> file, uint32_t mode) {
     constexpr uint32_t kSignature = 0x0F803001u;
@@ -29,4 +31,11 @@ std::vector<std::string> read_start_list(std::span<const uint8_t> file, uint32_t
     return out;
 }
 
-} // namespace anypsp::prx
+std::vector<std::string> menu_modules(std::span<const uint8_t> file) {
+    constexpr std::string_view kOfMenu = "/vsh/module/", kDrivers[] = {"/kd/registry.prx", "/kd/vshbridge.prx"};
+    auto out = read_start_list(file, kMenuMode);
+    std::erase_if(out, [&](const std::string& name) { return !name.starts_with(kOfMenu) && std::ranges::find(kDrivers, name) == std::end(kDrivers); });
+    return out;
+}
+
+} // namespace anypsp::loader

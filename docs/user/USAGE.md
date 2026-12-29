@@ -233,11 +233,29 @@ The menu (XMB) is Sony's program and not part of AnyPSP. With the firmware of yo
 like any other program. AnyPSP contains no keys and cannot decrypt the files. The first start asks for language, time zone, clock and
 nickname, like a new PSP.
 
-In the launcher, add the folder that has the firmware's folders `flash0` and `flash1` (or `F0` and `F1`) in it. An entry *PSP menu*
-appears, which is built and started like a game, with copies of these files. After the first run, *Build again* makes the menu
-faster: it then also translates the parts that the menu loaded.
+### Adding your firmware
 
-Without the launcher:
+Games and homebrew do not need this, only the menu does.
+
+1. Make a **decrypted** copy of the firmware of your own PSP. A plain copy of its flash memory is encrypted. A PSP that runs homebrew
+   can make a decrypted one with a homebrew tool for this; AnyPSP does not come with one.
+2. Put it on your computer. The copy has a folder `flash0` with the system and a folder `flash1` with the settings. Some tools call
+   them `F0` and `F1`. `flash1` may be missing; the menu then starts with new settings.
+3. In the launcher, press *Add PSP firmware* and choose the folder that has these two in it. The launcher only reads your files.
+4. It tells you whether everything is there. Then *PSP menu* is in the list. Press *Build*, then *Play*; the menu works with copies of your
+   files. After the first run, *Build again* makes it faster, because it then also translates the parts that the menu loaded.
+
+| The launcher says | What to do |
+| --- | --- |
+| There is no PSP firmware in this folder | Choose the folder that contains `flash0`, not one further out or another one. |
+| Files are still encrypted | The copy was made without decrypting. Make it again with a tool that decrypts. |
+| Things are missing | Only a part was copied. Copy the whole `flash0`. |
+| Files cannot be read | They are damaged or still packed. Make the copy again. |
+| Only 6.61 has been tried | You can try it, but another version of the firmware may not work. |
+
+The check looks at the start of each program that the menu uses. It does not notice when a file is damaged further inside.
+
+### Building it by hand
 
 ```bash
 anypsp-recomp flash0/vsh/module/vshmain.prx --out ./menu
