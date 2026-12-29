@@ -273,6 +273,33 @@ void console_tests(Program& program) {
     EXPECT_EQ(anypsp::button_named("none of them"), 0u);
 }
 
+/// The internet browser names its parts without a folder, and wants one of them in the volatile memory.
+void browser_part_tests(Program& program, const fs::path& root) {
+    constexpr uint32_t kName = 0x08900200, kOptions = 0x08900300, kInfo = 0x08900400;
+    constexpr uint32_t kLoad = 0x048BFC46, kUnload = 0x78A2FE0C; // sceUtilityAppletLoadModule, sceUtilityAppletUnloadModule
+    const auto module = made_up_module();
+    for (const char* folder : {"vsh/module", "kd"}) {
+        fs::create_directories(root / "flash0" / folder);
+        const std::string name = folder[0] == 'v' ? "part" : "driver";
+        std::ofstream(root / "flash0" / folder / (name + ".prx"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(module.data()), static_cast<std::streamsize>(module.size()));
+        program.mem.write_block(kName, name.c_str(), name.size() + 1);
+        for (const uint32_t partition : {2u, 5u}) {
+            const uint32_t options[] = {0x14, partition, partition, 0, 0x100};
+            program.mem.write_block(kOptions, options, sizeof(options));
+            const uint32_t id = program.call("sceUtility_private", kLoad, {kName, 0, kOptions});
+            EXPECT_TRUE(id < 0x80000000u);
+            program.mem.write_u32(kInfo, 0x60);
+            EXPECT_EQ(program.call("ModuleMgrForUser", "sceKernelQueryModuleInfo", {id, kInfo}), 0u);
+            const uint32_t address = program.mem.read_u32(kInfo + 8);
+            EXPECT_EQ(address >= 0x08400000u && address < 0x08800000u, partition == 5u);
+            EXPECT_EQ(program.call("sceUtility_private", kUnload, {id}), id);
+        }
+    }
+    program.mem.write_block(kName, "nothing", 8);
+    EXPECT_TRUE(program.call("sceUtility_private", kLoad, {kName, 0, 0}) != 0u);
+}
+
 void library_tests(Program& program, const fs::path& root) {
     // The program brings its own code for a library.
     const uint32_t nid = anypsp::nid::compute_nid("sceUmdCheckMedium");
@@ -281,9 +308,9 @@ void library_tests(Program& program, const fs::path& root) {
     EXPECT_TRUE(program.nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoOpen")) != nullptr);
 
     anypsp::DispatchTable table;
-    EXPECT_TRUE(!table.do_without("libMissing", 1));
+    EXPECT_TRUE(!table.do_without(program.ctx, "libMissing", 1));
     table.go_on_without_missing();
-    EXPECT_TRUE(table.do_without("libMissing", 1) && table.do_without("libMissing", 1));
+    EXPECT_TRUE(table.do_without(program.ctx, "libMissing", 1) && table.do_without(program.ctx, "libMissing", 1));
 
     // The program of a disc: when EBOOT.BIN is encrypted, BOOT.BIN takes its place. Other files do not get one.
     const auto module = made_up_module();
@@ -347,6 +374,7 @@ void run_menu_tests() {
     file_tests(program, root);
     late_module_tests(program, root);
     console_tests(program);
+    browser_part_tests(program, root);
     library_tests(program, root);
     anypsp::prx::set_vfs_root("");
     std::error_code ignored;

@@ -61,7 +61,7 @@ public:
     /// For firmware on top of drivers that are not all known: reports a missing function once, and answers 0.
     void go_on_without_missing() { go_on_ = true; }
     /// Returns whether the program goes on without this function.
-    bool do_without(const char* library, uint32_t nid);
+    bool do_without(const CpuContext& ctx, const char* library, uint32_t nid);
     const uint32_t* find_export(std::string_view library, uint32_t nid) const;
 
     /// Calls of code that was not recompiled, by address.

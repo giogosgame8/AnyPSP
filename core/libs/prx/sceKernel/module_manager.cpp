@@ -246,11 +246,17 @@ void link_variables(CpuContext* ctx) {
     }
 }
 
-uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::LoadedElf& elf, bool high) {
+constexpr uint32_t kVolatilePartition = 5;
+struct Place {
+    uint32_t partition = sysmem::kUserPartition;
+    bool high = false;
+};
+
+uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::LoadedElf& elf, Place place) {
     const uint32_t size = elf.end_address();
     const bool kernel = (elf.module_info.attributes & kKernelModule) != 0;
-    const uint32_t partition = kernel ? 1u : sysmem::kUserPartition;
-    const auto placement = high && !kernel ? sysmem::Placement::High : sysmem::Placement::Low;
+    const uint32_t partition = kernel ? 1u : place.partition;
+    const auto placement = place.high && !kernel ? sysmem::Placement::High : sysmem::Placement::Low;
     const uint32_t base = size ? sysmem::allocate(partition, placement, size) : 0u;
     if (base == 0) return kErrAllocFailed;
     elf.rebase(base);
@@ -301,7 +307,7 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
 }
 
 /// Loads a file's contents and returns the module id or an error.
-uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high, bool of_menu = false) {
+uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, Place place, bool of_menu = false) {
     constexpr size_t kEncryptedHeader = 0x150;
     // Encrypted modules can have another header around them: "~SCE" and its size.
     if (uint32_t header = 0; file.size() >= 8 && std::memcmp(file.data(), "~SCE", 4) == 0) {
@@ -331,14 +337,19 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high, 
     }
     // Reading takes a while, in which other threads run. The memory is filled at the end.
     guest_delay_us(ctx, 3000 + file.size() / 16);
-    const uint32_t id = place_module(ctx, file, elf, high);
+    const uint32_t id = place_module(ctx, file, elf, place);
     // The menu itself gets all its variables at once, see start_menu_modules().
     if (!g_menu_starts) link_variables(ctx);
     return id;
 }
 
-bool high_placement(CpuContext* ctx, uint32_t options) {
-    return options != 0 && (ctx->mem->read_u32(options + 16u) & 0xFFu) == 1u;
+/// Where a SceKernelLMOption wants the module. The PSP's menu puts a part of the internet browser into the volatile memory.
+Place wanted_place(CpuContext* ctx, uint32_t options) {
+    Place place;
+    if (options == 0) return place;
+    if (ctx->mem->read_u32(options + 4u) == kVolatilePartition) place.partition = kVolatilePartition;
+    place.high = (ctx->mem->read_u32(options + 16u) & 0xFFu) == 1u;
+    return place;
 }
 
 /// Errors that every loading call checks first. Returns true when there was one.
@@ -348,21 +359,33 @@ bool refuse_to_wait(CpuContext* ctx) {
 }
 
 // sceKernelLoadModule(path, flags, options)
+void load_module_file(CpuContext* ctx, const std::string& path, uint32_t options);
 void sceKernelLoadModule(CpuContext* ctx) {
     if (refuse_to_wait(ctx)) return;
     if (ctx->r[4] == 0 || kernel_address(ctx->r[4])) {
         ctx->r[2] = kErrIllegalAddress;
         return;
     }
-    const uint32_t options = ctx->r[6];
-    const std::string path = ctx->mem->read_cstr(ctx->r[4]);
+    load_module_file(ctx, ctx->mem->read_cstr(ctx->r[4]), ctx->r[6]);
+}
+
+// sceUtilityAppletLoadModule(name, 0, options): the PSP's internet browser gets its parts with it. The names are those of
+// firmware files, without a folder. Where a PSP looks for them is not documented, so both folders with modules are tried.
+void sceUtilityAppletLoadModule(CpuContext* ctx) {
+    if (refuse_to_wait(ctx)) return;
+    const std::string file = ctx->mem->read_cstr(ctx->r[4]) + ".prx", of_menu = std::string(kMenuModules) + file;
+    std::vector<uint8_t> found;
+    load_module_file(ctx, vfs_read_file(of_menu, found) == 0 ? of_menu : "flash0:/kd/" + file, ctx->r[6]);
+}
+
+void load_module_file(CpuContext* ctx, const std::string& path, uint32_t options) {
     std::vector<uint8_t> file;
     if (const uint32_t error = vfs_read_file(path, file)) {
         // The firmware's own modules are not there to be read.
         ctx->r[2] = path.starts_with("flash0:") ? add_stand_in(path.substr(path.find_last_of("/:") + 1)) : error;
         return;
     }
-    ctx->r[2] = load_module(ctx, file, high_placement(ctx, options), path.starts_with(kMenuModules));
+    ctx->r[2] = load_module(ctx, file, wanted_place(ctx, options), path.starts_with(kMenuModules));
 }
 
 // sceKernelLoadModuleByID(file, flags, options)
@@ -371,7 +394,7 @@ void sceKernelLoadModuleByID(CpuContext* ctx) {
     const uint32_t options = ctx->r[6];
     std::vector<uint8_t> file;
     if (const uint32_t error = vfs_read_rest(static_cast<int32_t>(ctx->r[4]), file)) ctx->r[2] = error;
-    else ctx->r[2] = load_module(ctx, file, high_placement(ctx, options));
+    else ctx->r[2] = load_module(ctx, file, wanted_place(ctx, options));
 }
 
 // sceKernelLoadModuleBufferUsbWlan(size, buffer, flags, options)
@@ -384,7 +407,7 @@ void sceKernelLoadModuleBufferUsbWlan(CpuContext* ctx) {
     }
     std::vector<uint8_t> file(size);
     ctx->mem->read_block(buffer, file.data(), size);
-    ctx->r[2] = load_module(ctx, file, high_placement(ctx, options));
+    ctx->r[2] = load_module(ctx, file, wanted_place(ctx, options));
 }
 
 struct ThreadOptions {
@@ -690,7 +713,7 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program) {
         if (!path.starts_with(kMenuModules) && std::ranges::find(kMenuDrivers, name) == std::end(kMenuDrivers)) {
             continue; // AnyPSP stands in for the other drivers
         }
-        const uint32_t id = load_module(ctx, read(path), false, true);
+        const uint32_t id = load_module(ctx, read(path), Place{}, true);
         Module* const module = find_module(id);
         if (!module || module->block == 0) throw std::runtime_error(path + " cannot be loaded. Is it still encrypted?");
         int32_t result = 0;
@@ -734,6 +757,8 @@ void register_module_manager(nid::NidRegistry& reg) {
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModule", &sceKernelLoadModule, true);
     reg.register_handler("ModuleMgrForKernel", 0x939E4270u, "sceKernelLoadModuleForKernel", &sceKernelLoadModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleVSH", &sceKernelLoadModule, true);
+    reg.register_handler("sceUtility_private", 0x048BFC46u, "sceUtilityAppletLoadModule", &sceUtilityAppletLoadModule, true);
+    reg.register_handler("sceUtility_private", 0x78A2FE0Cu, "sceUtilityAppletUnloadModule", &sceKernelUnloadModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelStartModule", &sceKernelStartModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelUnloadModule", &sceKernelUnloadModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelSelfStopUnloadModule", &sceKernelSelfStopUnloadModule, true);

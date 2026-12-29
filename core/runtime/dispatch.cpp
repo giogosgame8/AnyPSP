@@ -89,8 +89,10 @@ const uint32_t* DispatchTable::find_export(std::string_view library, uint32_t ni
     return it == exports_.end() ? nullptr : &it->second;
 }
 
-bool DispatchTable::do_without(const char* library, uint32_t nid) {
-    if (go_on_ && missing_.emplace(library, nid).second) std::fprintf(stderr, "[AnyPSP] Missing: %s_%08X\n", library, nid);
+bool DispatchTable::do_without(const CpuContext& ctx, const char* library, uint32_t nid) {
+    if (go_on_ && missing_.emplace(library, nid).second) {
+        std::fprintf(stderr, "[AnyPSP] Missing: %s_%08X(%X, %X, %X, %X)\n", library, nid, ctx.r[4], ctx.r[5], ctx.r[6], ctx.r[7]);
+    }
     return go_on_;
 }
 
@@ -100,7 +102,7 @@ void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
             nid::trace_module_call(ctx, library, nid, &dispatch, *address);
             return;
         }
-        if (ctx->dispatch_table->do_without(library, nid)) {
+        if (ctx->dispatch_table->do_without(*ctx, library, nid)) {
             ctx->r[2] = 0;
             return;
         }
