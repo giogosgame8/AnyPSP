@@ -2,6 +2,7 @@
 // public PSPSDK (pspusb.h).
 #include "libs/nid/nid_registry.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -24,7 +25,7 @@ constexpr const char* kStorageFlagName = "SceUsbStorage";
 
 std::set<std::string> g_drivers; // the ones started
 bool g_activated = false;
-uint32_t g_flag = 0, g_storage_flag = 0;
+uint32_t g_flag = 0, g_storage_flag = 0, g_callback = 0;
 
 uint32_t port_state() {
     return (g_drivers.empty() ? kStopped : kStarted) | kDisconnected | (g_activated ? kActivated : kDeactivated);
@@ -35,9 +36,15 @@ uint32_t state_flag() {
     if (!kernel_flag_exists(g_flag, kFlagName)) {
         g_drivers.clear();
         g_activated = false;
+        g_callback = 0;
         g_flag = create_kernel_flag(kFlagName, port_state());
     }
     return g_flag;
+}
+
+void report_state(CpuContext* ctx, uint32_t flag) {
+    if (g_callback != 0) notify_kernel_callback(g_callback, port_state());
+    change_kernel_flag(ctx, flag, port_state());
 }
 
 bool read_name(CpuContext* ctx, std::string& name) {
@@ -59,7 +66,7 @@ void sceUsbStart(CpuContext* ctx) {
     const uint32_t flag = state_flag();
     if (!read_name(ctx, name)) return;
     g_drivers.insert(name);
-    change_kernel_flag(ctx, flag, port_state());
+    report_state(ctx, flag);
 }
 
 void sceUsbStop(CpuContext* ctx) {
@@ -67,7 +74,7 @@ void sceUsbStop(CpuContext* ctx) {
     const uint32_t flag = state_flag();
     if (!read_name(ctx, name)) return;
     g_drivers.erase(name);
-    change_kernel_flag(ctx, flag, port_state());
+    report_state(ctx, flag);
 }
 
 void set_activated(CpuContext* ctx, bool activated) {
@@ -75,7 +82,7 @@ void set_activated(CpuContext* ctx, bool activated) {
     ctx->r[2] = g_drivers.empty() ? kErrBusDriverNotStarted : 0u;
     if (g_drivers.empty()) return;
     g_activated = activated;
-    change_kernel_flag(ctx, flag, port_state());
+    report_state(ctx, flag);
 }
 void sceUsbActivate(CpuContext* ctx) { set_activated(ctx, true); }
 void sceUsbDeactivate(CpuContext* ctx) { set_activated(ctx, false); }
@@ -123,6 +130,20 @@ void sceUsbWaitCancel(CpuContext* ctx) {
     cancel_kernel_flag_waits(ctx, state_flag(), port_state());
 }
 
+// The names of these two are not known. JPCSP's notes say what they do: a callback hears of the port's state, first at once.
+void register_state_callback(CpuContext* ctx) {
+    state_flag();
+    if (kernel_callback_exists(ctx->r[4])) {
+        g_callback = ctx->r[4];
+        notify_kernel_callback(g_callback, port_state());
+    }
+    ctx->r[2] = 0;
+}
+void unregister_state_callback(CpuContext* ctx) {
+    if (g_callback == ctx->r[4]) g_callback = 0;
+    ctx->r[2] = 0;
+}
+
 void sceUsbGetDrvList(CpuContext* ctx) { ctx->r[2] = 0; } // its arguments are not documented
 
 // The memory stick as a drive of a computer. Without documentation, only what the PSP's menu needs is known: a thread of
@@ -150,6 +171,8 @@ void register_sce_usb(nid::NidRegistry& reg) {
     reg.register_by_name("sceUsb", "sceUsbWaitCancel", &sceUsbWaitCancel, true);
     reg.register_by_name("sceUsb", "sceUsbWaitState", &sceUsbWaitState, true);
     reg.register_by_name("sceUsb", "sceUsbWaitStateCB", &sceUsbWaitStateCB, true);
+    reg.register_handler("sceUsb", 0x8BFC3DE8u, "sceUsb_8BFC3DE8", &register_state_callback, true);
+    reg.register_handler("sceUsb", 0x89DE0DC5u, "sceUsb_89DE0DC5", &unregister_state_callback, true);
     reg.register_handler("sceUsbstormln", 0xDEC0FE8Cu, "sceUsbstormlnWaitStatus", &sceUsbstormlnWaitStatus, true);
     reg.register_handler("sceUsbstormln", 0xE11DEFDFu, "sceUsbstormlnCancelWaitStatus", &sceUsbstormlnCancelWaitStatus, true);
 }

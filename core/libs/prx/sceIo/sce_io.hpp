@@ -25,6 +25,9 @@ void vfs_drop_empty_program_folder();
 /// True when there is a disc image or a disc's files in the `disc0` folder.
 bool vfs_has_disc();
 
+/// What is on the disc, as bits: 0x10 a game, 0x20 a video, 0x40 music.
+uint32_t vfs_disc_type();
+
 /// The program comes from the disc, so relative paths start in the disc's folder for data.
 void start_on_disc();
 

@@ -274,6 +274,9 @@ to be in `MUSIC`; the menu does not accept those in `PSP/MUSIC` here.
 What you choose in the menu's settings also counts for your games: language, nickname, date and time format, and time zone. Games that were
 built with an older AnyPSP need *Build again* for that.
 
+Setting the clock there does not change that of your computer. To go back to the computer's time, delete `anypsp_clock.txt` in
+`flash1/registry` of the menu's `anypsp_root`.
+
 Give the menu a disc with `--disc <image>` and start the game from the Game column. A game runs in the interpreter, which is slow,
 until its recompiled program is in `programs`; the console window shows the file name it needs. HOME (the key Home, see `anypsp.ini`) asks
 whether to quit the game, and the menu comes back.

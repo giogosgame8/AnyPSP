@@ -184,6 +184,11 @@ void driver_tests(Fixture& f) {
     EXPECT_TRUE(slot < 16);
     EXPECT_EQ(thread("sceKernelGetCallbackCount", id), 1u);
     EXPECT_EQ(thread("sceKernelCancelCallback", id), 0u);
+    // The USB port's state goes to a callback at once.
+    EXPECT_EQ(f.call("sceUsb", 0x8BFC3DE8u, id), 0u);
+    EXPECT_EQ(thread("sceKernelGetCallbackCount", id), 1u);
+    EXPECT_EQ(thread("sceKernelCancelCallback", id), 0u);
+    EXPECT_EQ(f.call("sceUsb", 0x89DE0DC5u, id), 0u);
     anypsp::prx::BatteryState battery;
     battery.charging = true;
     battery.usb_source = true;

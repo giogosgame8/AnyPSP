@@ -592,6 +592,20 @@ void set_system_settings_folder(const std::string& folder) {
     g_menu_settings.reset();
 }
 
+std::filesystem::path system_settings_folder() {
+    return g_settings_folder.empty() ? std::filesystem::path(get_vfs_root()) / "flash1" / "registry"
+                                     : std::filesystem::path(g_settings_folder);
+}
+
+std::optional<int32_t> chosen_time_zone() {
+    constexpr int32_t kDay = 24 * 60, kSummerTime = 60;
+    const auto& chosen = menu_settings();
+    if (!chosen.time_zone) return std::nullopt;
+    const auto zone = static_cast<int32_t>(*chosen.time_zone);
+    if (zone <= -kDay || zone >= kDay) return std::nullopt;
+    return zone + (chosen.summer_time.value_or(0) != 0 ? kSummerTime : 0);
+}
+
 void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityGetSystemParamInt", &sceUtilityGetSystemParamInt, true);
     reg.register_by_name("sceUtility", "sceUtilityGetSystemParamString", &sceUtilityGetSystemParamString, true);

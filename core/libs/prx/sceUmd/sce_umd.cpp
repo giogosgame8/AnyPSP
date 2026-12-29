@@ -3,6 +3,7 @@
 #include <string>
 
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
@@ -107,11 +108,11 @@ void sceUmdUnRegisterUMDCallBack(CpuContext* ctx) {
 
 /// SceUmdDiscInfo is {size, type}.
 void sceUmdGetDiscInfo(CpuContext* ctx) {
-    constexpr uint32_t kInfoSize = 8, kGameDisc = 0x10;
+    constexpr uint32_t kInfoSize = 8;
     const uint32_t info = ctx->r[4];
     ctx->r[2] = kErrInvalidArgument;
     if (info == 0 || info >= 0x80000000u || ctx->mem->read_u32(info) != kInfoSize) return;
-    ctx->mem->write_u32(info + 4, kGameDisc);
+    ctx->mem->write_u32(info + 4, vfs_disc_type());
     ctx->r[2] = 0;
 }
 void sceUmdGetErrorStat(CpuContext* ctx) { ctx->r[2] = 0; }

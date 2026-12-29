@@ -18,6 +18,10 @@ int64_t host_clock_ahead_us();
 /// Microseconds since 1970 by the computer's date, and that much ahead: programs measure time with the date, too.
 uint64_t host_date_us();
 
+/// How far the date is set away from the computer's, whose own clock is never changed.
+void host_date_set_shift(int64_t microseconds);
+int64_t host_date_shift();
+
 /// Stops the clock, and with it all time in the guest, while the program is paused.
 void host_clock_stop();
 void host_clock_resume();

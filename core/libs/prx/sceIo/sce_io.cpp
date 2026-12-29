@@ -1270,6 +1270,23 @@ uint32_t memory_stick_command(CpuContext* ctx, const ControlArguments& a) {
     }
 }
 
+/// Without a disc it is a game's: programs were always told so.
+uint32_t disc_type() {
+    const auto has_folder = [](const char* name) {
+        Location location;
+        if (locate(std::string("disc0:/") + name, location) != 0) return false;
+        if (location.kind == Location::Kind::Disc) {
+            std::optional<DiscImage::Entry> entry;
+            return disc_error(location, entry) == 0 && entry->is_directory;
+        }
+        std::error_code ec;
+        return location.kind == Location::Kind::Host && fs::is_directory(location.host, ec);
+    };
+    constexpr uint32_t kGame = 0x10, kVideo = 0x20, kMusic = 0x40;
+    const uint32_t type = (has_folder("PSP_GAME") ? kGame : 0u) | (has_folder("UMD_VIDEO") ? kVideo : 0u) | (has_folder("UMD_AUDIO") ? kMusic : 0u);
+    return type != 0 ? type : kGame;
+}
+
 uint32_t disc_command(CpuContext* ctx, const ControlArguments& a) {
     const auto output = [&](uint32_t offset, uint32_t value) {
         if (a.out == 0 || a.out_size < offset + 4u) return SCE_ERRNO_EINVAL;
@@ -1278,7 +1295,7 @@ uint32_t disc_command(CpuContext* ctx, const ControlArguments& a) {
     };
     switch (a.command) {
     case 0x01E18030u: return a.in_size >= 16u ? 1u : SCE_ERRNO_EINVAL; // whether the region fits: always
-    case 0x01F20001u: { constexpr uint32_t kGameDisc = 0x10; return output(4, kGameDisc); }
+    case 0x01F20001u: return output(4, disc_type());
     case 0x01F20002u: // last sector
         return g_disc ? output(0, g_disc->sector_count() - 1u) : SCE_KERNEL_ERROR_UNSUP;
     case 0x01F100A3u:                          // seek
@@ -1493,6 +1510,7 @@ bool vfs_has_disc() {
     std::error_code ec;
     return g_disc || (!g_vfs_root.empty() && fs::is_regular_file(fs::path(g_vfs_root) / "disc0" / "UMD_DATA.BIN", ec));
 }
+uint32_t vfs_disc_type() { return disc_type(); }
 void start_on_disc() {
     g_current_device = "disc0";
     g_working_dirs["disc0"] = kDiscFolder;

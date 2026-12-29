@@ -14,6 +14,7 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_settings.hpp"
+#include "runtime/host_sleep.hpp"
 #include "unit/disc_fixture.hpp"
 #include "unit/test_framework.hpp"
 
@@ -433,6 +434,56 @@ void system_settings_tests(const fs::path& root) {
     anypsp::prx::set_system_settings_folder("");
 }
 
+/// The menu sets the clock and the time zone. The computer's own clock stays, and the next program finds the same time.
+void clock_tests(const fs::path& root) {
+    constexpr uint32_t kTick = 0x08900000, kLocal = 0x08900010, kDate = 0x08900020, kMinute = 60000000, kHour = 60;
+    const auto tick = [](Program& program, uint32_t address) {
+        return program.mem.read_u32(address) | static_cast<uint64_t>(program.mem.read_u32(address + 4)) << 32;
+    };
+    constexpr uint32_t kSetCurrentTick = 0x929620CEu, kSetConf = 0xDFF30673u;
+    // 2005-02-03 23:30 in UTC
+    constexpr uint64_t kSet = (719162ull * 86400 + 1107473400ull) * 1000000;
+    {
+        Program program;
+        program.mem.write_u32(kTick, static_cast<uint32_t>(kSet));
+        program.mem.write_u32(kTick + 4, static_cast<uint32_t>(kSet >> 32));
+        EXPECT_EQ(program.call("sceRtc_driver", kSetCurrentTick, {kTick}), 0u);
+        EXPECT_TRUE(program.call("sceRtc_driver", kSetCurrentTick, {0}) != 0);
+        EXPECT_EQ(program.call("sceRtc_driver", kSetConf, {0, 0, static_cast<uint32_t>(-5 * 60), kHour}), 0u);
+        program.call("sceRtc", "sceRtcConvertUtcToLocalTime", {kTick, kLocal});
+        EXPECT_EQ(kSet - tick(program, kLocal), 4ull * kHour * kMinute);
+        program.call("sceRtc", "sceRtcConvertLocalTimeToUTC", {kLocal, kLocal});
+        EXPECT_EQ(tick(program, kLocal), kSet);
+    }
+    anypsp::host_date_set_shift(0);
+    Program next;
+    next.call("sceRtc", "sceRtcGetCurrentTick", {kTick});
+    EXPECT_TRUE(tick(next, kTick) - kSet < kMinute);
+    EXPECT_EQ(next.call("sceRtc_driver", kSetConf, {0, 0, 60, 0}), 0u);
+    next.call("sceRtc", "sceRtcGetCurrentClockLocalTime", {kDate});
+    EXPECT_EQ(next.mem.read_u32(kDate), 2005u | 2u << 16);
+    EXPECT_EQ(next.mem.read_u32(kDate + 4), 4u); // the next day, at 0:30
+    fs::remove(root / "flash1" / "registry" / "anypsp_clock.txt");
+    anypsp::host_date_set_shift(0);
+}
+
+/// The drive says what kind of disc is in it.
+void disc_type_tests(const fs::path& root) {
+    Program program;
+    constexpr uint32_t kInfo = 0x08900000;
+    const auto type = [&] {
+        program.mem.write_u32(kInfo, 8);
+        EXPECT_EQ(program.call("sceUmdUser", "sceUmdGetDiscInfo", {kInfo}), 0u);
+        return program.mem.read_u32(kInfo + 4);
+    };
+    EXPECT_EQ(type(), 0x10u); // programs without a disc have always been told that there is a game
+    fs::create_directories(root / "disc0" / "UMD_VIDEO");
+    EXPECT_EQ(type(), 0x20u);
+    fs::create_directories(root / "disc0" / "PSP_GAME");
+    EXPECT_EQ(type(), 0x30u);
+    fs::remove_all(root / "disc0");
+}
+
 void impose_tests() {
     Program program;
     const auto set = [&](uint32_t what, uint32_t value) { return program.call("sceImpose_driver", 0x3C318569u, {what, value}); };
@@ -460,6 +511,8 @@ void run_menu_tests() {
     fs::create_directories(root);
     anypsp::prx::set_vfs_root(root.string());
     system_settings_tests(root);
+    disc_type_tests(root);
+    clock_tests(root);
     Program program;
     file_tests(program, root);
     late_module_tests(program, root);

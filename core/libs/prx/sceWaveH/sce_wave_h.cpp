@@ -462,6 +462,8 @@ void reg_wave_h_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("sceMePower_driver", 0x84F74FD7u, "sceMePowerSetBusClockGear", &wh_ok, true);
     reg.register_handler("sceMePower_driver", 0xB7F19C03u, "sceMePowerSelectAvcClock", &wh_ok, true);
     reg.register_handler("sceMePower_driver", 0xD2DC0A81u, "sceMePowerSetCpuClockGear", &wh_ok, true);
+    reg.register_handler("sceMePower_driver", 0xE9F69ACFu, "sceMePowerSetBusClockGear", &wh_ok, true);
+    reg.register_handler("sceMePower_driver", 0x1862B784u, "sceMePowerSetCpuClockGear", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0x04AFF68Eu, "sceMeRpcLock", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0x0ACC3E3Eu, "sceMePowerControlDmacplusClock", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0x1F5F6D21u, "sceMeWrapperInit", &wh_ok, true);
@@ -741,9 +743,7 @@ void reg_wave_h_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("sceResmap_driver", 0xE5659590u, "sceResmapPrepare", &wh_ok, true);
     reg.register_handler("sceRtc_driver", 0x17C26C00u, "sceRtcSetCurrentSecureTick", &wh_ok, true);
     reg.register_handler("sceRtc_driver", 0x48D07D70u, "sceRtcResume", &wh_ok, true);
-    reg.register_handler("sceRtc_driver", 0x759937C5u, "sceRtcSetConf", &wh_ok, true);
     reg.register_handler("sceRtc_driver", 0x912BEE56u, "sceRtcInit", &wh_ok, true);
-    reg.register_handler("sceRtc_driver", 0x9763C138u, "sceRtcSetCurrentTick", &wh_ok, true);
     reg.register_handler("sceRtc_driver", 0x9CC2797Eu, "sceRtcSuspend", &wh_ok, true);
     reg.register_handler("sceRtc_driver", 0xB44BDAEDu, "sceRtcGetCurrentSecureTick", &wh_ok, true);
     reg.register_handler("sceRtc_driver", 0xC499AF2Fu, "sceRtcReset", &wh_ok, true);

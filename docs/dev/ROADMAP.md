@@ -5,7 +5,7 @@
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
 
-## What is next (2026-12-29)
+## What is next (2026-12-30)
 
 The plan in one list, in this order. Steps 1 and 2 come first because everything after them only makes something nicer that already
 works. The details are in the sections below.
@@ -14,11 +14,11 @@ works. The details are in the sections below.
 race of Ridge Racer 2 was played. The graphics card draws, there is a launcher, and the PSP's own menu runs. Nobody has played a game
 from start to end ([state of each game](../user/GAMES.md)).
 
-- [ ] **1. Finish the PSP's own menu** (being worked on, block 6)
+- [x] **1. Finish the PSP's own menu** (block 6), as far as it can be tested
   - [x] Change the settings and see that they have their effect and are still there after a restart (2026-12-29)
   - [x] Playlists (2026-12-29)
-  - [ ] UMD videos and music
-  - [ ] The functions that the menu asks for and that do nothing yet
+  - [x] UMD videos are recognized and the menu's player opens (2026-12-30). Playing one is untested without a film
+  - [x] The functions that the menu asked for, where public sources explain them (2026-12-30)
 - [ ] **2. Games from start to end** (block 1, the most important one)
   - [ ] Play all 19 further than their first scenes, and write down for each one where it stops
   - [ ] Fix what stops them, in general and never for a single game. Missing functions (tasks 27, 28, 30, 31) are done when a game asks
@@ -45,6 +45,7 @@ from start to end ([state of each game](../user/GAMES.md)).
 - PaRappa: compare the disc image with the one on the memory card, or make it again from the disc.
 - Avatar, and any encrypted game: a program decrypted on their own PSP.
 - Listening to the sound of games, and playing with a real DualSense, also the right stick as buttons.
+- An image of a UMD video of their own, to see whether films play in the menu.
 - Multiplayer with two real computers in one home network.
 
 ## Wishes and features
@@ -179,14 +180,22 @@ no code was looked at. The order inside a block is the order to do them. Things 
   own list has expired and today's servers do not speak its versions any more. The browser opened https://lua.org. Sites with an expired,
   self-signed, wrong or untrusted certificate were refused. A PSP lets the user go on anyway after a warning; that is missing, and so is Linux.
 - [x] Changing the settings (2026-12-29): values of the video, photo, system, theme, date, power, display, sound and RSS pages were changed.
-  They show at once and are in the registry; language and UMD settings were also seen after a restart. Not changed: nickname, clock,
+  They show at once and are in the registry; language and UMD settings were also seen after a restart. Not changed: nickname,
   password, network connections, "Restore Default Settings". AVLS and the normalizer do not change AnyPSP's sound, and it never sleeps.
 - [x] Games follow the menu (2026-12-29): language, nickname, date and time format, time zone and the button that confirms come from what was chosen
   there, also for games that the launcher starts. Ridge Racer 2 came up in French. The level of parental control is not passed on, because
   it is not known how a PSP turns it into the number that games get.
+- [x] Clock and time zone (2026-12-30): setting them in the menu works and lasts. AnyPSP only remembers the difference to the computer's
+  clock, which is never changed. Games that the launcher starts follow both. "Set via Internet" was not carried out.
+- [x] UMD video (2026-12-30), as far as it can be tested without a film: a disc's kind now comes from its folders (`PSP_GAME`, `UMD_VIDEO`,
+  `UMD_AUDIO`) instead of always being a game. A made-up disc shows up under Video with its title and picture, and the menu's own player opens
+  and asks for `PLAYLIST.UMD`. Playing a film is untested; that needs an image of a real UMD video. Music discs are untested as well.
+- [x] Missing functions of the menu (2026-12-30): the USB port's callback and the two for the speed of the sound processor. Those that are left
+  have no public description (`sceDve_driver`, `sceImpose_driver`, `sceUsbstor_internal` and some others, known by number only) or belong to copy
+  protection (`sceMgr_driver`, `sceMSAudio_driver`). They stay marked as missing.
 - [x] Playlists (2026-12-29): `.m3u8` files in `PSP/PLAYLIST/MUSIC` play in their own order. The menu only counts songs that are in the
   folder `MUSIC` of the memory stick, not those in `PSP/MUSIC`.
-- [ ] UMD videos and music.
+- [ ] Playing a UMD video, and music discs: needs an image of a real one.
 - Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from
   AnyPSP's launcher. The menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
   they have decrypted. Functions without public documentation are written from what a real PSP can be seen doing, or stay marked as

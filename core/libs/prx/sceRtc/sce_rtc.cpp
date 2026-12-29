@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceUtility/sce_utility.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_sleep.hpp"
@@ -6,9 +7,12 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <optional>
 #include <sstream>
 
 namespace anypsp::prx {
@@ -168,8 +172,50 @@ void sceRtcGetCurrentClock(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+// What the menu has just set. Before that it is what its settings say, and without a menu the computer's zone.
+std::optional<int32_t> g_time_zone;
+
+std::optional<int32_t> set_time_zone() { return g_time_zone ? g_time_zone : chosen_time_zone(); }
+
+std::filesystem::path clock_file() { return system_settings_folder() / "anypsp_clock.txt"; }
+
+/// The clock goes on as it was set, like that of a PSP.
+void load_clock() {
+    g_time_zone.reset();
+    int64_t shift = 0;
+    std::ifstream file(clock_file());
+    if (!(file >> shift)) shift = 0;
+    constexpr int64_t kThousandYears = 1000LL * 366 * 86400 * 1000000;
+    host_date_set_shift(shift > -kThousandYears && shift < kThousandYears ? shift : 0);
+}
+
+/// sceRtcSetCurrentTick(tick in UTC)
+void sceRtcSetCurrentTick(CpuContext* ctx) {
+    constexpr uint64_t kEpoch = static_cast<uint64_t>(kUnixEpochDays) * 86400ULL * kTicksPerSec;
+    RtcDateTime date;
+    if (!rtc_range(ctx->mem, ctx->r[4], 8)) { ctx->r[2] = 0x80251001u; return; }
+    const uint64_t tick = read_u64(ctx->mem, ctx->r[4]);
+    if (tick < kEpoch || !tick_to_date(tick, date)) { ctx->r[2] = kInvalidValue; return; }
+    host_date_set_shift(host_date_shift() + static_cast<int64_t>(tick - current_tick()));
+    std::error_code ec;
+    std::filesystem::create_directories(clock_file().parent_path(), ec);
+    std::ofstream(clock_file()) << host_date_shift() << " microseconds ahead of the computer's clock\n";
+    ctx->r[2] = 0;
+}
+
+/// sceRtcSetConf(date format, time format, time zone, summer time), both of the last in minutes.
+void sceRtcSetConf(CpuContext* ctx) {
+    constexpr int32_t kDay = 24 * 60;
+    const auto zone = static_cast<int32_t>(ctx->r[6]), summer = static_cast<int32_t>(ctx->r[7]);
+    if (zone > -kDay && zone < kDay && summer >= 0 && summer < kDay) g_time_zone = zone + summer;
+    ctx->r[2] = 0;
+}
+
 void sceRtcGetCurrentClockLocalTime(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
+    if (const auto zone = set_time_zone(); zone && ctx->mem && ctx->r[4] != 0) {
+        uint64_t local;
+        if (offset_tick(current_tick(), *zone, local)) write_dt(ctx->mem, ctx->r[4], date_of(local));
+    } else if (ctx->mem && ctx->r[4] != 0) {
         const uint64_t now = host_date_us();
         const auto t = static_cast<std::time_t>(now / 1000000u);
         std::tm local{};
@@ -231,8 +277,17 @@ bool host_local_time(time_t t, std::tm& result) {
 #endif
 }
 
+/// Writes a tick that is some minutes away from another one.
+void convert_by(CpuContext* ctx, int32_t minutes) {
+    uint64_t tick;
+    if (!offset_tick(read_u64(ctx->mem, ctx->r[4]), minutes, tick)) { ctx->r[2] = 0x80251001u; return; }
+    write_u64(ctx->mem, ctx->r[5], tick);
+    ctx->r[2] = 0;
+}
+
 void sceRtcConvertUtcToLocalTime(CpuContext* ctx) {
     if (!rtc_tick_pointers(ctx)) { ctx->r[2] = 0x80251001u; return; }
+    if (const auto zone = set_time_zone()) return convert_by(ctx, *zone);
     const uint64_t tick = read_u64(ctx->mem, ctx->r[4]);
     const uint64_t seconds = tick / kTicksPerSec;
     const int64_t unix_seconds = static_cast<int64_t>(seconds) - kUnixEpochDays * 86400;
@@ -253,6 +308,7 @@ void sceRtcConvertUtcToLocalTime(CpuContext* ctx) {
 
 void sceRtcConvertLocalTimeToUTC(CpuContext* ctx) {
     if (!rtc_tick_pointers(ctx)) { ctx->r[2] = 0x80251001u; return; }
+    if (const auto zone = set_time_zone()) return convert_by(ctx, -*zone);
     const uint64_t tick = read_u64(ctx->mem, ctx->r[4]);
     const uint64_t seconds = tick / kTicksPerSec;
     int32_t year, month, day;
@@ -320,6 +376,10 @@ void sceRtcCheckValid(CpuContext* ctx) {
 }
 
 bool local_offset(uint64_t tick, int32_t& minutes) {
+    if (const auto zone = set_time_zone()) {
+        minutes = *zone;
+        return true;
+    }
     const int64_t seconds = static_cast<int64_t>(tick / kTicksPerSec) - kUnixEpochDays * 86400;
     const time_t t = static_cast<time_t>(seconds);
     std::tm local{};
@@ -650,6 +710,7 @@ void sceRtcUnregisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 } // namespace
 
 void register_sce_rtc(nid::NidRegistry& reg) {
+    load_clock();
     reg.register_by_name("sceRtc", "sceRtcGetTickResolution", &sceRtcGetTickResolution, true);
     reg.register_by_name("sceRtc", "sceRtcGetCurrentTick", &sceRtcGetCurrentTick, true);
     reg.register_by_name("sceRtc", "sceRtcGetCurrentClock", &sceRtcGetCurrentClock, true);
@@ -725,6 +786,10 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc_driver", "sceRtcSetWin32FileTime", &sceRtcSetWin32FileTime, true);
     reg.register_by_name("sceRtc_driver", "sceRtcFormatRFC2822LocalTime", &sceRtcFormatRFC2822LocalTime, true);
     reg.register_by_name("sceRtc_driver", "sceRtcSetTick", &sceRtcSetTick, true);
+    reg.register_handler("sceRtc_driver", 0x9763C138u, "sceRtcSetCurrentTick", &sceRtcSetCurrentTick, true);
+    reg.register_handler("sceRtc_driver", 0x929620CEu, "sceRtcSetCurrentTick", &sceRtcSetCurrentTick, true);
+    reg.register_handler("sceRtc_driver", 0x759937C5u, "sceRtcSetConf", &sceRtcSetConf, true);
+    reg.register_handler("sceRtc_driver", 0xDFF30673u, "sceRtcSetConf", &sceRtcSetConf, true);
     reg.register_by_name("sceRtc_driver", "sceRtcIsAlarmed", &sceRtcIsAlarmed, true);
     reg.register_by_name("sceRtc_driver", "sceRtcCompareTick", &sceRtcCompareTick, true);
     reg.register_by_name("sceRtc_driver", "sceRtcGetAlarmTick", &sceRtcGetAlarmTick, true);

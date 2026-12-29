@@ -114,6 +114,8 @@ void host_clock_set_speed(uint32_t percent) {
     if (!was_stopped) host_clock_resume();
 }
 
+static std::atomic<int64_t> g_date_shift{0};
+
 uint32_t host_clock_speed() { return g_speed.load(); }
 
 int64_t host_clock_ahead_us() {
@@ -123,8 +125,12 @@ int64_t host_clock_ahead_us() {
 
 uint64_t host_date_us() {
     const auto now = std::chrono::system_clock::now().time_since_epoch();
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count() + host_clock_ahead_us());
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count() + host_clock_ahead_us() + g_date_shift.load());
 }
+
+void host_date_set_shift(int64_t microseconds) { g_date_shift.store(microseconds); }
+
+int64_t host_date_shift() { return g_date_shift.load(); }
 
 void host_clock_only_waits() {
     host_clock_stop();
