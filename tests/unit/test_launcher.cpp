@@ -148,6 +148,49 @@ void test_changes_settings() {
     EXPECT_EQ(with_setting("# volume = 1\nx = 1", "volume", "70"), std::string("# volume = 1\nx = 1\nvolume = 70\n"));
 }
 
+void test_keys() {
+    const std::string text = anypsp::default_settings_text();
+    EXPECT_EQ(setting_or_usual("", "cross"), std::string("Z, PadA"));
+    EXPECT_EQ(setting_or_usual("cross = \n", "cross"), std::string());
+    // Another key for the keyboard leaves the gamepad alone, and the other way round.
+    std::string changed = with_key(text, "cross", 'P');
+    EXPECT_EQ(setting(changed, "cross"), std::string("P, PadA"));
+    changed = with_key(changed, "l", anypsp::kPadLS);
+    EXPECT_EQ(setting(changed, "l"), std::string("Q, PadLS"));
+    EXPECT_EQ(with_key(changed, "l", anypsp::kPadLS), changed);
+    // A key that did something else does not any more.
+    changed = with_key(changed, "square", 'X');
+    EXPECT_EQ(setting(changed, "square"), std::string("X, PadX"));
+    EXPECT_EQ(setting(changed, "circle"), std::string("PadB"));
+    changed = with_key(changed, "home", 'I');
+    EXPECT_EQ(setting(changed, "home"), std::string("I"));
+    EXPECT_EQ(setting(changed, "stick_up"), std::string("None"));
+    EXPECT_EQ(setting(with_key("", "cross", 'X'), "circle"), std::string("PadB")); // also when the file lacks it
+    EXPECT_EQ(with_key(changed, "cross", 0x5B), changed);                             // the Windows key cannot be used
+    std::vector<std::string> problems;
+    const auto settings = anypsp::parse_settings(changed, problems);
+    EXPECT_TRUE(problems.empty());
+    EXPECT_TRUE(settings.keys[static_cast<size_t>(anypsp::HostAction::Square)] == std::vector<uint16_t>({'X', anypsp::kPadX}));
+
+    // key_settings() has all of them: with every key set to one that is not in the defaults, no default is left.
+    size_t names = 0;
+    for (const char* name : key_settings()) names += setting(text, name).empty() ? 0u : 1u;
+    EXPECT_EQ(names, anypsp::kHostActionCount);
+}
+
+void test_settings_for_all() {
+    const std::string one = with_key(with_setting(with_setting("", "volume", "30"), "save_textures", "yes"), "cross", 'P');
+    const std::string other = with_settings_of("# mine\nvolume = 80\nglow = 50\n", one);
+    EXPECT_TRUE(other.starts_with("# mine\n"));
+    EXPECT_EQ(setting(other, "volume"), std::string("30"));
+    EXPECT_EQ(setting(other, "glow"), std::string("0"));
+    EXPECT_EQ(setting(other, "cross"), std::string("P, PadA"));
+    EXPECT_EQ(setting(other, "save_textures"), std::string());
+    std::vector<std::string> problems;
+    anypsp::parse_settings(other, problems);
+    EXPECT_TRUE(problems.empty());
+}
+
 void test_presets() {
     const std::string text = anypsp::default_settings_text();
     EXPECT_EQ(presets()[preset_of(text)].name, std::string("Sharp")); // without a choice
@@ -240,6 +283,8 @@ void run_launcher_tests() {
     test_finds_games(top);
     test_finds_homebrew(top);
     test_changes_settings();
+    test_keys();
+    test_settings_for_all();
     test_presets();
     test_stop_reason();
     test_builds_and_starts(top);

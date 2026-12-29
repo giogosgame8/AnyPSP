@@ -47,15 +47,16 @@ struct KeyName {
     std::string_view name;
     uint16_t code;
 };
+/// As people write them; capital letters make no difference.
 constexpr KeyName kKeyNames[] = {
-    {"backspace", 0x08}, {"tab", 0x09}, {"enter", 0x0D}, {"shift", 0x10}, {"ctrl", 0x11}, {"pause", 0x13},
-    {"capslock", 0x14}, {"escape", 0x1B}, {"space", 0x20}, {"pageup", 0x21}, {"pagedown", 0x22}, {"end", 0x23},
-    {"home", 0x24}, {"left", 0x25}, {"up", 0x26}, {"right", 0x27}, {"down", 0x28}, {"insert", 0x2D},
-    {"delete", 0x2E}, {"multiply", 0x6A}, {"add", 0x6B}, {"subtract", 0x6D}, {"decimal", 0x6E}, {"divide", 0x6F},
-    {"plus", 0xBB}, {"comma", 0xBC}, {"minus", 0xBD}, {"period", 0xBE},
-    {"pada", kPadA}, {"padb", kPadB}, {"padx", kPadX}, {"pady", kPadY}, {"padlb", kPadLB}, {"padrb", kPadRB},
-    {"padlt", kPadLT}, {"padrt", kPadRT}, {"padback", kPadBack}, {"padstart", kPadStart}, {"padls", kPadLS},
-    {"padrs", kPadRS}, {"padup", kPadUp}, {"padright", kPadRight}, {"paddown", kPadDown}, {"padleft", kPadLeft},
+    {"Backspace", 0x08}, {"Tab", 0x09}, {"Enter", 0x0D}, {"Shift", 0x10}, {"Ctrl", 0x11}, {"Pause", 0x13},
+    {"CapsLock", 0x14}, {"Escape", 0x1B}, {"Space", 0x20}, {"PageUp", 0x21}, {"PageDown", 0x22}, {"End", 0x23},
+    {"Home", 0x24}, {"Left", 0x25}, {"Up", 0x26}, {"Right", 0x27}, {"Down", 0x28}, {"Insert", 0x2D},
+    {"Delete", 0x2E}, {"Multiply", 0x6A}, {"Add", 0x6B}, {"Subtract", 0x6D}, {"Decimal", 0x6E}, {"Divide", 0x6F},
+    {"Plus", 0xBB}, {"Comma", 0xBC}, {"Minus", 0xBD}, {"Period", 0xBE},
+    {"PadA", kPadA}, {"PadB", kPadB}, {"PadX", kPadX}, {"PadY", kPadY}, {"PadLB", kPadLB}, {"PadRB", kPadRB},
+    {"PadLT", kPadLT}, {"PadRT", kPadRT}, {"PadBack", kPadBack}, {"PadStart", kPadStart}, {"PadLS", kPadLS},
+    {"PadRS", kPadRS}, {"PadUp", kPadUp}, {"PadRight", kPadRight}, {"PadDown", kPadDown}, {"PadLeft", kPadLeft},
 };
 
 std::string clean(std::string_view text) {
@@ -91,7 +92,7 @@ uint16_t key_code(std::string_view name) {
     if (name.starts_with("f") && parse_number(name.substr(1), 1, 24, number)) return static_cast<uint16_t>(0x6Fu + number);
     if (name.starts_with("numpad") && parse_number(name.substr(6), 0, 9, number)) return static_cast<uint16_t>(0x60u + number);
     const auto* const found = std::find_if(std::begin(kKeyNames), std::end(kKeyNames),
-                                           [&](const KeyName& key) { return key.name == name; });
+                                           [&](const KeyName& key) { return clean(key.name) == name; });
     return found == std::end(kKeyNames) ? uint16_t{0} : found->code;
 }
 
@@ -193,6 +194,14 @@ toggle_mute = F6
 volume_down = F7
 volume_up = F8
 )";
+}
+
+std::string key_name(uint16_t code) {
+    if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) return std::string(1, static_cast<char>(code));
+    if (code >= 0x70 && code <= 0x87) return "F" + std::to_string(code - 0x6F);
+    if (code >= 0x60 && code <= 0x69) return "Numpad" + std::to_string(code - 0x60);
+    const auto* const found = std::find_if(std::begin(kKeyNames), std::end(kKeyNames), [&](const KeyName& key) { return key.code == code; });
+    return found == std::end(kKeyNames) ? std::string() : std::string(found->name);
 }
 
 HostSettings HostSettings::defaults() {

@@ -27,7 +27,7 @@ using namespace anypsp::launcher;
 constexpr UINT kBuildFinished = WM_APP + 1;
 constexpr UINT_PTR kPadTimer = 1, kProgressTimer = 2;
 constexpr float kTile = 216.0f, kTileHeight = 120.0f, kTileStep = 240.0f, kRowStep = 172.0f;
-constexpr float kTop = 84.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 400.0f, kRow = 34.0f;
+constexpr float kTop = 84.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 400.0f, kRow = 29.0f, kKeyRow = 25.0f;
 
 struct Choice {
     const char* name;  ///< in the settings file
@@ -37,6 +37,8 @@ struct Choice {
 
 constexpr char kPreset[] = "preset"; // not a setting, but sets several
 constexpr char kGroup[] = "";        // only a heading
+constexpr char kKeysPage[] = "keys";    // leads to the list of keys
+constexpr char kForAll[] = "for_all";   // gives all games these settings
 
 const std::vector<Choice>& choices() {
     static const std::vector<Choice> all = {
@@ -58,7 +60,17 @@ const std::vector<Choice>& choices() {
         {"whole_pixels", L"Whole pixels only", {{"no", L"Off"}, {"yes", L"On"}}},
         {"volume", L"Volume", {{"0", L"0 %"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
         {"pause_in_background", L"Pause in the background", {{"no", L"Off"}, {"yes", L"On"}}},
+        {kKeysPage, L"Keys and buttons", {}},
+        {kForAll, L"Use these settings for all games", {}},
     };
+    return all;
+}
+
+/// What key_settings() are for.
+const std::vector<const wchar_t*>& key_labels() {
+    static const std::vector<const wchar_t*> all = {
+        L"Up", L"Down", L"Left", L"Right", L"Cross", L"Circle", L"Square", L"Triangle", L"L", L"R", L"Start", L"Select", L"Home",
+        L"Stick up", L"Stick down", L"Stick left", L"Stick right", L"Full screen", L"Pause", L"Sound off", L"Quieter", L"Louder"};
     return all;
 }
 
@@ -190,10 +202,12 @@ private:
     void select(size_t index) {
         if (index != selected_) message_.clear();
         selected_ = index;
+        waiting_ = sure_ = false;
         background_.Reset();
         settings_.clear();
         if (!games_.empty()) {
             settings_ = read_text(games_[index].root / "anypsp.ini");
+            if (settings_.empty()) settings_ = read_text(data_ / "anypsp.ini"); // the choice for all games
             if (settings_.empty()) settings_ = anypsp::default_settings_text();
         }
         reveal_ = true;
@@ -233,6 +247,7 @@ private:
         fs::create_directories(data_ / "logs", ignored);
         if (!game.built_elsewhere) fs::create_directories(game.folder() / "runs", ignored);
         copy_keyboard_files(game);
+        if (!fs::exists(game.root / "anypsp.ini", ignored)) save_settings(); // the choice for all games
         const auto log = data_ / "logs" / (game.name().wstring() + L".txt");
         std::vector<std::wstring> arguments = start_arguments(game);
         if (game.built_elsewhere) arguments.insert(arguments.end(), {L"--report", fs::path(log).replace_extension(L".json").wstring()});
@@ -276,14 +291,62 @@ private:
     }
 
     /// Of the selected game, also when its file is older than the setting.
-    std::string value_of(const Choice& choice) const {
-        const std::string now = setting(settings_, choice.name);
-        return now.empty() ? setting(anypsp::default_settings_text(), choice.name) : now;
+    std::string value_of(const Choice& choice) const { return setting_or_usual(settings_, choice.name); }
+
+    void save_settings() {
+        const bool saved = write_settings(games_[selected_].root, settings_);
+        message_ = !saved ? L"The settings cannot be saved." : game_ ? L"Settings count from the next start." : L"";
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    static bool write_settings(const fs::path& folder, const std::string& text) {
+        std::error_code ignored;
+        fs::create_directories(folder, ignored);
+        std::ofstream out(folder / "anypsp.ini", std::ios::binary);
+        out << text;
+        return static_cast<bool>(out.flush());
+    }
+
+    void use_for_all() {
+        if (!std::exchange(sure_, true)) {
+            message_ = L"This replaces the settings of all " + std::to_wstring(games_.size()) + L" games, also their keys. Choose it again to do it.";
+            return InvalidateRect(hwnd_, nullptr, FALSE), void();
+        }
+        sure_ = false;
+        bool saved = write_settings(data_, with_settings_of(anypsp::default_settings_text(), settings_)); // for games to come
+        for (const Game& game : games_) {
+            std::string text = read_text(game.root / "anypsp.ini");
+            if (text.empty()) continue; // gets them at its first start
+            saved = write_settings(game.root, with_settings_of(std::move(text), settings_)) && saved;
+        }
+        message_ = saved ? L"All games have these settings now, and so will new ones." : L"The settings of some games cannot be saved.";
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    /// The next key or button is for the chosen button of the PSP.
+    void wait_for_key(size_t row) {
+        key_row_ = row;
+        waiting_ = true;
+        wait_end_ = GetTickCount64() + 6000;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void give_key(uint16_t code) {
+        if (anypsp::key_name(code).empty()) return; // goes on waiting
+        waiting_ = false;
+        settings_ = with_key(settings_, key_settings()[key_row_], code);
+        save_settings();
     }
 
     void change(size_t index, int step) {
         if (games_.empty() || index >= choices().size()) return;
         const Choice& choice = choices()[index];
+        if (choice.name == kForAll) return use_for_all();
+        sure_ = false;
+        if (choice.name == kKeysPage) {
+            show_keys_ = true;
+            return InvalidateRect(hwnd_, nullptr, FALSE), void();
+        }
         if (choice.name == kGroup) return;
         const auto next = [&](size_t place, size_t count) {
             if (place >= count) return step > 0 ? size_t{0} : count - 1;
@@ -296,13 +359,7 @@ private:
             const auto place = std::find_if(choice.values.begin(), choice.values.end(), [&](const auto& value) { return now == value.first; });
             settings_ = with_setting(settings_, choice.name, choice.values[next(static_cast<size_t>(place - choice.values.begin()), choice.values.size())].first);
         }
-        std::error_code ignored;
-        const fs::path& root = games_[selected_].root;
-        fs::create_directories(root, ignored);
-        std::ofstream out(root / "anypsp.ini", std::ios::binary);
-        out << settings_;
-        message_ = !out.flush() ? L"The settings cannot be saved." : game_ ? L"Settings count from the next start." : L"";
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        save_settings();
     }
 
     // ---- Keys and buttons ----
@@ -313,7 +370,14 @@ private:
     }
 
     void move(int x, int y) {
+        if (show_settings_ && show_keys_) {
+            const auto count = static_cast<int>(key_settings().size());
+            key_row_ = static_cast<size_t>((static_cast<int>(key_row_) + y + count) % count);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
         if (show_settings_) {
+            if (std::exchange(sure_, sure_ && y == 0)) message_.clear();
             const auto count = static_cast<int>(choices().size());
             do row_ = static_cast<size_t>((static_cast<int>(row_) + y + count) % count);
             while (y != 0 && choices()[row_].name == kGroup);
@@ -328,21 +392,36 @@ private:
 
     void toggle_settings() {
         show_settings_ = !show_settings_ && !games_.empty();
+        show_keys_ = waiting_ = sure_ = false;
         reveal_ = true;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
+    /// Out of the list of keys, then out of the settings.
+    void back() {
+        if (!show_keys_) return show_settings_ ? toggle_settings() : void();
+        show_keys_ = waiting_ = false;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
     void key(WPARAM code) {
+        if (waiting_) {
+            if (code != VK_ESCAPE) return give_key(static_cast<uint16_t>(code));
+            waiting_ = false;
+            return InvalidateRect(hwnd_, nullptr, FALSE), void();
+        }
         switch (code) {
         case VK_LEFT: return move(-1, 0);
         case VK_RIGHT: return move(1, 0);
         case VK_UP: return move(0, -1);
         case VK_DOWN: return move(0, 1);
-        case VK_RETURN: return show_settings_ ? move(1, 0) : play();
+        case VK_RETURN: return show_settings_ && show_keys_ ? wait_for_key(key_row_) : show_settings_ ? move(1, 0) : play();
+        case VK_DELETE:
+            if (!show_settings_ || !show_keys_) return;
+            settings_ = with_setting(settings_, key_settings()[key_row_], "None");
+            return save_settings();
         case VK_TAB: return toggle_settings();
-        case VK_ESCAPE:
-            if (show_settings_) toggle_settings();
-            return;
+        case VK_ESCAPE: return back();
         case VK_F5: return search();
         default: return;
         }
@@ -353,6 +432,11 @@ private:
         float x = 0.0f, y = 0.0f;
         const bool active = GetForegroundWindow() == hwnd_;
         if (active) pad_.read(held, x, y);
+        if (waiting_ && GetTickCount64() > wait_end_) { // with a gamepad alone there is no other way out
+            waiting_ = false;
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+        if (waiting_) x = y = 0.0f; // only its buttons can be chosen
         if (x < -0.5f) held.set(anypsp::kPadLeft);
         if (x > 0.5f) held.set(anypsp::kPadRight);
         if (y > 0.5f) held.set(anypsp::kPadUp);
@@ -363,6 +447,12 @@ private:
         const auto pressed = held & ~pad_before_;
         pad_before_ = held;
         if (!active) return;
+        if (waiting_) {
+            for (uint16_t code = anypsp::kPadA; code < anypsp::kHostKeyCount; ++code) {
+                if (pressed.test(code)) return give_key(code);
+            }
+            return;
+        }
         const std::pair<anypsp::HostKey, WPARAM> keys[] = {
             {anypsp::kPadLeft, VK_LEFT}, {anypsp::kPadRight, VK_RIGHT}, {anypsp::kPadUp, VK_UP}, {anypsp::kPadDown, VK_DOWN},
             {anypsp::kPadA, VK_RETURN}, {anypsp::kPadB, VK_ESCAPE}, {anypsp::kPadY, VK_TAB}, {anypsp::kPadStart, VK_RETURN}};
@@ -445,7 +535,27 @@ private:
         target_->PopAxisAlignedClip();
     }
 
+    void draw_keys(const D2D1_RECT_F& area) {
+        fill(area, 0x0E131C, 0.92f);
+        float y = area.top + 8;
+        text(L"Keys and buttons", D2D1::RectF(area.left + 24, y, area.right, y + kRow), heading_font_.Get(), 0xFFFFFF);
+        y += kRow;
+        for (size_t i = 0; i < key_settings().size(); ++i, y += kKeyRow) {
+            const auto place = D2D1::RectF(area.left + 12, y, area.right - 12, y + kKeyRow - 1);
+            if (i == key_row_) fill(place, 0x27364D, 1.0f, 6.0f);
+            const bool waits = waiting_ && i == key_row_;
+            text(key_labels()[i], D2D1::RectF(area.left + 24, y, area.left + 150, y + kKeyRow - 1), font_.Get(), 0xD5DBE4);
+            text(waits ? L"Press a key or a button \u2026" : wide(setting_or_usual(settings_, key_settings()[i])),
+                 D2D1::RectF(area.left + 150, y, area.right - 24, y + kKeyRow - 1), font_.Get(), waits ? 0xFFD479 : 0x7DB3FF,
+                 DWRITE_TEXT_ALIGNMENT_TRAILING);
+            buttons_.push_back({place, [this, i] { wait_for_key(i); }});
+        }
+        text(L"Enter: another key. Delete: none.", D2D1::RectF(area.left + 24, y + 4, area.right - 12, y + 26), small_font_.Get(), 0x8A94A3);
+        button(L"Back", D2D1::RectF(area.left + 24, y + 32, area.right - 24, y + 62), 0x27364D, [this] { back(); });
+    }
+
     void draw_settings(const D2D1_RECT_F& area) {
+        if (show_keys_) return draw_keys(area);
         fill(area, 0x0E131C, 0.92f);
         float y = area.top + 4;
         for (size_t i = 0; i < choices().size(); ++i, y += kRow) {
@@ -465,18 +575,19 @@ private:
             for (const auto& [value, label] : choice.values) {
                 if (now == value) shown = label;
             }
-            text(choice.label, D2D1::RectF(area.left + 24, y, area.right - 150, y + kRow - 2), font_.Get(), 0xD5DBE4);
-            text(L"\u2039  " + shown + L"  \u203A", D2D1::RectF(area.right - 150, y, area.right - 24, y + kRow - 2), font_.Get(), 0x7DB3FF,
+            const bool leads = choice.name == kKeysPage || choice.name == kForAll;
+            text(choice.label, D2D1::RectF(area.left + 24, y, area.right - (leads ? 40 : 150), y + kRow - 2), font_.Get(), 0xD5DBE4);
+            text(leads ? L"\u203A" : L"\u2039  " + shown + L"  \u203A", D2D1::RectF(area.right - 150, y, area.right - 24, y + kRow - 2), font_.Get(), 0x7DB3FF,
                  DWRITE_TEXT_ALIGNMENT_TRAILING);
             buttons_.push_back({D2D1::RectF(area.left + 12, y, area.right - 12, y + kRow - 2), [this, i] {
                 row_ = i;
                 change(i, 1);
             }});
         }
-        text(L"Only for this game. Keys can be changed in its anypsp.ini.", D2D1::RectF(area.left + 24, y + 6, area.right - 12, y + 30),
+        text(L"Only for this game, unless you choose the last line.", D2D1::RectF(area.left + 24, y + 4, area.right - 12, y + 26),
              small_font_.Get(), 0x8A94A3);
         const fs::path root = games_[selected_].root;
-        button(L"Open the game's folder", D2D1::RectF(area.left + 24, y + 36, area.right - 24, y + 68), 0x27364D, [this, root] {
+        button(L"Open the game's folder", D2D1::RectF(area.left + 24, y + 30, area.right - 24, y + 60), 0x27364D, [this, root] {
             std::error_code ignored;
             fs::create_directories(root, ignored);
             ShellExecuteW(hwnd_, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -628,7 +739,12 @@ private:
     std::vector<Game> games_;
     std::string settings_; ///< the text of the selected game's file
     size_t selected_ = 0, row_ = 1;
+    size_t key_row_ = 4;
     bool show_settings_ = false, reveal_ = true;
+    bool show_keys_ = false; ///< in place of the other settings
+    bool waiting_ = false;   ///< for a key
+    bool sure_ = false;      ///< that all games shall change
+    ULONGLONG wait_end_ = 0;
     float scroll_ = 0.0f;
     std::wstring message_;
     fs::path report_; // of the running game

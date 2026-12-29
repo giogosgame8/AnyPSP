@@ -25,9 +25,9 @@ Later, when more games run (wishes of the project owner):
   and keeps settings for each one ([how to use it](../user/USAGE.md#the-launcher-windows)). Tried with PaRappa: built from its disc,
   played, and built again with the code that the first run found. It reads the DualSense, which was not tried with a real one.
   Homebrew works, too (`EBOOT.PBP`, 2026-12-29): two games were built from a folder like that of a memory stick and reached their
-  menus. Still missing: changing keys in the window.
+  menus. Keys and gamepad buttons can be changed in the window; that was tried with the keyboard, not with a real gamepad.
 - **A graphics page in the launcher**: every feature has its own switch for each game, and presets set them together (As on a PSP,
-  Sharp, Enhanced, Maximum). Without a choice games look as on a PSP, only sharper. Still missing: a choice for all games at once.
+  Sharp, Enhanced, Maximum). Without a choice games look as on a PSP, only sharper. One game's settings can be given to all.
   The features:
   - [x] Picture: better enlarging, smoother edges, more crispness, clearer textures in the distance. They work for all games. The code
     is AnyPSP's own, after the published ideas of AMD's FSR 1 and CAS and of FXAA; it is not those libraries, and not NVIDIA Image
@@ -76,8 +76,8 @@ no code was looked at. The order inside a block is the order to do them. Things 
 
 **2. Easier to use**
 - [x] Front page of the project: says what works today and shows the measured results.
-- [x] Launcher: homebrew (`EBOOT.PBP`).
-- [ ] Launcher: keys and gamepad buttons in the window, one setting for all games, use with a gamepad only, copying saves from and to a memory card.
+- [x] Launcher: homebrew (`EBOOT.PBP`), keys and gamepad buttons in the window, one setting for all games.
+- [ ] Launcher: use with a gamepad only (adding a folder needs the mouse), copying saves from and to a memory card.
 - [ ] Linux: programs build and run there, but the window, sound, gamepads and the graphics card drawing only exist for Windows. Needs
   the SDL part of task 14 and a Vulkan version of the drawing. That would also be the way to the Steam Deck.
 

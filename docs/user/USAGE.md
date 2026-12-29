@@ -14,7 +14,10 @@ folder.
 the source code of AnyPSP where the launcher was built from it, `anypsp-recomp` beside the launcher, CMake and Visual Studio 2022
 with the C++ tools. A game remembers the code that it loaded while you played, and *Build again* makes that code fast, too.
 
-*Settings* are for one game each. They are the ones of `anypsp.ini`, see [Playing](#playing).
+*Settings* are for one game each. They are the ones of `anypsp.ini`, see [Playing](#playing). *Use these settings for all games*, chosen
+twice, gives them to every game in the window and to those that you add later. *Keys and buttons* shows what does what: choose a line
+and press the new key or gamepad button within 6 seconds. It replaces the old one of the same kind, and whatever else used it loses it.
+`Delete` takes all keys from a line.
 
 | | Keyboard | Gamepad |
 |-|----------|---------|
@@ -103,7 +106,7 @@ Options of the generated program:
 | `F9` or `Pause` | Pause. Time in the program stands still |
 | `F7` / `F8` / `F6` | Quieter / louder / sound off and on |
 
-The first start with a window writes `anypsp.ini` into the root folder. All keys and gamepad buttons can be changed there, as well
+The first start with a window writes `anypsp.ini` into the root folder. All keys and gamepad buttons can be changed there (or in the launcher), as well
 as the volume, the size of the window, full screen, whether the picture is only enlarged by whole numbers, the dead zone of the
 stick, and whether the program pauses while another window is active (it goes on unless you change it, but takes no keys then).
 

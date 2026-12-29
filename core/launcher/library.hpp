@@ -41,6 +41,19 @@ std::string setting(std::string_view text, std::string_view name);
 /// Sets one value and leaves everything else, also the comments, as it is.
 std::string with_setting(std::string text, std::string_view name, std::string_view value);
 
+/// The names of the settings that say what keys do, in the order in which the file has them.
+const std::vector<const char*>& key_settings();
+
+/// The value that counts: of the file, or the usual one when it lacks the setting.
+std::string setting_or_usual(std::string_view text, std::string_view name);
+
+/// Gives a button of the PSP another key, or another button of a gamepad: the one of the same kind that it had goes, the
+/// other kind stays. A key can only do one thing, so another button loses it.
+std::string with_key(std::string text, std::string_view action, uint16_t key);
+
+/// Takes over all settings of another file, except for saving textures, which is work on one game.
+std::string with_settings_of(std::string text, std::string_view other);
+
 /// Settings for the picture that go together.
 struct Preset {
     std::string name; ///< for the user

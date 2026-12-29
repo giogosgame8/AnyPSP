@@ -166,6 +166,22 @@ void test_dualsense() {
     EXPECT_TRUE(!read_dualsense_report(std::vector<uint8_t>(10, 1), down, x, y));
 }
 
+void test_key_names() {
+    using namespace anypsp;
+    size_t named = 0;
+    for (uint16_t code = 1; code < kHostKeyCount; ++code) {
+        const std::string name = key_name(code);
+        if (name.empty()) continue;
+        ++named;
+        std::vector<std::string> problems;
+        const HostSettings settings = parse_settings("cross = " + name, problems);
+        EXPECT_TRUE(problems.empty() && settings.keys[static_cast<size_t>(HostAction::Cross)] == std::vector<uint16_t>{code});
+    }
+    EXPECT_EQ(named, size_t{26 + 10 + 24 + 10 + 28 + 16});
+    EXPECT_EQ(key_name(kPadStart), std::string("PadStart"));
+    EXPECT_EQ(key_name(0x5B), std::string());
+}
+
 void test_buttons_beside_text() {
     using namespace anypsp;
     const HostSettings settings = HostSettings::defaults();
@@ -182,6 +198,7 @@ void test_buttons_beside_text() {
 void run_host_settings_tests() {
     test_dualsense();
     test_buttons_beside_text();
+    test_key_names();
     std::cout << "Running tests for the settings of the user...\n";
     test_parsing();
     test_input();

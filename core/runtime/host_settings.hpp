@@ -56,6 +56,9 @@ struct HostSettings {
 /// A settings file with the defaults and explanations.
 std::string default_settings_text();
 
+/// What a settings file calls a key or a button of a gamepad, or nothing when it cannot be used.
+std::string key_name(uint16_t code);
+
 /// Reads settings. What the text leaves out keeps its default. Adds a message to `problems` for each
 /// line that makes no sense.
 HostSettings parse_settings(std::string_view text, std::vector<std::string>& problems);

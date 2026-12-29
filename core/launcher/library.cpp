@@ -177,6 +177,60 @@ std::string with_setting(std::string text, std::string_view name, std::string_vi
     return text.replace(place->first, before, written);
 }
 
+const std::vector<const char*>& key_settings() {
+    static const std::vector<const char*> all = {"up", "down", "left", "right", "cross", "circle", "square", "triangle", "l", "r",
+                                                 "start", "select", "home", "stick_up", "stick_down", "stick_left", "stick_right",
+                                                 "toggle_full_screen", "toggle_pause", "toggle_mute", "volume_down", "volume_up"};
+    return all;
+}
+
+std::string setting_or_usual(std::string_view text, std::string_view name) {
+    return find_value(text, name) ? setting(text, name) : setting(default_settings_text(), name);
+}
+
+std::string with_key(std::string text, std::string_view action, uint16_t key) {
+    const std::string chosen = key_name(key);
+    if (chosen.empty()) return text;
+    const auto is_pad = [](std::string_view name) { return lower(std::string(name)).starts_with("pad"); };
+    // The keys of a button without some of them.
+    const auto keep = [&](const std::string& name, const auto& stays) {
+        std::string out;
+        const std::string now = setting_or_usual(text, name);
+        for (std::string_view rest = now; !rest.empty();) {
+            const size_t comma = std::min(rest.find(','), rest.size());
+            const std::string_view one = trim(rest.substr(0, comma));
+            rest.remove_prefix(std::min(comma + 1, rest.size()));
+            if (one.empty() || lower(std::string(one)) == "none" || !stays(one)) continue;
+            out.append(out.empty() ? "" : ", ").append(one);
+        }
+        return out;
+    };
+    for (const char* name : key_settings()) {
+        if (name == action) continue;
+        const std::string now = keep(name, [](std::string_view) { return true; });
+        const std::string left = keep(name, [&](std::string_view one) { return lower(std::string(one)) != lower(chosen); });
+        if (left != now) text = with_setting(std::move(text), name, left.empty() ? "None" : left);
+    }
+    const std::string left = keep(std::string(action), [&](std::string_view one) { return is_pad(one) != is_pad(chosen); });
+    const std::string both = left.empty() ? chosen : is_pad(chosen) ? left + ", " + chosen : chosen + ", " + left;
+    return with_setting(std::move(text), action, both);
+}
+
+std::string with_settings_of(std::string text, std::string_view other) {
+    const std::string usual = default_settings_text();
+    for (std::string_view rest = usual; !rest.empty();) {
+        const size_t end = std::min(rest.find('\n'), rest.size());
+        const std::string_view code = rest.substr(0, end);
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+        const std::string_view line = code.substr(0, code.find('#'));
+        const size_t equals = line.find('=');
+        if (equals == std::string_view::npos) continue;
+        const std::string name(trim(line.substr(0, equals)));
+        if (name != "save_textures") text = with_setting(std::move(text), name, setting_or_usual(other, name));
+    }
+    return text;
+}
+
 const std::vector<Preset>& presets() {
     const auto preset = [](const char* name, const char* sharpness, const char* smooth_colors, const char* smooth_edges,
                            const char* better_enlarging, const char* crispness, const char* clear_textures,
