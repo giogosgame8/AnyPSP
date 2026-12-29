@@ -4,12 +4,14 @@
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "libs/prx/sceUtility/on_screen_keyboard.hpp"
+#include "media/resource_file.hpp"
 #include "loader/param_sfo.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
 
+#include <bit>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -464,6 +466,96 @@ void keyboard_tests() {
     hide_dialog();
 }
 
+/// A resource file with one picture, one text and one page, all made up here.
+std::vector<uint8_t> made_up_resource() {
+    std::vector<uint8_t> file(0xa4);
+    const auto word = [&](uint32_t value) {
+        for (int i = 0; i < 4; ++i) file.push_back(static_cast<uint8_t>(value >> 8 * i));
+        return static_cast<uint32_t>(file.size() - 4);
+    };
+    const auto set = [&](size_t at, uint32_t value) {
+        for (size_t i = 0; i < 4; ++i) file[at + i] = static_cast<uint8_t>(value >> 8 * i);
+    };
+    const auto entry = [&](uint32_t kind, uint32_t name, uint32_t count) {
+        const uint32_t at = word(kind);
+        for (const uint32_t value : {name, 0u, 0x28u, count, 0u, 0u, 0u, 0u, 0u}) word(value);
+        return at;
+    };
+    for (size_t at = 4; at < 0xa4; at += 4) set(at, 0xffffffffu);
+    set(0, 0x46525000u);
+    set(0x0c, 0);
+    set(0x24, entry(0x400, 0xffffffffu, 1)); // pictures
+    const uint32_t picture = entry(0x401, 0, 0);
+    word(5); // GIM, stored
+    const uint32_t info = word(0);
+    word(0);
+    word(0);
+    set(0x30, entry(0x800, 0xffffffffu, 1)); // objects
+    entry(0x801, 4, 1);
+    entry(0x802, 0, 0);
+    for (const float value : {10.0f, -20.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 30.0f, 40.0f, 0.0f, 1.0f, 1.0f, 1.0f}) word(std::bit_cast<uint32_t>(value));
+    word(0x11);
+    word(0xffffu);
+    word(0);
+    word(0x402);
+    word(picture);
+    word(0);
+    set(0x40, word(0x00435241u)); // names: "ARC" and "PG"
+    word(0x00004750u);
+    const uint32_t gim = word(0x2e47494du);
+    set(0x80, gim);
+    for (int i = 0; i < 3; ++i) word(0);
+    word(4); // a picture of 2 x 2 colors
+    word(0x10 + 0x30 + 0x20);
+    word(0);
+    word(0x10);
+    for (const uint32_t value : {0x30u, 3u, 0x00020002u, 0x00100020u, 1u, 0u, 0u, 0x30u, 0u, 0u, 0u, 0u}) word(value);
+    for (const uint32_t value : {0xff0000ffu, 0xff00ff00u, 0u, 0u, 0x80ff0000u, 0xffffffffu, 0u, 0u}) word(value);
+    set(info, static_cast<uint32_t>(file.size()) - gim);
+    return file;
+}
+
+void resource_tests() {
+    using anypsp::media::ResourceFile;
+    using anypsp::media::unpack_rlz;
+    const std::vector<uint8_t> packed = {
+        0x05, 0xdf, 0x60, 0xfa, 0x7b, 0x5f, 0xb2, 0x70, 0x08, 0x7e, 0x8f, 0x0e,
+        0x31, 0x27, 0x8a, 0x01, 0xda, 0xa6, 0x84, 0x98, 0x46, 0x9b, 0x53, 0x0f,
+        0xda, 0x26, 0xc6, 0x80, 0x1b, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x00,
+    };
+    const std::string text = "Any PSP, any PSP, any key: " + std::string(70, 'a') + "! Any PSP, any PSP.";
+    const auto unpacked = unpack_rlz(packed, 200);
+    EXPECT_TRUE(std::string(unpacked.begin(), unpacked.end()) == text);
+    EXPECT_TRUE(unpack_rlz(packed, text.size() - 1).empty()); // no more than was asked for
+    const std::vector<uint8_t> stored = {0xff, 0, 0, 0, 2, 'h', 'i', 0};
+    EXPECT_TRUE(unpack_rlz(stored, 9) == std::vector<uint8_t>({'h', 'i'}));
+    for (size_t size = 0; size < packed.size(); ++size) { // cut off or damaged data ends, whatever it gives
+        unpack_rlz({packed.data(), size}, 200);
+        auto damaged = packed;
+        damaged[size] ^= 0x55;
+        EXPECT_TRUE(unpack_rlz(damaged, 200).size() <= 200);
+    }
+
+    const auto file = made_up_resource();
+    const auto resource = ResourceFile::open(file);
+    EXPECT_TRUE(resource != nullptr);
+    if (!resource) return;
+    const auto* picture = resource->picture("ARC");
+    EXPECT_TRUE(picture && picture->width == 2 && picture->height == 2);
+    EXPECT_TRUE(picture && picture->pixels == std::vector<uint32_t>({0xff0000ffu, 0xff00ff00u, 0x80ff0000u, 0xffffffffu}));
+    EXPECT_TRUE(resource->picture("PG") == nullptr);
+    const auto page = resource->page("PG");
+    EXPECT_TRUE(page.size() == 1 && page[0].picture == "ARC" && page[0].x == 10.0f && page[0].y == -20.0f);
+    EXPECT_TRUE(page.size() == 1 && page[0].width == 30.0f && page[0].height == 40.0f && page[0].anchor == 0x11u);
+    EXPECT_TRUE(resource->text(1, 0).empty());
+    for (size_t size = 0; size < file.size(); ++size) { // nothing is read outside of a file that was cut off
+        if (const auto part = ResourceFile::open({file.begin(), file.begin() + static_cast<std::ptrdiff_t>(size)})) {
+            part->picture("ARC");
+            part->page("PG");
+        }
+    }
+}
+
 void drawing_tests() {
     std::vector<uint32_t> picture(480 * 272, 0xffffffffu);
     draw_dialog(picture.data(), 480, 272);
@@ -487,5 +579,6 @@ void run_utility_dialog_tests() {
     dialog_tests(f);
     savedata_tests(f);
     keyboard_tests();
+    resource_tests();
     drawing_tests();
 }

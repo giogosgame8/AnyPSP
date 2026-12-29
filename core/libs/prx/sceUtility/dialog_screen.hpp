@@ -20,8 +20,7 @@ const std::vector<KeyPlace>& keyboard_keys(bool full_size);
 
 /// What the on-screen keyboard shows, see OnScreenKeyboard.
 struct KeyboardPicture {
-    enum class Language { English, French, Japanese }; ///< those whose words are known
-    Language language = Language::English;
+    uint32_t language = 1; ///< of the words, numbered as in the system settings
     std::u16string description; ///< from the program
     std::u16string text;
     size_t cursor = 0;
@@ -34,6 +33,7 @@ struct KeyboardPicture {
     bool cursor_visible = true;
     bool cross_confirms = true;
     bool can_break = false; ///< more than one line
+    bool shift = false, caps = false; ///< which of the two keys are on
     bool help = false;      ///< shows what the buttons do instead
 };
 
@@ -59,6 +59,10 @@ void draw_dialog(uint32_t* pixels, uint32_t width, uint32_t height);
 
 /// For keyboard_screen.cpp: the keyboard itself, and the small letters that need no font of the computer.
 void draw_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, const KeyboardPicture& picture);
+/// The same with Sony's own pictures and font, from the user's copy of the PSP's files. False when they are missing.
+bool draw_original_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, const KeyboardPicture& picture);
+/// Looks for those files in flash0. Call when a keyboard opens.
+void load_original_keyboard();
 void draw_small_text(uint32_t* pixels, uint32_t width, uint32_t height, uint32_t x, uint32_t y, const std::string& text,
                      uint32_t color);
 

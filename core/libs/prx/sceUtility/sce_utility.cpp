@@ -259,6 +259,7 @@ void open_keyboard(CpuContext* ctx) {
                     ctx->mem->read_u32(data + kOskLines), buttons_beside_text(),
                     ctx->mem->read_u32(data + kOskInputTypes));
     ctx->mem->write_u32(d.param + kOskState, kOskVisible);
+    load_original_keyboard();
     (void)take_window_text(); // typed before the dialog opened
 }
 
@@ -305,10 +306,7 @@ void update_keyboard(CpuContext* ctx, bool automatic) {
     KeyboardPicture picture =
         d.keyboard.picture(read_text16(ctx, ctx->mem->read_u32(data + kOskDescription)), d.cross_confirms);
     // The language at data + 8 is that of the characters to enter: games in English ask for Japanese there.
-    const uint32_t language = param_word(ctx, 4);
-    picture.language = language == 0   ? KeyboardPicture::Language::Japanese
-                       : language == 2 ? KeyboardPicture::Language::French
-                                       : KeyboardPicture::Language::English;
+    picture.language = param_word(ctx, 4);
     show_keyboard(picture);
 }
 

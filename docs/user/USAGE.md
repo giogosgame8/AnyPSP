@@ -94,6 +94,10 @@ letters, numbers, web addresses and the full-size keyboard), or on the
 computer's keyboard and confirm with `Enter`, or cancel with `Escape`. Without a window a dialog confirms
 itself after about two seconds, except when it asks to delete something.
 
+The keyboard is drawn with the PSP's own pictures and font when the root folder has these files from your own console: `flash0/font/ltn0.pgf` (also
+`jpn0.pgf` and `kr0.pgf` for Japanese and Korean names) and `flash0/vsh/resource/osk_plugin.rco`. AnyPSP comes without them and
+then draws a similar keyboard.
+
 Saves are in `ms0/PSP/SAVEDATA` in the root folder. They are not encrypted, so they cannot be
 exchanged with a real PSP or with other emulators.
 

@@ -1,6 +1,6 @@
 // Draws the on-screen keyboard. Places, sizes and colours were measured in pictures of the PSP's own: the ones in
 // Sony's instruction manuals, two screenshots of the telephone layout and photos of the web address mode and the
-// full-size layout. All shapes are drawn here; the letters come from the fonts of this computer.
+// full-size layout; the places of the keys are those in the PSP's own file. All shapes are drawn here; the letters come from the fonts of this computer.
 #include "font/outline_font.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 
@@ -213,7 +213,6 @@ void draw_key(const Painter& paint, const KeyPlace& key, bool selected, bool whi
 }
 
 void label_key(const Painter& paint, const KeyPlace& key, const KeyboardPicture& k, const std::u16string& label) {
-    using Language = KeyboardPicture::Language;
     static const std::array<std::array<const char16_t*, 3>, 3> kWords = {{
         {u"Space", u"Enter", u"Cancel"},
         {u"Espace", u"Entrer", u"Annuler"},
@@ -223,9 +222,9 @@ void label_key(const Painter& paint, const KeyPlace& key, const KeyboardPicture&
     const auto word = [&](std::u16string_view text, const Letters& letters, uint32_t color) {
         paint.text(static_cast<float>(right) - Painter::width(text, letters), feet, text, letters, color);
     };
-    const auto& words = kWords[static_cast<size_t>(k.language)];
+    const auto& words = kWords[k.language == 0 ? 2 : k.language == 2 ? 1 : 0];
     Letters letters = kWordLetters;
-    if (k.language == Language::Japanese) letters = {12.0f, 1.0f, false};
+    if (k.language == 0) letters = {12.0f, 1.0f, false};
     const auto arrow = [&](std::vector<Point> points) { paint.shape(filled(std::move(points)), key.x + 19, key.y + 24, rgb(0x0070b8)); };
     switch (key.key) {
     case Key::Space:
@@ -360,25 +359,24 @@ const std::vector<KeyPlace>& keyboard_keys(bool full_size) {
         std::vector<KeyPlace> keys;
         const std::array<Key, 3> first = {Key::Space, Key::Enter, Key::Cancel};
         const std::array<uint32_t, 3> wide = {7, 84, 161};
-        for (size_t i = 0; i < 3; ++i) keys.push_back({first[i], 0, 0, wide[i], 32, 72, 29});
+        for (size_t i = 0; i < 3; ++i) keys.push_back({first[i], 0, 0, wide[i], 31, 72, 30});
         const std::array<Key, 6> second = {Key::Left, Key::Up, Key::Down, Key::Right, Key::Erase, Key::Help};
-        const std::array<uint32_t, 6> small = {7, 46, 84, 123, 161, 200};
-        for (size_t i = 0; i < 6; ++i) keys.push_back({second[i], 0, 1, small[i], 68, 33, 29});
+        const std::array<uint32_t, 6> small = {6, 45, 83, 122, 160, 199};
+        for (size_t i = 0; i < 6; ++i) keys.push_back({second[i], 0, 1, small[i], 67, 34, 30});
         size_t number = 0;
         if (!full) {
             for (uint32_t i = 0; i < 12; ++i) {
                 const Key key = i == 9 ? Key::Case : i == 11 ? Key::Break : Key::Characters;
-                keys.push_back({key, number, 2 + i / 3, wide[i % 3], 104 + i / 3 * 36, 72, 29});
+                keys.push_back({key, number, 2 + i / 3, wide[i % 3], 103 + i / 3 * 36, 72, 30});
                 if (key == Key::Characters) ++number;
             }
             return keys;
         }
         for (uint32_t i = 0; i < 40; ++i) {
-            const uint32_t column = i % 10, x = column < 5 ? 7 + column * 46 : 240 + (column - 5) * 47;
-            keys.push_back({Key::Characters, number++, 2 + i / 10, x, 104 + i / 10 * 28, 42, 23});
+            keys.push_back({Key::Characters, number++, 2 + i / 10, 7 + i % 10 * 47, 103 + i / 10 * 30, 40, 25});
         }
         for (uint32_t i = 0; i < 5; ++i) {
-            keys.push_back({i == 0 ? Key::Shift : i == 1 ? Key::Caps : Key::Blank, 0, 6, 7 + i * 46, 216, 42, 23});
+            keys.push_back({i == 0 ? Key::Shift : i == 1 ? Key::Caps : Key::Blank, 0, 6, 7 + i * 47, 222, 40, 20});
         }
         return keys;
     };
@@ -387,6 +385,7 @@ const std::vector<KeyPlace>& keyboard_keys(bool full_size) {
 }
 
 void draw_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, const KeyboardPicture& k) {
+    if (draw_original_keyboard(pixels, width, height, k)) return;
     const Painter paint(pixels, width, height);
     if (k.help) {
         draw_help(paint, k);

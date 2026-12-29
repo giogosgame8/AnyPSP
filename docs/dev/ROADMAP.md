@@ -154,10 +154,15 @@ details; the tasks below are ordered by what stops programs from running, not by
       words in English, French or Japanese. Not known from any source found, so left out: the symbols beyond those printed on
       `.@1` and `/=0`, accented letters, most web shortcuts, two keys of the full-size layout, the words in other languages, and
       Japanese, Korean and Russian input. How the selected key, unconfirmed letters and the help page look is a guess.
-    - Next for the keyboard: on a PSP it is `flash0:/vsh/module/osk_plugin.prx` (`sceVshOSK_Module`) with its pictures and layout in
-      `osk_plugin.rco`, `osk_plugin_500.rco` and `osk_utility.rco` under `flash0:/vsh/resource`. The programs are encrypted and need
-      `paf`, `vshbridge`, `common_gui` and `common_util`, so they cannot run here. The resource files are not encrypted (format:
-      RCOMage, LGPL). AnyPSP can read them from the user's own console, as it does with fonts, and never contains them.
+    - **The original look of the keyboard** (2026-12-29). When the user's copy of their PSP's files has
+      `flash0:/vsh/resource/osk_plugin.rco` and `flash0:/font/ltn0.pgf` (`jpn0.pgf` and `kr0.pgf` for more characters), the
+      keyboard is drawn with Sony's own pictures, places, help page, font and words, in all languages of that file. AnyPSP contains
+      none of it; without the files it draws the keyboard described above. `core/media/resource_file.cpp` reads the format:
+      an index, pictures (GIM) and texts, each packed with an adaptive range coder. The tests use made-up data only.
+      The file does not say, so these follow pictures of a real one or are guesses: where the shadow of a key is and
+      how strongly shadows of neighbours add up, how the box of a key's characters is filled, and how the cursor looks. Still
+      unknown: which characters each key has beyond the printed ones, the pages with accents and symbols, and the last three
+      keys of the full-size layout. Those are decided in `osk_plugin.prx`, which is encrypted and is not read here.
     - `msgdialog/dialog` and `msgdialog/workshare` measure how much CPU time the dialog takes, `savedata/nomemstick` needs a
       console without a memory stick, and `systemparam` expects the settings of the recording console.
     - The network, screenshot, game sharing, sign-in and data install dialogs end as cancelled, and the browser reports too

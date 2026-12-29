@@ -48,6 +48,7 @@ add_library(anypsp_media STATIC
     core/font/outline_font.cpp
     core/font/pgf_font.cpp
     core/media/decoders.cpp
+    core/media/resource_file.cpp
     core/media/mpeg_stream.cpp
 )
 target_include_directories(anypsp_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
@@ -138,6 +139,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceUsb/sce_usb.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
     core/libs/prx/sceUtility/keyboard_screen.cpp
+    core/libs/prx/sceUtility/original_keyboard.cpp
     core/libs/prx/sceUtility/on_screen_keyboard.cpp
     core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp

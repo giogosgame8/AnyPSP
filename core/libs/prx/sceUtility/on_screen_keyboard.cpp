@@ -111,6 +111,11 @@ void OnScreenKeyboard::move_selection(uint32_t pressed) {
     if ((pressed & PSP_CTRL_LEFT) && selected_ > 0 && keys[selected_ - 1].row == row) --selected_;
     if ((pressed & PSP_CTRL_RIGHT) && selected_ + 1 < keys.size() && keys[selected_ + 1].row == row) ++selected_;
     const auto go = [&](uint32_t to) { // to the closest one of that row
+        if (to == 1 && keys[selected_].width > 60) { // the PSP's file names these three
+            constexpr std::array<size_t, 3> kBelow = {4, 5, 7};
+            selected_ = kBelow[std::min<size_t>(keys[selected_].x / 77, 2)];
+            return;
+        }
         const auto middle = [](const KeyPlace& key) { return static_cast<int>(2 * key.x + key.width); };
         const int from = middle(keys[selected_]);
         int best = 1 << 20;
@@ -260,6 +265,8 @@ KeyboardPicture OnScreenKeyboard::picture(std::u16string description, bool cross
     result.pending = pending_;
     result.cross_confirms = cross_confirms;
     result.can_break = lines_ > 1 && mode_ != Mode::Web;
+    result.shift = shift_;
+    result.caps = capitals_;
     result.help = help_;
     result.selected = selected_;
     result.full_size = mode_ == Mode::FullSize;
