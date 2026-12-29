@@ -242,7 +242,12 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
       race driven for 100 seconds: 1,152 damaged palette colors before, none now. A whole race is still to be checked.
     - [x] Smooth videos: when a program copies a picture inside of video memory, the graphics card is asked for all of it once and
       not for every few rows. In the opening video of Ridge Racer 2, a fifth of the pictures came too late (823 of 3,970), now none
-      of 2,098. The first part of a race runs at 60 pictures per second; the other parts are still to be measured.
+      of 2,098. Three minutes of a race through most of
+      the course (city, tunnels, hills, two views) ran at 60 pictures per second, none later than 21 ms, with nothing missing in the
+      pictures looked at. Not seen yet: nitro, the end of a race and its replay.
+    - [ ] PaRappa stops in its first lesson: the music's frame 938 cannot be decoded, and the game waits for it forever. The file in
+      memory equals the disc image, in which a few frames have single wrong bits, so that image seems to be damaged. To be compared
+      with another copy. The PSP also reports an error for a damaged frame, so AnyPSP does not skip it.
     - [x] No flickering dots: Ridge Racer 2 changes its dither pattern for every picture. The card keeps the full colors next to
       the 16-bit ones and shows those (setting `smooth_colors`). Between pictures of the paused race about 250 of 32640 compared
       points still change (CPU drawing: up to 12500).
