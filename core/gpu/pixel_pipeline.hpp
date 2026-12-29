@@ -67,6 +67,8 @@ struct DrawState {
     bool z_test = false;
     bool textured = false;
     Eye eye;
+    std::array<float, 3> sun{}; ///< the way to a light that is far away: right, down, away from the eye. All 0: none
+    bool sun_is_set = false;    ///< for this draw, not for an earlier one
     std::array<std::shared_ptr<const MipLevel>, 8> mips;
     uint32_t mip_count = 0;
 

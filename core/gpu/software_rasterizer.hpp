@@ -240,6 +240,8 @@ private:
     std::array<float, 96> bone_mtx_{};
     std::array<float, 12> world_mtx_{};
     std::array<float, 12> view_mtx_{};
+    std::array<float, 3> sun_{}; ///< the way to the last light like the sun, in the world of the program
+    uint32_t sun_seen_ = 0;      ///< value of frames_finished_
     std::array<float, 12> texgen_mtx_{};
     std::array<float, 16> proj_mtx_{};
     bool has_3d_transform_ = false;

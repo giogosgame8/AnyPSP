@@ -39,8 +39,12 @@ Later, when more games run (wishes of the project owner):
       game when its 3D scene is complete, before speed and lives are drawn over it. Seen at one place of Ridge Racer 2; games that
       draw in another order may show it in wrong places or not at all. With everything at the maximum and 4 times the size a race
       there keeps 60 pictures a second, and the slowest picture took 28 ms instead of 24.
-    - [ ] Shadows (next), reflections, glow, then ray tracing and path tracing. Some games do tell where a light is: Ridge Racer 2 sets
-      one light with a fixed direction, like a sun, for a part of what it draws in a race; the rest is drawn without lights.
+    - [x] Shadows (`shadows`), from the depth of the scene. Some games do tell where a light is: Ridge Racer 2 sets one with a fixed
+      direction, like a sun, for a part of what it draws in a race. That light is used for the whole scene, and for up to 120 pictures
+      after nothing needed it. Without such a light there are no shadows. Only things in the picture throw one, and how thick they are
+      is a guess. Seen at a race start of Ridge Racer 2 only; 20 seconds of driving there with all features at the maximum and 4 times
+      the size kept 60 pictures a second, the slowest took 26 ms with and without shadows.
+    - [ ] Reflections, glow, then ray tracing and path tracing.
   - Motion and screen: screens wider than 16:9, which the PSP already has, and 60 pictures a second for games made for 30. Mostly work for every single game.
   - [x] Textures: packs that replace them ([how](../user/USAGE.md#texture-packs)). Packs come from their makers, never with AnyPSP.
     Tried at a race start of Ridge Racer 2 with a test pattern for 144 textures of twice the size. Not tried with a real pack, and not
@@ -82,7 +86,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Achievements (RetroAchievements). Needs the internet and the rules of that service.
 
 **4. Games look and run better than on a PSP**
-- [ ] The rest of the graphics page above: shadows, reflections, glow, wider screens.
+- [ ] The rest of the graphics page above: reflections, glow, wider screens.
 - [ ] 60 pictures a second for games made for 30. RT64 draws pictures in between by matching the objects of two pictures, so the game itself
   keeps its speed. That is more general than changing every game, and gives the motion that other techniques need.
 - [ ] Mods: replacing functions of a game with own code, as N64: Recompiled does. This is a strength of a recompiler, and the base for
@@ -105,6 +109,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - Videos of the game, other languages, macOS and Android.
 
 **8. Last: a download** (decided by the project owner: when the rest is done)
+- [ ] A short video that shows the project, at the same time: games, the launcher, pictures before and after.
 - [ ] **A download.** There is no release on GitHub yet; today everybody has to build AnyPSP first.
 - [ ] **No Visual Studio needed.** Building a game needs a C++ compiler and CMake. Look for a small one that may be shipped or fetched.
 

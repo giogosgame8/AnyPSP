@@ -663,12 +663,38 @@ void test_shaded_corners() {
             else EXPECT_TRUE(red(300, y) < (y == 151u ? 215u : 240u) && red(300, y) > 100u);
         }
     }
+    // With a light behind the wall, the floor is in its shadow. The dark side of the wall and what comes on top stay as they are.
+    const auto lit = [&](float y, float z, uint32_t type) {
+        return join({{0x17000001u, 0x18000001u, 0x5F000000u | (type << 8), float_command(0x63, 0.0f), float_command(0x64, y),
+                      float_command(0x65, z), 0x90FFFFFFu, 0x54FFFFFFu}, list});
+    };
+    card->set_look({false, 0, 1, 0, 0, 0, 100});
+    const auto floor_after = [&](const std::vector<uint32_t>& commands) {
+        f.run(commands, f.ge);
+        f.ge.flush();
+        const auto red = [&](uint32_t x, uint32_t y) { return f.mem.read_u32(kColor + (y * 512u + x) * 4u) & 255u; };
+        EXPECT_EQ(red(300, 60), 255u);
+        EXPECT_EQ(red(205, 155), 0x80u);
+        return red(300, 158);
+    };
+    EXPECT_EQ(floor_after(list), 255u); // no light, no shadow
+    EXPECT_EQ(floor_after(lit(0.5f, -1.0f, 1)), 255u); // a lamp, not the sun
+    const uint32_t shadow = floor_after(lit(0.5f, -1.0f, 0));
+    EXPECT_TRUE(shadow > 80u && shadow < 150u);
+    f.run({0x17000000u, 0x18000000u, 0x5F000000u, kFinish, kEnd}, f.ge);
+    EXPECT_EQ(floor_after(list), shadow); // the same sun, while nothing in the picture needs it
+    EXPECT_EQ(floor_after(lit(0.5f, 1.0f, 0)), 255u); // from behind the eye
+    f.run({0x17000000u, 0x18000000u, kFinish, kEnd}, f.ge);
+
     // Far away the depth has few steps. A slanted wall must not get stripes from them.
+    card->set_look({false, 0, 1, 100, 0, 0, 100});
     f.write(kVertices, join({corner(-60, -60, -40), corner(60, -60, -160), corner(-60, 60, -40), corner(60, -60, -160), corner(60, 60, -160),
                              corner(-60, 60, -40)}));
     auto wall = list;
     std::replace(wall.begin(), wall.end(), 0x0403000Cu, 0x04030006u);
-    f.run(wall, f.ge);
+    // This light goes along the wall, almost.
+    f.run(join({{0x17000001u, 0x18000001u, float_command(0x63, 0.75f), float_command(0x64, 0.3f), float_command(0x65, -0.55f),
+                 0x90FFFFFFu, 0x54FFFFFFu}, wall}), f.ge);
     f.ge.flush();
     uint32_t darker = 0;
     for (uint32_t y = 100; y < 140; ++y) {

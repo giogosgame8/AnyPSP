@@ -48,6 +48,7 @@ const std::vector<Choice>& choices() {
         {"crispness", L"Crispness", {{"0", L"Off"}, {"20", L"20 %"}, {"40", L"40 %"}, {"60", L"60 %"}, {"80", L"80 %"}, {"100", L"100 %"}}},
         {"clear_textures", L"Clear textures", {{"1", L"Off"}, {"2", L"2x"}, {"4", L"4x"}, {"8", L"8x"}, {"16", L"16x"}}},
         {"shaded_corners", L"Shaded corners", {{"0", L"Off"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
+        {"shadows", L"Shadows", {{"0", L"Off"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
         {"smooth_colors", L"Smooth colors", {{"no", L"Off"}, {"yes", L"On"}}},
         {"use_graphics_card", L"Draw with the graphics card", {{"no", L"Off"}, {"yes", L"On"}}},
         {kGroup, L"Window and sound", {}},

@@ -82,6 +82,8 @@ struct Shading {
     float focal_x = 0, focal_y = 0, center_x = 0, center_y = 0;
     float depth_far = 0, depth_part = 0, strength = 0, unused = 0;
     uint32_t left = 0, top = 0, width = 0, height = 0; // in places
+    std::array<float, 3> sun{};
+    float shadows = 0;
 };
 
 constexpr uint32_t kBlock = 4096, kBlocks = ShapeDrawer::kVramSize / kBlock;
@@ -145,12 +147,14 @@ private:
     void upload_changes(const uint8_t* vram);
     bool place_texture(const std::shared_ptr<const MipLevel>& mip, uint32_t& at);
     bool add_state(const DrawState& s, uint32_t depth_width);
-    /// The 3D scene that is being drawn, for Look::shaded_corners.
+    /// The 3D scene that is being drawn, for Look::shaded_corners and Look::shadows.
     struct Scene {
         bool is_open = false;
         CardState state;
         Eye eye;
         int32_t x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+        std::array<float, 3> sun{};
+        bool sun_is_set = false;
     };
     Scene m_scene;
     bool m_was_shaded = false; // since the depth was cleared
@@ -881,6 +885,11 @@ void D3d11Drawer::add_to_scene(const Shape& shape) {
     m_scene.y0 = std::min(m_scene.y0, shape.y0);
     m_scene.x1 = std::max(m_scene.x1, shape.x1);
     m_scene.y1 = std::max(m_scene.y1, shape.y1);
+    // Programs often light only some of their things. The others are in the same light.
+    if (s.eye == m_scene.eye && (m_scene.sun == std::array<float, 3>{} || (s.sun_is_set && !m_scene.sun_is_set))) {
+        m_scene.sun = s.sun;
+        m_scene.sun_is_set = s.sun_is_set;
+    }
 }
 
 /// Speed, lives and other flat things come on top of a scene, or something else begins.
@@ -893,12 +902,14 @@ void D3d11Drawer::shade_scene() {
     m_scene.is_open = false;
     // Small ones are mirrors and pictures for reflections, which a program makes in between.
     const int32_t left = std::max(m_scene.x0, 0), top = std::max(m_scene.y0, 0);
-    if (m_look.shaded_corners == 0u || m_scene.x1 - left < 200 || m_scene.y1 - top < 100) return;
+    const uint32_t shadows = m_scene.sun == std::array<float, 3>{} ? 0u : std::min(m_look.shadows, 100u);
+    if ((m_look.shaded_corners == 0u && shadows == 0u) || m_scene.x1 - left < 200 || m_scene.y1 - top < 100) return;
     const Eye& eye = m_scene.eye;
     Shading info{eye.focal_x, eye.focal_y, eye.center_x, eye.center_y, eye.depth_far, eye.depth_part,
                  static_cast<float>(std::min(m_look.shaded_corners, 100u)) / 100.0f, 0,
                  static_cast<uint32_t>(left) * m_scale, static_cast<uint32_t>(top) * m_scale,
-                 static_cast<uint32_t>(m_scene.x1 - left + 1) * m_scale, static_cast<uint32_t>(m_scene.y1 - top + 1) * m_scale};
+                 static_cast<uint32_t>(m_scene.x1 - left + 1) * m_scale, static_cast<uint32_t>(m_scene.y1 - top + 1) * m_scale,
+                 m_scene.sun, static_cast<float>(shadows) / 100.0f};
     if (const size_t size = size_t{info.width} * info.height; size > m_shades_room) {
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = static_cast<uint32_t>(size * 4u);
@@ -957,7 +968,7 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
             }
         }
         add_shape(shape);
-        if (m_look.shaded_corners != 0u) add_to_scene(shape);
+        if (m_look.shaded_corners != 0u || m_look.shadows != 0u) add_to_scene(shape);
     }
     if (!draw_lists()) return false;
     const auto touch = [&](uint32_t start, uint32_t end) {

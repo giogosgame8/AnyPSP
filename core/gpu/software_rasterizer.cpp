@@ -1439,6 +1439,28 @@ void SoftwareGeBackend::begin_draw(bool through) {
     if (const auto& p = proj_mtx_; !through && p[11] == -1.0f && p[3] == 0.0f && p[7] == 0.0f && p[15] == 0.0f) {
         state->eye = {std::fabs(vp_x_scale_ * p[0]), std::fabs(vp_y_scale_ * p[5]), vp_x_pos_ - offset_x_, vp_y_pos_ - offset_y_,
                       vp_z_pos_ - vp_z_scale_ * p[10], vp_z_scale_ * p[14]};
+        uint32_t brightest = 0;
+        for (uint32_t light = 0; light < 4u && (regs_[0x17] & 1u) != 0u; ++light) {
+            const uint32_t color = regs_[0x90u + light * 3u];
+            const uint32_t brightness = channel(color, 0) + channel(color, 8) + channel(color, 16);
+            if (!(regs_[0x18u + light] & 1u) || ((regs_[0x5Fu + light] >> 8) & 3u) != 0u || brightness <= brightest) continue;
+            const Vec3 way = normalized({reg_float(0x63u + light * 3u), reg_float(0x64u + light * 3u), reg_float(0x65u + light * 3u)});
+            if (!(dot3(way, way) > 0.5f)) continue;
+            brightest = brightness;
+            sun_ = way;
+            sun_seen_ = frames_finished_;
+        }
+        // Programs set a light only for the things that need it, which are not always in the picture.
+        constexpr uint32_t kRemembered = 120;
+        if (sun_ != Vec3{} && frames_finished_ - sun_seen_ <= kRemembered) {
+            const auto& m = view_mtx_;
+            const Vec3 seen = normalized({m[0] * sun_[0] + m[3] * sun_[1] + m[6] * sun_[2], m[1] * sun_[0] + m[4] * sun_[1] + m[7] * sun_[2],
+                                          m[2] * sun_[0] + m[5] * sun_[1] + m[8] * sun_[2]});
+            if (dot3(seen, seen) > 0.5f) {
+                state->sun = {std::copysign(1.0f, vp_x_scale_ * p[0]) * seen[0], std::copysign(1.0f, vp_y_scale_ * p[5]) * seen[1], -seen[2]};
+                state->sun_is_set = brightest != 0u;
+            }
+        }
     }
     state->prepare();
     states_.push_back(std::move(state));

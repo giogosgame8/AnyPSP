@@ -116,6 +116,9 @@ These can make games look better than on a PSP. They need the graphics card and 
 - `better_enlarging = yes`: follows the lines of the picture when the window has more pixels than it.
 - `crispness = 1` to `100`: more contrast between neighboring pixels.
 - `shaded_corners = 1` to `100`: 3D scenes get darker where things meet, for example at the foot of a wall.
+- `shadows = 1` to `100`: things in 3D scenes throw shadows, away from the light of the game. That works only in games that set a light
+  which shines from one direction, like the sun, and only things in the picture throw one. Games that already draw or paint shadows then
+  have both.
 
 In the launcher's settings, a preset sets them together with the sharpness: As on a PSP, Sharp (what a new game has), Enhanced and
 Maximum. A game that was built with an older AnyPSP needs `Build again` for them.
@@ -154,8 +157,9 @@ program. It works without a window, for example to compare what a program draws 
 ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
 ```
 
-`ANYPSP_SHARPNESS=<1 to 8>` saves it as the graphics card draws it, with that many times the pixels, and `ANYPSP_LOOK=1,40,16,50`
-with it sets `smooth_edges`, `crispness`, `clear_textures` and `shaded_corners`.
+`ANYPSP_SHARPNESS=<1 to 8>` saves it as the graphics card draws it, with that many times the pixels, and `ANYPSP_LOOK=1,40,16,50,50`
+with it sets `smooth_edges`, `crispness`, `clear_textures`, `shaded_corners`
+and `shadows`.
 
 ## Programs That Start Other Programs
 Collections and some demos start a second program from their own files. That works, but the second program runs in the
