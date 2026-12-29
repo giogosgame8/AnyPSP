@@ -278,6 +278,8 @@ private:
     int32_t scissor_y0_ = 0;
     int32_t scissor_x1_ = 479;
     int32_t scissor_y1_ = 271;
+    int32_t region_x1_ = 1023; // the end of the picture; pixels stop there too
+    int32_t region_y1_ = 1023;
 
     std::array<uint8_t, 1024> clut_ram_{};
     bool clut_loaded_ = false;

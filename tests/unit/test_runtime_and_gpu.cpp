@@ -588,6 +588,27 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE((blended & 0xFFu) > 100u && (blended & 0xFFu) < 150u); // R blended
     EXPECT_TRUE(((blended >> 8) & 0xFFu) > 100u && ((blended >> 8) & 0xFFu) < 150u); // G blended
 
+    // The drawing region ends the picture too. Games keep palettes to the right of it, in reach of the scissor.
+    {
+        anypsp::gpu::SoftwareGeBackend limited(16, 16);
+        const auto draw = [&](uint32_t region) {
+            limited.clear(0xFF000000u);
+            limited.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::Scissor1), 0, 0});
+            limited.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::Scissor2), (15u << 10) | 15u, 0});
+            limited.on_command({static_cast<uint8_t>(anypsp::gpu::GeCmd::Region2), region, 0});
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) limited.set_pixel(x, y, 0xFFFFFFFFu);
+            }
+        };
+        draw((5u << 10) | 7u);
+        EXPECT_EQ(limited.get_pixel(7, 5), 0xFFFFFFFFu);
+        EXPECT_EQ(limited.get_pixel(8, 5), 0xFF000000u);
+        EXPECT_EQ(limited.get_pixel(7, 6), 0xFF000000u);
+        draw((15u << 10) | 9u); // the other way around: also when only the region changes
+        EXPECT_EQ(limited.get_pixel(9, 15), 0xFFFFFFFFu);
+        EXPECT_EQ(limited.get_pixel(10, 15), 0xFF000000u);
+    }
+
     // GE Scissor clipping test (SCISSOR1=0xD4, SCISSOR2=0xD5)
     anypsp::gpu::SoftwareGeBackend sc(16, 16);
     sc.clear(0x00000000u);

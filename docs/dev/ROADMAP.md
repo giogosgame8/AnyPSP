@@ -232,6 +232,9 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - [x] No needless waiting for the card: only what was really drawn comes back to the CPU (games keep palettes right next to a
       picture), and textures of something that was just drawn are made on the card. The same race needs 23% of a processor core
       instead of 86%. `anypsp_ge_bench reflections N` compares such textures with the CPU: no differences in 20 scenes.
+    - [x] No damaged colors after a while: drawing now also stops at the end of the drawing region (command 0x16), not only
+      at the scissor. Ridge Racer 2 keeps its palettes right of the visible picture and was painting over them. The same
+      race driven for 100 seconds: 1,152 damaged palette colors before, none now. A whole race is still to be checked.
     - [x] No flickering dots: Ridge Racer 2 changes its dither pattern for every picture. The card keeps the full colors next to
       the 16-bit ones and shows those (setting `smooth_colors`). Between pictures of the paused race about 250 of 32640 compared
       points still change (CPU drawing: up to 12500).

@@ -467,6 +467,10 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
     case GeCmd::TexFlush:
         texture_dirty_ = true;
         break;
+    case GeCmd::Region2:
+        region_x1_ = static_cast<int32_t>(cmd.data & 0x3FFu);
+        region_y1_ = static_cast<int32_t>((cmd.data >> 10) & 0x3FFu);
+        break;
     case GeCmd::Scissor1:
         scissor_x0_ = static_cast<int32_t>(cmd.data & 0x3FFu);
         scissor_y0_ = static_cast<int32_t>((cmd.data >> 10) & 0x3FFu);
@@ -1407,8 +1411,8 @@ void SoftwareGeBackend::begin_draw(bool through) {
     state->surface_width = width_;
     state->scissor_x0 = scissor_x0_;
     state->scissor_y0 = scissor_y0_;
-    state->scissor_x1 = scissor_x1_;
-    state->scissor_y1 = scissor_y1_;
+    state->scissor_x1 = std::min(scissor_x1_, region_x1_);
+    state->scissor_y1 = std::min(scissor_y1_, region_y1_);
     state->through = through;
     state->blend = blend_enabled_;
     state->z_test = z_test_enabled_;
