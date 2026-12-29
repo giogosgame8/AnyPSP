@@ -47,6 +47,17 @@ RunReport::~RunReport() {
     if (g_open_report == this) write();
 }
 
+void RunReport::set_error(const CpuContext& ctx, const std::exception& error) {
+    DiagnosticsReporter& reporter = error_.emplace();
+    if (const auto* const missing = dynamic_cast<const MissingNidError*>(&error); missing && missing->symbol_hint.empty()) {
+        for (const auto& entry : nids_.entries()) {
+            if (entry.nid != missing->nid || entry.library != missing->module) continue;
+            return reporter.record_missing_nid(ctx, missing->module, missing->nid, entry.name, error.what());
+        }
+    }
+    reporter.record_exception(ctx, error);
+}
+
 std::string RunReport::to_json() const {
     std::vector<const nid::NidEntry*> called;
     for (const auto& entry : nids_.entries()) {

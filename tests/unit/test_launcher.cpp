@@ -1,6 +1,9 @@
 #include "launcher/library.hpp"
 #include "loader/param_sfo.hpp"
 #include "recompiler/cfg.hpp"
+#include "libs/nid/nid_registry.hpp"
+#include "runtime/dispatch.hpp"
+#include "runtime/run_report.hpp"
 #include "runtime/host_settings.hpp"
 #include "unit/disc_fixture.hpp"
 #include "unit/test_framework.hpp"
@@ -122,6 +125,23 @@ void test_builds_and_starts(const fs::path& top) {
                L"\"a.exe\" b \"c d\" \"\" e\\ \"f g\\\\\" \"h\\\"i\"");
 }
 
+void test_stop_reason() {
+    anypsp::nid::NidRegistry nids;
+    nids.register_handler("sceExample", 0x12345678u, "sceExampleOpen", nullptr, false);
+    const anypsp::DispatchTable dispatch;
+    anypsp::RunReport report("", nids, dispatch);
+    EXPECT_EQ(stop_reason(report.to_json()), std::string());
+    EXPECT_EQ(stop_reason(""), std::string());
+    anypsp::CpuContext ctx;
+    report.set_error(ctx, anypsp::MissingNidError("missing", "sceExample", 0x12345678u, ""));
+    EXPECT_EQ(stop_reason(report.to_json()),
+              std::string("The game needs a function that AnyPSP does not have yet: sceExampleOpen (0x12345678) of sceExample."));
+    report.set_error(ctx, anypsp::MissingNidError("missing", "sceOther", 0x12345678u, ""));
+    EXPECT_EQ(stop_reason(report.to_json()), std::string("The game needs a function that AnyPSP does not have yet: 0x12345678 of sceOther."));
+    report.set_error(ctx, std::runtime_error("a \"bad\"\nthing"));
+    EXPECT_EQ(stop_reason(report.to_json()), std::string("The game stopped with an error: a \"bad\" thing"));
+}
+
 /// "Build again" takes code that a game keeps among its data from what a run saved, so it has to know what is data.
 void test_knows_code_from_data() {
     anypsp::loader::LoadedElf elf;
@@ -149,6 +169,7 @@ void run_launcher_tests() {
     test_finds_games(top);
     test_changes_settings();
     test_presets();
+    test_stop_reason();
     test_builds_and_starts(top);
     test_knows_code_from_data();
     std::error_code ignored;

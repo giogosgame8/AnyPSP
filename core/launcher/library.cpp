@@ -218,6 +218,29 @@ std::vector<std::wstring> start_arguments(const Game& game) {
     return out;
 }
 
+std::string stop_reason(std::string_view report) {
+    const auto text = [&](const std::string& name) {
+        const std::string start = "\"" + name + "\": \"";
+        std::string out;
+        size_t at = report.find(start);
+        if (at == std::string_view::npos) return out;
+        for (at += start.size(); at < report.size() && report[at] != '"'; ++at) {
+            const bool escaped = report[at] == '\\' && at + 1 < report.size();
+            if (escaped) ++at;
+            out += escaped && (report[at] == 'n' || report[at] == 'r' || report[at] == 't') ? ' ' : report[at];
+        }
+        return out;
+    };
+    const std::string kind = text("kind");
+    if (kind.empty()) return {};
+    if (kind == "missing_nid") {
+        const std::string name = text("symbol_hint"), nid = text("nid");
+        return "The game needs a function that AnyPSP does not have yet: " + (name.empty() ? nid : name + " (" + nid + ")") + " of " +
+               text("module") + ".";
+    }
+    return "The game stopped with an error: " + text("message");
+}
+
 std::wstring command_line(const fs::path& program, const std::vector<std::wstring>& arguments) {
     std::wstring line = L"\"" + program.wstring() + L"\"";
     for (const auto& argument : arguments) {

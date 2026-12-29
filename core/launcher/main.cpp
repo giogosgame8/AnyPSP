@@ -204,6 +204,14 @@ private:
         return !games_.empty() && fs::is_regular_file(games_[selected_].program, ignored);
     }
 
+    /// A built game contains the AnyPSP of its time and knows nothing of newer settings.
+    bool outdated() const {
+        std::error_code ignored;
+        const fs::path recompiler = own_folder() / "anypsp-recomp.exe";
+        return built() && !games_[selected_].built_elsewhere && fs::is_regular_file(recompiler, ignored) &&
+               fs::last_write_time(games_[selected_].program, ignored) < fs::last_write_time(recompiler, ignored);
+    }
+
     /// Copies the files for the PSP's own keyboard, if the user has put them beside the built games.
     void copy_keyboard_files(const Game& game) {
         for (const char* name : {"font/ltn0.pgf", "font/jpn0.pgf", "font/kr0.pgf", "vsh/resource/osk_plugin.rco"}) {
@@ -225,7 +233,11 @@ private:
         if (!game.built_elsewhere) fs::create_directories(game.folder() / "runs", ignored);
         copy_keyboard_files(game);
         const auto log = data_ / "logs" / (game.disc.stem().wstring() + L".txt");
-        game_ = start_program(game.program, start_arguments(game), game.folder(), log, false);
+        std::vector<std::wstring> arguments = start_arguments(game);
+        if (game.built_elsewhere) arguments.insert(arguments.end(), {L"--report", fs::path(log).replace_extension(L".json").wstring()});
+        report_ = arguments.back();
+        fs::remove(report_, ignored);
+        game_ = start_program(game.program, arguments, game.folder(), log, false);
         message_ = game_ ? L"" : L"The game cannot be started.";
         if (game_) {
             SetTimer(hwnd_, kProgressTimer, 500, nullptr);
@@ -250,7 +262,10 @@ private:
             GetExitCodeProcess(game_, &code);
             CloseHandle(game_);
             game_ = nullptr;
-            message_ = code == 0 ? L"" : L"The game stopped with an error. Its last messages are in the folder \"logs\".";
+            const std::string reason = stop_reason(read_text(report_));
+            message_ = !reason.empty() ? wide(reason)
+                       : code == 0     ? L""
+                                       : L"The game stopped with an error. Its last messages are in the folder \"logs\".";
             settings_.clear();
             select(selected_);
             ShowWindow(hwnd_, SW_RESTORE);
@@ -470,7 +485,10 @@ private:
     void draw_bar(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
         const Game& game = games_[selected_];
-        std::wstring state = game_ ? L"Running" : built() ? L"Ready to play" : L"Not built yet. The first start builds the game, which takes some minutes.";
+        std::wstring state = game_        ? L"Running"
+                             : outdated() ? L"Ready to play. It was built with an older AnyPSP: \u201CBuild again\u201D gives it what is new."
+                             : built()    ? L"Ready to play"
+                                          : L"Not built yet. The first start builds the game, which takes some minutes.";
         if (!message_.empty()) state = message_;
         if (job_.running()) {
             const ULONGLONG seconds = (GetTickCount64() - build_start_) / 1000;
@@ -612,6 +630,7 @@ private:
     bool show_settings_ = false, reveal_ = true;
     float scroll_ = 0.0f;
     std::wstring message_;
+    fs::path report_; // of the running game
     std::vector<Button> buttons_;
     HANDLE game_ = nullptr;
     BuildJob job_;

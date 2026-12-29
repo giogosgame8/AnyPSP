@@ -65,6 +65,9 @@ std::filesystem::path build_result(const Game& game);
 /// How to start a built game. Its folder needs a folder `runs` for reports.
 std::vector<std::wstring> start_arguments(const Game& game);
 
+/// Why a game stopped, for the user, from the report of its run (docs/dev/DIAGNOSTICS.md). Empty when it ended normally.
+std::string stop_reason(std::string_view report);
+
 /// Joins arguments the way Windows programs take them apart.
 std::wstring command_line(const std::filesystem::path& program, const std::vector<std::wstring>& arguments);
 

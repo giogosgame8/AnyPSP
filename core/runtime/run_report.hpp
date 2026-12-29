@@ -34,7 +34,7 @@ public:
     std::string to_json() const;
 
     /// The program stopped with an error, which goes into the report as docs/dev/DIAGNOSTICS.md describes.
-    void set_error(const CpuContext& ctx, const std::exception& error) { error_.emplace().record_exception(ctx, error); }
+    void set_error(const CpuContext& ctx, const std::exception& error);
 
 private:
     void write();

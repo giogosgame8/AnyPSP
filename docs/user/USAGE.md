@@ -20,6 +20,8 @@ with the C++ tools. A game remembers the code that it loaded while you played, a
 | Back | `Escape` | Circle (B) |
 | Look for games again | `F5` | |
 
+When a game stops because AnyPSP lacks one of the PSP's functions, the launcher shows its name.
+
 Nothing is written into the folders with your discs. Built games, saves and the list of folders are in `%LOCALAPPDATA%\AnyPSP`, or
 beside the launcher if there is a file `folders.txt`, with one folder in each line. One exception: a folder with a single disc, a
 single program and an `anypsp_root` is taken as a game that was built by hand, and keeps its saves and settings there.

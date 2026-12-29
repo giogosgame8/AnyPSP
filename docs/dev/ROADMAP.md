@@ -63,8 +63,9 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa ("Next up" 1 to 3).
 - [x] A list of games with what works, kept for everyone to read: [GAMES.md](../user/GAMES.md).
 - [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the 97 tests that fail and 7 that crash.
-- [ ] A game that needs a missing function should say which one in its window and in a report file that players can send. Reports exist
-  (`docs/dev/DIAGNOSTICS.md`), but not in the window.
+- [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
+  game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write
+  the reason to their console.
 - [ ] Encrypted games: 25 of the 45 discs looked at. AnyPSP will not get keys. What can be done: explain clearly in the launcher that
   the owner has to decrypt the program, and take that file beside the disc image.
 
