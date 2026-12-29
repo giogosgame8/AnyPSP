@@ -10,7 +10,28 @@
 
 ---
 
-## Status
+## What works today
+
+*Measured on 2026-12-29. Games get their fixes through the PSP functions they use, never through code for a single game.*
+
+- **Games:** of 20 commercial games that were tried, 19 start. A whole race of Ridge Racer 2 runs at 60 pictures a second. The others
+  were mostly seen in their menus or first scenes, and none has been played from start to end: [list of games](docs/user/GAMES.md).
+- **Compared with a real PSP:** 499 of the 603 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
+  the output that was recorded on one ([results by group](docs/dev/ROADMAP.md#tasks-plan-of-2026-12-28)).
+- **On Windows:** a launcher that builds and starts games, drawing on the graphics card at up to 8 times the sharpness, sound, videos,
+  saves, the on-screen keyboard and gamepads.
+- **Optional:** smoother edges, better enlarging, clearer textures, shaded corners, shadows and texture packs. Without a choice, games
+  look as on a PSP, only sharper.
+- **Missing:** multiplayer, the PSP's own menu, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
+  and its games needs a C++ compiler. [What comes next](docs/dev/ROADMAP.md).
+
+---
+
+## Coverage of the PSP's functions
+
+The map counts every function known from the PSP's firmware. Most of them are parts of its menu and drivers that games never call.
+Of the functions that [PPSSPP](https://github.com/hrydgard/ppsspp) has a working version of, AnyPSP lacked 541 when they were
+compared on 2026-12-28 ([details](docs/dev/ROADMAP.md#milestone-f---replace-the-stubs-most-needed-first)).
 
 ![AnyPSP Status Map](docs/dev/progress-map.svg)
 
@@ -102,6 +123,7 @@ python tools/progress.py --json
 ## Documentation
 
 - [Usage Guide](docs/user/USAGE.md)
+- [Games](docs/user/GAMES.md)
 - [Architecture Overview](docs/dev/ARCHITECTURE.md)
 - [Build Guide](docs/dev/BUILD.md)
 - [Coding Conventions](docs/dev/CONVENTIONS.md)
@@ -112,12 +134,6 @@ python tools/progress.py --json
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ---
-
-## Project Status
-
-AnyPSP is in early **v0.1.0** foundation bring-up. Core ELF/PRX loading, NID hashing/registry, Allegrex integer decoding, C++20 static recompilation, guest memory, fallback interpreter, core HLE PRX stubs, GE display-list parsing, end-to-end synthetic ELF recompilation, and diagnostics reporting are working and tested in CI.
-
-See [ROADMAP.md](docs/dev/ROADMAP.md) for upcoming milestones (full VFPU execution, cooperative threading, real homebrew bring-up).
 
 ## License
 

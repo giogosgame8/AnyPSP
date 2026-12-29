@@ -61,7 +61,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 
 **1. Games work from start to end** (most important)
 - [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa ("Next up" 1 to 3).
-- [ ] A list of games with what works (plays through, playable, starts, stops where), kept for everyone to read.
+- [x] A list of games with what works, kept for everyone to read: [GAMES.md](../user/GAMES.md).
 - [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the 97 tests that fail and 7 that crash.
 - [ ] A game that needs a missing function should say which one in its window and in a report file that players can send. Reports exist
   (`docs/dev/DIAGNOSTICS.md`), but not in the window.
@@ -69,7 +69,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
   the owner has to decrypt the program, and take that file beside the disc image.
 
 **2. Easier to use**
-- [ ] Front page of the project: say what works today and show the measured results; it still describes the first steps.
+- [x] Front page of the project: says what works today and shows the measured results.
 - [ ] Launcher: homebrew (`EBOOT.PBP`), keys and gamepad buttons in the window, one setting for all games, use with a gamepad only,
   copying saves from and to a memory card.
 - [ ] Linux: programs build and run there, but the window, sound, gamepads and the graphics card drawing only exist for Windows. Needs
