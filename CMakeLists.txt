@@ -106,6 +106,7 @@ target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
 add_library(anypsp_prx STATIC
     core/libs/prx/prx_registry.cpp
     core/libs/prx/sceKernel/kernel_heap.cpp
+    core/libs/prx/sceKernel/load_exec.cpp
     core/libs/prx/sceKernel/module_manager.cpp
     core/libs/prx/sceKernel/sysmem.cpp
     core/libs/prx/sceCcc/sce_ccc.cpp

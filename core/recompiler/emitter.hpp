@@ -13,6 +13,7 @@ struct EmitOptions {
     std::string input_elf_path;
     std::string title;
     std::string disc_image; ///< the disc that the program comes from, or empty
+    uint64_t checksum = 0;  ///< code_checksum() of the program's ELF file
 };
 
 struct EmitSummary {

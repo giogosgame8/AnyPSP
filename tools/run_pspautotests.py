@@ -32,6 +32,7 @@ from pathlib import Path
 
 SUITE_URL = "https://github.com/hrydgard/pspautotests.git"
 SUITE_COMMIT = "59f23c0"
+CACHE_LIMIT = 6 << 30  # bytes of object files; all tests together need about 4 GB
 # Compilers must not make the computer unusable. Tests themselves run at normal priority.
 LOW_PRIORITY = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 REPO = Path(__file__).resolve().parent.parent
@@ -238,6 +239,7 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
             os.replace(partial, cached)
         else:
             shutil.copyfile(cached, built)
+            os.utime(cached)
     if not step(link_command(args, work, libs, app), "link.log", 600):
         return "COMPILE"
     return None
@@ -263,12 +265,24 @@ def remove_programs(name: str, args: argparse.Namespace) -> None:
             remove(generated)
 
 
+def shrink_cache(folder: Path) -> None:
+    """Deletes the object files that were not used for the longest time."""
+    files = sorted(((entry.stat().st_mtime, entry.stat().st_size, entry.path) for entry in os.scandir(folder)),
+                   reverse=True)
+    total = 0
+    for _, size, path in files:
+        total += size
+        if total > CACHE_LIMIT:
+            remove(Path(path))
+
+
 def run_test(name: str, args: argparse.Namespace) -> str:
     work = args.work / name.replace("/", "_")
     run_dir = work / "run"
     source = args.suite / "tests" / name
     app = work / ("app.exe" if args.msvc else "app")
     output = work / "output.txt"
+    remove(output)  # programs append to it, also when a test runs again
     env = dict(os.environ, ANYPSP_TEST_OUTPUT=str(output))
     code = None
     with open(work / "stdout.txt", "wb") as out, open(work / "stderr.txt", "wb") as err:
@@ -345,6 +359,7 @@ def main() -> int:
             if failure:
                 results[name] = failure
                 print(f"{failure:8} {name}", flush=True)
+    shrink_cache(args.cache)
     built = [n for n in names if n not in results]
     with concurrent.futures.ThreadPoolExecutor(args.run_jobs) as pool:
         futures = {pool.submit(run_test, n, args): n for n in built}

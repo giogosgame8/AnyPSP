@@ -240,7 +240,11 @@ the tests above say; all three have been dealt with.
     several display lists are drawn together once somebody looks at video memory. Seven homebrew programs need 0.5 to 4.3 ms of
     the 16.7 ms per picture on an i5-14600K (1.0 to 5.9 ms before); no commercial game was measured yet. Guest registers stay in
     `CpuContext`: integer code is fast enough. The interpreter, which runs modules loaded at run time, is far slower (task 16).
-22. [ ] **Starting another program.** `sceKernelLoadExec` (`modules/loadexec`): collections and demos start a second executable.
+22. [x] **Starting another program.** (done 2026-12-29) `sceKernelLoadExec` ends the program and starts the named file with its
+    arguments in a new process, so nothing is left of the first one. If a recompiled version of the file is in the folder
+    `programs` next to the first program, it runs; otherwise the interpreter does, which is slow. A program can start itself again
+    or return to the first one. `modules/loadexec` passes and the integration test covers both ways. Not tried with a real
+    collection; the window is closed and opened again in between.
 23. [ ] **Time as on the PSP.** Kernel calls and disc reads take no time. Some games wait for loading threads in an order that depends
     on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
 24. [ ] **Test programs beyond pspautotests.** Done 2026-12-29: the integration test also recompiles a program of its own that draws,

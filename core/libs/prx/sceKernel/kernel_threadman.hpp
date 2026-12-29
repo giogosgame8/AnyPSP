@@ -40,6 +40,12 @@ struct ProgramInfo {
     uint32_t data_size = 0;
     uint32_t bss_size = 0;
     std::vector<std::pair<uint32_t, uint32_t>> segments; // address, size
+    struct Import {
+        std::string library;
+        uint32_t nid = 0;
+        uint32_t stub = 0;
+    };
+    std::vector<Import> imports; // of a program that was not recompiled; others call directly
 };
 
 /// Runs a recompiled program from its module_start `entry` with real guest
@@ -114,6 +120,9 @@ uint32_t& guest_last_vblank();
 
 /// True while run_guest_main() is executing a program.
 bool guest_runtime_active();
+
+/// Ends the program from one of its calls. Returns only when none runs.
+void guest_end_program();
 
 /// True while a guest interrupt handler runs.
 bool guest_in_interrupt();

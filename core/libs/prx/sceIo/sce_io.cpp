@@ -1448,6 +1448,18 @@ void start_on_disc() {
     g_current_device = "disc0";
     g_working_dirs["disc0"] = kDiscFolder;
 }
+std::string vfs_full_path(const std::string& guest_path) {
+    Location location;
+    if (locate(guest_path, location) != 0) return guest_path;
+    return location.device + ":/" + location.inside;
+}
+void start_in_folder_of(const std::string& guest_path) {
+    Location location;
+    if (locate(guest_path, location) != 0) return;
+    const auto slash = location.inside.rfind('/');
+    g_current_device = location.device;
+    g_working_dirs[location.device] = slash == std::string::npos ? "" : location.inside.substr(0, slash);
+}
 void reset_vfs_handles() {
     g_files.clear();
     g_dirs.clear();

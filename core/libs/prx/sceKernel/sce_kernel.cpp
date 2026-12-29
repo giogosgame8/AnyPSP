@@ -5,6 +5,7 @@
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/load_exec.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "runtime/cpu_context.hpp"
@@ -1181,13 +1182,6 @@ auto tm_find(Map& map, int32_t id) {
 // LoadExecForUser
 // ---------------------------------------------------------------------------
 void sceKernelExitGame(CpuContext* ctx) {
-    ctx->halted = true;
-    ctx->r[2] = TM_OK;
-    guest_exit();
-}
-
-void sceKernelLoadExec(CpuContext* ctx) {
-    ensure_tm();
     ctx->halted = true;
     ctx->r[2] = TM_OK;
     guest_exit();
@@ -3941,6 +3935,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
 }
 
 bool guest_runtime_active() { return g_guest_running; }
+void guest_end_program() { guest_exit(); }
 bool guest_in_interrupt() { return g_interrupt_depth != 0; }
 uint32_t guest_wait_error() { return wait_context_error(); }
 void guest_reschedule() { guest_wake(); }

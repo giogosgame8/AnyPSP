@@ -2,6 +2,7 @@
 #include "loader/program_file.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
+#include "runtime/dispatch.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -97,7 +98,8 @@ int main(int argc, char** argv) {
         const auto summary = anypsp::recompiler::emit_cpp_project(
             elf, cfg,
             {out_dir, emit_report, input_path, program.title,
-             program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string()});
+             program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string(),
+             anypsp::code_checksum(program.executable)});
 
         std::cout << "Recompiled " << input_path << " -> " << out_dir << "\n"
                   << "  Functions emitted:    " << summary.functions_emitted << "\n"

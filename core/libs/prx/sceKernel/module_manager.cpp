@@ -118,6 +118,13 @@ void module_import(CpuContext* ctx) {
     call_guest_import(ctx, import.library.c_str(), import.nid);
 }
 
+void link_import(CpuContext* ctx, const std::string& library, uint32_t nid, uint32_t stub) {
+    const auto* provided = ctx->nids ? ctx->nids->lookup(library, nid) : nullptr;
+    if (provided && (!provided->handler || !provided->implemented)) provided = nullptr;
+    g_imports[stub] = {library, nid, provided};
+    if (ctx->dispatch_table) ctx->dispatch_table->register_function(stub, &module_import);
+}
+
 std::optional<std::array<uint32_t, 4>> thread_parameters(const loader::LoadedElf& elf, const char* name) {
     const auto address = elf.find_module_export(name);
     std::array<uint32_t, 4> words{};
@@ -173,11 +180,8 @@ uint32_t place_module(CpuContext* ctx, loader::LoadedElf& elf, bool high) {
                       << import.library << " are not linked\n";
             continue;
         }
-        const auto* provided = ctx->nids ? ctx->nids->lookup(import.library, import.nid) : nullptr;
-        if (provided && (!provided->handler || !provided->implemented)) provided = nullptr;
-        g_imports[import.stub_addr] = {import.library, import.nid, provided};
+        link_import(ctx, import.library, import.nid, import.stub_addr);
         module.stubs.push_back(import.stub_addr);
-        if (ctx->dispatch_table) ctx->dispatch_table->register_function(import.stub_addr, &module_import);
     }
     for (const auto& entry : elf.exports) {
         if (entry.library == "root" || entry.is_variable) continue;
@@ -526,6 +530,7 @@ void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) 
     module.info = program;
     module.state = State::Started;
     module.entry = entry;
+    for (const auto& import : program.imports) link_import(ctx, import.library, import.nid, import.stub);
 }
 
 void register_module_manager(nid::NidRegistry& reg) {

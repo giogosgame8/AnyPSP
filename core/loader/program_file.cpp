@@ -94,10 +94,14 @@ ProgramFile open_program(const std::filesystem::path& path) {
     }
     in.clear();
     in.seekg(0);
-    std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return open_program(std::span<const uint8_t>(file));
+}
+
+ProgramFile open_program(std::span<const uint8_t> file) {
     if (starts_with(file, kPbp)) return open_pbp(file);
     if (is_encrypted(file)) throw std::runtime_error(kEncryptedMessage);
-    return {std::move(file), {}, false};
+    return {{file.begin(), file.end()}, {}, false};
 }
 
 } // namespace anypsp::loader

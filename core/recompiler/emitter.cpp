@@ -762,14 +762,15 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "#include \"libs/prx/sceDisplay/sce_display.hpp\"\n"
              << "#include \"libs/prx/sceIo/sce_io.hpp\"\n"
              << "#include \"libs/prx/sceUtility/sce_utility.hpp\"\n"
-             << "#include \"libs/prx/sceKernel/kernel_threadman.hpp\"\n\n"
+             << "#include \"libs/prx/sceKernel/kernel_threadman.hpp\"\n"
+             << "#include \"libs/prx/sceKernel/load_exec.hpp\"\n\n"
              << "#include <cstdlib>\n"
              << "#include <cstring>\n"
              << "#include <iostream>\n"
              << "#include <memory>\n"
              << "#include <string>\n"
              << "#include <vector>\n\n"
-             << "int main(int argc, char** argv) {\n"
+             << "static int run(int argc, char** argv) {\n"
              << "    bool use_window = false, full_screen = false;\n"
              << "    const char* dump_frame_path = nullptr;\n"
              << "    const char* vfs_root = \"anypsp_root\"; // holds ms0/ and disc0/\n"
@@ -777,6 +778,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << (options.disc_image.empty() ? "nullptr" : cpp_string(options.disc_image))
              << "; // an ISO or CSO file instead of disc0/\n"
              << "    const char* report_path = \"\";\n"
+             << "    const char* start_request = nullptr; // from another program that starts this one\n"
              << "    uint32_t max_vblanks = 0;\n"
              << "    for (int i = 1; i < argc; ++i) {\n"
              << "        if (std::strcmp(argv[i], \"--window\") == 0) use_window = true;\n"
@@ -785,6 +787,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        else if (std::strcmp(argv[i], \"--disc\") == 0 && i + 1 < argc) disc_image = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--confirm-deletes\") == 0) anypsp::prx::set_confirm_deletes(true);\n"
              << "        else if (std::strcmp(argv[i], \"--osk-text\") == 0 && i + 1 < argc) anypsp::prx::set_osk_text(argv[++i]);\n"
+             << "        else if (std::strcmp(argv[i], anypsp::prx::kStartOption) == 0 && i + 1 < argc) start_request = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--report\") == 0 && i + 1 < argc) report_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--dump-frame\") == 0 && i + 1 < argc) dump_frame_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--max-vblanks\") == 0 && i + 1 < argc) max_vblanks = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));\n"
@@ -793,6 +796,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        anypsp::prx::set_vfs_root(vfs_root);\n"
              << "        if (disc_image) anypsp::prx::set_disc_image(disc_image);\n"
              << (options.disc_image.empty() ? "" : "        anypsp::prx::start_on_disc();\n")
+             << "        if (start_request) anypsp::prx::take_start_request(start_request);\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP] \" << ex.what() << \"\\n\";\n"
              << "        return 1;\n"
@@ -812,11 +816,19 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    anypsp::nid::NidRegistry nids;\n"
              << "    anypsp::DispatchTable dispatch;\n"
              << "    anypsp::prx::register_all_prx_modules(nids);\n"
-             << "    anypsp_register_recompiled_functions(dispatch);\n"
+             << "    const bool other = anypsp::prx::start_request_is_for_other(" << options.checksum << "u);\n"
+             << "    if (!other) anypsp_register_recompiled_functions(dispatch);\n"
              << "    const anypsp::RunReport report(report_path, nids, dispatch);\n\n";
 
+    const char* const own_path =
+        options.disc_image.empty() ? "ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP" : "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
     main_cpp << "    anypsp::CpuContext ctx;\n"
-             << "    try {\n";
+             << "    try {\n"
+             << "        ctx.mem = &mem;\n"
+             << "        ctx.nids = &nids;\n"
+             << "        ctx.dispatch_table = &dispatch;\n"
+             << "        anypsp::prx::write_start_arguments(&ctx, \"" << own_path << "\");\n"
+             << "        if (other) return anypsp::prx::run_requested_program(&ctx);\n\n";
 
     // The program's data, eight bytes to a number, which compiles much faster than single bytes.
     static constexpr char kHex[] = "0123456789ABCDEF";
@@ -839,18 +851,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                  << "u);\n\n";
     }
 
-    const char* const own_path =
-        options.disc_image.empty() ? "ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP" : "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
-    main_cpp << "        static const char kDefaultArgPath[] = \"" << own_path << "\";\n"
-             << "        constexpr uint32_t kDefaultArgAddr = 0x09FFFF40u;\n"
-             << "        mem.write_block(kDefaultArgAddr, kDefaultArgPath, sizeof(kDefaultArgPath));\n"
-             << "        ctx.mem = &mem;\n"
-             << "        ctx.nids = &nids;\n"
-             << "        ctx.dispatch_table = &dispatch;\n"
-             << "        ctx.r[4] = static_cast<uint32_t>(sizeof(kDefaultArgPath)); // args\n"
-             << "        ctx.r[5] = kDefaultArgAddr; // argp (EBOOT path)\n"
-             << "        ctx.r[29] = 0x09FFFF00u; // SP\n"
-             << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
+    main_cpp << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
              << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
              << program_info(elf)
              << "        return anypsp::prx::run_guest_main(&ctx, " << hex32(elf.entry_point) << ", program);\n"
@@ -870,7 +871,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        return 1;\n"
              << "    }\n"
              << "    return 0;\n"
-             << "}\n";
+             << "}\n\n"
+             << "int main(int argc, char** argv) { return anypsp::prx::run_programs(argc, argv, &run); }\n";
     write_text_file(out_dir / "main.cpp", main_cpp.str());
 
     // 4. Generated CMakeLists.txt

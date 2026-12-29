@@ -21,6 +21,12 @@ void set_disc_image(const std::string& image);
 /// The program comes from the disc, so relative paths start in the disc's folder for data.
 void start_on_disc();
 
+/// The path with its device, also when it is relative.
+std::string vfs_full_path(const std::string& guest_path);
+
+/// Relative paths start in the folder of this file.
+void start_in_folder_of(const std::string& guest_path);
+
 /// Resets open VFS file handles (useful in unit tests).
 void reset_vfs_handles();
 

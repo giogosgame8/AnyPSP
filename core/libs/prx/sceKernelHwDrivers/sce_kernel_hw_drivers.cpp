@@ -1,8 +1,11 @@
+#include "libs/prx/guest_printf.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
+#include <fstream>
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -167,13 +170,16 @@ void sceKernelIsDevelopmentToolMode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelIsUMDMode(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceKernelIsDVDMode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelAcceptMbogoSig(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Text for the developer, which belongs to the output of a test program.
 void Kprintf(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        const std::string fmt = ctx->mem->read_cstr(ctx->r[4], 1024);
-        std::fputs(fmt.c_str(), stdout);
-        std::fflush(stdout);
-    }
     ctx->r[2] = 0;
+    if (!ctx->mem || ctx->r[4] == 0) return;
+    const std::string text = format_guest<char>(ctx, ctx->mem->read_cstr(ctx->r[4], 1024), GuestVarArgs(ctx, 1));
+    std::fputs(text.c_str(), stdout);
+    std::fflush(stdout);
+    if (const char* path = std::getenv("ANYPSP_TEST_OUTPUT")) {
+        std::ofstream(path, std::ios::binary | std::ios::app) << text;
+    }
 }
 
 // ---------------------------------------------------------------------------

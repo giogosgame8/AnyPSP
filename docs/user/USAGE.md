@@ -91,6 +91,17 @@ program. It works without a window, for example to compare what a program draws 
 ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
 ```
 
+## Programs That Start Other Programs
+Collections and some demos start a second program from their own files. That works, but the second program runs in the
+interpreter, which is slow, and AnyPSP prints a line like this:
+
+```
+[AnyPSP] ms0:/PSP/GAME/HOMEBREW/game2.elf runs in the interpreter, which is slow. Recompile it and put it here to make it fast: programs/323B9B5702692A1B.exe
+```
+
+To make it fast, recompile and build that file like any other program, and copy the result under the printed name into a folder
+`programs` next to the first program.
+
 ## Finding Out What a Program Still Needs
 ```bash
 ./my_program --report run.json

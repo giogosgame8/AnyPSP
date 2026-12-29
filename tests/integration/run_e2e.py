@@ -6,6 +6,7 @@
 3. Compiles the generated C++20 project linking against AnyPSP runtime & PRX libs.
 4. Executes the native binary and verifies stdout and exit code 0.
 5. Does the same with a program that draws, and compares points of the picture it shows.
+6. Lets a program start another one in its place.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -213,18 +215,11 @@ PICTURE_POINTS = {
 }
 
 
-def build_picture_elf(out_path: Path) -> None:
-    """A program that draws one picture with the GE and shows it for good."""
-    base = 0x08900000
-    stubs, names, nids, stub_code, code, ge_list, vertices, texture = (
-        0x040, 0x080, 0x0C0, 0x100, 0x140, 0x200, 0x300, 0x500)
-    libraries = {
-        "sceGe_user": ["sceGeListEnQueue", "sceGeDrawSync"],
-        "sceDisplay": ["sceDisplaySetMode", "sceDisplaySetFrameBuf", "sceDisplayWaitVblankStart"],
-    }
-    seg = bytearray(0x600)
+def add_imports(seg: bytearray, base: int, name: bytes, libraries: dict[str, list[str]]) -> dict[str, int]:
+    """Writes the module information and the import stubs, all below 0x140. Returns the address of each stub."""
+    stubs, names, nids, stub_code = 0x040, 0x080, 0x0C0, 0x100
     struct.pack_into("<HH", seg, 0, 0, 0x0101)
-    seg[4:4 + 7] = b"Picture"
+    seg[4:4 + len(name)] = name
     struct.pack_into("<II", seg, 0x02C, base + stubs, base + stubs + 20 * len(libraries))
     address: dict[str, int] = {}
     for library, functions in libraries.items():
@@ -237,12 +232,39 @@ def build_picture_elf(out_path: Path) -> None:
             address[function] = base + stub_code
             nids, stub_code = nids + 4, stub_code + 8
         stubs, names = stubs + 20, names + 0x20
+    return address
+
+
+def asm_call(function: int, *values: int) -> list[int]:
+    words = []
+    for register, value in enumerate(values, 4):
+        words += [asm_lui(register, value >> 16), asm_ori(register, register, value & 0xFFFF)]
+    return [*words, asm_jal(function), 0]
+
+
+def build_starter_elf(out_path: Path) -> None:
+    """A program that starts another one, next.elf in its own folder, in its place."""
+    base, code, path = 0x08900000, 0x140, 0x1C0
+    seg = bytearray(0x200)
+    address = add_imports(seg, base, b"Starter", {"LoadExecForUser": ["sceKernelLoadExec"]})
+    program = [*asm_call(address["sceKernelLoadExec"], base + path, 0), asm_jr(31), 0]
+    struct.pack_into(f"<{len(program)}I", seg, code, *program)
+    seg[path:path + 8] = b"next.elf"
+    write_elf(out_path, seg, base, base + code, code, len(program) * 4)
+
+
+def build_picture_elf(out_path: Path) -> None:
+    """A program that draws one picture with the GE and shows it for good."""
+    base = 0x08900000
+    code, ge_list, vertices, texture = 0x140, 0x200, 0x300, 0x500
+    seg = bytearray(0x600)
+    address = add_imports(seg, base, b"Picture", {
+        "sceGe_user": ["sceGeListEnQueue", "sceGeDrawSync"],
+        "sceDisplay": ["sceDisplaySetMode", "sceDisplaySetFrameBuf", "sceDisplayWaitVblankStart"],
+    })
 
     def call(function: str, *values: int) -> list[int]:
-        words = []
-        for register, value in enumerate(values, 4):
-            words += [asm_lui(register, value >> 16), asm_ori(register, register, value & 0xFFFF)]
-        return [*words, asm_jal(address[function]), 0]
+        return asm_call(address[function], *values)
 
     program = [
         *call("sceGeListEnQueue", base + ge_list, 0, 0xFFFFFFFF, 0),
@@ -319,7 +341,7 @@ def main() -> int:
 
     tmp = Path(tempfile.mkdtemp(prefix="anypsp_e2e_"))
     try:
-        programs = {"hello": build_test_elf, "picture": build_picture_elf}
+        programs = {"hello": build_test_elf, "picture": build_picture_elf, "starter": build_starter_elf}
         build_dir = tmp / "build"
         # Write a tiny CMakeLists that builds against the source tree with tests disabled for speed.
         cmake_txt = f"""cmake_minimum_required(VERSION 3.22)
@@ -343,11 +365,14 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
         subprocess.run(["cmake", "--build", str(build_dir), "--config", args.config, "--target", *programs,
                         "--parallel"], check=True)
 
-        def run(name: str, *options: str, **variables: str) -> str:
+        def find(name: str) -> Path:
             places = [build_dir / args.config, build_dir]
-            exe = next(p for d in places for p in (d / f"{name}.exe", d / name) if p.is_file())
-            return subprocess.run([str(exe), *options], capture_output=True, text=True, check=True, cwd=tmp,
-                                  timeout=60, env=dict(os.environ, **variables)).stdout
+            return next(p for d in places for p in (d / f"{name}.exe", d / name) if p.is_file())
+
+        def run(name: str, *options: str, **variables: str) -> str:
+            result = subprocess.run([str(find(name)), *options], capture_output=True, text=True, check=True, cwd=tmp,
+                                    timeout=60, env=dict(os.environ, **variables))
+            return result.stdout + result.stderr
 
         errors = []
         output = run("hello", "--report", str(tmp / "hello.json"))
@@ -355,7 +380,7 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
         if "Hello from AnyPSP!" not in output:
             errors.append("Expected 'Hello from AnyPSP!' in stdout!")
         run("picture", "--report", str(tmp / "picture.json"), "--max-vblanks", "5")
-        for name in programs:
+        for name in ("hello", "picture"):
             interpreted = json.loads((tmp / f"{name}.json").read_text(encoding="utf-8"))["interpreted"]
             if interpreted:
                 errors.append(f"This was not recompiled in {name}: {interpreted}")
@@ -363,6 +388,22 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
         if args.keep_picture:
             shutil.copyfile(tmp / "picture.bmp", args.keep_picture)
         errors += [f"Picture: {error}" for error in check_picture(tmp / "picture.bmp")]
+
+        # A program starts another one: from its file, then the recompiled version of it.
+        folder = tmp / "anypsp_root" / "ms0" / "PSP" / "GAME" / "HOMEBREW"
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tmp / "hello.elf", folder / "next.elf")
+        output = run("starter")
+        wanted = re.search(r"programs/[0-9A-F]{16}(\.exe)?", output)
+        if "Hello from AnyPSP!" not in output or not wanted:
+            errors.append(f"The second program did not run in the interpreter: {output!r}")
+        else:
+            recompiled = find("starter").parent / wanted.group()
+            recompiled.parent.mkdir()
+            shutil.copy(find("hello"), recompiled)
+            output = run("starter")
+            if "Hello from AnyPSP!" not in output or "interpreter" in output:
+                errors.append(f"The recompiled second program did not run: {output!r}")
         for error in errors:
             print(f"Error: {error}", file=sys.stderr)
         return 1 if errors else 0

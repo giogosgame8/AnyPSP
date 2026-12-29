@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -17,5 +18,8 @@ struct ProgramFile {
 /// Reads an ELF or PRX file, an EBOOT.PBP, or an ISO or CSO image of a disc. Throws
 /// std::runtime_error when there is no program in it that is not encrypted: AnyPSP has no keys.
 ProgramFile open_program(const std::filesystem::path& path);
+
+/// The same for an ELF, PRX or PBP file in memory.
+ProgramFile open_program(std::span<const uint8_t> file);
 
 } // namespace anypsp::loader
