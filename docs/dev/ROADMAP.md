@@ -94,8 +94,17 @@ no code was looked at. The order inside a block is the order to do them. Things 
 **5. Playing together**
 - [ ] Ad hoc on one network, then over the internet through a server, then together with PPSSPP (task 29).
 
-**6. Later or maybe**
-- The PSP's own menu with the user's own firmware (VSH track), UMD videos and music, videos of the game, other languages, macOS and Android.
+**6. The whole PSP system** (a goal of the project owner, after the blocks above)
+- [ ] The PSP's own menu (XMB) starts, shows its columns and can be used: the VSH track below. A recording of a real PSP shows 1,989
+  functions that the menu asks for; 663 of them have no behavior yet, and some of the others only give a simple answer.
+- [ ] What belongs to it: settings, photos, music, videos, saved data, starting a game from the menu and coming back to it.
+- [ ] UMD videos and music.
+- Limits: the menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
+  they have decrypted. Functions without public documentation are written from what a real PSP can be seen doing, or stay marked as
+  missing. Services of Sony that are switched off, such as the store, cannot come back.
+
+**7. Later or maybe**
+- Videos of the game, other languages, macOS and Android.
 
 ### NVIDIA, AMD and ray tracing
 
