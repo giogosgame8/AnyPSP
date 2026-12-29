@@ -7,13 +7,14 @@
 
 ## Next up (2026-12-29)
 
-The first commercial game reaches its first stage (task 24), so games now show what is missing better than lists of functions do.
+Two commercial games run up to their first stage or race (task 24), so games now show what is missing better than lists of functions do.
 
 1. **Try more games** (task 24): one at a time, from discs that contributors own. Note where each one stops, fix the cause, go on.
-   First finish PaRappa: check its videos, play the whole stage, save and load.
+   Also finish the first two. PaRappa: videos, a whole stage, saving. Ridge Racer 2: a whole race with its result, and the sound.
 2. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
 3. **Draw with the graphics card** (task 14), for sharper pictures and for games that are too heavy for the CPU.
+   Ridge Racer 2 now runs at full speed on the CPU, but its main thread is about 78% busy, so heavier games may not.
 4. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
    moves up.
 
@@ -292,6 +293,7 @@ the tests above say; all three have been dealt with.
     | Game | Seen so far |
     |------|-------------|
     | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures, lyrics, music and voices. Recompiles in under a second, builds in 45 seconds. Not checked yet: videos, scoring, saving |
+    | Ridge Racer 2 (Europe) | Logos, mini-game, menus, a video with subtitles, driver profile, saving and loading, over a minute of the first race at full speed. Recompiles in 2 seconds, builds in 134 seconds. Not checked yet: sound, the end of a race |
 
     Of 45 disc images looked at, 20 have a program that can be read without keys. The others need a copy of `EBOOT.BIN` that
     their owner has decrypted.
@@ -300,6 +302,11 @@ the tests above say; all three have been dealt with.
 
     It also showed that programs in a window were silent: everything up to the mixed sound worked and was tested, but nobody
     switched the speakers on. The window does it now.
+
+    Ridge Racer 2 showed two more gaps, both closed. The on-screen keyboard answered "nothing entered" when a suggested name was
+    accepted as it was, which sent the game back to its title. And races ran at half speed: the drawing code took the depth buffer
+    for larger than it is, so it seemed to overlap the picture and one thread had to draw most of it. The race clock ran
+    at about half of real time before, and now moves 10.0 seconds in 10.1.
 
     The homebrew programs showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
     deep calls, and video data that a program copies into the decoder itself.

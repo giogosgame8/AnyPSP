@@ -260,6 +260,7 @@ void run_ge(CpuContext* ctx) {
         static const GuestMemory* memory = nullptr;
         static uint32_t data_version = 0;
         g_default_sw_backend.set_deferred(true);
+        g_default_sw_backend.set_depth_block(ctx->mem->vram_mirror_block());
         if (std::exchange(memory, ctx->mem) != ctx->mem) {
             g_default_sw_backend.set_memory_reader(reader);
             g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {

@@ -323,11 +323,11 @@ void dialog_tests(Fixture& f) {
         EXPECT_EQ(f.finish("Osk"), 0u);
         std::string result;
         for (uint32_t at = kList + 0x200; f.mem.read_u16(at) != 0; at += 2) result += static_cast<char>(f.mem.read_u16(at));
-        return result + (f.mem.read_u32(kList + 44) == 2 ? " changed" : "");
+        return result + (f.mem.read_u32(kList + 44) == 2 ? " confirmed" : "");
     };
-    EXPECT_EQ(enter("", "Anna"), std::string("Anna changed"));
-    EXPECT_EQ(enter("Bob", "Christine"), std::string("Chris changed"));
-    EXPECT_EQ(enter("Bob", ""), std::string("Bob"));
+    EXPECT_EQ(enter("", "Anna"), std::string("Anna confirmed"));
+    EXPECT_EQ(enter("Bob", "Christine"), std::string("Chris confirmed"));
+    EXPECT_EQ(enter("Bob", ""), std::string("Bob confirmed")); // accepted as it was
 }
 
 void drawing_tests() {

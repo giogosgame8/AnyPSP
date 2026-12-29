@@ -1424,11 +1424,9 @@ SoftwareGeBackend::Range SoftwareGeBackend::color_range() const {
 
 SoftwareGeBackend::Range SoftwareGeBackend::depth_range() const {
     if (shapes_.empty() || !depth_) return {};
-    // The order of depth values in memory changes places inside blocks of this size.
-    constexpr uint32_t kBlock = 0x10000;
     const uint32_t start = depth_start_ + static_cast<uint32_t>(rows_[0]) * depth_stride_;
     const uint32_t end = depth_start_ + static_cast<uint32_t>(rows_[1] + 1) * depth_stride_;
-    return {start & ~(kBlock - 1u), (end + kBlock - 1u) & ~(kBlock - 1u)};
+    return {start & ~(depth_block_ - 1u), (end + depth_block_ - 1u) & ~(depth_block_ - 1u)};
 }
 
 void SoftwareGeBackend::set_threads(uint32_t threads) {

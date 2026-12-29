@@ -230,7 +230,7 @@ void message_answered(DialogAnswer answer) {
 constexpr uint32_t kOskCount = 48, kOskData = 52;
 constexpr uint32_t kOskDescription = 28, kOskInText = 32, kOskOutLength = 36, kOskOutText = 40;
 constexpr uint32_t kOskResult = 44, kOskLimit = 48;
-constexpr uint32_t kOskUnchanged = 0, kOskCancelled = 1, kOskChanged = 2;
+constexpr uint32_t kOskCancelled = 1, kOskConfirmed = 2; // 0: nothing entered yet
 
 std::u16string read_text16(CpuContext* ctx, uint32_t addr) {
     std::u16string text;
@@ -277,7 +277,8 @@ void finish_keyboard(CpuContext* ctx, bool cancelled) {
                 ctx->mem->write_u16(out + static_cast<uint32_t>(c * 2), c < text.size() ? text[c] : u'\0');
             }
         }
-        ctx->mem->write_u32(data + kOskResult, cancelled ? kOskCancelled : (text == before ? kOskUnchanged : kOskChanged));
+        // Also when the text is the same: games offer a name and expect that it can be accepted.
+        ctx->mem->write_u32(data + kOskResult, cancelled ? kOskCancelled : kOskConfirmed);
     }
     close_dialog(cancelled ? kCancelled : 0u);
 }

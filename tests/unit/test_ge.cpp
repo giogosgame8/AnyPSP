@@ -302,6 +302,22 @@ void test_pixels(Fixture& f) {
     // The mirrors of video memory: the second is a plain copy, the others reorder what they show.
     f.mem.write_u32(0x04000100u, 0x12345678u);
     EXPECT_EQ(f.mem.read_u32(0x04400100u), 0x12345678u);
+
+    // They reorder memory only inside blocks, which the drawing threads rely on.
+    for (const uint32_t width : {0u, 0x200u, 0x400u, 0x800u, 0x1000u}) {
+        f.mem.set_vram_translation(width);
+        const uint32_t block = f.mem.vram_mirror_block();
+        uint32_t outside = 0;
+        const uint8_t* start = f.mem.host_ptr(0x04000000u, 4);
+        for (const uint32_t mirror : {0x04200000u, 0x04600000u}) {
+            for (uint32_t at = 0; at < 0x40000u; at += 32u) {
+                const auto real = static_cast<uint32_t>(f.mem.host_ptr(mirror + at, 4) - start);
+                if (real / block != at / block) ++outside;
+            }
+        }
+        EXPECT_EQ(outside, 0u);
+    }
+    f.mem.set_vram_translation(0x400u);
 }
 
 /// Shapes that wait and are drawn by several threads give the same picture as one after the other.

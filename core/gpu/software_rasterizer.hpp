@@ -94,6 +94,8 @@ public:
     void flush() override;
 
     void set_deferred(bool deferred) { deferred_ = deferred; }
+    /// Depth values change places in memory inside aligned blocks of this many bytes (a power of two).
+    void set_depth_block(uint32_t bytes) { depth_block_ = bytes; }
     bool is_waiting() const { return !shapes_.empty(); }
     /// Looks at the texture again before the next draw. Unless `data_changed`, memory is most likely the same.
     void check_textures(bool data_changed) {
@@ -249,6 +251,7 @@ private:
     const uint8_t* depth_ = nullptr;
     uint32_t depth_start_ = 0;
     uint32_t depth_stride_ = 0;
+    uint32_t depth_block_ = 0x10000; // the largest one
     std::vector<std::vector<uint32_t>> groups_; // shapes in each group of rows
     std::unique_ptr<WorkerPool> pool_;
     bool target_bound_ = false;
