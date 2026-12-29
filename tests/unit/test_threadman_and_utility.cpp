@@ -275,6 +275,14 @@ void timer_alarm_tests(TmFixture& f) {
 void pool_mbx_tests(TmFixture& f) {
     auto& m = f.mem;
     m.write_u32(kInfo, 56u);
+    // The amounts by which the PSP's menu shifts its modules are always the same.
+    m.write_block(kName, "SceVshRandomTopPadding", 23);
+    for (const uint32_t size : {0x100u, 0x400u}) {
+        const uint32_t padding = f.call("ThreadManForUser", "sceKernelCreateFpl", kName, 2u, 0u, size, 1u);
+        EXPECT_EQ(f.call("ThreadManForUser", "sceKernelReferFplStatus", padding, kInfo), 0u);
+        EXPECT_EQ(m.read_u32(kInfo + 40u), 0x300u);
+        EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteFpl", padding), 0u);
+    }
     m.write_block(kName, "fpl", 4);
     const uint32_t fpl = f.call("ThreadManForUser", "sceKernelCreateFpl", kName, 2u, 0u, 0x100u, 2u);
     EXPECT_TRUE(fpl >= 1u);

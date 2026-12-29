@@ -1485,6 +1485,10 @@ void set_disc_image(const std::string& image) {
     g_disc_file = image;
     g_disc = image.empty() ? nullptr : std::make_unique<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
 }
+void vfs_drop_empty_program_folder() {
+    std::error_code ignored; // a folder with files in it stays
+    if (!g_vfs_root.empty()) fs::remove(fs::path(g_vfs_root) / "ms0" / kProgramFolder, ignored);
+}
 bool vfs_has_disc() {
     std::error_code ec;
     return g_disc || (!g_vfs_root.empty() && fs::is_regular_file(fs::path(g_vfs_root) / "disc0" / "UMD_DATA.BIN", ec));

@@ -137,7 +137,9 @@ void run_poll_handler(CpuContext* ctx) {
     if (g_poll_handler) g_poll_handler(ctx);
 }
 
-void dispatch(CpuContext* ctx, uint32_t guest_addr) {
+void dispatch(CpuContext* ctx, uint32_t guest_addr) { dispatch(ctx, guest_addr, ctx ? ctx->r[31] & ~3u : 0u); }
+
+void dispatch(CpuContext* ctx, uint32_t guest_addr, uint32_t back) {
     if (!ctx) {
         throw std::runtime_error("dispatch called with null CpuContext");
     }
@@ -156,10 +158,11 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
         } else {
             if (ctx->strict_mode) report_missing_code(ctx, guest_addr);
             if (ctx->dispatch_table) ctx->dispatch_table->count_interpreted(guest_addr);
-            run_interpreter(ctx, guest_addr); // until the code returns
+            run_interpreter(ctx, guest_addr, UINT64_MAX, back); // until the code returns
         }
         if (ctx->jump_target == 0u) return;
         guest_addr = std::exchange(ctx->jump_target, 0u);
+        if (guest_addr == back) return;
         if (!ctx->call_stack.empty()) ctx->call_stack.back() = guest_addr;
     }
 }
@@ -189,7 +192,7 @@ LongjmpFrame::~LongjmpFrame() {
 
 void run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {
     if (!ctx->dispatch_table) throw std::runtime_error("Recompiled code was replaced without a dispatch table");
-    dispatch(ctx, guest_addr);
+    dispatch(ctx, guest_addr, 0u); // perhaps in the middle of a function: $ra can be from a call in it
 }
 
 } // namespace anypsp

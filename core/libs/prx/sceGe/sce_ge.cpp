@@ -269,13 +269,8 @@ void run_ge(CpuContext* ctx) {
         g_default_sw_backend.set_depth_width(ctx->mem->vram_translation());
         if (std::exchange(memory, ctx->mem) != ctx->mem) {
             g_default_sw_backend.set_memory_reader(reader);
-            g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {
-                try {
-                    return mem->device_ptr(addr, size);
-                } catch (const MemoryAccessError&) {
-                    return nullptr;
-                }
-            });
+            g_default_sw_backend.set_host_memory(
+                [mem = ctx->mem](uint32_t addr, size_t size) { return mem->device_ptr_if_there(addr, size); });
         }
         const uint32_t version = ctx->mem->data_version();
         g_default_sw_backend.check_textures(std::exchange(data_version, version) != version);

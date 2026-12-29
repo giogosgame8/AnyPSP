@@ -340,6 +340,42 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = handle; ctx.r[5] = 1; ctx.r[6] = out;
         invoke("sceMpegInitAu"); EXPECT_EQ(mem.read_u32(out + 16), 1u); EXPECT_EQ(mem.read_u32(out), 0u);
         // Data that a program copies into the decoder's own memory itself, in two pieces.
+        {
+            // The menu's video player has memory of its own for the picture data, not a number of a buffer.
+            constexpr uint32_t au = 0x08C00000u, info = 0x08C00100u, nal = 0x08C00200u, own = 0x08C10000u;
+            for (const uint32_t buffer : {1u, own, 3u}) {
+                ctx.r[4] = handle; ctx.r[5] = buffer; ctx.r[6] = au; invoke("sceMpegInitAu");
+                for (uint32_t i = 0; i < 32; i += 4) mem.write_u32(info + i, 0);
+                mem.write_u32(info + 16, 4); mem.write_u32(info + 20, nal); mem.write_u32(info + 24, 6);
+                mem.write_u32(nal, 0x02000000u); mem.write_u32(nal + 4, 0x1234u); // a length of 2, and the data
+                ctx.r[4] = handle; ctx.r[5] = info; ctx.r[6] = au; invoke("sceMpegGetAvcNalAu");
+                EXPECT_EQ(ctx.r[2], buffer == 3u ? 0x806101FEu : 0u);
+                EXPECT_EQ(mem.read_u32(au + 20), buffer == 3u ? 0u : 6u); // with a start code
+            }
+            // No picture yet.
+            ctx.r[4] = handle; ctx.r[5] = 0; ctx.r[6] = au; invoke("sceMpegAvcDecodeDetailIndex");
+            const uint32_t without_picture = ctx.r[2];
+            ctx.r[4] = handle; ctx.r[5] = au; invoke("sceMpegAvcDecodeDetail");
+            EXPECT_EQ(without_picture, ctx.r[2]);
+
+            // Copies of decoded pictures have their size in pixels. This one has a single macroblock.
+            constexpr uint32_t from = 0x08C20000u, to = 0x08C21000u;
+            const uint32_t sizes[8] = {128, 0, 128, 0, 64, 0, 64, 0};
+            mem.write_u32(from, 16); mem.write_u32(from + 4, 16);
+            for (uint32_t i = 0; i < 8; ++i) {
+                mem.write_u32(from + 16 + i * 4, from + 0x100 + i * 0x100); mem.write_u32(to + 16 + i * 4, to + 0x100 + i * 0x100);
+                for (uint32_t at = 0; at < 0x100; at += 4) { mem.write_u32(from + 0x100 + i * 0x100 + at, i + 1); mem.write_u32(to + 0x100 + i * 0x100 + at, 0); }
+            }
+            const auto* planes = nids.lookup("sceMpegbase", anypsp::nid::compute_nid("sceMpegBaseYCrCbCopy"));
+            ctx.r[4] = to; ctx.r[5] = from; ctx.r[6] = 3; planes->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            for (uint32_t i = 0; i < 8; ++i) {
+                const uint32_t plane = to + 0x100 + i * 0x100;
+                if (sizes[i] != 0) EXPECT_EQ(mem.read_u32(plane + sizes[i] - 4), i + 1);
+                EXPECT_EQ(mem.read_u32(plane + sizes[i]), 0u);
+            }
+            mem.write_u32(from + 4, 1025); ctx.r[4] = to; ctx.r[5] = from; ctx.r[6] = 3; planes->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x80000104u);
+        }
         const auto* copy = nids.lookup("sceMpegbase", anypsp::nid::compute_nid("sceMpegBasePESpacketCopy"));
         EXPECT_TRUE(copy && copy->handler);
         if (copy && copy->handler) {

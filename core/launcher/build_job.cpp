@@ -101,12 +101,12 @@ void BuildJob::cancel() {
 
 void BuildJob::run(const Game& game, const std::vector<BuildStep>& steps) {
     fs::create_directories(game.folder());
-    if (game.homebrew) {
+    if (!game.has_disc()) {
         {
             const std::lock_guard lock(mutex_);
             step_ = "Copying the game's files";
         }
-        copy_homebrew(game);
+        copy_files(game);
     }
     for (const auto& step : steps) {
         {

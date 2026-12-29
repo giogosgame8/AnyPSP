@@ -79,6 +79,31 @@ std::string pbp(const std::string& title, const std::string& icon) {
     return out + param + icon;
 }
 
+void test_finds_menu(const fs::path& top) {
+    const fs::path built = top / "built_menu", program = fs::path("vsh") / "module" / "vshmain.prx";
+    write(top / "firmware" / "dump" / "F0" / program, "\x7F""ELF and so on");
+    write(top / "firmware" / "dump" / "F1" / "registry" / "system.dreg", "settings");
+    write(top / "firmware" / "older" / "flash0" / program, "~PSP");
+    auto found = find_games(top / "firmware", built);
+    EXPECT_EQ(found.size(), size_t{1});
+    if (found.size() != 1) return;
+    EXPECT_TRUE(found[0].menu && !found[0].has_disc() && !found[0].encrypted);
+    EXPECT_TRUE(found[0].folder() == built / "psp-menu");
+    const auto start = start_arguments(found[0]);
+    EXPECT_TRUE(std::find(start.begin(), start.end(), L"--disc") == start.end());
+    const fs::path settings = found[0].root / "flash1" / "registry" / "system.dreg";
+    copy_files(found[0]);
+    EXPECT_TRUE(fs::is_regular_file(found[0].root / "flash0" / program));
+    EXPECT_EQ(fs::file_size(settings), 8u);
+    write(settings, "changed");
+    fs::last_write_time(settings, fs::last_write_time(settings) + std::chrono::seconds(10));
+    copy_files(found[0]);
+    EXPECT_EQ(fs::file_size(settings), 7u); // what the menu has saved stays
+
+    found = find_games(top / "firmware" / "older", built);
+    EXPECT_TRUE(found.size() == 1 && found[0].menu && found[0].encrypted);
+}
+
 void test_finds_homebrew(const fs::path& top) {
     const fs::path card = top / "card", built = top / "built";
     write(card / "EBOOT.PBP", pbp("Not in a folder of its own", ""));
@@ -110,14 +135,14 @@ void test_finds_homebrew(const fs::path& top) {
     };
     write(level, "one");
     write(save, "new game");
-    copy_homebrew(found[0]);
+    copy_files(found[0]);
     EXPECT_EQ(read(own / "data" / "level.txt"), std::string("one"));
     EXPECT_TRUE(fs::exists(own / "EBOOT.PBP"));
     write(own / "save.txt", "far");
     fs::last_write_time(own / "save.txt", fs::last_write_time(save) + std::chrono::seconds(10));
     write(level, "two");
     fs::last_write_time(level, fs::last_write_time(own / "data" / "level.txt") + std::chrono::seconds(10));
-    copy_homebrew(found[0]);
+    copy_files(found[0]);
     EXPECT_EQ(read(own / "save.txt"), std::string("far"));
     EXPECT_EQ(read(own / "data" / "level.txt"), std::string("two"));
 
@@ -126,7 +151,7 @@ void test_finds_homebrew(const fs::path& top) {
     inside.root = card / "Cave" / "built" / "anypsp_root";
     bool refused = false;
     try {
-        copy_homebrew(inside);
+        copy_files(inside);
     } catch (const fs::filesystem_error&) {
         refused = true;
     }
@@ -282,6 +307,7 @@ void run_launcher_tests() {
                          ("anypsp-launcher-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     test_finds_games(top);
     test_finds_homebrew(top);
+    test_finds_menu(top);
     test_changes_settings();
     test_keys();
     test_settings_for_all();

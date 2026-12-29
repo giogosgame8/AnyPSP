@@ -211,9 +211,42 @@ void file_tests(Program& program, const fs::path& root) {
     EXPECT_TRUE(program.mem.read_cstr(kBuffer, 13) == "release:1.00:");
 
     EXPECT_TRUE(!anypsp::prx::vfs_has_disc());
+    const auto program_folder = root / "ms0" / "PSP" / "GAME" / "HOMEBREW";
+    fs::create_directories(program_folder);
+    std::ofstream(program_folder / "EBOOT.PBP") << "x";
+    anypsp::prx::vfs_drop_empty_program_folder();
+    EXPECT_TRUE(fs::exists(program_folder / "EBOOT.PBP"));
+    fs::remove(program_folder / "EBOOT.PBP");
+    anypsp::prx::vfs_drop_empty_program_folder();
+    EXPECT_TRUE(!fs::exists(program_folder) && fs::exists(program_folder.parent_path()));
     fs::create_directories(root / "disc0");
     std::ofstream(root / "disc0" / "UMD_DATA.BIN", std::ios::binary) << "TEST-00000|";
     EXPECT_TRUE(anypsp::prx::vfs_has_disc());
+}
+
+/// A module uses a variable of another one that is loaded later.
+void late_module_tests(Program& program, const fs::path& root) {
+    constexpr uint32_t kPath = 0x08900000, kInfo = 0x08900100, kText = 0x100, kVariable = 0x1014, kWholeAddress = 0x12C;
+    auto offers = made_up_module();
+    put_text(offers, kText + 0xA0, std::string("libUsed") + char{0}); // over a longer name
+    put_text(offers, kText + 0xB0, "libNowhere");
+    put_u32(offers, kText + 0xC4, 0x33333333);
+    const auto load = [&](const std::string& name, const std::vector<uint8_t>& file) {
+        std::ofstream(root / "ms0" / name, std::ios::binary)
+            .write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+        const std::string path = "ms0:/" + name;
+        program.mem.write_block(kPath, path.c_str(), path.size() + 1);
+        const uint32_t id = program.call("ModuleMgrForUser", "sceKernelLoadModule", {kPath, 0, 0});
+        EXPECT_TRUE(id < 0x80000000u);
+        program.mem.write_u32(kInfo, 96);
+        EXPECT_EQ(program.call("ModuleMgrForUser", "sceKernelQueryModuleInfo", {id, kInfo}), 0u);
+        return program.mem.read_u32(kInfo + 8); // where its first segment is
+    };
+    const uint32_t first = load("uses.prx", made_up_module());
+    EXPECT_EQ(program.mem.read_u32(first + kWholeAddress), 0u);
+    const uint32_t second = load("offers.prx", offers);
+    EXPECT_TRUE(first != second);
+    EXPECT_EQ(program.mem.read_u32(first + kWholeAddress), second + kVariable);
 }
 
 void console_tests(Program& program) {
@@ -308,6 +341,7 @@ void run_menu_tests() {
     anypsp::prx::set_vfs_root(root.string());
     Program program;
     file_tests(program, root);
+    late_module_tests(program, root);
     console_tests(program);
     library_tests(program, root);
     anypsp::prx::set_vfs_root("");

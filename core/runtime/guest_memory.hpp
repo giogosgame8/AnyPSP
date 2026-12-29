@@ -63,6 +63,8 @@ public:
 
     /// For the graphics processor itself: does not finish what it still has to draw.
     uint8_t* device_ptr(uint32_t addr, size_t size) const { return find(addr, size); }
+    /// The same, or null when not all of it is there.
+    uint8_t* device_ptr_if_there(uint32_t addr, size_t size) const { return locate(addr, size); }
     /// `finish` is called once, before anything else looks at video memory.
     void set_video_memory_pending(std::function<void()> finish) { finish_video_ = std::move(finish); }
 
@@ -116,7 +118,8 @@ private:
         std::memcpy(to, &v, sizeof(T));
     }
     uint8_t* translate(uint32_t addr, size_t size) const;
-    uint8_t* find(uint32_t addr, size_t size) const;
+    uint8_t* locate(uint32_t addr, size_t size) const; // null when it is not there
+    uint8_t* find(uint32_t addr, size_t size) const;   // throws then
     void finish_video_memory() const {
         if (finish_video_) std::exchange(finish_video_, nullptr)();
     }

@@ -2,6 +2,7 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceMedia/media_engine.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
@@ -605,7 +606,6 @@ void vh_i2c_reset(CpuContext* ctx) {
 }
 void vh_i2c_set_debug_handlers(CpuContext* ctx) { vh_store(ctx, g_i2c_debug_handler); }
 
-bool g_me_booted = false;
 
 void vh_me_malloc(CpuContext* ctx) { ctx->r[2] = tm_alloc_user_memory(ctx->r[4]); }
 
@@ -621,7 +621,10 @@ void vh_me_free(CpuContext* ctx) {
     sysmem::release(ctx->r[4]);
     ctx->r[2] = 0;
 }
-void vh_me_boot_start(CpuContext* ctx) { g_me_booted = true; ctx->r[2] = 0; }
+void vh_me_boot_start(CpuContext* ctx) {
+    set_media_engine_mode(ctx->r[4]);
+    ctx->r[2] = 0;
+}
 
 uint32_t g_umd_drive_status = 0;
 constexpr uint32_t kUmdDetectCallbackId = 0x00000100u;

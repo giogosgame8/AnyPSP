@@ -2990,8 +2990,17 @@ std::optional<BlockPool> create_block_pool(CpuContext* ctx) {
     return pool;
 }
 
+/// The PSP's menu shifts its modules by 0x100, 0x200, 0x300 or 0x400 bytes, which it takes from the clock. Always the
+/// same amount, one that it could have chosen, lets them find the code that was recompiled for their addresses.
+void settle_random_padding(CpuContext* ctx) {
+    const std::string name = tm_name(ctx, ctx->r[4]);
+    if (name == "SceVshRandomTopPadding") ctx->r[7] = 0x300u;
+    if (name == "SceVshRandomBottomPadding") ctx->r[7] = 0x200u;
+}
+
 void sceKernelCreateFpl(CpuContext* ctx) {
     ensure_tm();
+    settle_random_padding(ctx);
     const auto pool = create_block_pool(ctx);
     if (!pool) return;
     const int32_t id = next_uid();

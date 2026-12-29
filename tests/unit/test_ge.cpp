@@ -4,6 +4,7 @@
 #include "gpu/ge_parser.hpp"
 #include "gpu/shape_drawer.hpp"
 #include "gpu/software_rasterizer.hpp"
+#include "gpu/worker_pool.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
@@ -12,12 +13,15 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <filesystem>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -775,7 +779,21 @@ void test_copy_waits_once() {
 
 } // namespace
 
+/// The drawing threads end whether they are at work, looking for some, or asleep.
+static void worker_pool_tests() {
+    std::atomic<uint32_t> done{0};
+    constexpr uint32_t kRounds = 500, kPieces = 16;
+    for (uint32_t round = 0; round < kRounds; ++round) {
+        anypsp::gpu::WorkerPool pool(4);
+        if (round % 5 == 0) std::this_thread::sleep_for(std::chrono::microseconds(round * 4));
+        pool.run(kPieces, [&](uint32_t) { ++done; });
+        if (round % 7 == 0) std::this_thread::sleep_for(std::chrono::microseconds(round * 4));
+    }
+    EXPECT_EQ(done.load(), kRounds * kPieces);
+}
+
 void run_ge_tests() {
+    worker_pool_tests();
     test_copied_pictures();
     test_looks();
     test_clear_textures();

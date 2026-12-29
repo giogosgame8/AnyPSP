@@ -673,8 +673,9 @@ private:
     void draw_bar(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
         const Game& game = games_[selected_];
-        const std::wstring needed = L"The program on this disc is encrypted, and AnyPSP has no keys. It needs a decrypted copy, made from your own game, "
-                                    L"beside the disc image: " + game.file.stem().wstring() + L".elf";
+        const std::wstring needed = game.menu ? std::wstring(L"This firmware is encrypted, and AnyPSP has no keys. The menu needs decrypted files from your own PSP.")
+                                              : L"The program on this disc is encrypted, and AnyPSP has no keys. It needs a decrypted copy, made from your own game, "
+                                                L"beside the disc image: " + game.file.stem().wstring() + L".elf";
         std::wstring state = game_        ? L"Running"
                              : game.encrypted && !built() ? needed
                              : outdated() ? L"Ready to play. It was built with an older AnyPSP: \u201CBuild again\u201D gives it what is new."

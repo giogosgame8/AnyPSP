@@ -116,20 +116,27 @@ no code was looked at. The order inside a block is the order to do them. Things 
 
 **6. The whole PSP system** (a goal of the project owner, after the blocks above)
 - [x] The PSP's own menu (XMB) starts, shows its columns and follows the buttons (2026-12-29), from a user's own decrypted firmware
-  6.61. The menu's program is recompiled; the modules that it loads, `paf.prx` among them, still run in the interpreter. AnyPSP starts
-  the modules that `pspbtcnf.bin` names, links the variables that modules share, and does the work of the drivers below.
-  Tried so far: moving through the columns, with the clock, the battery and the memory stick's free space.
+  6.61. AnyPSP starts the modules that `pspbtcnf.bin` names, links the variables that modules share, and does the work of the
+  drivers below.
+- [x] In the launcher (2026-12-29): a folder with the decrypted firmware shows an entry "PSP menu", which is built and started like a
+  game. Tested with made-up files and with the same steps by hand, not yet by clicking through the launcher.
+- [x] The menu's modules are recompiled as well (2026-12-29), after "Build again" for those that the first run has seen. 1,500 pictures
+  of the menu took 11 seconds before and take 6 now (drawn by the CPU). For this, the menu's random shift of its modules in memory is
+  always the same amount in AnyPSP.
+- [x] Photos, music and videos from the memory stick, the list of saved data, the search for Game Sharing, and the PSP's own keyboard
+  in the internet search (2026-12-29). Tried with one MP3 file and one MP4 file (H.264 with AAC). Files with copy protection cannot be played.
+- [x] Settings and games (2026-12-29): the theme's color, which is still there after a restart; a disc in the Game column with its picture
+  and moving icon; starting PaRappa the Rapper from it, leaving with HOME, and coming back. The question that HOME asks looks like
+  AnyPSP's other dialogs, not like the PSP's.
 - [ ] The functions the menu asks for that have no behavior yet. A recording of a real PSP names 1,989, and 663 had none when it was
-  read. In a short run through the columns the menu called 6 that are missing: `sceUsb` 8BFC3DE8, `sceMePower_driver` 1862B784 and E9F69ACF,
-  and `sceMSAudio_driver` 543DBDD7, 19474552 and 59B4EE6D (copy protection, these stay missing). It goes on without them.
-- [ ] Recompile the menu's modules as well, for speed.
+  read. The menu goes on without those that it was seen calling: `sceUsb` 8BFC3DE8 and 89DE0DC5, `sceMePower_driver` 1862B784 and E9F69ACF,
+  `sceImpose_driver` CE16DF6D, `sceDve_driver` ED631526 and 253B69B6, `sceNetAdhocDownload` C8402ACD, `SysMemForKernel` 807179E7, and
+  `sceUtility_netparam_internal` 6B1BC62C. Those of `sceMSAudio_driver` and `sceMgr_driver` are copy protection and stay missing.
 - [ ] Find out whether the wave in the background is missing: only its colors are seen.
-- [ ] What belongs to it: settings, photos, music, videos, saved data, starting a game from the menu and coming back to it. Done
-  so far (2026-12-29): the theme's color, which is still there after a restart; a disc in the Game column with its picture and moving
-  icon; starting PaRappa the Rapper from it, leaving with HOME, and coming back. The question that HOME asks looks like AnyPSP's
-  other dialogs, not like the PSP's.
+- [ ] The rest of the settings, playlists, and the internet browser.
 - [ ] UMD videos and music.
-- Limits: the menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
+- Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from
+  AnyPSP's launcher. The menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
   they have decrypted. Functions without public documentation are written from what a real PSP can be seen doing, or stay marked as
   missing. Services of Sony that are switched off, such as the store, cannot come back.
 
@@ -227,7 +234,7 @@ details; the tasks below are ordered by what stops programs from running, not by
    vblank waits share one interrupt, and recompiled loops call `anypsp::poll()`, so a thread that spins without calling the
    kernel is still preempted by timers, vblanks and better threads. What still differs in `threads`:
    - Tests that measure how long kernel calls take (`costs`, `callcosts` (stops with an error), `alarmcosts`, `handoff`, `preemptsyscall`,
-     `scheduling`, `vblankwake`, `combos`): calls cost no emulated time here.
+     `scheduling`, `vblankwake`, `combos`; `handoff` changes from build to build): calls cost no emulated time here.
    - `threads/create` expects stacks above 0x0A000000 (recorded on a console with more memory); `profiler`
      and `scheduling/dispatch` are open.
    - Small differences not looked into yet: `alarm/set`, `events/wait`, `semaphores/wait`, `mbx/receive`, `msgpipe/data`,

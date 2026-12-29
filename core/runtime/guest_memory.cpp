@@ -77,7 +77,7 @@ uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
     return find(addr, size);
 }
 
-uint8_t* GuestMemory::find(uint32_t addr, size_t size) const {
+uint8_t* GuestMemory::locate(uint32_t addr, size_t size) const {
     const uint64_t m = mask_addr(addr);
     if (m >= USER_RAM_BASE && m + size <= static_cast<uint64_t>(USER_RAM_BASE) + ram_size_) {
         return ram_.data() + static_cast<size_t>(m - USER_RAM_BASE);
@@ -94,6 +94,11 @@ uint8_t* GuestMemory::find(uint32_t addr, size_t size) const {
     if (m >= SCRATCHPAD_BASE && m + size <= static_cast<uint64_t>(SCRATCHPAD_BASE) + SCRATCHPAD_SIZE) {
         return scratchpad_.data() + static_cast<size_t>(m - SCRATCHPAD_BASE);
     }
+    return nullptr;
+}
+
+uint8_t* GuestMemory::find(uint32_t addr, size_t size) const {
+    if (uint8_t* const found = locate(addr, size)) [[likely]] return found;
     describe_error({ram_.data(), ram_size_});
     std::ostringstream oss;
     oss << "Bad guest memory access at 0x" << std::hex << std::uppercase << std::setw(8)

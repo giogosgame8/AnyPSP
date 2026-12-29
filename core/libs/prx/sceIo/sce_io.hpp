@@ -20,6 +20,8 @@ void set_disc_image(const std::string& image);
 /// The image in use, or an empty text.
 std::string vfs_disc_image();
 
+/// Takes away the folder for a program on the memory stick when it is empty: the PSP's menu lists it as a damaged one.
+void vfs_drop_empty_program_folder();
 /// True when there is a disc image or a disc's files in the `disc0` folder.
 bool vfs_has_disc();
 

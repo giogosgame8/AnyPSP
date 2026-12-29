@@ -219,12 +219,13 @@ void copy_planes(CpuContext* ctx, const std::array<uint32_t, N>& sizes, uint32_t
 void sceMpegBaseYCrCbCopy(CpuContext* ctx) {
     ctx->r[2] = kMpegInvalidValue;
     if (!guest_range_valid(ctx->mem, ctx->r[4], 48) || !guest_range_valid(ctx->mem, ctx->r[5], 48)) return;
+    // In pixels here, not in macroblocks as for the conversion.
     const uint32_t height = ctx->mem->read_u32(ctx->r[5]), width = ctx->mem->read_u32(ctx->r[5] + 4);
-    if (width > kMaxMacroblocks || height > kMaxMacroblocks) {
+    if (width > kMaxMacroblocks * 16 || height > kMaxMacroblocks * 16) {
         ctx->r[2] = kInvalidSize;
         return;
     }
-    copy_planes(ctx, decoder_plane_sizes(width, height), 0b00110011u, 0b11001100u);
+    copy_planes(ctx, decoder_plane_sizes((width + 15) / 16, (height + 15) / 16), 0b00110011u, 0b11001100u);
 }
 void sceMpegBaseYCrCbCopyVme(CpuContext* ctx) {
     ctx->r[2] = kMpegInvalidValue;

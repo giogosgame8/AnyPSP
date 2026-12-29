@@ -80,6 +80,14 @@ struct Mpeg {
 
     std::array<bool, 2> avc_buffer_used{};
     std::array<std::vector<uint8_t>, 2> avc_data; // the decoder's own memory on the PSP
+    std::map<uint32_t, std::vector<uint8_t>> avc_data_at; // by address, for programs with their own memory
+
+    /// The picture data of an access unit's buffer. Null when that is neither a number from sceMpegMallocAvcEsBuf
+    /// nor an address.
+    std::vector<uint8_t>* avc_data_in(uint32_t buffer) {
+        if (buffer >= 0x04000000u) return &avc_data_at[buffer];
+        return buffer == 0 || buffer > avc_data.size() ? nullptr : &avc_data[buffer - 1];
+    }
     media::AvcDecoder decoder;
     std::deque<media::Picture> pictures;
     std::optional<media::Picture> last_picture;
@@ -423,8 +431,9 @@ void get_access_unit(CpuContext* ctx, bool video) {
     }
     const uint32_t buffer = au.get(Au::Buffer);
     if (video) {
-        if (buffer == 0 || buffer > mpeg->avc_data.size()) return;
-        mpeg->avc_data[buffer - 1] = unit->data;
+        auto* const held = mpeg->avc_data_in(buffer);
+        if (!held) return;
+        *held = unit->data;
     } else {
         if (!valid(ctx, buffer, static_cast<uint32_t>(unit->data.size()))) return;
         ctx->mem->write_block(buffer, unit->data.data(), unit->data.size());
@@ -448,8 +457,8 @@ void sceMpegGetAvcNalAu(CpuContext* ctx) {
     if (!valid(ctx, info, 32) || !valid(ctx, ctx->r[6], Au::Size)) return;
     GuestMemory& memory = *ctx->mem;
     const Au au{memory, ctx->r[6]};
-    const uint32_t buffer = au.get(Au::Buffer);
-    if (buffer == 0 || buffer > mpeg->avc_data.size()) return;
+    auto* const held = mpeg->avc_data_in(au.get(Au::Buffer));
+    if (!held) return;
     std::vector<uint8_t> data;
     const auto append = [&](uint32_t address, uint32_t size) {
         if (size == 0 || !guest_range_valid(&memory, address, size)) return;
@@ -477,7 +486,7 @@ void sceMpegGetAvcNalAu(CpuContext* ctx) {
         left -= size;
     }
     au.set(Au::DataSize, static_cast<uint32_t>(data.size()));
-    mpeg->avc_data[buffer - 1] = std::move(data);
+    *held = std::move(data);
     ctx->r[2] = 0;
 }
 
@@ -530,12 +539,13 @@ void sceMpegAvcDecodeMode(CpuContext* ctx) {
 /// Decodes the data of an access unit. The pictures that come out are appended to `mpeg.pictures`.
 bool decode_avc(Mpeg& mpeg, const Au& au) {
     const uint32_t buffer = au.get(Au::Buffer);
-    if (au.get(Au::DataSize) == 0 || buffer == 0 || buffer > mpeg.avc_data.size()) return false;
+    const auto* const held = mpeg.avc_data_in(buffer);
+    if (au.get(Au::DataSize) == 0 || !held) return false;
     if (buffer == 1) {
         const auto packet = take_decoder_packet(au.get(Au::DataSize));
         if (!packet.empty()) mpeg.avc_data[0].assign(packet.begin(), packet.end());
     }
-    const bool good = mpeg.decoder.decode(mpeg.avc_data[buffer - 1], mpeg.pictures);
+    const bool good = mpeg.decoder.decode(*held, mpeg.pictures);
     if (good) au.set(Au::DataSize, 0);
     return good;
 }
@@ -597,18 +607,19 @@ void sceMpegAvcDecodeFlush(CpuContext* ctx) {
     finish(ctx, 0, kGetMicroseconds);
 }
 
-void sceMpegAvcDecodeDetail(CpuContext* ctx) {
+/// Describes picture number `index` of those that the last decoding call gave. AnyPSP only keeps the last one.
+void describe_picture(CpuContext* ctx, uint32_t index, uint32_t out) {
     Mpeg* const mpeg = find_mpeg(ctx);
     if (!mpeg) return;
     // The library that games bring along writes nine words, and some keep other data right behind them.
     // The one of the system menu writes thirteen.
-    const uint32_t out = ctx->r[5], size = module_loaded("mpeg_vsh") ? 52u : 36u;
+    const uint32_t size = module_loaded("mpeg_vsh") ? 52u : 36u;
     if (!valid(ctx, out, size)) {
         ctx->r[2] = kMpegInvalidValue;
         return;
     }
     ctx->mem->write_u32(out, 0);
-    if (!mpeg->last_picture) {
+    if (!mpeg->last_picture || index != 0) {
         ctx->r[2] = kNoPicture;
         return;
     }
@@ -620,6 +631,9 @@ void sceMpegAvcDecodeDetail(CpuContext* ctx) {
     ctx->mem->write_u32(out + 32, 1); // a picture came out
     ctx->r[2] = 0;
 }
+
+void sceMpegAvcDecodeDetail(CpuContext* ctx) { describe_picture(ctx, 0, ctx->r[5]); }
+void sceMpegAvcDecodeDetailIndex(CpuContext* ctx) { describe_picture(ctx, ctx->r[5], ctx->r[6]); }
 
 /// The decoder's own description of the last picture, for sceMpegBaseCscAvc.
 void sceMpegAvcDecodeDetail2(CpuContext* ctx) {
@@ -910,7 +924,7 @@ void register_sce_mpeg(nid::NidRegistry& reg) {
     // Not done yet: they return 0 and do nothing, so that programs can go on.
     reg.register_by_name("sceMpeg", "sceMpegAvcCscInfo", &not_done, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcCscMode", &not_done, true);
-    reg.register_by_name("sceMpeg", "sceMpegAvcDecodeDetailIndex", &not_done, true);
+    reg.register_by_name("sceMpeg", "sceMpegAvcDecodeDetailIndex", &sceMpegAvcDecodeDetailIndex, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcResourceFinish", &sceMpegAvcResourceFinish, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcResourceGetAvcDecTopAddr", &sceMpegAvcResourceGetAvcDecTopAddr, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcResourceGetAvcEsBuf", &sceMpegAvcResourceGetAvcEsBuf, true);

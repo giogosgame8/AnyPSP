@@ -94,6 +94,10 @@ private:
 /// Allegrex interpreter (unless ctx->strict_mode is enabled).
 void dispatch(CpuContext* ctx, uint32_t guest_addr);
 
+/// The same for a function that was called earlier and has to return to `back`, or 0 when that is not known. Functions
+/// can return with another register than $ra, which only this tells from a jump.
+void dispatch(CpuContext* ctx, uint32_t guest_addr, uint32_t back);
+
 /// Called at the start of a recompiled function when its code has been replaced: functions also call
 /// each other directly. Runs the new code.
 void run_replaced_code(CpuContext* ctx, uint32_t guest_addr);
@@ -157,8 +161,11 @@ inline void jump(CpuContext* ctx, uint32_t guest_addr) {
 
 /// Calls a recompiled function, and those it jumps to.
 inline void call(CpuContext* ctx, GuestFunc function) {
+    const uint32_t back = ctx->r[31];
     function(ctx);
-    if (ctx->jump_target != 0u) [[unlikely]] dispatch(ctx, std::exchange(ctx->jump_target, 0u));
+    if (ctx->jump_target == 0u) [[likely]] return;
+    const uint32_t target = std::exchange(ctx->jump_target, 0u);
+    if (target != back) dispatch(ctx, target, back); // else it was a return
 }
 
 } // namespace anypsp

@@ -6,6 +6,8 @@
 #include "runtime/host_settings.hpp"
 
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <set>
 
 namespace anypsp::launcher {
@@ -68,6 +70,22 @@ void list(const fs::path& folder, std::vector<fs::path>& files, std::vector<fs::
     std::sort(files.begin(), files.end());
 }
 
+/// The PSP's menu in a folder with firmware.
+std::optional<Game> read_menu(const fs::path& folder) {
+    for (const char* flash0 : {"flash0", "F0"}) {
+        Game menu;
+        menu.file = folder / flash0 / "vsh" / "module" / "vshmain.prx";
+        std::ifstream in(menu.file, std::ios::binary);
+        std::array<char, 4> start{};
+        if (!in.read(start.data(), start.size())) continue;
+        menu.title = "PSP menu";
+        menu.menu = true;
+        menu.encrypted = start != std::array<char, 4>{0x7F, 'E', 'L', 'F'};
+        return menu;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 std::optional<Game> read_game(const fs::path& path) {
@@ -112,6 +130,7 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     std::vector<Game> games;
     std::set<std::string> used;
     std::set<fs::path> used_folders;
+    bool found_menu = false; // one is enough
     const auto search = [&](const fs::path& where, std::vector<fs::path>* folders) {
         std::vector<fs::path> files, programs;
         list(where, files, folders);
@@ -141,6 +160,13 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
             game->program = built / own / "game.exe";
             game->root = built / own / "anypsp_root";
             games.push_back(std::move(*game));
+        }
+        if (auto menu = found_menu ? std::nullopt : read_menu(where)) {
+            found_menu = true;
+            menu->program = built / "psp-menu" / "game.exe";
+            menu->root = built / "psp-menu" / "anypsp_root";
+            games.push_back(std::move(*menu));
+            return;
         }
         std::error_code ignored;
         if (games.size() == first + 1 && programs.size() == 1 && fs::is_directory(where / "anypsp_root", ignored)) {
@@ -285,13 +311,24 @@ std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler,
              {L"--build", build.wstring(), L"--config", L"Release", L"--target", L"recompiled_app", L"--parallel"}}};
 }
 
-void copy_homebrew(const Game& game) {
+void copy_files(const Game& game) {
+    constexpr auto kNewer = fs::copy_options::recursive | fs::copy_options::update_existing | fs::copy_options::skip_symlinks;
+    if (game.menu) {
+        const fs::path flash0 = game.file.parent_path().parent_path().parent_path();
+        const fs::path flash1 = flash0.parent_path() / (flash0.filename() == "F0" ? "F1" : "flash1");
+        for (const auto& [from, to] : {std::pair(flash0, game.root / "flash0"), std::pair(flash1, game.root / "flash1")}) {
+            fs::create_directories(to);
+            std::error_code ignored;
+            if (fs::is_directory(from, ignored)) fs::copy(from, to, kNewer); // the menu makes new settings when there are none
+        }
+        return;
+    }
     const fs::path from = fs::weakly_canonical(game.file.parent_path()), to = fs::weakly_canonical(game.root / "ms0" / "PSP" / "GAME" / "HOMEBREW");
     if (std::mismatch(from.begin(), from.end(), to.begin(), to.end()).first == from.end()) {
         throw fs::filesystem_error("AnyPSP's own folder is inside that of the game", from, to, std::make_error_code(std::errc::invalid_argument));
     }
     fs::create_directories(to);
-    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::update_existing | fs::copy_options::skip_symlinks);
+    fs::copy(from, to, kNewer);
 }
 
 fs::path build_result(const Game& game) {
@@ -300,7 +337,7 @@ fs::path build_result(const Game& game) {
 
 std::vector<std::wstring> start_arguments(const Game& game) {
     std::vector<std::wstring> out = {L"--window", L"--root", game.root.wstring()};
-    if (!game.homebrew) out.insert(out.end(), {L"--disc", game.file.wstring()});
+    if (game.has_disc()) out.insert(out.end(), {L"--disc", game.file.wstring()});
     if (!game.built_elsewhere) {
         // A program only reports the code that its own build lacked, so every run gets a report of its own.
         fs::path report;

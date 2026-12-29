@@ -85,6 +85,8 @@ struct Module {
 std::map<uint32_t, Module> g_modules;
 uint32_t g_next_module = 0x00500001u; // outside the ranges used for other objects
 uint32_t g_program = 0;
+bool g_menu_starts = false; // its modules are being loaded
+bool g_menu_runs = false;   // they have been
 std::unordered_map<uint32_t, Import> g_imports; // by stub address
 
 Module* find_module(uint32_t id) {
@@ -132,6 +134,20 @@ void link_import(CpuContext* ctx, const std::string& library, uint32_t nid, uint
     if (provided && (!provided->handler || !provided->implemented)) provided = nullptr;
     g_imports[stub] = {library, nid, provided};
     if (ctx->dispatch_table) ctx->dispatch_table->register_function(stub, &module_import);
+}
+
+/// A loaded module's own code for these libraries takes the place of AnyPSP's, for modules that are there already too.
+void give_way(CpuContext* ctx, const loader::LoadedElf& elf, bool drivers_too) {
+    std::set<std::string> libraries;
+    for (const auto& entry : elf.exports) {
+        if (entry.library != "root" && (drivers_too || !entry.library.starts_with("sce"))) libraries.insert(entry.library);
+    }
+    for (const std::string& library : libraries) {
+        if (ctx->nids) ctx->nids->set_aside(library);
+    }
+    for (auto& [stub, import] : g_imports) {
+        if (libraries.contains(import.library)) import.provided = nullptr;
+    }
 }
 
 /// Firmware modules are encrypted, and AnyPSP provides their libraries itself. Loading one only
@@ -211,6 +227,25 @@ std::optional<uint32_t> find_variable(std::string_view library, uint32_t nid) {
     return std::nullopt;
 }
 
+/// Gives every module the addresses of variables that others offer. A module can also be there before the one that
+/// has its variables: then it gets them when that one is loaded.
+void link_variables(CpuContext* ctx) {
+    for (auto& [id, module] : g_modules) {
+        bool changed = false;
+        for (auto& variable : module.info.variables) {
+            const auto address = find_variable(variable.library, variable.nid);
+            if (!address || *address == variable.linked_to) continue;
+            loader::move_variable(variable.uses, *address - variable.linked_to, [&](uint32_t at) { return ctx->mem->read_u32(at); },
+                                  [&](uint32_t at, uint32_t word) { ctx->mem->write_u32(at, word); });
+            variable.linked_to = *address;
+            changed = true;
+        }
+        if (changed && ctx->dispatch_table && !module.info.segments.empty()) {
+            ctx->dispatch_table->check_code(*ctx->mem, module.info.segments[0].first, module.info.text_size);
+        }
+    }
+}
+
 uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::LoadedElf& elf, bool high) {
     const uint32_t size = elf.end_address();
     const bool kernel = (elf.module_info.attributes & kKernelModule) != 0;
@@ -236,7 +271,7 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
     for (auto& import : elf.imports) {
         if (!import.is_variable) continue;
         if (const auto address = find_variable(import.library, import.nid)) elf.link_variable(import, *address);
-        else std::fprintf(stderr, "[AnyPSP] %s: the variable %s_%08X is not there\n", module.info.name.c_str(), import.library.c_str(), import.nid);
+        module.info.variables.push_back({import.library, import.nid, import.linked_to, import.uses});
     }
     for (const auto& segment : elf.segments) {
         module.info.segments.emplace_back(segment.vaddr, segment.memsz);
@@ -286,15 +321,20 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high, 
     }
     if (elf.segments.empty() || elf.segments[0].vaddr >= 0x08000000u) return kErrUnsupportedType;
     if (of_menu) {
-        for (const auto& entry : elf.exports) {
-            if (ctx->nids && entry.library != "root") ctx->nids->set_aside(entry.library);
-        }
+        give_way(ctx, elf, true);
     } else if (provided_module(ctx, elf)) {
         return add_stand_in(elf.module_info.name, elf.module_info.version);
+    } else if (g_menu_runs) {
+        // The menu loads more of the firmware. Libraries that are not drivers do all they need by themselves, while
+        // AnyPSP only has placeholders for them.
+        give_way(ctx, elf, false);
     }
     // Reading takes a while, in which other threads run. The memory is filled at the end.
     guest_delay_us(ctx, 3000 + file.size() / 16);
-    return place_module(ctx, file, elf, high);
+    const uint32_t id = place_module(ctx, file, elf, high);
+    // The menu itself gets all its variables at once, see start_menu_modules().
+    if (!g_menu_starts) link_variables(ctx);
+    return id;
 }
 
 bool high_placement(CpuContext* ctx, uint32_t options) {
@@ -637,12 +677,14 @@ std::optional<uint16_t> loaded_module_version(std::string_view name) {
 void start_menu_modules(CpuContext* ctx, const ProgramInfo& program) {
     if (program.name != "vsh_module") return;
     set_disc_in_drive(vfs_has_disc());
+    vfs_drop_empty_program_folder();
     const auto read = [](const std::string& path) {
         std::vector<uint8_t> file;
         if (vfs_read_file(path, file) != 0) throw std::runtime_error("The PSP's menu needs " + path + " from your own PSP");
         return file;
     };
     if (ctx->dispatch_table) ctx->dispatch_table->go_on_without_missing();
+    g_menu_starts = true;
     for (const std::string& name : read_start_list(read("flash0:/kd/pspbtcnf.bin"), kMenuMode)) {
         const std::string path = "flash0:" + name;
         if (!path.starts_with(kMenuModules) && std::ranges::find(kMenuDrivers, name) == std::end(kMenuDrivers)) {
@@ -656,12 +698,9 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program) {
             g_modules.at(id).state = State::Started;
         }
     }
-    for (const auto& variable : program.variables) {
-        const auto address = find_variable(variable.library, variable.nid);
-        if (!address || *address == variable.linked_to) continue;
-        loader::move_variable(variable.uses, *address - variable.linked_to, [&](uint32_t at) { return ctx->mem->read_u32(at); },
-                              [&](uint32_t at, uint32_t word) { ctx->mem->write_u32(at, word); });
-    }
+    g_menu_starts = false;
+    g_menu_runs = true;
+    link_variables(ctx);
     if (ctx->dispatch_table) ctx->dispatch_table->check_code(*ctx->mem);
 }
 

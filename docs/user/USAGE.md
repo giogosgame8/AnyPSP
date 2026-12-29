@@ -232,6 +232,12 @@ To make it fast, recompile and build that file like any other program, and copy 
 The menu (XMB) is Sony's program and not part of AnyPSP. With the firmware of your own PSP, version 6.61 and already decrypted, it runs
 like any other program. AnyPSP contains no keys and cannot decrypt the files.
 
+In the launcher, add the folder that has the firmware's folders `flash0` and `flash1` (or `F0` and `F1`) in it. An entry *PSP menu*
+appears, which is built and started like a game, with copies of these files. After the first run, *Build again* makes the menu
+faster: it then also translates the parts that the menu loaded.
+
+Without the launcher:
+
 ```bash
 anypsp-recomp flash0/vsh/module/vshmain.prx --out ./menu
 ```
@@ -240,13 +246,17 @@ Build this like a game, and put copies of the firmware's folders next to the pro
 `anypsp_root/flash1`. The menu writes its settings to `flash1`, so never use your only copy. When `flash1/registry` has no files, the
 menu creates new settings.
 
+The folder `anypsp_root/ms0` is the memory stick. Photos go into its `PICTURE`, music into `MUSIC`, videos (MP4) into `VIDEO`, and saved
+games are in `PSP/SAVEDATA`.
+
 Give the menu a disc with `--disc <image>` and start the game from the Game column. A game runs in the interpreter, which is slow,
 until its recompiled program is in `programs`; the console window shows the file name it needs. HOME (the key Home, see `anypsp.ini`) asks
 whether to quit the game, and the menu comes back.
 
-It is at an early stage. Moving through the columns, choosing a color in the theme settings, and starting a game and leaving it work.
-Most other entries have not been tried yet, and functions that AnyPSP does not have are named once in the console window and then do nothing. The menu shows a readable
-`flash0/vsh/etc/version.txt` as its version.
+What works: the columns, choosing a color in the theme settings, photos, music, videos, the list of saved games, and starting a game and
+leaving it. What does not: homebrew is shown but refused by the menu, so start it from the launcher; files with copy protection; UMD
+videos and music. Other settings and the internet browser have not been tried. Functions that AnyPSP does not have are named once in the
+console window and then do nothing. The menu shows a readable `flash0/vsh/etc/version.txt` as its version.
 
 ## Finding Out What a Program Still Needs
 ```bash

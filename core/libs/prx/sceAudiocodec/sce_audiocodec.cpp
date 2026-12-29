@@ -6,6 +6,7 @@
 #include "libs/prx/sceAtrac/atrac_codec.hpp"
 #include "libs/prx/sceAtrac/atrac_context.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceMedia/media_engine.hpp"
 #include "libs/prx/sceMp3/mp3_frame.hpp"
 #include "media/decoders.hpp"
 #include "minimp3.h"
@@ -53,6 +54,7 @@ struct Decoder {
 };
 
 GuestMemory* g_owner = nullptr;
+uint32_t g_media_engine_mode = kMediaEngineOfGames;
 std::unordered_map<uint32_t, Decoder> g_decoders; // by address of the context
 
 bool readable(GuestMemory* mem, uint32_t address, size_t size) {
@@ -247,12 +249,14 @@ void init(CpuContext* cpu, bool mono) {
         static constexpr std::array<uint32_t, 9> kRates{8000,  11025, 16000, 22050, 24000,
                                                         32000, 44100, 48000, 96000};
         if (mono || std::find(kRates.begin(), kRates.end(), context.get(kFormat)) == kRates.end()) break;
+        // The menu's video player sets these for longer input frames and room for twice the samples.
         const bool flagged = context.byte(0x2Cu) != 0u || context.byte(0x2Du) != 0u;
-        if (!flagged) {
+        const bool refused = flagged && g_media_engine_mode != kMediaEngineOfMenu;
+        if (!refused) {
             auto& decoder = g_decoders[context.address] = {};
             decoder.aac = std::make_unique<media::AacDecoder>(context.get(kFormat), 2, false);
         }
-        context.done(flagged ? kBadParameter : 0u);
+        context.done(refused ? kBadParameter : 0u);
         return;
     }
     default: cpu->r[2] = kUnknownCodec; return;
@@ -385,11 +389,12 @@ void decode_mp3(const Context& context, Decoder& decoder) {
 }
 
 void decode_aac(const Context& context, Decoder& decoder) {
-    constexpr uint32_t kLongestFrame = 1536, kSilentFrames = 2; // the first ones give no output
+    constexpr uint32_t kSilentFrames = 2; // the first ones give no output
+    const uint32_t longest_frame = context.byte(0x2Cu) != 0u ? 0x609u : 0x600u;
     const uint32_t input = context.get(kInput);
     auto& mem = *context.cpu->mem;
-    std::vector<uint8_t> data(kLongestFrame);
-    if (decoder.aac && readable(&mem, input, kLongestFrame)) mem.read_block(input, data.data(), data.size());
+    std::vector<uint8_t> data(longest_frame);
+    if (decoder.aac && readable(&mem, input, longest_frame)) mem.read_block(input, data.data(), data.size());
     std::vector<int16_t> pcm;
     const size_t bytes = decoder.aac ? decoder.aac->decode_first(data, pcm) : 0;
     if (bytes == 0) pcm.assign(2048, 0); // a damaged frame stays silent
@@ -416,7 +421,11 @@ void sceAudiocodecDecode(CpuContext* cpu) {
 
 } // namespace
 
+uint32_t media_engine_mode() { return g_media_engine_mode; }
+void set_media_engine_mode(uint32_t mode) { g_media_engine_mode = mode; }
+
 void reset_audiocodec() {
+    g_media_engine_mode = kMediaEngineOfGames;
     g_decoders.clear();
     g_owner = nullptr;
 }

@@ -94,6 +94,16 @@ std::optional<anypsp::recompiler::RecompiledModule> open_code(std::span<const ui
         sections.back().size = address + Recorded::kPageSize - sections.back().addr;
     }
     if (module.elf.sections.empty()) return std::nullopt;
+    // The program's import stubs are still functions of the PSP. As code they would do nothing.
+    for (const auto& import : program.imports) {
+        const auto same = [&](uint32_t address) {
+            uint32_t now = 0, before = 0;
+            return module.elf.read_u32(address, now) && program.read_u32(address, before) && now == before;
+        };
+        if (!import.is_variable && import.stub_addr != 0 && same(import.stub_addr) && same(import.stub_addr + 4u)) {
+            module.elf.imports.push_back(import);
+        }
+    }
     module.address = *code.entries.begin();
     module.elf.entry_point = module.address;
     module.cfg = anypsp::recompiler::analyze_cfg(module.elf, std::vector<uint32_t>(code.entries.begin(), code.entries.end()));

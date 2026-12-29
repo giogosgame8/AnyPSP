@@ -40,6 +40,7 @@ void finish_after(CpuContext* ctx, uint32_t result, uint64_t microseconds) {
 // ---- sceVaudio, which plays through the channel with a sampling rate ----
 
 bool g_vaudio_reserved = false;
+bool g_vaudio_effect = false; // reserved with sceVaudio_E8E78DC8
 
 void sceVaudioChReserve(CpuContext* ctx) {
     const uint32_t samples = ctx->r[4], rate = ctx->r[5], channels = ctx->r[6];
@@ -55,7 +56,18 @@ void sceVaudioChReserve(CpuContext* ctx) {
 void sceVaudioChRelease(CpuContext* ctx) {
     mixer().stream_drain(ctx);
     ctx->r[2] = mixer().stream_release();
-    if (ctx->r[2] == 0u) g_vaudio_reserved = false;
+    if (ctx->r[2] == 0u) g_vaudio_reserved = g_vaudio_effect = false;
+}
+/// Reserves the channel with an effect of the Media Engine, for the menu's video player. Which one is not known, so
+/// the sound stays as it is.
+void sceVaudio_E8E78DC8(CpuContext* ctx) {
+    sceVaudioChReserve(ctx);
+    if (ctx->r[2] == 0u) g_vaudio_effect = true;
+}
+/// Changes that effect's strength.
+void sceVaudio_504E4745(CpuContext* ctx) {
+    if (!g_vaudio_effect) ctx->r[2] = kErrUnsupported;
+    else ctx->r[2] = ctx->r[4] < 0x400u || ctx->r[4] > 0x1000u ? 0x800001FEu : 0u;
 }
 void sceVaudioOutputBlocking(CpuContext* ctx) {
     ctx->r[2] = mixer().stream_output(ctx, signed_arg(ctx, 0), ctx->r[5]);
@@ -213,7 +225,7 @@ void set_audio_master_volume(uint32_t volume, bool muted) {
 }
 void reset_audio_output() {
     mixer().reset();
-    g_vaudio_reserved = g_input_ready = false;
+    g_vaudio_reserved = g_vaudio_effect = g_input_ready = false;
     g_input_end = 0;
     g_input_samples = 0;
     g_routing_mode = g_routing_volume_mode = 0;
@@ -231,6 +243,8 @@ void register_sce_virtual_audio(nid::NidRegistry& reg) {
         reg.register_by_name(lib, "sceAudioOutput2OutputBlocking", &sceAudioOutput2OutputBlocking, true);
         reg.register_by_name(lib, "sceAudioOutput2GetRestSample", &sceAudioOutput2GetRestSample, true);
     }
+    reg.register_handler("sceVaudio", 0xE8E78DC8u, "sceVaudio_E8E78DC8", &sceVaudio_E8E78DC8, true);
+    reg.register_handler("sceVaudio", 0x504E4745u, "sceVaudio_504E4745", &sceVaudio_504E4745, true);
     for (const char* lib : {"sceVaudio", "sceVaudio_driver"}) {
         reg.register_by_name(lib, "sceVaudioChReserve", &sceVaudioChReserve, true);
         reg.register_by_name(lib, "sceVaudioChReserveBuffering", &sceVaudioChReserve, true);

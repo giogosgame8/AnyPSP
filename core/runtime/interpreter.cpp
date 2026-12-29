@@ -339,14 +339,18 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     ctx->r[0] = 0;
 }
 
-void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
+void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uint32_t back) {
     uint32_t pc = start_pc;
     const uint32_t entry_sp = ctx->r[29];
-    std::vector<uint32_t> calls; // $sp at the interpreted calls that have not returned
+    struct Call {
+        uint32_t sp, back; // where it goes on
+        bool operator==(uint32_t other_sp) const { return sp == other_sp; }
+    };
+    std::vector<Call> calls; // the interpreted ones that have not returned
     // Ends the calls that a return to `sp` leaves. False when the target is outside of this run.
     const auto unwind = [&](uint32_t sp) {
-        const bool several = !calls.empty() && calls.back() < sp;
-        while (!calls.empty() && calls.back() < sp) calls.pop_back();
+        const bool several = !calls.empty() && calls.back().sp < sp;
+        while (!calls.empty() && calls.back().sp < sp) calls.pop_back();
         if (calls.empty()) return !several;
         if (!several || calls.back() == sp) calls.pop_back();
         return true;
@@ -359,7 +363,7 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
         } catch (const GuestLongjmp& jump) {
             const bool here = jump.sp < entry_sp || std::find(calls.begin(), calls.end(), jump.sp) != calls.end();
             if (!here) throw;
-            while (!calls.empty() && calls.back() < jump.sp) calls.pop_back();
+            while (!calls.empty() && calls.back().sp < jump.sp) calls.pop_back();
             if (!calls.empty() && calls.back() == jump.sp) calls.pop_back();
             return jump.pc;
         }
@@ -456,13 +460,21 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                 // function, that function restores the real $ra from its stack.
                 return;
             }
+            if (d.op == mips::Op::Jr) { // the same with another register
+                if (calls.empty() && back != 0u && next_pc == back) return;
+                if (!calls.empty() && next_pc == calls.back().back) {
+                    calls.pop_back();
+                    pc = next_pc;
+                    continue;
+                }
+            }
             const bool compiled = ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr;
             if (d.op == mips::Op::Jal || d.op == mips::Op::Jalr) {
                 if (compiled) {
                     pc = call(next_pc, pc + 8);
                     continue;
                 }
-                calls.push_back(ctx->r[29]);
+                calls.push_back({ctx->r[29], pc + 8});
                 if (ctx->dispatch_table) ctx->dispatch_table->count_interpreted(next_pc);
             } else if (compiled && (d.op == mips::Op::J || d.op == mips::Op::Jr)) {
                 // A tail call: the called function returns to this one's caller.
@@ -476,11 +488,11 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps) {
                     continue;
                 }
                 if (calls.empty()) return;
+                pc = calls.back().back;
                 calls.pop_back();
-                pc = ctx->r[31];
                 continue;
             } else if (d.is_call && taken) {
-                calls.push_back(ctx->r[29]);
+                calls.push_back({ctx->r[29], pc + 8});
             }
             if (next_pc <= pc) poll(ctx);
             pc = next_pc;

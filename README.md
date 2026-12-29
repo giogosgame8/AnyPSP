@@ -25,7 +25,7 @@
 - **Multiplayer:** ad hoc play between programs on one computer and, if you allow it, between the computers of a home network, checked with
   recordings of two PSPs (not yet with two real computers). In Ridge Racer 2 two
   players can race each other ([how to](docs/user/USAGE.md#multiplayer)).
-- **Missing:** multiplayer over the internet, the PSP's own menu, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
+- **Missing:** multiplayer over the internet, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
   and its games needs a C++ compiler. [What comes next](docs/dev/ROADMAP.md).
 
 ---

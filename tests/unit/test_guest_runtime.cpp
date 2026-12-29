@@ -945,6 +945,55 @@ void replaced_code_tests() {
 }
 
 /// setjmp in one function, longjmp two calls further down.
+/// A function that keeps its return address in another register than $ra, and returns with that. A setjmp in the
+/// firmware does so. Its caller must go on once, whoever runs the two.
+void return_by_other_register_tests() {
+    constexpr uint32_t base = 0x08990000u, stub = base + 0x100u;
+    const auto outer = [](uint32_t helper) {
+        return std::vector<uint32_t>{
+            0x27BDFFF0u, 0xAFBF000Cu,                   // addiu $sp, $sp, -16; sw $ra, 12($sp)
+            0x0C000000u | (helper >> 2u), 0x00000000u,  // jal helper; nop
+            0x26100001u,                                // addiu $s0, $s0, 1
+            0x8FBF000Cu, 0x03E00008u, 0x27BD0010u,      // lw $ra; jr $ra; addiu $sp, $sp, 16
+        };
+    };
+    const uint32_t helper[] = {0x03E01825u, 0x0E264018u, 0x00000000u, 0x00600008u, 0x00000000u, 0, 0, 0,
+                               0x03E00008u, 0x00000000u}; // 40: or $v1, $ra, $zero; jal 60; nop; jr $v1; nop. 60: jr $ra; nop
+    anypsp::GuestMemory mem;
+    mem.write_block(base + 0x40u, helper, sizeof(helper));
+    enum class Helper { Interpreted, InOtherModule, Recompiled };
+    for (const Helper kind : {Helper::Interpreted, Helper::InOtherModule, Helper::Recompiled}) {
+        for (const bool outer_recompiled : {false, true}) {
+            anypsp::DispatchTable table;
+            CpuContext ctx;
+            ctx.mem = &mem;
+            ctx.dispatch_table = &table;
+            const auto code = outer(kind == Helper::InOtherModule ? stub : base + 0x40u);
+            mem.write_block(base, code.data(), code.size() * 4u);
+            table.register_function(stub, [](CpuContext* c) { anypsp::dispatch(c, base + 0x40u); });
+            const auto recompiled = [](CpuContext* c) {
+                c->r[3] = c->r[31];
+                c->r[31] = base + 0x4Cu;
+                anypsp::jump(c, c->r[3]);
+            };
+            if (kind == Helper::Recompiled) table.register_function(base + 0x40u, recompiled);
+            ctx.r[29] = 0x08997000u;
+            ctx.r[31] = 0x08999000u;
+            if (!outer_recompiled) {
+                anypsp::dispatch(&ctx, base);
+            } else { // as the recompiler writes it
+                ctx.r[31] = base + 0x10u;
+                if (kind == Helper::Recompiled) anypsp::call(&ctx, recompiled);
+                else anypsp::dispatch(&ctx, kind == Helper::InOtherModule ? stub : base + 0x40u);
+                ++ctx.r[16];
+            }
+            EXPECT_EQ(ctx.r[16], 1u);
+            EXPECT_EQ(ctx.r[29], 0x08997000u);
+            EXPECT_EQ(ctx.jump_target, 0u);
+        }
+    }
+}
+
 void longjmp_tests() {
     constexpr uint32_t base = 0x08990000u, buffer = 0x08998000u;
     const std::vector<uint32_t> words = {
@@ -1208,6 +1257,7 @@ void run_guest_runtime_tests() {
     sas_vag_tests();
     control_flow_tests();
     replaced_code_tests();
+    return_by_other_register_tests();
     longjmp_tests();
     function_end_tests();
     function_search_tests();

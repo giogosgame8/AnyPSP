@@ -56,7 +56,7 @@ void GuestStacks::run(CpuContext* ctx, uint32_t pc) {
     Stack& thread = *stacks_.front();
     try {
         // Its first function returns to wherever the program wants.
-        for (; pc != 0u; pc = ctx->r[31]) dispatch(ctx, pc);
+        for (; pc != 0u; pc = ctx->r[31]) dispatch(ctx, pc, 0u);
         throw std::runtime_error("A task of the program ended without a place to go on");
     } catch (...) { // also the end of the thread and of the program
         thread.failure = std::current_exception();

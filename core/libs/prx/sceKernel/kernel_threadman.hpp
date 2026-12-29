@@ -62,7 +62,7 @@ struct ProgramInfo {
         uint32_t address = 0;
     };
     std::vector<Offer> offered_variables;
-    std::vector<Variable> variables; // that it takes from modules which start before it
+    std::vector<Variable> variables; // that it takes from other modules
     std::vector<Import> imports; // of a program that was not recompiled; others call directly
     uint32_t start_priority = 0x20; // of the thread that runs module_start
     uint32_t start_stack = 0x40000;

@@ -2,6 +2,8 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceAudio/sce_audio.hpp"
+#include "libs/prx/sceMedia/media_engine.hpp"
 #include "libs/prx/sceAtrac/atrac_context.hpp"
 #include "libs/prx/sceSasCore/sas_reverb.hpp"
 #include "runtime/cpu_context.hpp"
@@ -157,6 +159,41 @@ void test_audiocodec() {
     EXPECT_EQ(call("sceAudiocodecInit", {context, 0x0FFFu}), 0x80000004u);
 }
 
+/// The menu's video player asks for more room in the AAC decoder, which the Media Engine only gives the menu.
+void test_sound_of_menu_videos() {
+    constexpr uint32_t context = 0x08900000, kAac = 0x1003;
+    {
+        Caller call("sceAudiocodec");
+        call.mem.write_u32(context + 0x28, 48000u);
+        for (const uint32_t flag : {0x2Cu, 0x2Du}) {
+            call.mem.write_u8(context + flag, 1u);
+            prx::set_media_engine_mode(prx::kMediaEngineOfGames);
+            EXPECT_EQ(call("sceAudiocodecInit", {context, kAac}), 0x807F00FFu);
+            prx::set_media_engine_mode(prx::kMediaEngineOfMenu);
+            EXPECT_EQ(call("sceAudiocodecInit", {context, kAac}), 0u);
+            call.mem.write_u8(context + flag, 0u);
+        }
+        EXPECT_EQ(call("sceAudiocodecReleaseEDRAM", {context}), 0u);
+        prx::set_media_engine_mode(prx::kMediaEngineOfGames);
+    }
+    prx::reset_audio_output();
+    Caller call("sceVaudio");
+    const auto number_only = [&](uint32_t nid, uint32_t a, uint32_t b, uint32_t c) {
+        const auto* entry = call.nids.lookup("sceVaudio", nid);
+        EXPECT_TRUE(entry && entry->implemented);
+        call.ctx.r[4] = a, call.ctx.r[5] = b, call.ctx.r[6] = c;
+        entry->handler(&call.ctx);
+        return call.ctx.r[2];
+    };
+    constexpr uint32_t kReserve = 0xE8E78DC8u, kStrength = 0x504E4745u;
+    EXPECT_EQ(number_only(kStrength, 0x800, 0, 0), 0x80000001u); // nothing reserved
+    EXPECT_EQ(number_only(kReserve, 1024, 48000, 2), 0u);
+    EXPECT_EQ(number_only(kStrength, 0x800, 0, 0), 0u);
+    EXPECT_EQ(number_only(kStrength, 0x3FF, 0, 0), 0x800001FEu);
+    EXPECT_EQ(number_only(kStrength, 0x1001, 0, 0), 0x800001FEu);
+    prx::reset_audio_output();
+}
+
 void test_reverb() {
     prx::SasReverb reverb;
     EXPECT_EQ(reverb.process(10000, 10000)[0], 0); // no effect chosen
@@ -182,5 +219,6 @@ void test_reverb() {
 void run_sound_decoder_tests() {
     test_atrac();
     test_audiocodec();
+    test_sound_of_menu_videos();
     test_reverb();
 }

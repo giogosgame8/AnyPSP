@@ -216,9 +216,11 @@ PICTURE_POINTS = {
 }
 
 
-def add_imports(seg: bytearray, base: int, name: bytes, libraries: dict[str, list[str]]) -> dict[str, int]:
-    """Writes the module information and the import stubs, all below 0x140. Returns the address of each stub."""
-    stubs, names, nids, stub_code = 0x040, 0x080, 0x0C0, 0x100
+def add_imports(seg: bytearray, base: int, name: bytes, libraries: dict[str, list[str]],
+                stub_code: int = 0x100) -> dict[str, int]:
+    """Writes the module information and the import stubs, all below 0x140 unless `stub_code` says where the stubs go.
+    Returns the address of each stub."""
+    stubs, names, nids = 0x040, 0x080, 0x0C0
     struct.pack_into("<HH", seg, 0, 0, 0x0101)
     seg[4:4 + len(name)] = name
     struct.pack_into("<II", seg, 0x02C, base + stubs, base + stubs + 20 * len(libraries))
@@ -260,9 +262,9 @@ def build_overlay_elf(out_path: Path) -> None:
     base, code, data, place = 0x08900000, 0x140, 0x2C0, 0x08A00000
     seg = bytearray(0x340)
     address = add_imports(seg, base, b"Overlay", {
-        "UtilsForUser": ["sceKernelIcacheInvalidateAll"],
+        "UtilsForUser": ["sceKernelIcacheInvalidateAll", "sceKernelLibcTime"],
         "LoadExecForUser": ["sceKernelExitGameWithStatus"],
-    })
+    }, stub_code=0x318)  # behind the function among the data, which is saved together with them
     s0, s1, v0, t0, t1, t2, ra = 16, 17, 2, 8, 9, 10, 31
 
     def run_part(number: int) -> list[int]:
@@ -283,7 +285,11 @@ def build_overlay_elf(out_path: Path) -> None:
     # The first function returns 3. The second one jumps within itself and returns 4.
     struct.pack_into("<4I", seg, data, asm_jr(ra), asm_addiu(v0, 0, 3), 0, 0)
     struct.pack_into("<4I", seg, data + 16, asm_addiu(v0, 0, 4), asm_bne(v0, 0, 1), 0, asm_jr(ra))
-    struct.pack_into("<2I", seg, data + 32, asm_jr(ra), asm_addiu(v0, 0, 5))
+    # The one among the data returns 5, or 4 when the PSP's function that it calls did nothing.
+    struct.pack_into("<10I", seg, data + 32, asm_addiu(29, 29, -16), asm_sw(ra, 29, 12),
+                     asm_addu(v0, 0, 0), asm_jal(address["sceKernelLibcTime"]), asm_addu(4, 0, 0),
+                     0x8FBF000C, 0x0002102B, asm_addiu(v0, v0, 4),  # lw $ra, 12($sp); sltu $v0, $zero, $v0
+                     asm_jr(ra), asm_addiu(29, 29, 16))
     write_elf(out_path, seg, base, base + code, code, len(program) * 4)
 
 
@@ -364,6 +370,34 @@ def check_picture(path: Path) -> list[str]:
     return wrong
 
 
+def describe_threads(pid: int) -> str:
+    """Where the threads of a program are that does not end, in one line. Empty without a debugger."""
+    if not shutil.which("gdb"):
+        return ""
+    command = ["gdb", "-p", str(pid), "-batch", "-ex", "thread apply all bt 8"]
+    if os.environ.get("CI") and shutil.which("sudo"):
+        command = ["sudo", "-n", *command]
+    try:
+        text = subprocess.run(command, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    names = re.findall(r"^(Thread \d+)|^#\d+ +(?:0x[0-9a-f]+ in )?([^ (]+)", text, re.MULTILINE)
+    return " ".join(f"| {thread}:" if thread else function for thread, function in names)
+
+
+def run_program(command: list[str], **options) -> subprocess.CompletedProcess:
+    """Like subprocess.run, and tells which program did not end, and where it was."""
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **options) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            where = describe_threads(process.pid)
+            process.kill()
+            stdout, stderr = process.communicate()
+            raise SystemExit(f"Error: {Path(command[0]).name} {command[1:]} did not end. {where}\n{stdout}{stderr}")
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--recomp", required=True)
@@ -405,8 +439,9 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
             return next(p for d in places for p in (d / f"{name}.exe", d / name) if p.is_file())
 
         def run(name: str, *options: str, **variables: str) -> str:
-            result = subprocess.run([str(find(name)), *options], capture_output=True, text=True, check=True, cwd=tmp,
-                                    timeout=60, env=dict(os.environ, **variables))
+            result = run_program([str(find(name)), *options], cwd=tmp, env=dict(os.environ, **variables))
+            if result.returncode != 0:
+                raise SystemExit(f"Error: {name} ended with {result.returncode}: {result.stdout}{result.stderr}")
             return result.stdout + result.stderr
 
         errors = []
@@ -419,7 +454,8 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
             interpreted = json.loads((tmp / f"{name}.json").read_text(encoding="utf-8"))["interpreted"]
             if interpreted:
                 errors.append(f"This was not recompiled in {name}: {interpreted}")
-        run("picture", ANYPSP_SAVE_FRAME="5:picture.bmp")
+        for _ in range(20):  # starting and ending must work every time
+            run("picture", ANYPSP_SAVE_FRAME="5:picture.bmp")
         if args.keep_picture:
             shutil.copyfile(tmp / "picture.bmp", args.keep_picture)
         errors += [f"Picture: {error}" for error in check_picture(tmp / "picture.bmp")]
@@ -441,11 +477,11 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
                 errors.append(f"The recompiled second program did not run: {output!r}")
         # A program replaces its code: first in the interpreter, then with native code for both parts.
         for step in ("first", "second"):
-            result = subprocess.run([str(find("overlay")), "--keep-modules", str(tmp / "kept"), "--report",
-                                     str(tmp / "overlay.json")], cwd=tmp, timeout=60)
+            result = run_program([str(find("overlay")), "--keep-modules", str(tmp / "kept"), "--report",
+                                  str(tmp / "overlay.json")], cwd=tmp)
             interpreted = json.loads((tmp / "overlay.json").read_text(encoding="utf-8"))["interpreted"]
             if result.returncode != 39 or bool(interpreted) != (step == "first"):
-                errors.append(f"Overlays, {step} run: result {result.returncode}, interpreted {interpreted}")
+                errors.append(f"Overlays, {step} run: result {result.returncode}, interpreted {interpreted}: {result.stderr[-300:]}")
             if step == "first":
                 subprocess.run([args.recomp, str(tmp / "overlay.elf"), "--out", str(tmp / "overlay"), "--modules",
                                 str(tmp / "kept")], check=True)
