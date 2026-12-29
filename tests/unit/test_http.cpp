@@ -1,0 +1,293 @@
+// sceHttp against a small server of our own, and the text of HTTP.
+#include "libs/nid/nid_registry.hpp"
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceHttp/http_text.hpp"
+#include "libs/prx/sceNetInet/inet.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
+#include "runtime/host_internet.hpp"
+#include "unit/test_framework.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <functional>
+#include <initializer_list>
+#include <string>
+#include <thread>
+
+namespace {
+
+using namespace anypsp;
+using namespace anypsp::prx::http;
+
+std::span<const uint8_t> bytes(std::string_view text) { return {reinterpret_cast<const uint8_t*>(text.data()), text.size()}; }
+
+void check_urls() {
+    EXPECT_TRUE(parse_url("http://Example.com") == Url({"http", "Example.com", "/", 80}));
+    EXPECT_TRUE(parse_url("HTTP://a:8080/x/y?z=1#part") == Url({"http", "a", "/x/y?z=1", 8080}));
+    EXPECT_TRUE(parse_url("https://me:secret@a?q") == Url({"https", "a", "/?q", 443}));
+    for (const char* bad : {"", "a.com/x", "ftp://a/", "http://", "http://:80/", "http://a:0/", "http://a:70000/", "http://a:8x/", "http://a/b c", "http://a/\r\nX: y"})
+        EXPECT_TRUE(!parse_url(bad));
+
+    const Url base{"http", "a", "/one/two?q=1", 81};
+    const auto leads_to = [&](const char* link) {
+        const auto url = follow_url(base, link);
+        return url ? to_text(*url) : std::string("nowhere");
+    };
+    EXPECT_EQ(leads_to("three"), std::string("http://a:81/one/three"));
+    EXPECT_EQ(leads_to("/three"), std::string("http://a:81/three"));
+    EXPECT_EQ(leads_to("../../three/./x/.."), std::string("http://a:81/three/"));
+    EXPECT_EQ(leads_to("?q=2"), std::string("http://a:81/one/two?q=2"));
+    EXPECT_EQ(leads_to("//b/c"), std::string("http://b/c"));
+    EXPECT_EQ(leads_to("https://b:444/c"), std::string("https://b:444/c"));
+    EXPECT_EQ(leads_to("x?to=http://c/"), std::string("http://a:81/one/x?to=http://c/"));
+    EXPECT_EQ(leads_to("mailto:me"), std::string("nowhere"));
+    EXPECT_EQ(leads_to(""), std::string("http://a:81/one/two?q=1"));
+}
+
+/// The content of a response that arrives in pieces of `piece` bytes, or what is wrong.
+std::string content_of(std::string_view text, size_t piece, bool ends, bool head_only = false) {
+    Response response(head_only);
+    for (size_t i = 0; i < text.size(); i += piece) response.receive(bytes(text.substr(i, piece)));
+    if (ends) response.end();
+    if (response.bad()) return "bad";
+    std::string content(response.available(), ' ');
+    response.take({reinterpret_cast<uint8_t*>(content.data()), content.size()});
+    return std::to_string(response.status()) + (response.complete() ? " " : " unfinished ") + content;
+}
+
+void check_responses() {
+    const auto check = [](std::string_view text, bool ends, const char* expected, bool head_only = false) {
+        for (const size_t piece : {size_t{1}, size_t{2}, size_t{7}, size_t{4096}})
+            EXPECT_EQ(content_of(text, piece, ends, head_only), std::string(expected));
+    };
+    check("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", false, "200 hello");
+    check("HTTP/1.0 200 OK\ncontent-length:3\n\nabc", false, "200 abc");
+    check("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel", false, "200 unfinished hel");
+    check("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel", true, "bad");
+    check("HTTP/1.0 404 Not Found\r\n\r\ngone", true, "404 gone");
+    check("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\nA;x=y\r\n0123456789\r\n0\r\nTrailer: 1\r\n\r\n", false,
+          "200 abc0123456789");
+    check("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n", false, "bad");
+    check("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n", false, "204 ");
+    check("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", false, "200 ", true);
+    check("HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n", false, "bad");
+    check("SSH-2.0-server\r\n\r\n", false, "bad");
+    check("", true, "bad");
+    Response endless;
+    endless.receive(bytes(std::string(300'000, 'x')));
+    EXPECT_TRUE(endless.bad());
+}
+
+/// Answers one connection after the other on 127.0.0.3, which the console knows as 10.0.0.3.
+class Server {
+public:
+    explicit Server(std::function<std::string(const std::string&)> answer) : m_answer(std::move(answer)) {
+        m_listener = HostSocket::listener(0x7f000003u, 0);
+        EXPECT_TRUE(m_listener != nullptr);
+        if (m_listener) m_thread = std::thread([this] { run(); });
+    }
+    ~Server() {
+        m_stop = true;
+        if (m_thread.joinable()) m_thread.join();
+    }
+    uint16_t port() const { return m_listener ? m_listener->port() : uint16_t{0}; }
+
+private:
+    static void pause() { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+    void run() {
+        while (!m_stop) {
+            uint32_t ip = 0;
+            uint16_t from = 0;
+            if (const auto client = m_listener->accept(ip, from)) serve(*client);
+            else pause();
+        }
+    }
+    void serve(HostSocket& client) {
+        std::string request;
+        const auto complete = [&] {
+            const size_t end = request.find("\r\n\r\n"), length = request.find("Content-Length: ");
+            if (end == request.npos) return false;
+            return length == request.npos || request.size() - end - 4 >= std::stoul(request.substr(length + 16));
+        };
+        while (!m_stop && !complete()) {
+            std::vector<uint8_t> data;
+            const auto status = client.receive(4096, data);
+            if (status == HostSocket::Status::Wait) pause();
+            else if (status != HostSocket::Status::Ok || data.empty()) return;
+            request.append(data.begin(), data.end());
+        }
+        const std::string answer = m_answer(request);
+        size_t done = 0;
+        while (!m_stop && done < answer.size()) {
+            size_t sent = 0;
+            // In small pieces, so that the console has to wait in between.
+            const auto status = client.send(bytes(std::string_view(answer).substr(done, 40)), sent);
+            if (status != HostSocket::Status::Ok && status != HostSocket::Status::Wait) return;
+            done += sent;
+            pause();
+        }
+        client.finish();
+    }
+
+    std::function<std::string(const std::string&)> m_answer;
+    std::unique_ptr<HostSocket> m_listener;
+    std::atomic<bool> m_stop{false};
+    std::thread m_thread;
+};
+
+struct Console {
+    nid::NidRegistry nids;
+    GuestMemory memory;
+    CpuContext ctx;
+    uint32_t next_text = 0x08900000u;
+
+    Console() {
+        prx::register_all_prx_modules(nids);
+        ctx.mem = &memory;
+        prx::inet::set_own_address(&ctx, 0x0a000002u);
+    }
+    ~Console() {
+        call("sceHttpEnd", {});
+        prx::inet::set_own_address(&ctx, 0);
+    }
+    uint32_t text(const std::string& value) {
+        const uint32_t at = next_text;
+        memory.write_block(at, value.c_str(), static_cast<uint32_t>(value.size()) + 1u);
+        next_text += (static_cast<uint32_t>(value.size()) + 16u) & ~15u;
+        return at;
+    }
+    uint32_t call(const char* name, std::initializer_list<uint32_t> arguments) {
+        auto* const function = nids.lookup("sceHttp", nid::compute_nid(name));
+        EXPECT_TRUE(function && function->implemented);
+        if (!function) return 0;
+        uint32_t r = 4;
+        for (const uint32_t argument : arguments) ctx.r[r++] = argument;
+        function->handler(&ctx);
+        return ctx.r[2];
+    }
+    uint32_t request(const std::string& url, uint32_t method, uint32_t length = 0) {
+        const uint32_t from = call("sceHttpCreateTemplate", {text("tester"), 1, 0});
+        call("sceHttpSetRecvTimeOut", {from, 5'000'000});
+        const uint32_t connection = call("sceHttpCreateConnectionWithURL", {from, text(url), 0});
+        EXPECT_EQ(connection >> 24, 1u);
+        return call("sceHttpCreateRequestWithURL", {connection, method, text(url), 0, length, 0});
+    }
+    std::string read_all(uint32_t request) {
+        constexpr uint32_t to = 0x08a00000u;
+        std::string result;
+        for (;;) {
+            const uint32_t size = call("sceHttpReadData", {request, to, 16});
+            if (static_cast<int32_t>(size) < 0) return "error";
+            if (size == 0) return result;
+            for (uint32_t i = 0; i < size; ++i) result += static_cast<char>(memory.read_u8(to + i));
+        }
+    }
+    uint32_t value(const char* name, uint32_t request) {
+        constexpr uint32_t to = 0x08a01000u;
+        memory.write_u32(to, 0xffffffffu);
+        EXPECT_EQ(call(name, {request, to}), 0u);
+        return memory.read_u32(to);
+    }
+};
+
+void check_calls() {
+    std::string last_request;
+    Server server([&](const std::string& request) -> std::string {
+        last_request = request;
+        const auto asks = [&](const char* start) { return request.starts_with(start); };
+        if (asks("GET /hello ")) return "HTTP/1.1 200 OK\r\nContent-Length: 40\r\nX-Kind: test\r\n\r\n" + std::string(40, 'h');
+        if (asks("GET /moved ")) return "HTTP/1.1 302 Found\r\nLocation: hello\r\nContent-Length: 0\r\n\r\n";
+        if (asks("GET /circle ")) return "HTTP/1.1 302 Found\r\nLocation: /circle\r\n\r\n";
+        if (asks("GET /chunks ")) return "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nsome\r\n6\r\n parts\r\n0\r\n\r\n";
+        if (asks("GET /broken ")) return "HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\nshort";
+        if (asks("HEAD ")) return "HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n";
+        if (asks("POST ")) return "HTTP/1.1 201 Created\r\n\r\n" + request.substr(request.find("\r\n\r\n") + 4);
+        return "nonsense\r\n\r\n";
+    });
+    Console psp;
+    const std::string place = "http://10.0.0.3:" + std::to_string(server.port());
+
+    uint32_t request = psp.request(place + "/hello", 0);
+    EXPECT_EQ(psp.call("sceHttpGetStatusCode", {request, 0x08a01000u}), 0x80431065u);
+    EXPECT_EQ(psp.call("sceHttpAddExtraHeader", {request, psp.text("X-Mine"), psp.text("yes"), 0}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 200u);
+    EXPECT_EQ(psp.value("sceHttpGetContentLength", request), 40u);
+    EXPECT_EQ(psp.read_all(request), std::string(40, 'h'));
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431066u);
+    EXPECT_TRUE(last_request.starts_with("GET /hello HTTP/1.1\r\n"));
+    for (const std::string& line : {std::string("Host: 10.0.0.3:") + std::to_string(server.port()), std::string("User-Agent: tester"), std::string("X-Mine: yes")})
+        EXPECT_TRUE(last_request.find("\r\n" + line + "\r\n") != std::string::npos);
+
+    request = psp.request(place + "/moved", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 200u);
+    EXPECT_EQ(psp.read_all(request).size(), size_t{40});
+    request = psp.request(place + "/moved", 0);
+    EXPECT_EQ(psp.call("sceHttpDisableRedirect", {request}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 302u);
+    request = psp.request(place + "/circle", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 302u);
+
+    request = psp.request(place + "/chunks", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.call("sceHttpGetContentLength", {request, 0x08a01000u}), 0x80431071u);
+    EXPECT_EQ(psp.read_all(request), std::string("some parts"));
+
+    request = psp.request(place + "/broken", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.read_all(request), std::string("error"));
+    request = psp.request(place + "/nonsense", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431064u);
+
+    request = psp.request(place + "/", 2);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetContentLength", request), 1234u);
+    EXPECT_EQ(psp.call("sceHttpReadData", {request, 0x08a00000u, 16}), 0x8043106fu);
+
+    // The content of one request in two calls
+    request = psp.request(place + "/form", 1, 9);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, psp.text("name"), 4}), 0u);
+    EXPECT_EQ(psp.call("sceHttpGetStatusCode", {request, 0x08a01000u}), 0x80431065u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, psp.text("=tests"), 6}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 201u);
+    EXPECT_EQ(psp.read_all(request), std::string("name=test"));
+
+    // Without a server, with encryption, and through a proxy
+    request = psp.request("http://10.0.0.4:1/", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431063u);
+    EXPECT_EQ(psp.value("sceHttpGetNetworkErrno", request), 111u);
+    request = psp.request("https://10.0.0.3/", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431075u);
+    request = psp.request("http://example.com/", 2);
+    EXPECT_EQ(psp.call("sceHttpSetProxy", {request, 1, 1, psp.text("10.0.0.3"), server.port()}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_TRUE(last_request.starts_with("HEAD http://example.com/ HTTP/1.1\r\nHost: example.com\r\n"));
+
+    EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("gopher://a/"), 0}), 0x80431061u);
+    EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("http://a:x/"), 0}), 0x80433060u);
+}
+
+void set_internet_variable(const char* value) {
+#ifdef _WIN32
+    _putenv_s("ANYPSP_INTERNET", value);
+#else
+    if (*value) setenv("ANYPSP_INTERNET", value, 1);
+    else unsetenv("ANYPSP_INTERNET");
+#endif
+}
+
+} // namespace
+
+void run_http_tests() {
+    check_urls();
+    check_responses();
+    set_internet_variable("here");
+    check_calls();
+    set_internet_variable("");
+}

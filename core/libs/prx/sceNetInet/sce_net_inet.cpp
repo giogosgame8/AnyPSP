@@ -508,6 +508,57 @@ void sceNetInetGetTcpcbstat(CpuContext* ctx) { write_statuses(ctx, Type::Stream,
 
 } // namespace
 
+namespace {
+/// As wait_for, but also outside of a running program.
+int32_t wait_for_stream(CpuContext* ctx, uint64_t timeout_us, int32_t socket, const std::function<int32_t()>& attempt) {
+    const uint64_t start = host_now_us();
+    int32_t result = wait_for(ctx, true, timeout_us, socket, attempt);
+    while (result == -kWouldBlock && !guest_runtime_active() && host_now_us() - start < timeout_us) {
+        host_sleep_until_us(host_now_us() + 1'000u);
+        update(ctx);
+        result = attempt();
+    }
+    return result;
+}
+} // namespace
+
+int32_t open_stream() { return g_stack.open(2, static_cast<int32_t>(Type::Stream), 0); }
+
+int32_t connect_stream(CpuContext* ctx, int32_t socket, uint32_t ip, uint16_t port, uint64_t timeout_us) {
+    const int32_t result = g_stack.connect(socket, 2, {ip, port});
+    if (result != -kInProgress) return result;
+    return wait_for_stream(ctx, timeout_us, socket, [&] { return g_stack.connect_result(socket); });
+}
+
+int32_t send_stream(CpuContext* ctx, int32_t socket, std::span<const uint8_t> data, uint64_t timeout_us) {
+    size_t sent = 0;
+    const int32_t result = wait_for_stream(ctx, timeout_us, socket, [&] {
+        const int32_t part = g_stack.send(socket, data.subspan(sent), nullptr);
+        if (part < 0) return part;
+        sent += static_cast<size_t>(part);
+        return sent < data.size() ? int32_t{-kWouldBlock} : 0;
+    });
+    update(ctx);
+    return result;
+}
+
+int32_t receive_stream(CpuContext* ctx, int32_t socket, uint32_t size, uint64_t timeout_us, std::vector<uint8_t>& data) {
+    Received received;
+    const int32_t result =
+        wait_for_stream(ctx, timeout_us, socket, [&] { return g_stack.receive(socket, size, 0, received); });
+    data = std::move(received.data);
+    return result;
+}
+
+void abort_stream(CpuContext* ctx, int32_t socket) {
+    g_stack.abort(socket);
+    if (guest_runtime_active()) change_kernel_flag(ctx, change_flag(), 1u);
+}
+void close_stream(CpuContext* ctx, int32_t socket) {
+    g_stack.close(socket);
+    update(ctx);
+}
+
 void abort_thread(CpuContext* ctx, uint32_t thread) {
     ++g_threads[thread].aborts;
     if (guest_runtime_active()) change_kernel_flag(ctx, change_flag(), 1u);

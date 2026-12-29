@@ -19,7 +19,7 @@ namespace {
 
 constexpr uint32_t kNoServer = 0x80410402u, kBadPointer = 0x80410403u, kBadSize = 0x80410404u, kBadId = 0x80410408u,
                    kBusy = 0x80410409u, kNotRunning = 0x8041040au, kNoRoom = 0x8041040cu, kStopped = 0x8041040eu,
-                   kTimedOut = 0x80410410u, kNoHost = 0x80410414u, kBadName = 0x80410418u, kBadResult = 0x80410419u,
+                   kTookTooLong = 0x80410410u, kNoHost = 0x80410414u, kBadName = 0x80410418u, kBadResult = 0x80410419u,
                    kNothingPending = 0x8041041au, kInitializedAlready = 0x80000020u;
 constexpr uint32_t kNotFinished = 1; // as other calls that poll; not recorded
 constexpr uint32_t kLongestName = 255;
@@ -63,7 +63,7 @@ bool finished(CpuContext* ctx, Lookup& lookup) {
         else if (!lookup.to_address) lookup.result = write_name(ctx, lookup, answer->name);
         else ctx->mem->write_u32(lookup.to, swapped(answer->ip)), lookup.result = 0u;
     } else if (host_now_us() >= lookup.gives_up) {
-        lookup.result = kTimedOut;
+        lookup.result = kTookTooLong;
     }
     return lookup.result.has_value();
 }
@@ -119,7 +119,7 @@ uint32_t wait(CpuContext* ctx, uint32_t id) {
             resolver->lookup.reset();
             return result;
         }
-        if (!guest_runtime_active() || guest_wait_error() != 0) return kTimedOut;
+        if (!guest_runtime_active() || guest_wait_error() != 0) return kTookTooLong;
         guest_delay_us(ctx, kPause);
     }
 }
@@ -190,6 +190,22 @@ void sceNetResolverTerm(CpuContext* ctx) {
 }
 
 } // namespace
+
+uint32_t find_address(CpuContext* ctx, const std::string& name, uint64_t timeout_us, const std::function<bool()>& stopped,
+                      uint32_t& ip) {
+    if (!access_connected()) return kNoServer;
+    const HostLookup lookup = HostLookup::address_of(name);
+    const uint64_t start = host_now_us();
+    for (;;) {
+        if (const auto answer = lookup.result()) {
+            ip = answer->ip;
+            return answer->found ? 0u : kNoHost;
+        }
+        if (stopped()) return kStopped;
+        if (!guest_runtime_active() || guest_wait_error() != 0 || host_now_us() - start >= timeout_us) return kTookTooLong;
+        guest_delay_us(ctx, kPause);
+    }
+}
 
 void register_resolver(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetResolver", "sceNetResolverInit", &sceNetResolverInit, true);

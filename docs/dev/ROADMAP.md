@@ -558,7 +558,11 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     between two programs on one computer, not yet with a server on the internet or with a game. What a program gets for an access point with a password, and
     the errors when a connection breaks off, has not been recorded.
     The network dialog connects now, also for ad hoc; how it looks and how long it takes has not been recorded either.
-    Left: `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
+    `sceHttp` really asks web servers since 2026-12-29: pages, forms, redirects, pages in chunks, a proxy, and time limits. Tried with a
+    server of our own and once with example.com, not yet with a game. No PSP recording shows an answered request, so this follows the
+    rules of HTTP and the public headers.
+    Left: `https` (gives the error for a failed secure connection), cookies, passwords and stored pages in `sceHttp`, `sceSsl`; `sceNp*` (30)
+    answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
     Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls
     of the camera, microphone and GPS still report success. Which error they give without the device is not documented publicly.

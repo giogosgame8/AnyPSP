@@ -176,6 +176,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/StdioForUser/stdio_for_user.cpp
     core/libs/prx/KernelLibrary/kernel_library.cpp
     core/libs/prx/scePeripheral/sce_peripheral.cpp
+    core/libs/prx/sceHttp/http_text.cpp
     core/libs/prx/sceHttp/sce_http.cpp
     core/libs/prx/sceExtra/sce_extra.cpp
     core/libs/prx/sceExtended/sce_extended.cpp
@@ -282,6 +283,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_small_libraries.cpp
         tests/unit/test_home_network.cpp
     tests/unit/test_local_network.cpp
+        tests/unit/test_http.cpp
         tests/unit/test_inet_stack.cpp
         tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
