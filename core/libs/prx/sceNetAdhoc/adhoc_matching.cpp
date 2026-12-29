@@ -653,26 +653,23 @@ void run_matching_timers() {
 }
 
 void register_matching(nid::NidRegistry& reg) {
-    const auto add = [&](const char* name, void (*function)(CpuContext*)) {
-        reg.register_by_name("sceNetAdhocMatching", name, function, true);
-    };
-    add("sceNetAdhocMatchingInit", &sceNetAdhocMatchingInit);
-    add("sceNetAdhocMatchingTerm", &sceNetAdhocMatchingTerm);
-    add("sceNetAdhocMatchingCreate", &sceNetAdhocMatchingCreate);
-    add("sceNetAdhocMatchingStart", &sceNetAdhocMatchingStart);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingInit", &sceNetAdhocMatchingInit, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingTerm", &sceNetAdhocMatchingTerm, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCreate", &sceNetAdhocMatchingCreate, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingStart", &sceNetAdhocMatchingStart, true);
     reg.register_handler("sceNetAdhocMatching", 0xE8454C65u, "sceNetAdhocMatchingStart2", &sceNetAdhocMatchingStart2, true);
-    add("sceNetAdhocMatchingStop", &sceNetAdhocMatchingStop);
-    add("sceNetAdhocMatchingDelete", &sceNetAdhocMatchingDelete);
-    add("sceNetAdhocMatchingSelectTarget", &sceNetAdhocMatchingSelectTarget);
-    add("sceNetAdhocMatchingCancelTarget", &sceNetAdhocMatchingCancelTarget);
-    add("sceNetAdhocMatchingCancelTargetWithOpt", &sceNetAdhocMatchingCancelTargetWithOpt);
-    add("sceNetAdhocMatchingSendData", &sceNetAdhocMatchingSendData);
-    add("sceNetAdhocMatchingAbortSendData", &sceNetAdhocMatchingAbortSendData);
-    add("sceNetAdhocMatchingSetHelloOpt", &sceNetAdhocMatchingSetHelloOpt);
-    add("sceNetAdhocMatchingGetHelloOpt", &sceNetAdhocMatchingGetHelloOpt);
-    add("sceNetAdhocMatchingGetMembers", &sceNetAdhocMatchingGetMembers);
-    add("sceNetAdhocMatchingGetPoolMaxAlloc", &sceNetAdhocMatchingGetPoolMaxAlloc);
-    add("sceNetAdhocMatchingGetPoolStat", &sceNetAdhocMatchingGetPoolStat);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingStop", &sceNetAdhocMatchingStop, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingDelete", &sceNetAdhocMatchingDelete, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSelectTarget", &sceNetAdhocMatchingSelectTarget, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCancelTarget", &sceNetAdhocMatchingCancelTarget, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCancelTargetWithOpt", &sceNetAdhocMatchingCancelTargetWithOpt, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSendData", &sceNetAdhocMatchingSendData, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingAbortSendData", &sceNetAdhocMatchingAbortSendData, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSetHelloOpt", &sceNetAdhocMatchingSetHelloOpt, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetHelloOpt", &sceNetAdhocMatchingGetHelloOpt, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetMembers", &sceNetAdhocMatchingGetMembers, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetPoolMaxAlloc", &sceNetAdhocMatchingGetPoolMaxAlloc, true);
+    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetPoolStat", &sceNetAdhocMatchingGetPoolStat, true);
 }
 
 } // namespace anypsp::prx::adhoc

@@ -3,6 +3,8 @@
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceNetAdhoc/adhoc.hpp"
+#include "libs/prx/sceNetInet/inet.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "libs/prx/sceUtility/on_screen_keyboard.hpp"
 #include "libs/prx/sceUtility/savedata.hpp"
@@ -167,6 +169,7 @@ struct Dialog {
     DialogScreen screen;
     std::optional<SavedataDialog> savedata;
     OnScreenKeyboard keyboard;
+    bool connecting = false; // of the network dialog
 };
 Dialog g_dialog;
 std::string g_osk_text;
@@ -309,6 +312,38 @@ void update_keyboard(CpuContext* ctx, bool automatic) {
     show_keyboard(picture);
 }
 
+// Network dialog: SceUtilityNetconfParam. The numbers of the actions are those of the PSPSDK. What the
+// dialog looks like and how long it stays has not been recorded.
+constexpr uint32_t kNetworkAction = 48, kNetworkGroup = 52;
+constexpr uint32_t kCircle = 0x2000, kCross = 0x4000; // as in SceCtrlData
+enum NetworkAction : uint32_t { kConnectAccessPoint = 0, kShowStatus = 1, kConnectAdhoc = 2, kConnectLastAccessPoint = 3 };
+
+/// Connects and shows that; O cancels. Ends when the connection is there or cannot be.
+void update_network(CpuContext* ctx, uint32_t pressed) {
+    Dialog& d = g_dialog;
+    const auto close = [&](uint32_t result) {
+        d.result = result;
+        d.updates_left = 1;
+    };
+    const uint32_t action = param_word(ctx, kNetworkAction);
+    const bool access_point = action == kConnectAccessPoint || action == kConnectLastAccessPoint;
+    if (!access_point && action != kConnectAdhoc) return close(kCancelled); // showing the status, and what later firmware added
+    const auto there = [&] { return access_point ? inet::access_connected() : adhoc::connected(); };
+    if (there()) return close(0);
+    if (!std::exchange(d.connecting, true)) {
+        const uint32_t group = param_word(ctx, kNetworkGroup);
+        const uint32_t error = access_point ? (inet::access_initialized() ? inet::access_connect(ctx, 1) : kCancelled)
+                               : group != 0 ? adhoc::start_connecting(ctx, group)
+                                            : kCancelled;
+        if (error != 0) return close(kCancelled); // as if the user had left it
+        d.screen.title = "Network";
+        d.screen.text = "Connecting...";
+        d.screen.hint = d.cross_confirms ? "O: cancel" : "X: cancel";
+    }
+    if (access_point && inet::access_idle()) return close(kCancelled);
+    if ((pressed & (d.cross_confirms ? kCircle : kCross)) != 0) close(kCancelled);
+}
+
 void update_open_dialog(CpuContext* ctx) {
     Dialog& d = g_dialog;
     const uint32_t held = get_ctrl_buttons();
@@ -328,7 +363,8 @@ void update_open_dialog(CpuContext* ctx) {
             d.updates_left = 1;
         }
         return; // draws for itself
-    default: // there is no network, no store and nothing to install: as if the user had left it
+    case DialogType::Network: update_network(ctx, pressed); break;
+    default: // there is no store and nothing to install: as if the user had left it
         d.result = kCancelled;
         d.updates_left = 1;
         return;
@@ -476,14 +512,20 @@ void html_initstart(CpuContext* ctx) {
 }
 void html_not_running(CpuContext* ctx) { ctx->r[2] = kErrWrongType; }
 
-// Offline network configuration checks: there is no configured network
-// profile in this runtime, so CheckNetParam/GetNetParam report the documented
-// "not configured" error for every non-zero profile id.
+// Settings for a connection: number 1 is the computer's, when the user allows it.
+constexpr uint32_t kErrNoNetworkSettings = 0x80110601u;
 void sceUtilityCheckNetParam(CpuContext* ctx) {
-    ctx->r[2] = (ctx->r[4] == 0) ? 0u : 0x80110601u;
+    const auto number = static_cast<int32_t>(ctx->r[4]);
+    ctx->r[2] = number == 0 || inet::profile_exists(number) ? 0u : kErrNoNetworkSettings;
 }
+/// The names of the settings and of the access point; everything else is 0: no key, an automatic
+/// address, no proxy.
 void sceUtilityGetNetParam(CpuContext* ctx) {
-    ctx->r[2] = (ctx->r[4] == 0) ? 0u : 0x80110601u;
+    const uint32_t code = ctx->r[5], to = ctx->r[6];
+    sceUtilityCheckNetParam(ctx);
+    if (ctx->r[2] != 0 || ctx->r[4] == 0 || to == 0) return;
+    if (code <= 1u) ctx->mem->write_block(to, "AnyPSP", 7);
+    else ctx->mem->write_u32(to, 0);
 }
 
 // Shared stubs for the remaining niche utility dialogs (Netplay, Auth,

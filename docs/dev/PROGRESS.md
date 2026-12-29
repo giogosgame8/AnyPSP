@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35791 | 10820 | 4292 | 20679 | **30.23%** |
+| **PRX NIDs** | 35861 | 10948 | 4234 | 20679 | **30.53%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4292 safe/offline stubs, 1461 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4234 safe/offline stubs, 1410 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10820 real NIDs belong to **2655 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 10948 real NIDs belong to **2783 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -265,25 +265,28 @@ The 10820 real NIDs belong to **2655 distinct functions** (library + name). Firm
 | `sceMsVideoPluginHeap` | 4 | 0 | 0 | 4 | 0.0% |
 | `sceMt19937` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceNand_driver` | 41 | 3 | 38 | 0 | 7.3% |
-| `sceNet` | 18 | 8 | 10 | 0 | 44.4% |
-| `sceNetAdhoc` | 1 | 0 | 1 | 0 | 0.0% |
+| `sceNet` | 18 | 12 | 6 | 0 | 66.7% |
+| `sceNetAdhoc` | 26 | 25 | 1 | 0 | 96.2% |
 | `sceNetAdhocAuth_driver` | 14 | 0 | 10 | 4 | 0.0% |
 | `sceNetAdhocAuth_lib` | 14 | 0 | 10 | 4 | 0.0% |
+| `sceNetAdhocDiscover` | 6 | 6 | 0 | 0 | 100.0% |
 | `sceNetAdhocDownload` | 36 | 0 | 29 | 7 | 0.0% |
+| `sceNetAdhocMatching` | 17 | 17 | 0 | 0 | 100.0% |
 | `sceNetAdhocTransInt` | 26 | 0 | 26 | 0 | 0.0% |
 | `sceNetAdhoc_lib` | 6 | 0 | 2 | 4 | 0.0% |
+| `sceNetAdhocctl` | 22 | 22 | 0 | 0 | 100.0% |
 | `sceNetAdhocctl_lib` | 8 | 0 | 5 | 3 | 0.0% |
 | `sceNetApDialogDummy` | 4 | 0 | 4 | 0 | 0.0% |
-| `sceNetApctl` | 21 | 3 | 18 | 0 | 14.3% |
+| `sceNetApctl` | 21 | 17 | 4 | 0 | 81.0% |
 | `sceNetApctl_internal_user` | 3 | 1 | 2 | 0 | 33.3% |
 | `sceNetApctl_lib` | 7 | 1 | 6 | 0 | 14.3% |
 | `sceNetApctl_lib2` | 6 | 0 | 0 | 6 | 0.0% |
 | `sceNetIfhandle` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceNetIfhandle_driver` | 63 | 0 | 43 | 20 | 0.0% |
 | `sceNetIfhandle_lib` | 41 | 0 | 30 | 11 | 0.0% |
-| `sceNetInet` | 34 | 2 | 32 | 0 | 5.9% |
+| `sceNetInet` | 34 | 31 | 3 | 0 | 91.2% |
 | `sceNetInet_lib` | 27 | 0 | 27 | 0 | 0.0% |
-| `sceNetResolver` | 11 | 0 | 11 | 0 | 0.0% |
+| `sceNetResolver` | 11 | 11 | 0 | 0 | 100.0% |
 | `sceNetStun` | 6 | 0 | 0 | 6 | 0.0% |
 | `sceNetUpnp` | 11 | 0 | 0 | 11 | 0.0% |
 | `sceNetWispr` | 5 | 0 | 5 | 0 | 0.0% |

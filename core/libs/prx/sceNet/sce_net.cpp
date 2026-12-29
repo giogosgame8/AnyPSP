@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
 #include "runtime/cpu_context.hpp"
@@ -9,10 +10,33 @@
 namespace anypsp::prx {
 namespace {
 
-void sceNetInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetFreeThreadinfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetThreadAbort(CpuContext* ctx) { ctx->r[2] = 0; }
+constexpr uint32_t kBadPointer = 0x80410103u, kNoSuchThread = 0x80410104u;
+constexpr uint32_t kPoolHeader = 0x20;
+uint32_t g_pool_size = 0;
+bool g_initialized = false;
+
+void sceNetInit(CpuContext* ctx) {
+    g_initialized = true;
+    g_pool_size = ctx->r[4] > kPoolHeader ? ctx->r[4] - kPoolHeader : 0u;
+    ctx->r[2] = 0;
+}
+void sceNetTerm(CpuContext* ctx) {
+    g_initialized = false;
+    inet::forget_all_threads();
+    ctx->r[2] = 0;
+}
+void sceNetFreeThreadinfo(CpuContext* ctx) {
+    const uint32_t thread = ctx->r[4];
+    if (!thread_exists(thread)) { ctx->r[2] = kNoSuchThread; return; }
+    inet::forget_thread(thread);
+    ctx->r[2] = 0;
+}
+void sceNetThreadAbort(CpuContext* ctx) {
+    const uint32_t thread = ctx->r[4];
+    if (!thread_exists(thread)) { ctx->r[2] = kNoSuchThread; return; }
+    inet::abort_thread(ctx, thread);
+    ctx->r[2] = 0;
+}
 /// Writes the address as text and returns its length.
 void sceNetEtherNtostr(CpuContext* ctx) {
     const uint32_t from = ctx->r[4], to = ctx->r[5];
@@ -53,61 +77,28 @@ void sceNetGetLocalEtherAddr(CpuContext* ctx) {
 }
 
 
-void sceNetResolverInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetResolverTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetResolverCreate(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetResolverDelete(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetResolverStartNtoA(CpuContext* ctx) { ctx->r[2] = 0x80410401u; } // offline
-void sceNetResolverStartAtoN(CpuContext* ctx) { ctx->r[2] = 0x80410401u; } // offline
-void sceNetResolverStop(CpuContext* ctx) { ctx->r[2] = 0; }
-
-void sceNetApctlInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlDisconnect(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlConnect(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; } // offline
-void sceNetApctlGetState(CpuContext* ctx) { ctx->r[2] = 0; } // Disconnected
-void sceNetApctlGetInfo(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; } // not connected
-
-// Additional sceNet
+/// The library's memory is here outside of the guest's, so all of it is free.
 void sceNetGetMallocStat(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        ctx->mem->write_u32(ctx->r[4] + 0, 0x20000u); // pool
-        ctx->mem->write_u32(ctx->r[4] + 4, 0x20000u); // maximum
-        ctx->mem->write_u32(ctx->r[4] + 8, 0x20000u); // free
-    }
+    const uint32_t to = ctx->r[4];
+    if (to == 0) { ctx->r[2] = kBadPointer; return; }
+    for (uint32_t i = 0; i < 3u; ++i) ctx->mem->write_u32(to + i * 4u, g_pool_size); // size, most in use, free
     ctx->r[2] = 0;
 }
 
-// Additional sceNetApctl
-void sceNetApctlAddHandler(CpuContext* ctx) { ctx->r[2] = 1; }
+// Only for the kernel's own libraries.
 void sceNetApctlAddInternal03Handler(CpuContext* ctx) { ctx->r[2] = 1; }
 void sceNetApctlAddInternalHandler(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceNetApctlDelHandler(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlDelInternal03Handler(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetApctlDelInternalHandler(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlGetBSSDescEntry(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; }
-void sceNetApctlGetBSSDescEntry2(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; }
-void sceNetApctlGetBSSDescEntryUser(CpuContext* ctx) { ctx->r[2] = 0x80410A04u; }
-void sceNetApctlGetBSSDescIDList(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], 0);
-    ctx->r[2] = 0;
-}
-void sceNetApctlGetBSSDescIDList2(CpuContext* ctx) { sceNetApctlGetBSSDescIDList(ctx); }
-void sceNetApctlGetBSSDescIDListUser(CpuContext* ctx) { sceNetApctlGetBSSDescIDList(ctx); }
-void sceNetApctlScan(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlScanSSID2(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlScanUser(CpuContext* ctx) { ctx->r[2] = 0; }
-
-// Additional sceNetResolver
-void sceNetResolverPollAsync(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetResolverStartAtoNAsync(CpuContext* ctx) { ctx->r[2] = 0x80410401u; }
-void sceNetResolverStartNtoAAsync(CpuContext* ctx) { ctx->r[2] = 0x80410401u; }
-void sceNetResolverWaitAsync(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
+bool inet::net_initialized() { return g_initialized; }
+
 void register_sce_net(nid::NidRegistry& reg) {
     inet::register_inet(reg);
+    inet::register_apctl(reg);
+    inet::register_resolver(reg);
     reg.register_by_name("sceNet", "sceNetInit", &sceNetInit, true);
     reg.register_by_name("sceNet", "sceNetTerm", &sceNetTerm, true);
     reg.register_by_name("sceNet", "sceNetFreeThreadinfo", &sceNetFreeThreadinfo, true);
@@ -115,39 +106,11 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNet", "sceNetEtherNtostr", &sceNetEtherNtostr, true);
     reg.register_by_name("sceNet", "sceNetEtherStrton", &sceNetEtherStrton, true);
     reg.register_by_name("sceNet", "sceNetGetLocalEtherAddr", &sceNetGetLocalEtherAddr, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverInit", &sceNetResolverInit, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverTerm", &sceNetResolverTerm, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverCreate", &sceNetResolverCreate, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverDelete", &sceNetResolverDelete, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverStartNtoA", &sceNetResolverStartNtoA, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverStartAtoN", &sceNetResolverStartAtoN, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverStop", &sceNetResolverStop, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlInit", &sceNetApctlInit, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlTerm", &sceNetApctlTerm, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlDisconnect", &sceNetApctlDisconnect, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlConnect", &sceNetApctlConnect, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetState", &sceNetApctlGetState, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetInfo", &sceNetApctlGetInfo, true);
     reg.register_by_name("sceNet", "sceNetGetMallocStat", &sceNetGetMallocStat, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlAddHandler", &sceNetApctlAddHandler, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlAddInternal03Handler", &sceNetApctlAddInternal03Handler, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlAddInternalHandler", &sceNetApctlAddInternalHandler, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlDelHandler", &sceNetApctlDelHandler, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlDelInternal03Handler", &sceNetApctlDelInternal03Handler, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlDelInternalHandler", &sceNetApctlDelInternalHandler, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntry", &sceNetApctlGetBSSDescEntry, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntry2", &sceNetApctlGetBSSDescEntry2, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntryUser", &sceNetApctlGetBSSDescEntryUser, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDList", &sceNetApctlGetBSSDescIDList, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDList2", &sceNetApctlGetBSSDescIDList2, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDListUser", &sceNetApctlGetBSSDescIDListUser, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlScan", &sceNetApctlScan, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlScanSSID2", &sceNetApctlScanSSID2, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlScanUser", &sceNetApctlScanUser, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverPollAsync", &sceNetResolverPollAsync, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverStartAtoNAsync", &sceNetResolverStartAtoNAsync, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverStartNtoAAsync", &sceNetResolverStartNtoAAsync, true);
-    reg.register_by_name("sceNetResolver", "sceNetResolverWaitAsync", &sceNetResolverWaitAsync, true);
 }
 
 } // namespace anypsp::prx

@@ -147,15 +147,12 @@ void run_game_data_timers() {
 }
 
 void register_game_data(nid::NidRegistry& reg) {
-    const auto add = [&](const char* name, void (*function)(CpuContext*)) {
-        reg.register_by_name("sceNetAdhoc", name, function, true);
-    };
-    add("sceNetAdhocGameModeCreateMaster", &sceNetAdhocGameModeCreateMaster);
-    add("sceNetAdhocGameModeUpdateMaster", &sceNetAdhocGameModeUpdateMaster);
-    add("sceNetAdhocGameModeDeleteMaster", &sceNetAdhocGameModeDeleteMaster);
-    add("sceNetAdhocGameModeCreateReplica", &sceNetAdhocGameModeCreateReplica);
-    add("sceNetAdhocGameModeUpdateReplica", &sceNetAdhocGameModeUpdateReplica);
-    add("sceNetAdhocGameModeDeleteReplica", &sceNetAdhocGameModeDeleteReplica);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeCreateMaster", &sceNetAdhocGameModeCreateMaster, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeUpdateMaster", &sceNetAdhocGameModeUpdateMaster, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeDeleteMaster", &sceNetAdhocGameModeDeleteMaster, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeCreateReplica", &sceNetAdhocGameModeCreateReplica, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeUpdateReplica", &sceNetAdhocGameModeUpdateReplica, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGameModeDeleteReplica", &sceNetAdhocGameModeDeleteReplica, true);
 }
 
 } // namespace anypsp::prx::adhoc

@@ -38,6 +38,7 @@ void test_parsing() {
     const HostSettings defaults = parse(anypsp::default_settings_text(), 0);
     EXPECT_EQ(defaults.volume, 100u);
     EXPECT_EQ(defaults.window_size, 2u);
+    EXPECT_TRUE(!defaults.internet && parse("internet = yes", 0).internet);
     EXPECT_TRUE(!defaults.pause_in_background && !defaults.full_screen && !defaults.whole_pixels);
     EXPECT_TRUE(defaults.use_graphics_card && !parse("use_graphics_card = no", 0).use_graphics_card);
     EXPECT_EQ(defaults.sharpness, 0u);

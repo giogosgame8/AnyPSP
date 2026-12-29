@@ -1,4 +1,5 @@
 #include "libs/prx/sceNetInet/inet_stack.hpp"
+#include "runtime/host_internet.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -18,6 +19,7 @@ constexpr int32_t kTimeToLive = 4, kNoDelay = 1;
 // Measured from a call that sends to the end of one that waits: 0.23 ms, more for longer messages.
 constexpr uint64_t kTravelTime = 230;
 constexpr uint64_t kGiveUpConnecting = 75'000'000; // BSD's
+constexpr uint64_t kLookOutside = 1'000; // the computer's sockets do not wake anybody
 
 } // namespace
 
@@ -71,6 +73,9 @@ std::optional<uint32_t> parse_dotted_address(const char* text) {
     if (*text != '\0' && *text != ' ') return std::nullopt;
     return address;
 }
+
+Stack::Stack() = default;
+Stack::~Stack() = default;
 
 Stack::Pointer Stack::find(int32_t number) const {
     if (number <= 0) return nullptr;
@@ -136,7 +141,8 @@ int32_t Stack::close(int32_t number, bool reset) {
         s->in.clear();
         s->in_bytes = 0;
         if (reset || ((s->options & kLinger) != 0 && s->linger == 0)) {
-            send_reset(s, s->other);
+            if (s->host) s->host->reset_on_close();
+            else send_reset(s, s->other);
             s->state = State::Closed;
         } else {
             s->can_send = s->can_receive = false;
@@ -175,10 +181,12 @@ uint16_t Stack::free_port(const Socket& socket) {
     return m_last_port;
 }
 
-/// Replaces "any address" by the one it means. Only the console itself can be reached.
-int32_t Stack::route(Address& to) const {
+/// Replaces "any address" by the one it means.
+Stack::Way Stack::way(Address& to) const {
     if (to.ip == 0) to.ip = kLoopback;
-    return to.ip >> 24u == 127u ? 0 : -kUnreachable;
+    if (to.ip >> 24u == 127u) return Way::Inside;
+    if (m_own_ip == 0) return Way::None;
+    return to.ip == m_own_ip ? Way::Inside : Way::Outside;
 }
 
 int32_t Stack::bind(int32_t number, uint8_t family, Address address) {
@@ -186,7 +194,7 @@ int32_t Stack::bind(int32_t number, uint8_t family, Address address) {
     if (!s) return -kBadDescriptor;
     if (!s->has_block || s->local.port != 0 || s->local.ip != 0) return -kInvalid;
     if (family != 2) return -kNotAvailable;
-    if (address.ip != 0 && address.ip != kLoopback) return -kNotAvailable;
+    if (address.ip != 0 && address.ip != kLoopback && (m_own_ip == 0 || address.ip != m_own_ip)) return -kNotAvailable;
     if (address.port == 0) {
         address.port = free_port(*s);
     } else {
@@ -239,9 +247,17 @@ int32_t Stack::connect(int32_t number, uint8_t family, Address address) {
     }
     if (family != 2) return -kBadFamily;
     if (address.port == 0) return -kNotAvailable;
-    if (const int32_t error = route(address)) return error;
+    const Way route = way(address);
+    if (route == Way::None) return -kUnreachable;
+    if (route == Way::Outside && connects(s->type)) {
+        // The other side has to see a usual connection.
+        if (s->type != Type::Stream) return -kUnreachable;
+        s->host = HostSocket::connect(host_ip(address.ip), address.port, own_host_ip());
+        if (!s->host) return -kUnreachable;
+        if (s->local.port == 0) s->local.port = s->host->port();
+    }
     s->peer = address;
-    if (s->local.ip == 0) s->local.ip = kLoopback;
+    if (s->local.ip == 0) s->local.ip = address.ip >> 24u == 127u ? kLoopback : m_own_ip;
     if (s->local.port == 0) s->local.port = free_port(*s);
     m_changed = true;
     if (!connects(s->type)) {
@@ -250,6 +266,7 @@ int32_t Stack::connect(int32_t number, uint8_t family, Address address) {
     }
     s->state = State::Connecting;
     s->give_up_at = m_now + kGiveUpConnecting;
+    if (s->host) return -kInProgress;
     Packet packet;
     packet.kind = Kind::Open;
     packet.from = s;
@@ -303,12 +320,17 @@ int32_t Stack::send(int32_t number, std::span<const uint8_t> data, const Address
         if (s->state == State::Connected && to) return -kConnected;
         Address address = to ? *to : s->peer;
         if (address.port == 0 && s->type == Type::Datagram) return -kNotAvailable;
-        if (const int32_t error = route(address)) return error;
+        const Way route = way(address);
+        if (route == Way::None) return -kUnreachable;
         if (s->local.port == 0) s->local.port = free_port(*s);
         if (s->type != Type::Datagram) return static_cast<int32_t>(size); // nobody here listens to other protocols
+        if (route == Way::Outside) {
+            if (address.ip == 0xffffffffu && (s->options & kBroadcast) == 0) return -kNotAllowed;
+            return send_outside(*s, address, data) ? static_cast<int32_t>(size) : -kUnreachable;
+        }
         Packet packet;
         packet.from = s;
-        packet.from_address = {s->local.ip != 0 ? s->local.ip : kLoopback, s->local.port};
+        packet.from_address = {s->local.ip != 0 ? s->local.ip : address.ip, s->local.port};
         packet.to_address = address;
         packet.data.assign(data.begin(), data.end());
         post(std::move(packet));
@@ -339,6 +361,7 @@ int32_t Stack::send(int32_t number, std::span<const uint8_t> data, const Address
 /// Sends what the peer has room for, and then the end of the connection if it is wanted.
 void Stack::transmit(const Pointer& s) {
     if (s->state != State::Connected) return;
+    if (s->host) return run_connection_outside(*s);
     const Pointer peer = s->other.lock();
     while (s->travelling < s->out.size()) {
         auto piece = s->out.begin() + s->travelling;
@@ -389,6 +412,7 @@ void Stack::send_reset(const Pointer& from, const std::weak_ptr<Socket>& to) {
 /// Data was taken out of the buffer, so the peer may go on.
 void Stack::consumed(Socket& socket) {
     if (const Pointer peer = socket.other.lock()) transmit(peer);
+    if (socket.host && connects(socket.type)) run_connection_outside(socket);
 }
 
 int32_t Stack::receive(int32_t number, uint32_t size, uint32_t flags, Received& result) {
@@ -623,6 +647,7 @@ void Stack::run(uint64_t now) {
         m_changed = true;
     }
     m_now = std::max(m_now, now);
+    for (size_t i = 0; m_own_ip != 0 && i < m_sockets.size(); ++i) run_outside(Pointer(m_sockets[i])); // it can add some
     for (const Pointer& s : m_sockets) {
         if (s->state == State::Connecting && m_now >= s->give_up_at) {
             disconnected(*s, kTimedOut);
@@ -634,8 +659,10 @@ void Stack::run(uint64_t now) {
 
 uint64_t Stack::next_event() const {
     uint64_t next = m_packets.empty() ? UINT64_MAX : m_packets.front().due;
-    for (const Pointer& s : m_sockets)
+    for (const Pointer& s : m_sockets) {
         if (s->state == State::Connecting) next = std::min(next, s->give_up_at);
+        if (s->host) next = std::min(next, m_now + kLookOutside);
+    }
     return next;
 }
 
@@ -654,6 +681,121 @@ void Stack::disconnected(Socket& s, int32_t error) {
     s.error = error;
     s.out.clear();
     s.out_bytes = s.travelling = s.travelling_bytes = 0;
+    s.host.reset();
+}
+
+void Stack::set_outside(uint32_t own_ip, bool here) {
+    m_own_ip = own_ip;
+    m_here = here;
+    if (own_ip != 0) return;
+    for (const Pointer& s : m_sockets) {
+        if (s->host && connects(s->type) && s->state != State::Listening && s->state != State::Closed) disconnected(*s, kReset);
+        s->host.reset();
+        s->host_failed = false;
+    }
+    m_changed = true;
+}
+
+/// The computer's port has the same number if it is free, so that others can find it.
+void Stack::open_host(Socket& s) {
+    if (s.host || s.host_failed || s.closed) return;
+    if (s.type == Type::Datagram) {
+        s.host = HostSocket::datagrams(own_host_ip(), s.local.port);
+        if (!s.host) s.host = HostSocket::datagrams(own_host_ip(), 0);
+    } else {
+        s.host = HostSocket::listener(own_host_ip(), s.local.port);
+    }
+    s.host_failed = !s.host;
+}
+
+bool Stack::send_outside(Socket& s, const Address& to, std::span<const uint8_t> data) {
+    open_host(s);
+    if (!s.host) return false;
+    const bool to_all = to.ip == 0xffffffffu || to.ip == (m_own_ip | 0xffu);
+    if (!m_here || !to_all) return s.host->send_to(host_ip(to.ip), to.port, data) != HostSocket::Status::Unreachable;
+    for (uint32_t n = kFirstHere; n <= kLastHere; ++n) s.host->send_to(kLoopbackNetwork | n, to.port, data);
+    return true;
+}
+
+void Stack::run_outside(const Pointer& socket) {
+    Socket& s = *socket;
+    const bool listens = s.type == Type::Stream && s.state == State::Listening;
+    if ((s.type == Type::Datagram && s.local.port != 0) || listens) {
+        if (s.local.ip != kLoopback) open_host(s);
+    }
+    if (!s.host) return;
+    if (s.type == Type::Datagram) {
+        for (;;) {
+            Address from;
+            std::vector<uint8_t> data;
+            const auto status = s.host->receive_from(from.ip, from.port, data);
+            if (status == HostSocket::Status::Refused && s.state == State::Connected) s.error = kRefused, m_changed = true;
+            if (status != HostSocket::Status::Ok) break;
+            const auto size = static_cast<uint32_t>(data.size());
+            from.ip = guest_ip(from.ip);
+            if (s.state == State::Connected && from != s.peer) continue;
+            if (!s.can_receive || s.in_bytes + size + 16u > s.receive_size) continue;
+            s.in_bytes += size;
+            s.in.push_back({std::move(data), 0, from});
+            m_changed = true;
+        }
+    } else if (listens) {
+        while (s.waiting.size() <= size_t{s.backlog} * 3u / 2u) {
+            Address peer;
+            std::shared_ptr<HostSocket> host = s.host->accept(peer.ip, peer.port);
+            if (!host) break;
+            peer.ip = guest_ip(peer.ip);
+            const Pointer child = make_child(socket, {m_own_ip, s.local.port}, peer);
+            child->host = std::move(host);
+            enter_queue(child);
+            m_changed = true;
+        }
+    } else if (s.state == State::Connecting) {
+        const auto status = s.host->connected();
+        if (status == HostSocket::Status::Wait) return;
+        m_changed = true;
+        if (status == HostSocket::Status::Ok) s.state = State::Connected;
+        else if (status == HostSocket::Status::Refused) disconnected(s, kRefused);
+        else if (status == HostSocket::Status::TimedOut) disconnected(s, kTimedOut);
+        else disconnected(s, kUnreachable);
+    } else if (s.state == State::Connected) {
+        run_connection_outside(s);
+    }
+}
+
+/// Gives the computer's connection what the program has sent and takes what has come.
+void Stack::run_connection_outside(Socket& s) {
+    using Status = HostSocket::Status;
+    if (s.state != State::Connected || !s.host) return;
+    while (!s.out.empty()) {
+        std::vector<uint8_t>& piece = s.out.front();
+        size_t sent = 0;
+        const Status status = s.host->send(piece, sent);
+        if (status == Status::Wait) break;
+        m_changed = true;
+        if (status != Status::Ok) { disconnected(s, kReset); return; }
+        s.out_bytes -= static_cast<uint32_t>(sent);
+        if (sent == piece.size()) s.out.pop_front();
+        else piece.erase(piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(sent));
+    }
+    if (s.end_wanted && !s.end_sent && s.out.empty()) {
+        s.host->finish();
+        s.end_sent = true;
+    }
+    while (!s.closed && !s.end_received && s.in_bytes < s.receive_size) {
+        std::vector<uint8_t> data;
+        const Status status = s.host->receive(s.receive_size - s.in_bytes, data);
+        if (status == Status::Wait) return;
+        m_changed = true;
+        if (status != Status::Ok) { disconnected(s, status == Status::TimedOut ? kTimedOut : kReset); return; }
+        if (data.empty()) {
+            s.end_received = true;
+            s.can_receive = false;
+        } else if (s.can_receive) {
+            s.in_bytes += static_cast<uint32_t>(data.size());
+            s.in.push_back({std::move(data), 0, {}});
+        }
+    }
 }
 
 void Stack::deliver(Packet& packet) {
@@ -743,12 +885,23 @@ void Stack::deliver_open(Packet& packet) {
         if (!other_type) send_reset(nullptr, from); // else nobody ever answers
         return;
     }
+    const Pointer child = make_child(listener, packet.to_address, packet.from_address);
+    child->other = from;
+    enter_queue(child);
+    Packet answer;
+    answer.kind = Kind::Opened;
+    answer.from = child;
+    answer.to = from;
+    post(std::move(answer));
+}
+
+/// A connection that nobody has accepted yet.
+Stack::Pointer Stack::make_child(const Pointer& listener, Address local, Address peer) {
     auto child = std::make_shared<Socket>();
     child->type = listener->type;
     child->state = State::Connected;
-    child->local = packet.to_address;
-    child->peer = packet.from_address;
-    child->other = from;
+    child->local = local;
+    child->peer = peer;
     child->options = listener->options;
     child->linger = listener->linger;
     child->non_blocking = listener->non_blocking; // so it is in BSD; not seen in a recording
@@ -761,12 +914,7 @@ void Stack::deliver_open(Packet& packet) {
     child->receive_ticks = listener->receive_ticks;
     child->accepting = listener;
     m_sockets.push_back(child);
-    enter_queue(child);
-    Packet answer;
-    answer.kind = Kind::Opened;
-    answer.from = child;
-    answer.to = from;
-    post(std::move(answer));
+    return child;
 }
 
 /// A listener keeps three connections for each two of its backlog, and one more. The peer of any

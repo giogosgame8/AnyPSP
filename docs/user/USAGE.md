@@ -176,6 +176,15 @@ folder with its own saves.
 `ANYPSP_ADHOC=off` switches the wireless switch off for a program. `ANYPSP_ADHOC=<port>` makes it use that UDP port and the 7 after
 it (normally 27312 to 27319), so that only programs with the same number see each other. They listen on this computer only.
 
+## Internet
+Games cannot use the internet until you allow it: "Internet for the game" in the launcher's settings, or `internet = yes` in
+`anypsp.ini`. The game then finds one access point, called AnyPSP, which stands for this computer's connection. It can also reach
+the other devices of your home network, and when it waits for others, Windows may ask whether to let them in. Most games' own
+servers are gone; what works is what still answers.
+
+`ANYPSP_INTERNET=on` or `off` decides for one start. With `ANYPSP_INTERNET=here` the network is only this computer, and up to 8
+programs in it can find each other.
+
 ## Saving a Picture
 Set `ANYPSP_SAVE_FRAME=<vblank>:<file>` to write the picture shown at that vblank (60 per second) as a BMP file and end the
 program. It works without a window, for example to compare what a program draws before and after a change:

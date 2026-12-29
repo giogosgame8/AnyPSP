@@ -806,28 +806,25 @@ void run_socket_timers() {
 }
 
 void register_sockets(nid::NidRegistry& reg) {
-    const auto add = [&](const char* name, void (*function)(CpuContext*)) {
-        reg.register_by_name("sceNetAdhoc", name, function, true);
-    };
-    add("sceNetAdhocInit", &sceNetAdhocInit);
-    add("sceNetAdhocTerm", &sceNetAdhocTerm);
-    add("sceNetAdhocPdpCreate", &sceNetAdhocPdpCreate);
-    add("sceNetAdhocPdpDelete", &sceNetAdhocPdpDelete);
-    add("sceNetAdhocPdpSend", &sceNetAdhocPdpSend);
-    add("sceNetAdhocPdpRecv", &sceNetAdhocPdpRecv);
-    add("sceNetAdhocGetPdpStat", &sceNetAdhocGetPdpStat);
-    add("sceNetAdhocPtpOpen", &sceNetAdhocPtpOpen);
-    add("sceNetAdhocPtpConnect", &sceNetAdhocPtpConnect);
-    add("sceNetAdhocPtpListen", &sceNetAdhocPtpListen);
-    add("sceNetAdhocPtpAccept", &sceNetAdhocPtpAccept);
-    add("sceNetAdhocPtpSend", &sceNetAdhocPtpSend);
-    add("sceNetAdhocPtpRecv", &sceNetAdhocPtpRecv);
-    add("sceNetAdhocPtpFlush", &sceNetAdhocPtpFlush);
-    add("sceNetAdhocPtpClose", &sceNetAdhocPtpClose);
-    add("sceNetAdhocGetPtpStat", &sceNetAdhocGetPtpStat);
-    add("sceNetAdhocSetSocketAlert", &sceNetAdhocSetSocketAlert);
-    add("sceNetAdhocGetSocketAlert", &sceNetAdhocGetSocketAlert);
-    add("sceNetAdhocPollSocket", &sceNetAdhocPollSocket);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocInit", &sceNetAdhocInit, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocTerm", &sceNetAdhocTerm, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpCreate", &sceNetAdhocPdpCreate, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpDelete", &sceNetAdhocPdpDelete, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpSend", &sceNetAdhocPdpSend, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPdpRecv", &sceNetAdhocPdpRecv, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetPdpStat", &sceNetAdhocGetPdpStat, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpOpen", &sceNetAdhocPtpOpen, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpConnect", &sceNetAdhocPtpConnect, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpListen", &sceNetAdhocPtpListen, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpAccept", &sceNetAdhocPtpAccept, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpSend", &sceNetAdhocPtpSend, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpRecv", &sceNetAdhocPtpRecv, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpFlush", &sceNetAdhocPtpFlush, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPtpClose", &sceNetAdhocPtpClose, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetPtpStat", &sceNetAdhocGetPtpStat, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocSetSocketAlert", &sceNetAdhocSetSocketAlert, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocGetSocketAlert", &sceNetAdhocGetSocketAlert, true);
+    reg.register_by_name("sceNetAdhoc", "sceNetAdhocPollSocket", &sceNetAdhocPollSocket, true);
 }
 
 } // namespace anypsp::prx::adhoc

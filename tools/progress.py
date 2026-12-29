@@ -228,7 +228,7 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
         r"|(?:reg\.register_firmware_variants\s*\(\s*\"(?P<flib>[^\"]+)\"\s*,\s*\"(?P<fname>[^\"]+)\"\s*,\s*\"(?P<fsrc>[^\"]+)\"\s*,\s*(?P<fnid>0x[0-9A-Fa-f]+)u?\s*,\s*\{(?P<fnids>[^{}]+)\}\s*\))"
         r"|(?:reg\.name_pending\s*\(\s*\"(?P<plib>[^\"]+)\"\s*,\s*\"(?P<pname>[^\"]+)\"\s*,\s*\{(?P<pnids>[^{}]+)\}\s*\))"
         r"|(?P<dir>\bh\s*=\s*&?\s*(?P<dsym>\w+)\s*;)"
-        r"|(?P<call>\b(?P<cname>reg_\w+)\s*\(\s*reg\s*\)\s*;)"
+        r"|(?P<call>\b(?P<cname>reg(?:ister)?_\w+)\s*\(\s*reg\s*\)\s*;)"
     )
 
     # Final state per (library, NID): a later registration replaces an earlier

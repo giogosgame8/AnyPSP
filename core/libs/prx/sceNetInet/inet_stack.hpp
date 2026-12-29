@@ -8,6 +8,10 @@
 #include <span>
 #include <vector>
 
+namespace anypsp {
+class HostSocket;
+}
+
 // The internet sockets of sceNetInet inside one console: descriptors, UDP and TCP over the loopback
 // address. What the calls return follows the recordings of pspautotests' net/inet tests. They fit
 // the BSD network code from around 2000, so its published rules are used where a recording shows
@@ -20,6 +24,7 @@ enum Error : int32_t {
     kInterrupted = 4,
     kBadDescriptor = 9,
     kWouldBlock = 11,
+    kNotAllowed = 13,
     kBadPointer = 14,
     kInvalid = 22,
     kTooManySockets = 24,
@@ -61,7 +66,7 @@ enum Option : int32_t {
 };
 enum : uint32_t { kPeek = 0x2, kWaitAll = 0x40, kDontWait = 0x80 }; // flags of receiving
 
-constexpr uint32_t kLoopback = 0x7f000001;
+constexpr uint32_t kLoopback = 0x7f000001, kLoopbackNetwork = 0x7f000000;
 
 /// In the computer's byte order.
 struct Address {
@@ -78,6 +83,9 @@ struct Received {
 
 class Stack {
 public:
+    Stack();
+    ~Stack();
+
     // Results are 0 or more, or an error number with a minus. Calls that a program can wait in
     // return -kWouldBlock and are made again later. `now` is in microseconds and never goes back.
 
@@ -124,6 +132,10 @@ public:
     };
     /// The newest socket first.
     std::vector<Status> statuses(Type type) const;
+
+    /// Connects the console, which has this address from now on, to the network of the computer, or
+    /// with an address of 0 no longer. With `here`, that network is only this computer.
+    void set_outside(uint32_t own_ip, bool here = false);
 
     /// Lets everything arrive that is due.
     void run(uint64_t now);
@@ -172,6 +184,9 @@ private:
         std::deque<std::shared_ptr<Socket>> waiting;
         std::weak_ptr<Socket> accepting; // the listener that this connection came to
         bool queued = false;             // it had room for it
+
+        std::shared_ptr<HostSocket> host; // for what goes to other computers
+        bool host_failed = false;         // there was no such port left
     };
     using Pointer = std::shared_ptr<Socket>;
 
@@ -200,11 +215,23 @@ private:
     void forget_closed();
     bool port_taken(const Socket& socket, Address address, bool wildcard, uint32_t reuse) const;
     uint16_t free_port(const Socket& socket);
-    int32_t route(Address& to) const;
+    enum class Way { Inside, Outside, None };
+    Way way(Address& to) const;
+    /// The computer's address for one that the program uses, and the other way round.
+    uint32_t host_ip(uint32_t ip) const { return m_here ? kLoopbackNetwork | (ip & 0xffffffu) : ip; }
+    uint32_t guest_ip(uint32_t ip) const { return m_here ? (m_own_ip & 0xff000000u) | (ip & 0xffffffu) : ip; }
+    uint32_t own_host_ip() const { return m_here ? host_ip(m_own_ip) : 0u; }
+    bool send_outside(Socket& socket, const Address& to, std::span<const uint8_t> data);
+    void open_host(Socket& socket);
+    void run_outside(const Pointer& socket);
+    void run_connection_outside(Socket& socket);
+    Pointer make_child(const Pointer& listener, Address local, Address peer);
 
     std::vector<Pointer> m_sockets; // in the order in which they were made
     std::deque<Packet> m_packets;
     uint64_t m_now = 0;
+    uint32_t m_own_ip = 0;
+    bool m_here = false;
     int32_t m_last_number = 0;
     uint16_t m_last_port = 0;
     bool m_changed = false;

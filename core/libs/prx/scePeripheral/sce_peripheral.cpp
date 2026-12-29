@@ -1,6 +1,7 @@
 #include "libs/prx/scePeripheral/sce_peripheral.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
+#include "libs/prx/sceNetInet/inet.hpp"
 #include "libs/prx/scePower/sce_power.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -91,9 +92,8 @@ void scePowerGetWlanActivity(CpuContext* ctx) {
 
 // sceWlanDrv
 void sceWlanGetSwitchState(CpuContext* ctx) { ctx->r[2] = adhoc::switched_on() ? 1u : 0u; }
-void sceWlanDevIsPowerOn(CpuContext* ctx) {
-    ctx->r[2] = g_wlan_active;
-}
+/// Recorded as on after sceNetInit and sceNetInetInit. Taken to be the first one's doing.
+void sceWlanDevIsPowerOn(CpuContext* ctx) { ctx->r[2] = g_wlan_active || inet::net_initialized() ? 1u : 0u; }
 void sceWlanGetEtherAddr(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) adhoc::write_mac(*ctx->mem, ctx->r[4], adhoc::local_mac());
     ctx->r[2] = 0;

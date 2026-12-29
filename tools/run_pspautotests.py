@@ -291,10 +291,18 @@ def group_partners(names: list[str]) -> list[list[str]]:
     return [g for g in groups if g[0] == min(g)]
 
 
+# Recorded with an access point around. "here" makes one whose network is only this computer. lan_host also looks up names, so
+# without a connection it fails.
+NEED_ACCESS_POINT = {"net/inet/pair/lan_client", "net/inet/pair/lan_host",
+                     "net/adhoc/apctl", "net/inet/apscan", "net/inet/apscan2", "net/inet/offline"}
+
+
 def run_together(names: list[str], args: argparse.Namespace) -> dict[str, str]:
     # Each uses 8 ports. The process number keeps two runs at the same time apart.
     port = 20000 + (os.getpid() * 97 + next(NETWORKS)) % 2500 * 8
     env = dict(os.environ, ANYPSP_ADHOC=str(port))
+    if NEED_ACCESS_POINT.intersection(names):
+        env["ANYPSP_INTERNET"] = "here"
     with concurrent.futures.ThreadPoolExecutor(len(names)) as pool:
         return dict(zip(names, pool.map(lambda n: run_test(n, args, env), names)))
 

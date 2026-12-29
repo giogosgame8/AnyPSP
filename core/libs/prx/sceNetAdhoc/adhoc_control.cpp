@@ -1,6 +1,7 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
+#include "libs/prx/sceNetInet/inet.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
 #include "runtime/host_sleep.hpp"
 
@@ -329,6 +330,10 @@ void notify(CpuContext* ctx, uint32_t event, uint32_t error = 0) {
 
 /// Requests that need to be outside a group fail later, through the handlers.
 bool fails_in_group(CpuContext* ctx) {
+    if (inet::access_in_use()) { // recorded for sceNetAdhocctlCreate
+        notify(ctx, kEventError, inet::kRadioInUse);
+        return true;
+    }
     if (!group()) return false;
     notify(ctx, kEventError, kConnected);
     return true;
@@ -687,6 +692,15 @@ void sceNetAdhocDiscoverGetStatus(CpuContext* ctx) {
 bool connected() { return group().has_value() && current_state() != kStateNone; }
 const std::vector<Mac>& game_members() { return g_control.members; }
 bool radio_used() { return g_control.radio_used; }
+void use_radio() { g_control.radio_used = true; }
+bool in_group() { return group().has_value(); }
+
+uint32_t start_connecting(CpuContext* ctx, uint32_t name_address) {
+    const uint32_t before = std::exchange(ctx->r[4], name_address);
+    sceNetAdhocctlConnect(ctx);
+    ctx->r[4] = before;
+    return ctx->r[2];
+}
 
 void receive_game_ready(const Mac& from, const std::vector<Mac>& members, uint64_t start_in_us) {
     Pending& p = g_control.pending;
@@ -697,39 +711,34 @@ void receive_game_ready(const Mac& from, const std::vector<Mac>& members, uint64
 }
 
 void register_control(nid::NidRegistry& reg) {
-    const auto add = [&](const char* library, const char* name, void (*function)(CpuContext*)) {
-        reg.register_by_name(library, name, function, true);
-    };
-    constexpr const char* kLibrary = "sceNetAdhocctl";
-    add(kLibrary, "sceNetAdhocctlInit", &sceNetAdhocctlInit);
-    add(kLibrary, "sceNetAdhocctlTerm", &sceNetAdhocctlTerm);
-    add(kLibrary, "sceNetAdhocctlAddHandler", &sceNetAdhocctlAddHandler);
-    add(kLibrary, "sceNetAdhocctlDelHandler", &sceNetAdhocctlDelHandler);
-    add(kLibrary, "sceNetAdhocctlCreate", &sceNetAdhocctlCreate);
-    add(kLibrary, "sceNetAdhocctlConnect", &sceNetAdhocctlConnect);
-    add(kLibrary, "sceNetAdhocctlJoin", &sceNetAdhocctlJoin);
-    add(kLibrary, "sceNetAdhocctlScan", &sceNetAdhocctlScan);
-    add(kLibrary, "sceNetAdhocctlDisconnect", &sceNetAdhocctlDisconnect);
-    add(kLibrary, "sceNetAdhocctlGetState", &sceNetAdhocctlGetState);
-    add(kLibrary, "sceNetAdhocctlGetAdhocId", &sceNetAdhocctlGetAdhocId);
-    add(kLibrary, "sceNetAdhocctlGetParameter", &sceNetAdhocctlGetParameter);
-    add(kLibrary, "sceNetAdhocctlGetPeerList", &sceNetAdhocctlGetPeerList);
-    add(kLibrary, "sceNetAdhocctlGetPeerInfo", &sceNetAdhocctlGetPeerInfo);
-    add(kLibrary, "sceNetAdhocctlGetNameByAddr", &sceNetAdhocctlGetNameByAddr);
-    add(kLibrary, "sceNetAdhocctlGetAddrByName", &sceNetAdhocctlGetAddrByName);
-    add(kLibrary, "sceNetAdhocctlGetScanInfo", &sceNetAdhocctlGetScanInfo);
-    add(kLibrary, "sceNetAdhocctlCreateEnterGameMode", &sceNetAdhocctlCreateEnterGameMode);
-    add(kLibrary, "sceNetAdhocctlCreateEnterGameModeMin", &sceNetAdhocctlCreateEnterGameModeMin);
-    add(kLibrary, "sceNetAdhocctlJoinEnterGameMode", &sceNetAdhocctlJoinEnterGameMode);
-    add(kLibrary, "sceNetAdhocctlExitGameMode", &sceNetAdhocctlExitGameMode);
-    add(kLibrary, "sceNetAdhocctlGetGameModeInfo", &sceNetAdhocctlGetGameModeInfo);
-    constexpr const char* kDiscover = "sceNetAdhocDiscover";
-    add(kDiscover, "sceNetAdhocDiscoverInitStart", &sceNetAdhocDiscoverInitStart);
-    add(kDiscover, "sceNetAdhocDiscoverStop", &sceNetAdhocDiscoverStop);
-    add(kDiscover, "sceNetAdhocDiscoverTerm", &sceNetAdhocDiscoverTerm);
-    add(kDiscover, "sceNetAdhocDiscoverUpdate", &sceNetAdhocDiscoverUpdate);
-    add(kDiscover, "sceNetAdhocDiscoverGetStatus", &sceNetAdhocDiscoverGetStatus);
-    add(kDiscover, "sceNetAdhocDiscoverRequestSuspend", &sceNetAdhocDiscoverRequestSuspend);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlInit", &sceNetAdhocctlInit, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlTerm", &sceNetAdhocctlTerm, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlAddHandler", &sceNetAdhocctlAddHandler, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlDelHandler", &sceNetAdhocctlDelHandler, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreate", &sceNetAdhocctlCreate, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlConnect", &sceNetAdhocctlConnect, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlJoin", &sceNetAdhocctlJoin, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlScan", &sceNetAdhocctlScan, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlDisconnect", &sceNetAdhocctlDisconnect, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetState", &sceNetAdhocctlGetState, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetAdhocId", &sceNetAdhocctlGetAdhocId, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetParameter", &sceNetAdhocctlGetParameter, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetPeerList", &sceNetAdhocctlGetPeerList, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetPeerInfo", &sceNetAdhocctlGetPeerInfo, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetNameByAddr", &sceNetAdhocctlGetNameByAddr, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetAddrByName", &sceNetAdhocctlGetAddrByName, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetScanInfo", &sceNetAdhocctlGetScanInfo, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreateEnterGameMode", &sceNetAdhocctlCreateEnterGameMode, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreateEnterGameModeMin", &sceNetAdhocctlCreateEnterGameModeMin, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlJoinEnterGameMode", &sceNetAdhocctlJoinEnterGameMode, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlExitGameMode", &sceNetAdhocctlExitGameMode, true);
+    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetGameModeInfo", &sceNetAdhocctlGetGameModeInfo, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverInitStart", &sceNetAdhocDiscoverInitStart, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverStop", &sceNetAdhocDiscoverStop, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverTerm", &sceNetAdhocDiscoverTerm, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverUpdate", &sceNetAdhocDiscoverUpdate, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverGetStatus", &sceNetAdhocDiscoverGetStatus, true);
+    reg.register_by_name("sceNetAdhocDiscover", "sceNetAdhocDiscoverRequestSuspend", &sceNetAdhocDiscoverRequestSuspend, true);
 }
 
 } // namespace anypsp::prx::adhoc

@@ -165,6 +165,11 @@ bool connected();
 const std::vector<Mac>& game_members();
 /// True since the first scan or group operation after sceNetAdhocctlInit.
 bool radio_used();
+void use_radio();
+bool in_group();
+
+/// Joins the group with this name or makes it, as sceNetAdhocctlConnect does. Returns 0 or an error.
+uint32_t start_connecting(CpuContext* ctx, uint32_t name_address);
 bool sockets_initialized();
 
 } // namespace anypsp::prx::adhoc

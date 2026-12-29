@@ -152,7 +152,7 @@ recorded on real hardware.
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 144 | 21 | 0 | 0 |
+| `threads` | 165 | 10 | 135 | 145 | 20 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
 | `display` | 13 | | | 10 | 3 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
@@ -163,8 +163,8 @@ recorded on real hardware.
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |
 | `font` | 23 | | | 19 | 4 | 0 | 0 |
-| `net` | 126 | | | 94 | 26 | 0 | 6 |
-| **Total** | **729** | | | **593** | **123** | **7** | **6** |
+| `net` | 126 | | | 100 | 26 | 0 | 0 |
+| **Total** | **729** | | | **600** | **122** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -539,17 +539,22 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.
 28. [ ] **Custom firmware calls (about 50).** `SystemCtrl*`, `KUBridge`, `ArkCtrl`, `semaphore`: only homebrew and plugins use them.
 29. [ ] **Ad hoc multiplayer (about 85).** Works between up to 8 programs on one computer since 2026-12-29: `sceNetAdhoc` (sockets and
-    game mode), `sceNetAdhocctl`, `sceNetAdhocMatching`, `sceNetAdhocDiscover`. 72 of the 95 `net/adhoc` recordings, made with one PSP or
-    with two, give the same output. Of the other 23, most print how long the radio or the processor takes, 3 need the internet part
-    (task 30), and `gamemodescan` depends on when a scan starts. The recordings show at most two consoles, so what three or more see of
+    game mode), `sceNetAdhocctl`, `sceNetAdhocMatching`, `sceNetAdhocDiscover`. 74 of the 95 `net/adhoc` recordings, made with one PSP or
+    with two, give the same output. Of the other 21, most print how long the radio or the processor takes, `apctl` depends on how
+    long the test's own output takes, and `gamemodescan` depends on when a scan starts. The recordings show at most two consoles, so what three or more see of
     each other follows from the rules for two. Ridge Racer 2 is the first commercial game tried (2026-12-29): two copies find each other,
     choose cars, and drive on the same track with the same times and positions. It needed two corrections: new groups are on channel
     11, and `sceNetAdhocMatchingStart` accepts a second stack of size 0. Not seen: the end of such a race, and when the game notices
     that the other player is gone (24 seconds after closing one copy the other still drove on). Left: more games, several computers, then the public ad hoc
     server protocol, so that AnyPSP can play with PPSSPP.
-30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29, and so do the sockets of `sceNetInet` inside
-    one console: 16 of the 22 `net/inet` recordings give the same output, 3 of the others print times. Left: these sockets on the real
-    network, off unless the user allows it; `sceNetResolver` (9), `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
+30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29, and so do
+    `sceNetInet` (sockets), `sceNetApctl` (finding an access point and connecting) and `sceNetResolver` (names): 20 of the 24 `net/inet`
+    recordings give the same output, among them the one of two consoles in one network; most of the others print times. With the setting `internet` these
+    calls use the computer's connection; it is off until the user allows it, and then there is one access point, called AnyPSP. Checked
+    between two programs on one computer, not yet with a server on the internet or with a game. What a program gets for an access point with a password, and
+    the errors when a connection breaks off, has not been recorded.
+    The network dialog connects now, also for ad hoc; how it looks and how long it takes has not been recorded either.
+    Left: `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
     Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls
     of the camera, microphone and GPS still report success. Which error they give without the device is not documented publicly.

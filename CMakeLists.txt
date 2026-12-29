@@ -106,6 +106,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/guest_stacks.cpp
     core/runtime/dualsense.cpp
     core/runtime/host_gamepad.cpp
+    core/runtime/host_internet.cpp
     core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
     core/runtime/local_network.cpp
@@ -115,7 +116,7 @@ add_library(anypsp_runtime STATIC
 target_include_directories(anypsp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
 if(WIN32)
-    target_link_libraries(anypsp_runtime PUBLIC ws2_32) # local_network.cpp
+    target_link_libraries(anypsp_runtime PUBLIC ws2_32 iphlpapi) # local_network.cpp, host_internet.cpp
 endif()
 
 add_library(anypsp_prx STATIC
@@ -155,7 +156,9 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceNetAdhoc/adhoc_matching.cpp
     core/libs/prx/sceNetAdhoc/adhoc_network.cpp
     core/libs/prx/sceNetAdhoc/adhoc_sockets.cpp
+    core/libs/prx/sceNetInet/apctl.cpp
     core/libs/prx/sceNetInet/inet_stack.cpp
+    core/libs/prx/sceNetInet/resolver.cpp
     core/libs/prx/sceNetInet/sce_net_inet.cpp
     core/libs/prx/sceReg/sce_reg.cpp
     core/libs/prx/sceSasCore/sce_sas.cpp

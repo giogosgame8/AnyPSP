@@ -1,7 +1,11 @@
 // Sockets inside one console. pspautotests' net/inet recordings check the calls; here time is made up.
 #include "libs/prx/sceNetInet/inet_stack.hpp"
+#include "runtime/host_internet.hpp"
 #include "unit/test_framework.hpp"
 
+#include <chrono>
+#include <functional>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -171,6 +175,124 @@ void test_messages_on_a_connection() {
     EXPECT_EQ(net.receive(server, 100, data), int32_t{-kWouldBlock});
 }
 
+/// Other computers, which are all this one: 10.0.0.1 stands for 127.0.0.1.
+struct Outside : Net {
+    static constexpr uint32_t kOwn = 0x0a000005, kOther = 0x0a000001;
+    Outside() { stack.set_outside(kOwn, true); }
+    bool until(const std::function<bool()>& done) {
+        for (int i = 0; i < 3'000; ++i) {
+            pass(1'000);
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    }
+};
+
+void test_connecting_to_other_computers() {
+    Outside net;
+    const auto listener = anypsp::HostSocket::listener(kLoopback, 0);
+    EXPECT_TRUE(listener != nullptr);
+    if (!listener) return;
+    const int32_t s = net.stack.open(2, 1, 0);
+    EXPECT_EQ(net.stack.connect(s, 2, {Outside::kOther, listener->port()}), int32_t{-kInProgress});
+    std::unique_ptr<anypsp::HostSocket> other;
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    EXPECT_TRUE(net.until([&] { return other || (other = listener->accept(ip, port)) != nullptr; }));
+    EXPECT_TRUE(net.until([&] { return net.stack.connect_result(s) == 0; }));
+    if (!other) return;
+    Address peer;
+    EXPECT_EQ(net.stack.peer_address(s, peer), 0);
+    EXPECT_TRUE(peer.ip == Outside::kOther);
+
+    const Bytes text(20'000, 7);
+    size_t sent = 0;
+    Bytes got;
+    EXPECT_TRUE(net.until([&] {
+        if (sent < text.size()) {
+            const int32_t n = net.stack.send(s, std::span(text).subspan(sent), nullptr);
+            if (n > 0) sent += static_cast<size_t>(n);
+        }
+        Bytes piece;
+        if (other->receive(4'096, piece) == anypsp::HostSocket::Status::Ok) got.insert(got.end(), piece.begin(), piece.end());
+        return got.size() == text.size();
+    }));
+    EXPECT_TRUE(got == text);
+
+    size_t taken = 0;
+    const Bytes answer{1, 2, 3};
+    EXPECT_TRUE(other->send(answer, taken) == anypsp::HostSocket::Status::Ok);
+    EXPECT_TRUE(net.until([&] { return net.stack.readable(s); }));
+    Bytes data;
+    EXPECT_EQ(net.receive(s, 100, data), 3);
+    EXPECT_TRUE(data == answer);
+    other.reset();
+    EXPECT_TRUE(net.until([&] { return net.stack.readable(s); }));
+    EXPECT_EQ(net.receive(s, 100, data), 0);
+}
+
+void test_other_computers_connect() {
+    Outside net;
+    const int32_t s = net.stack.open(2, 1, 0);
+    // A port that is free now.
+    const uint16_t port = anypsp::HostSocket::listener(kLoopback, 0)->port();
+    EXPECT_EQ(net.stack.bind(s, 2, {0, port}), 0);
+    EXPECT_EQ(net.stack.listen(s, 2), 0);
+    net.pass();
+    const auto other = anypsp::HostSocket::connect(kLoopbackNetwork | 5u, port, kLoopback);
+    EXPECT_TRUE(net.until([&] { return net.stack.readable(s); }));
+    Address from;
+    const int32_t child = net.stack.accept(s, &from);
+    EXPECT_TRUE(child > 0);
+    EXPECT_TRUE(from.ip == Outside::kOther);
+    size_t sent = 0;
+    if (other) other->send(Bytes{5, 6}, sent);
+    EXPECT_TRUE(net.until([&] { return net.stack.readable(child); }));
+    Bytes data;
+    EXPECT_EQ(net.receive(child, 100, data), 2);
+}
+
+void test_datagrams_to_other_computers() {
+    Outside net;
+    const auto other = anypsp::HostSocket::datagrams(kLoopback, 0);
+    const int32_t s = net.stack.open(2, 2, 0);
+    const Address to{Outside::kOther, other->port()};
+    EXPECT_EQ(net.stack.send(s, Bytes{9, 8, 7}, &to), 3);
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    Bytes data;
+    EXPECT_TRUE(net.until([&] { return other->receive_from(ip, port, data) == anypsp::HostSocket::Status::Ok; }));
+    EXPECT_TRUE(data == Bytes({9, 8, 7}));
+    EXPECT_TRUE(other->send_to(ip, port, Bytes{1}) == anypsp::HostSocket::Status::Ok);
+    EXPECT_TRUE(net.until([&] { return net.stack.readable(s); }));
+    EXPECT_EQ(net.receive(s, 100, data), 1);
+
+    // To all, only when the program has said that it wants to.
+    const Address all{0xffffffffu, 9};
+    EXPECT_EQ(net.stack.send(s, Bytes{1}, &all), int32_t{-kNotAllowed});
+    // The console's own address stays inside.
+    const Address own{Outside::kOwn, 4'000};
+    const int32_t inside = net.stack.open(2, 2, 0);
+    EXPECT_EQ(net.stack.bind(inside, 2, own), 0);
+    EXPECT_EQ(net.stack.send(s, Bytes{4}, &own), 1);
+    net.pass();
+    EXPECT_TRUE(net.stack.readable(inside));
+}
+
+void test_leaving_the_network() {
+    Outside net;
+    const auto listener = anypsp::HostSocket::listener(kLoopback, 0);
+    const int32_t s = net.stack.open(2, 1, 0);
+    EXPECT_EQ(net.stack.connect(s, 2, {Outside::kOther, listener->port()}), int32_t{-kInProgress});
+    EXPECT_TRUE(net.until([&] { return net.stack.connect_result(s) == 0; }));
+    net.stack.set_outside(0);
+    Bytes data;
+    EXPECT_EQ(net.receive(s, 10, data), int32_t{-kReset});
+    const int32_t t = net.stack.open(2, 1, 0);
+    EXPECT_EQ(net.stack.connect(t, 2, {Outside::kOther, 80}), int32_t{-kUnreachable});
+}
+
 } // namespace
 
 void run_inet_stack_tests() {
@@ -179,4 +301,8 @@ void run_inet_stack_tests() {
     test_connection();
     test_connection_ends();
     test_messages_on_a_connection();
+    test_connecting_to_other_computers();
+    test_other_computers_connect();
+    test_datagrams_to_other_computers();
+    test_leaving_the_network();
 }
