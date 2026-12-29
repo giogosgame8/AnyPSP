@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -22,5 +23,12 @@ ProgramFile open_program(const std::filesystem::path& path);
 
 /// The same for an ELF, PRX or PBP file in memory.
 ProgramFile open_program(std::span<const uint8_t> file);
+
+/// The files in a PBP that say what it is, by their place in it.
+enum class PbpPart : size_t { Param = 0, Icon = 1, Background = 4 };
+
+/// Reads one of them without the rest of the PBP, which can be large. Nothing when the file is not a PBP or is
+/// damaged; an empty file when the PBP lacks it or it is larger than `largest` bytes.
+std::optional<std::vector<uint8_t>> read_pbp_part(const std::filesystem::path& path, PbpPart part, uint32_t largest);
 
 } // namespace anypsp::loader

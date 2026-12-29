@@ -2,6 +2,7 @@
 
 #include "loader/disc_image.hpp"
 #include "loader/param_sfo.hpp"
+#include "loader/program_file.hpp"
 #include "runtime/host_settings.hpp"
 
 #include <algorithm>
@@ -71,18 +72,33 @@ void list(const fs::path& folder, std::vector<fs::path>& files, std::vector<fs::
 
 std::optional<Game> read_game(const fs::path& path) {
     try {
-        loader::DiscImage disc(path);
-        const auto param = loader::ParamSfo::parse(read_file(disc, "PSP_GAME/PARAM.SFO"));
-        if (!param) return std::nullopt;
         Game game;
-        game.disc = path;
-        game.title = param->text("TITLE");
+        game.file = path;
+        game.homebrew = has_type(path, ".pbp");
+        std::vector<uint8_t> about;
+        if (game.homebrew) {
+            using loader::PbpPart;
+            const auto read = [&](PbpPart part) { return loader::read_pbp_part(path, part, kLargestPicture); };
+            const auto param = read(PbpPart::Param);
+            if (!param) return std::nullopt;
+            about = *param;
+            game.icon = read(PbpPart::Icon).value_or(std::vector<uint8_t>());
+            game.background = read(PbpPart::Background).value_or(std::vector<uint8_t>());
+        } else {
+            loader::DiscImage disc(path);
+            about = read_file(disc, "PSP_GAME/PARAM.SFO");
+            game.icon = read_file(disc, "PSP_GAME/ICON0.PNG");
+            game.background = read_file(disc, "PSP_GAME/PIC1.PNG");
+        }
+        const auto param = loader::ParamSfo::parse(about);
+        if (!param && !game.homebrew) return std::nullopt;
+        if (param) {
+            game.title = param->text("TITLE");
+            game.id = param->text("DISC_ID");
+        }
         std::replace_if(game.title.begin(), game.title.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');
-        game.id = param->text("DISC_ID");
-        game.icon = read_file(disc, "PSP_GAME/ICON0.PNG");
-        game.background = read_file(disc, "PSP_GAME/PIC1.PNG");
         if (trim(game.title).empty()) {
-            const auto name = path.stem().u8string();
+            const auto name = game.name().u8string();
             game.title.assign(name.begin(), name.end());
         }
         return game;
@@ -94,15 +110,26 @@ std::optional<Game> read_game(const fs::path& path) {
 std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     std::vector<Game> games;
     std::set<std::string> used;
+    std::set<fs::path> used_folders;
     const auto search = [&](const fs::path& where, std::vector<fs::path>* folders) {
         std::vector<fs::path> files, programs;
         list(where, files, folders);
         std::copy_if(files.begin(), files.end(), std::back_inserter(programs), [](const auto& f) { return has_type(f, ".exe"); });
         const size_t first = games.size();
         for (const auto& file : files) {
-            if (!has_type(file, ".iso") && !has_type(file, ".cso")) continue;
+            const auto file_name = file.filename().u8string();
+            const bool homebrew = !folders && lower({file_name.begin(), file_name.end()}) == "eboot.pbp";
+            if (!homebrew && !has_type(file, ".iso") && !has_type(file, ".cso")) continue;
             auto game = read_game(file);
             if (!game) continue;
+            if (homebrew) { // many have the same ID or none
+                fs::path own = game->name();
+                for (int copy = 2; !used_folders.insert(own).second; ++copy) own = fs::path(game->name()).concat("-" + std::to_string(copy));
+                game->program = built / "homebrew" / own / "game.exe";
+                game->root = built / "homebrew" / own / "anypsp_root";
+                games.push_back(std::move(*game));
+                continue;
+            }
             std::string name;
             for (const char c : game->id) {
                 if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-') name += c;
@@ -123,6 +150,8 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     };
     std::vector<fs::path> folders;
     search(folder, &folders);
+    std::vector<fs::path> ignored_files;
+    list(folder / "PSP" / "GAME", ignored_files, &folders);
     std::sort(folders.begin(), folders.end());
     for (const auto& inner : folders) search(inner, nullptr);
     std::stable_sort(games.begin(), games.end(), [](const Game& a, const Game& b) { return lower(a.title) < lower(b.title); });
@@ -185,7 +214,7 @@ std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler,
     const fs::path code = game.folder() / "code", build = code / "build";
     const fs::path modules = game.folder() / "modules", reports = game.folder() / "runs";
     std::error_code ignored;
-    BuildStep translate{"Translating the game", recompiler, {game.disc.wstring(), L"--out", code.wstring()}};
+    BuildStep translate{"Translating the game", recompiler, {game.file.wstring(), L"--out", code.wstring()}};
     if (fs::is_directory(modules, ignored)) {
         translate.arguments.insert(translate.arguments.end(), {L"--modules", modules.wstring()});
     }
@@ -200,12 +229,22 @@ std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler,
              {L"--build", build.wstring(), L"--config", L"Release", L"--target", L"recompiled_app", L"--parallel"}}};
 }
 
+void copy_homebrew(const Game& game) {
+    const fs::path from = fs::weakly_canonical(game.file.parent_path()), to = fs::weakly_canonical(game.root / "ms0" / "PSP" / "GAME" / "HOMEBREW");
+    if (std::mismatch(from.begin(), from.end(), to.begin(), to.end()).first == from.end()) {
+        throw fs::filesystem_error("AnyPSP's own folder is inside that of the game", from, to, std::make_error_code(std::errc::invalid_argument));
+    }
+    fs::create_directories(to);
+    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::update_existing | fs::copy_options::skip_symlinks);
+}
+
 fs::path build_result(const Game& game) {
     return game.folder() / "code" / "build" / "Release" / "recompiled_app.exe";
 }
 
 std::vector<std::wstring> start_arguments(const Game& game) {
-    std::vector<std::wstring> out = {L"--window", L"--disc", game.disc.wstring(), L"--root", game.root.wstring()};
+    std::vector<std::wstring> out = {L"--window", L"--root", game.root.wstring()};
+    if (!game.homebrew) out.insert(out.end(), {L"--disc", game.file.wstring()});
     if (!game.built_elsewhere) {
         // A program only reports the code that its own build lacked, so every run gets a report of its own.
         fs::path report;

@@ -76,7 +76,7 @@ void BuildJob::start(const Game& game, const fs::path& recompiler, const fs::pat
     if (thread_.joinable()) thread_.join();
     running_ = true;
     cancelled_ = false;
-    disc_ = game.disc;
+    file_ = game.file;
     {
         const std::lock_guard lock(mutex_);
         error_.clear();
@@ -101,6 +101,13 @@ void BuildJob::cancel() {
 
 void BuildJob::run(const Game& game, const std::vector<BuildStep>& steps) {
     fs::create_directories(game.folder());
+    if (game.homebrew) {
+        {
+            const std::lock_guard lock(mutex_);
+            step_ = "Copying the game's files";
+        }
+        copy_homebrew(game);
+    }
     for (const auto& step : steps) {
         {
             const std::lock_guard lock(mutex_);

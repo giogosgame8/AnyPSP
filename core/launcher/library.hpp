@@ -10,23 +10,27 @@
 
 namespace anypsp::launcher {
 
-/// A game disc as the launcher shows it.
+/// A game as the launcher shows it.
 struct Game {
-    std::filesystem::path disc;      ///< the ISO or CSO image
+    std::filesystem::path file;      ///< the ISO or CSO image of its disc, or the EBOOT.PBP of homebrew
     std::string title, id;           ///< UTF-8, from its PARAM.SFO
     std::vector<uint8_t> icon;       ///< a PNG file, or empty
     std::vector<uint8_t> background; ///< the same, as large as the PSP's screen
     std::filesystem::path program;   ///< the built game. The file may not exist yet
     std::filesystem::path root;      ///< its root folder with saves and settings
+    bool homebrew = false;           ///< has no disc, but files of its own beside the EBOOT.PBP
     bool built_elsewhere = false;    ///< the program was found beside the disc
 
     std::filesystem::path folder() const { return program.parent_path(); }
+    /// What the user calls it: the name of the image, or of homebrew's folder.
+    std::filesystem::path name() const { return homebrew ? file.parent_path().filename() : file.stem(); }
 };
 
-/// Reads what a disc says about itself. Nothing when it is not the disc of a game.
-std::optional<Game> read_game(const std::filesystem::path& disc);
+/// Reads what a disc or an EBOOT.PBP says about itself. Nothing when it is not one of a game.
+std::optional<Game> read_game(const std::filesystem::path& file);
 
-/// The games in a folder and in the folders directly in it, by title. A game goes into its own folder in `built`, so
+/// The games in a folder and in the folders directly in it, by title. Homebrew has to be in a folder of its own, as on
+/// a memory stick; when `folder` is a whole memory stick, that in its PSP/GAME is found too. A game goes into its own folder in `built`, so
 /// that nothing is written beside the discs. Only when a folder has one disc, one program and an `anypsp_root`, that
 /// program is taken as the built game.
 std::vector<Game> find_games(const std::filesystem::path& folder, const std::filesystem::path& built);
@@ -58,6 +62,10 @@ struct BuildStep {
 /// How to build a game. Uses the code that the game loaded in earlier runs, if start_arguments() let it be saved.
 std::vector<BuildStep> build_steps(const Game& game, const std::filesystem::path& recompiler,
                                    const std::filesystem::path& source);
+
+/// Copies the files of homebrew to where its program looks for them. What the game has changed there since stays, unless
+/// the user has a newer file. Throws std::filesystem::filesystem_error.
+void copy_homebrew(const Game& game);
 
 /// Where the last build step leaves the program, to be copied to Game::program.
 std::filesystem::path build_result(const Game& game);

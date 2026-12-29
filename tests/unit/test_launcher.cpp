@@ -62,6 +62,77 @@ void test_finds_games(const fs::path& top) {
     for (const auto& game : find_games(games, built)) EXPECT_TRUE(game.folder().parent_path() == built);
 }
 
+std::string pbp(const std::string& title, const std::string& icon) {
+    std::string param;
+    if (!title.empty()) {
+        anypsp::loader::ParamSfo values;
+        values.set_text("TITLE", title, 128);
+        values.set_text("DISC_ID", "UCJS10041", 16); // what the tools for homebrew write
+        const auto data = values.serialize();
+        param.assign(data.begin(), data.end());
+    }
+    std::string out("\0PBP\0\0\1\0", 8);
+    const size_t start = 40, picture = start + param.size(), rest = picture + icon.size();
+    for (const size_t offset : {start, picture, rest, rest, rest, rest, rest, rest}) {
+        for (int shift = 0; shift < 32; shift += 8) out += static_cast<char>(offset >> shift);
+    }
+    return out + param + icon;
+}
+
+void test_finds_homebrew(const fs::path& top) {
+    const fs::path card = top / "card", built = top / "built";
+    write(card / "EBOOT.PBP", pbp("Not in a folder of its own", ""));
+    write(card / "Cave" / "EBOOT.PBP", pbp("Cave Game", "icon"));
+    write(card / "PSP" / "GAME" / "Cave" / "eboot.pbp", pbp("Other Cave", ""));
+    write(card / "PSP" / "GAME" / "NoTitle" / "EBOOT.PBP", pbp("", ""));
+    write(card / "PSP" / "GAME" / "Broken" / "EBOOT.PBP", "something else");
+    write(card / "PSP" / "GAME" / "Broken2" / "EBOOT.PBP", pbp("Broken", "icon").substr(0, 60));
+    write(card / "PSP" / "GAME" / "Data" / "PARAM.PBP", pbp("Data", ""));
+
+    const auto found = find_games(card, built);
+    EXPECT_EQ(found.size(), size_t{3});
+    if (found.size() != 3) return;
+    EXPECT_EQ(found[0].title, std::string("Cave Game"));
+    EXPECT_EQ(found[1].title, std::string("NoTitle"));
+    EXPECT_EQ(found[2].title, std::string("Other Cave"));
+    EXPECT_EQ(std::string(found[0].icon.begin(), found[0].icon.end()), std::string("icon"));
+    EXPECT_TRUE(found[0].homebrew && !found[0].built_elsewhere);
+    EXPECT_TRUE(found[0].folder() == built / "homebrew" / "Cave" && found[2].folder() == built / "homebrew" / "Cave-2");
+    const auto start = start_arguments(found[0]);
+    EXPECT_TRUE(std::find(start.begin(), start.end(), L"--disc") == start.end());
+
+    // The game gets copies of its files. What it changed in them stays, until the user has something newer.
+    const fs::path level = card / "Cave" / "data" / "level.txt", save = card / "Cave" / "save.txt";
+    const fs::path own = found[0].root / "ms0" / "PSP" / "GAME" / "HOMEBREW";
+    const auto read = [](const fs::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    write(level, "one");
+    write(save, "new game");
+    copy_homebrew(found[0]);
+    EXPECT_EQ(read(own / "data" / "level.txt"), std::string("one"));
+    EXPECT_TRUE(fs::exists(own / "EBOOT.PBP"));
+    write(own / "save.txt", "far");
+    fs::last_write_time(own / "save.txt", fs::last_write_time(save) + std::chrono::seconds(10));
+    write(level, "two");
+    fs::last_write_time(level, fs::last_write_time(own / "data" / "level.txt") + std::chrono::seconds(10));
+    copy_homebrew(found[0]);
+    EXPECT_EQ(read(own / "save.txt"), std::string("far"));
+    EXPECT_EQ(read(own / "data" / "level.txt"), std::string("two"));
+
+    // It must not copy itself into itself.
+    Game inside = found[0];
+    inside.root = card / "Cave" / "built" / "anypsp_root";
+    bool refused = false;
+    try {
+        copy_homebrew(inside);
+    } catch (const fs::filesystem_error&) {
+        refused = true;
+    }
+    EXPECT_TRUE(refused);
+}
+
 void test_changes_settings() {
     const std::string text = anypsp::default_settings_text();
     EXPECT_EQ(setting(text, "sharpness"), std::string("auto"));
@@ -93,7 +164,7 @@ void test_presets() {
 
 void test_builds_and_starts(const fs::path& top) {
     Game game;
-    game.disc = top / "a game.iso";
+    game.file = top / "a game.iso";
     game.program = top / "T1" / "game.exe";
     game.root = top / "T1" / "anypsp_root";
     const auto has = [](const BuildStep& step, const std::wstring& text) {
@@ -101,7 +172,7 @@ void test_builds_and_starts(const fs::path& top) {
     };
     auto steps = build_steps(game, "recomp.exe", "source");
     EXPECT_EQ(steps.size(), size_t{3});
-    EXPECT_TRUE(steps[0].program == "recomp.exe" && has(steps[0], game.disc.wstring()));
+    EXPECT_TRUE(steps[0].program == "recomp.exe" && has(steps[0], game.file.wstring()));
     EXPECT_TRUE(!has(steps[0], L"--modules") && !has(steps[0], L"--entries"));
     EXPECT_TRUE(has(steps[1], L"-DANYPSP_SOURCE_DIR=source"));
     EXPECT_TRUE(has(steps[2], L"recompiled_app"));
@@ -167,6 +238,7 @@ void run_launcher_tests() {
     const fs::path top = fs::temp_directory_path() /
                          ("anypsp-launcher-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     test_finds_games(top);
+    test_finds_homebrew(top);
     test_changes_settings();
     test_presets();
     test_stop_reason();

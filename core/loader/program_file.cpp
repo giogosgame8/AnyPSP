@@ -38,14 +38,22 @@ std::string title_of(std::span<const uint8_t> param_sfo) {
     return values ? values->text("TITLE") : std::string();
 }
 
-/// Homebrew and PSN games: a header with the offsets of eight files, of which the first is
-/// PARAM.SFO and the seventh the program.
+// A PBP file has a header with the offsets of eight files, of which the first is PARAM.SFO and the seventh the program.
+constexpr size_t kPbpOffsets = 8, kPbpParts = 8, kPbpHeader = kPbpOffsets + kPbpParts * 4u;
+
+/// Where the files in a PBP start, and the end of the last one.
+std::array<uint32_t, kPbpParts + 1> pbp_offsets(std::span<const uint8_t, kPbpHeader> header, uint32_t file_size) {
+    std::array<uint32_t, kPbpParts + 1> offsets{};
+    for (size_t i = 0; i < kPbpParts * 4u; ++i) offsets[i / 4u] |= uint32_t{header[kPbpOffsets + i]} << (i % 4u * 8u);
+    offsets[kPbpParts] = file_size;
+    return offsets;
+}
+
+/// Homebrew and PSN games.
 ProgramFile open_pbp(std::span<const uint8_t> file) {
-    constexpr size_t kOffsets = 8, kParts = 8, kParam = 0, kProgram = 6;
-    std::array<uint32_t, kParts + 1> offsets{};
-    if (file.size() < kOffsets + kParts * 4u) throw std::runtime_error("The PBP file is damaged");
-    for (size_t i = 0; i < kParts * 4u; ++i) offsets[i / 4u] |= uint32_t{file[kOffsets + i]} << (i % 4u * 8u);
-    offsets[kParts] = static_cast<uint32_t>(file.size());
+    constexpr size_t kParam = 0, kProgram = 6;
+    if (file.size() < kPbpHeader) throw std::runtime_error("The PBP file is damaged");
+    const auto offsets = pbp_offsets(file.first<kPbpHeader>(), static_cast<uint32_t>(file.size()));
     const auto part = [&](size_t index) {
         if (offsets[index] > offsets[index + 1u] || offsets[index + 1u] > file.size()) {
             throw std::runtime_error("The PBP file is damaged");
@@ -104,6 +112,23 @@ ProgramFile open_program(std::span<const uint8_t> file) {
     if (starts_with(file, kPbp)) return open_pbp(file);
     if (is_encrypted(file)) throw std::runtime_error(kEncryptedMessage);
     return {{file.begin(), file.end()}, {}, false};
+}
+
+std::optional<std::vector<uint8_t>> read_pbp_part(const std::filesystem::path& path, PbpPart part, uint32_t largest) {
+    std::ifstream in(path, std::ios::binary);
+    std::error_code error;
+    const uintmax_t size = std::filesystem::file_size(path, error);
+    std::array<uint8_t, kPbpHeader> header{};
+    if (error || size > UINT32_MAX || !in.read(reinterpret_cast<char*>(header.data()), header.size()) || !starts_with(header, kPbp)) {
+        return std::nullopt;
+    }
+    const auto offsets = pbp_offsets(header, static_cast<uint32_t>(size));
+    const uint32_t start = offsets[static_cast<size_t>(part)], end = offsets[static_cast<size_t>(part) + 1u];
+    if (start > end || end > size) return std::nullopt;
+    std::vector<uint8_t> data(end - start <= largest ? end - start : 0u);
+    in.seekg(start);
+    if (!data.empty() && !in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) return std::nullopt;
+    return data;
 }
 
 } // namespace anypsp::loader

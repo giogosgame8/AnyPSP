@@ -6,6 +6,10 @@
 the folder with the images (`.iso` or `.cso`) of your own games; it also looks into the folders directly in it. The program on a
 disc must not be encrypted.
 
+Homebrew is found, too: every folder in yours that has an `EBOOT.PBP`, and with a whole memory stick those in its `PSP/GAME`. Building
+such a game copies the files of its folder, because it may change them; *Build again* also takes over files that are newer in your
+folder.
+
 *Play* starts a game. The first time it has to be built, which takes some minutes; other programs keep priority over that. It needs
 the source code of AnyPSP where the launcher was built from it, `anypsp-recomp` beside the launcher, CMake and Visual Studio 2022
 with the C++ tools. A game remembers the code that it loaded while you played, and *Build again* makes that code fast, too.
@@ -22,7 +26,7 @@ with the C++ tools. A game remembers the code that it loaded while you played, a
 
 When a game stops because AnyPSP lacks one of the PSP's functions, the launcher shows its name.
 
-Nothing is written into the folders with your discs. Built games, saves and the list of folders are in `%LOCALAPPDATA%\AnyPSP`, or
+Nothing is written into the folders with your games. Built games, saves and the list of folders are in `%LOCALAPPDATA%\AnyPSP`, or
 beside the launcher if there is a file `folders.txt`, with one folder in each line. One exception: a folder with a single disc, a
 single program and an `anypsp_root` is taken as a game that was built by hand, and keeps its saves and settings there.
 

@@ -144,7 +144,7 @@ private:
     // ---- The games ----
 
     void search() {
-        const fs::path before = games_.empty() ? fs::path() : games_[selected_].disc;
+        const fs::path before = games_.empty() ? fs::path() : games_[selected_].file;
         folders_.clear();
         std::ifstream in(data_ / "folders.txt", std::ios::binary);
         for (std::string line; std::getline(in, line);) {
@@ -160,7 +160,7 @@ private:
         background_.Reset();
         selected_ = 0;
         for (size_t i = 0; i < games_.size(); ++i) {
-            if (games_[i].disc == before) selected_ = i;
+            if (games_[i].file == before) selected_ = i;
         }
         select(selected_);
     }
@@ -171,7 +171,7 @@ private:
         PWSTR path = nullptr;
         if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
         dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-        dialog->SetTitle(L"Folder with your games (.iso or .cso)");
+        dialog->SetTitle(L"Folder with your games (.iso, .cso, or folders with an EBOOT.PBP)");
         if (FAILED(dialog->Show(hwnd_)) || FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return;
         const fs::path folder = path;
         CoTaskMemFree(path);
@@ -233,7 +233,7 @@ private:
         fs::create_directories(data_ / "logs", ignored);
         if (!game.built_elsewhere) fs::create_directories(game.folder() / "runs", ignored);
         copy_keyboard_files(game);
-        const auto log = data_ / "logs" / (game.disc.stem().wstring() + L".txt");
+        const auto log = data_ / "logs" / (game.name().wstring() + L".txt");
         std::vector<std::wstring> arguments = start_arguments(game);
         if (game.built_elsewhere) arguments.insert(arguments.end(), {L"--report", fs::path(log).replace_extension(L".json").wstring()});
         report_ = arguments.back();
@@ -496,7 +496,7 @@ private:
             wchar_t time[32];
             swprintf_s(time, L" (%llu:%02llu)", seconds / 60, seconds % 60);
             state = wide(job_.step()) + time;
-            if (job_.disc() != game.disc) state = L"Another game is being built: " + state;
+            if (job_.file() != game.file) state = L"Another game is being built: " + state;
         }
         const float right = area.right - kLeft;
         const bool again = built() && !game.built_elsewhere;
@@ -541,7 +541,7 @@ private:
         button(L"Add a folder", D2D1::RectF(size.width - kLeft - 140, 20, size.width - kLeft, 56), 0x27364D, [this] { add_folder(); });
         button(L"Look again", D2D1::RectF(size.width - kLeft - 290, 20, size.width - kLeft - 154, 56), 0x27364D, [this] { search(); });
         if (games_.empty()) {
-            text(folders_.empty() ? L"Add the folder where the images (.iso or .cso) of your own games are." : L"There are no games in your folders.",
+            text(folders_.empty() ? L"Add the folder where the images (.iso or .cso) of your own games or the folders of homebrew are." : L"There are no games in your folders.",
                  D2D1::RectF(0, 0, size.width, size.height), font_.Get(), 0xB8C0CC, DWRITE_TEXT_ALIGNMENT_CENTER);
         } else {
             const float side = show_settings_ ? kPanel : 0.0f, end = size.height - kBar;

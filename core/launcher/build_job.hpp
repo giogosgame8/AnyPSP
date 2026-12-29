@@ -28,7 +28,7 @@ public:
     bool running() const { return running_; }
     std::string step() const;  ///< what it does now
     std::string error() const; ///< why the last build failed, or empty
-    std::filesystem::path disc() const { return disc_; }
+    std::filesystem::path file() const { return file_; }
 
 private:
     void run(const Game& game, const std::vector<BuildStep>& steps);
@@ -37,7 +37,7 @@ private:
     std::atomic<bool> running_{false}, cancelled_{false};
     mutable std::mutex mutex_;
     std::string step_, error_;
-    std::filesystem::path disc_;
+    std::filesystem::path file_;
 };
 
 } // namespace anypsp::launcher
