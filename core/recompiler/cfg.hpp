@@ -7,6 +7,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace anypsp::recompiler {
@@ -33,5 +34,8 @@ struct CfgResult {
 /// Finds the functions of a program. `known_entries` are addresses that the program was seen to
 /// call, from the report of an earlier run.
 CfgResult analyze_cfg(const loader::LoadedElf& elf, std::span<const uint32_t> known_entries = {});
+
+/// Where analyze_cfg() looks for code: starts and ends of the parts of a program that are not data.
+std::vector<std::pair<uint32_t, uint32_t>> code_ranges(const loader::LoadedElf& elf);
 
 } // namespace anypsp::recompiler

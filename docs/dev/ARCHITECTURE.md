@@ -28,7 +28,13 @@
    - `Scheduler`: cooperative thread metadata scaffold.
    - `Fiber`: a native stack per guest thread. `prx::run_guest_main()` (in `sceKernel`) runs the highest-priority ready thread until it blocks, exits or wakes a more important one.
 
-6. **`core/libs/prx`**
+6. **`core/launcher`** (Windows)
+   - `library`: finds games, reads their titles and pictures, changes single lines of `anypsp.ini` and knows the commands that
+     build and start a game. No window, so that it can be tested everywhere.
+   - `BuildJob`: runs `anypsp-recomp` and CMake with low priority in the background.
+   - `main.cpp`: the window, drawn with Direct2D. The gamepad code (`HostGamepad` in `core/runtime`) is shared with the games.
+
+7. **`core/libs/prx`**
    - Native HLE modules registered by NID: `sceKernel`, `sceIo`, `sceDisplay`, `sceGe`, `sceCtrl`, `sceAudio`, `sceMedia`.
    - [Filesystem HLE](FILESYSTEM.md) describes the virtual devices and supported operations.
    - MD5 and SHA-1 utility exports support one-shot and incremental hashing.
@@ -54,6 +60,6 @@
      comments. The two GetInfo exports remain pending until their PSP
      structures are verified.
 
-7. **`core/gpu`**
+8. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).
    - Pluggable `GeBackend` interface with `NullGeBackend` and `RecordingGeBackend` ; `SoftwareGeBackend` works out the shapes and draws them on the CPU or hands them to a `ShapeDrawer` (Direct3D 11).

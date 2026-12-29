@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace anypsp::launcher {
+
+/// A game disc as the launcher shows it.
+struct Game {
+    std::filesystem::path disc;      ///< the ISO or CSO image
+    std::string title, id;           ///< UTF-8, from its PARAM.SFO
+    std::vector<uint8_t> icon;       ///< a PNG file, or empty
+    std::vector<uint8_t> background; ///< the same, as large as the PSP's screen
+    std::filesystem::path program;   ///< the built game. The file may not exist yet
+    std::filesystem::path root;      ///< its root folder with saves and settings
+    bool built_elsewhere = false;    ///< the program was found beside the disc
+
+    std::filesystem::path folder() const { return program.parent_path(); }
+};
+
+/// Reads what a disc says about itself. Nothing when it is not the disc of a game.
+std::optional<Game> read_game(const std::filesystem::path& disc);
+
+/// The games in a folder and in the folders directly in it, by title. A game goes into its own folder in `built`, so
+/// that nothing is written beside the discs. Only when a folder has one disc, one program and an `anypsp_root`, that
+/// program is taken as the built game.
+std::vector<Game> find_games(const std::filesystem::path& folder, const std::filesystem::path& built);
+
+/// One value of a settings file (see default_settings_text()), or nothing.
+std::string setting(std::string_view text, std::string_view name);
+
+/// Sets one value and leaves everything else, also the comments, as it is.
+std::string with_setting(std::string text, std::string_view name, std::string_view value);
+
+/// A step of building a game.
+struct BuildStep {
+    std::string what;                    ///< for the user
+    std::filesystem::path program;
+    std::vector<std::wstring> arguments;
+};
+
+/// How to build a game. Uses the code that the game loaded in earlier runs, if start_arguments() let it be saved.
+std::vector<BuildStep> build_steps(const Game& game, const std::filesystem::path& recompiler,
+                                   const std::filesystem::path& source);
+
+/// Where the last build step leaves the program, to be copied to Game::program.
+std::filesystem::path build_result(const Game& game);
+
+/// How to start a built game. Its folder needs a folder `runs` for reports.
+std::vector<std::wstring> start_arguments(const Game& game);
+
+/// Joins arguments the way Windows programs take them apart.
+std::wstring command_line(const std::filesystem::path& program, const std::vector<std::wstring>& arguments);
+
+} // namespace anypsp::launcher

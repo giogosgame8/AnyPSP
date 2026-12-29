@@ -908,6 +908,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                  << "u);\n\n";
     }
 
+    if (std::any_of(options.modules.begin(), options.modules.end(), [](const auto& module) { return !module.is_module; })) {
+        main_cpp << "        dispatch.check_code(mem); // finds code that is among the data from the start\n";
+    }
     main_cpp << "        ctx.r[28] = " << hex32(elf.module_info.gp_value) << "; // GP\n"
              << "        ctx.pc = " << hex32(elf.entry_point) << ";\n\n"
              << program_info(elf)

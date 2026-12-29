@@ -1,5 +1,29 @@
 # AnyPSP Usage Guide
 
+## The Launcher (Windows)
+
+`anypsp-launcher` shows your games in one window, with the pictures and titles from their discs. Choose *Add a folder* and pick
+the folder with the images (`.iso` or `.cso`) of your own games; it also looks into the folders directly in it. The program on a
+disc must not be encrypted.
+
+*Play* starts a game. The first time it has to be built, which takes some minutes; other programs keep priority over that. It needs
+the source code of AnyPSP where the launcher was built from it, `anypsp-recomp` beside the launcher, CMake and Visual Studio 2022
+with the C++ tools. A game remembers the code that it loaded while you played, and *Build again* makes that code fast, too.
+
+*Settings* are for one game each. They are the ones of `anypsp.ini`, see [Playing](#playing).
+
+| | Keyboard | Gamepad |
+|-|----------|---------|
+| Choose a game or a setting | Arrow keys | Directional pad or stick |
+| Play | `Enter` | Cross (A) |
+| Settings | `Tab` | Triangle (Y) |
+| Back | `Escape` | Circle (B) |
+| Look for games again | `F5` | |
+
+Nothing is written into the folders with your discs. Built games, saves and the list of folders are in `%LOCALAPPDATA%\AnyPSP`, or
+beside the launcher if there is a file `folders.txt`, with one folder in each line. One exception: a folder with a single disc, a
+single program and an `anypsp_root` is taken as a game that was built by hand, and keeps its saves and settings there.
+
 ## Inspecting an ELF / PRX
 
 ```bash
@@ -132,6 +156,9 @@ interpreted, which is slower, recompile the program with what the run found:
 ```bash
 anypsp-recomp input.elf --out ./recomp_out --entries run.json
 ```
+
+A run only reports what its own build lacked. To recompile again later, keep the reports of all runs in one folder and give that
+folder to `--entries`.
 
 When a program stops or waits forever, `ANYPSP_TRACE_CALLS=<file>` writes down each function that it calls: from where, the first
 six arguments, text that they point to, and the result. The last lines show what it did before it stopped. This makes the program

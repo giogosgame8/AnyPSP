@@ -68,6 +68,10 @@ cmake --build --preset msvc-x64
 ctest --preset msvc-x64
 ```
 
+### Play (Windows)
+
+`build/Release/anypsp-launcher.exe` shows the games in your folders, builds them and starts them. See the [usage guide](docs/user/USAGE.md#the-launcher-windows).
+
 ### Recompile a Decrypted ELF
 
 ```bash

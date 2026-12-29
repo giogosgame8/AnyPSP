@@ -1,0 +1,141 @@
+#include "launcher/library.hpp"
+#include "loader/param_sfo.hpp"
+#include "recompiler/cfg.hpp"
+#include "runtime/host_settings.hpp"
+#include "unit/disc_fixture.hpp"
+#include "unit/test_framework.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+
+namespace fs = std::filesystem;
+using namespace anypsp::launcher;
+
+namespace {
+
+std::string disc(const std::string& title, const std::string& id) {
+    anypsp::loader::ParamSfo values;
+    values.set_text("TITLE", title, 128);
+    values.set_text("DISC_ID", id, 16);
+    const auto param = values.serialize();
+    return disc_fixture::make_disc({{"PARAM.SFO", {param.begin(), param.end()}}, {"ICON0.PNG", "icon"}}, {{"BOOT.BIN", "x"}});
+}
+
+void write(const fs::path& path, const std::string& data) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << data;
+}
+
+void test_finds_games(const fs::path& top) {
+    const fs::path games = top / "games", built = top / "built";
+    write(games / "b.iso", disc("Zebra\nRun", "TEST00001"));
+    write(games / "a.ISO", disc("apple", "TEST00002"));
+    write(games / "broken.iso", "not a disc");
+    write(games / "song.mp3", "x");
+    write(games / "Own" / "own.iso", disc("Mine", "../X:1"));
+    write(games / "Own" / "Own.exe", "x");
+    fs::create_directories(games / "Own" / "anypsp_root");
+    write(games / "far" / "away" / "c.iso", disc("Too deep", "TEST00004"));
+
+    const auto found = find_games(games, built);
+    EXPECT_EQ(found.size(), size_t{3});
+    if (found.size() != 3) return;
+    EXPECT_EQ(found[0].title, std::string("apple"));
+    EXPECT_EQ(found[1].title, std::string("Mine"));
+    EXPECT_EQ(found[2].title, std::string("Zebra Run"));
+    EXPECT_EQ(std::string(found[0].icon.begin(), found[0].icon.end()), std::string("icon"));
+    EXPECT_TRUE(found[0].background.empty());
+    // Nothing is written beside the discs.
+    EXPECT_TRUE(found[2].program == built / "TEST00001" / "game.exe");
+    EXPECT_TRUE(found[2].root == built / "TEST00001" / "anypsp_root");
+    EXPECT_TRUE(!found[2].built_elsewhere);
+    EXPECT_TRUE(found[1].built_elsewhere && found[1].program == games / "Own" / "Own.exe");
+    EXPECT_TRUE(found[1].root == games / "Own" / "anypsp_root");
+    EXPECT_TRUE(find_games(top / "missing", built).empty());
+
+    // An ID cannot lead out of the folder.
+    fs::remove(games / "Own" / "Own.exe");
+    for (const auto& game : find_games(games, built)) EXPECT_TRUE(game.folder().parent_path() == built);
+}
+
+void test_changes_settings() {
+    const std::string text = anypsp::default_settings_text();
+    EXPECT_EQ(setting(text, "sharpness"), std::string("auto"));
+    EXPECT_EQ(setting(text, "nothing"), std::string());
+    const std::string changed = with_setting(text, "sharpness", "3");
+    EXPECT_EQ(setting(changed, "sharpness"), std::string("3"));
+    EXPECT_TRUE(changed.find("# 1: as on a PSP") != std::string::npos); // the comment stays
+    EXPECT_EQ(with_setting(changed, "sharpness", "auto").size(), text.size());
+    std::vector<std::string> problems;
+    EXPECT_EQ(anypsp::parse_settings(changed, problems).sharpness, 3u);
+    EXPECT_TRUE(problems.empty());
+    EXPECT_EQ(with_setting("volume=5\r\nx = 1", "volume", "70"), std::string("volume= 70\r\nx = 1"));
+    EXPECT_EQ(with_setting("# volume = 1\nx = 1", "volume", "70"), std::string("# volume = 1\nx = 1\nvolume = 70\n"));
+}
+
+void test_builds_and_starts(const fs::path& top) {
+    Game game;
+    game.disc = top / "a game.iso";
+    game.program = top / "T1" / "game.exe";
+    game.root = top / "T1" / "anypsp_root";
+    const auto has = [](const BuildStep& step, const std::wstring& text) {
+        return std::find(step.arguments.begin(), step.arguments.end(), text) != step.arguments.end();
+    };
+    auto steps = build_steps(game, "recomp.exe", "source");
+    EXPECT_EQ(steps.size(), size_t{3});
+    EXPECT_TRUE(steps[0].program == "recomp.exe" && has(steps[0], game.disc.wstring()));
+    EXPECT_TRUE(!has(steps[0], L"--modules") && !has(steps[0], L"--entries"));
+    EXPECT_TRUE(has(steps[1], L"-DANYPSP_SOURCE_DIR=source"));
+    EXPECT_TRUE(has(steps[2], L"recompiled_app"));
+
+    // What earlier runs saved makes the next build faster.
+    write(game.folder() / "modules" / "08900000_1.prx", "x");
+    write(game.folder() / "runs" / "1.json", "{}");
+    write(game.folder() / "runs" / "2.json", "{}");
+    steps = build_steps(game, "recomp.exe", "source");
+    EXPECT_TRUE(has(steps[0], L"--modules") && has(steps[0], (game.folder() / "runs").wstring()));
+    // A program only reports what its own build lacked, so a run must not replace the report of another.
+    EXPECT_TRUE(start_arguments(game).back() == (game.folder() / "runs" / "3.json").wstring());
+
+    const auto start = start_arguments(game);
+    EXPECT_TRUE(std::find(start.begin(), start.end(), L"--keep-modules") != start.end());
+    game.built_elsewhere = true;
+    const auto plain = start_arguments(game);
+    EXPECT_TRUE(std::find(plain.begin(), plain.end(), L"--keep-modules") == plain.end());
+
+    EXPECT_TRUE(command_line("a.exe", {L"b", L"c d", L"", L"e\\", L"f g\\", L"h\"i"}) ==
+               L"\"a.exe\" b \"c d\" \"\" e\\ \"f g\\\\\" \"h\\\"i\"");
+}
+
+/// "Build again" takes code that a game keeps among its data from what a run saved, so it has to know what is data.
+void test_knows_code_from_data() {
+    anypsp::loader::LoadedElf elf;
+    auto& segment = elf.segments.emplace_back();
+    segment.type = 1;
+    segment.flags = 7;
+    segment.vaddr = 0x08804000;
+    segment.filesz = segment.memsz = 0x1000;
+    using Ranges = std::vector<std::pair<uint32_t, uint32_t>>;
+    EXPECT_TRUE(anypsp::recompiler::code_ranges(elf) == Ranges({{0x08804000, 0x08805000}}));
+    elf.imports.emplace_back().stub_addr = 0x08804100; // data begins behind the last one
+    EXPECT_TRUE(anypsp::recompiler::code_ranges(elf) == Ranges({{0x08804000, 0x08804108}}));
+    auto& section = elf.sections.emplace_back();
+    section.flags = 4;
+    section.addr = 0x08804000;
+    section.size = 0x200;
+    EXPECT_TRUE(anypsp::recompiler::code_ranges(elf) == Ranges({{0x08804000, 0x08804200}}));
+}
+
+} // namespace
+
+void run_launcher_tests() {
+    const fs::path top = fs::temp_directory_path() /
+                         ("anypsp-launcher-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    test_finds_games(top);
+    test_changes_settings();
+    test_builds_and_starts(top);
+    test_knows_code_from_data();
+    std::error_code ignored;
+    fs::remove_all(top, ignored);
+}

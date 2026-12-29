@@ -28,20 +28,30 @@ std::string utf8(const std::filesystem::path& path) {
 }
 
 /// The addresses in the part `interpreted` of a report that a recompiled program wrote.
-std::vector<uint32_t> interpreted_addresses(const char* path) {
+std::vector<uint32_t> interpreted_addresses(const std::filesystem::path& path) {
+    std::vector<uint32_t> addresses;
+    if (std::filesystem::is_directory(path)) {
+        for (const auto& entry : std::filesystem::directory_iterator(path)) {
+            if (entry.path().extension() != ".json") continue;
+            const auto more = interpreted_addresses(entry.path());
+            addresses.insert(addresses.end(), more.begin(), more.end());
+        }
+        std::sort(addresses.begin(), addresses.end());
+        addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
+        return addresses;
+    }
     std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error(std::string("Cannot open the report ") + path);
+    if (!in) throw std::runtime_error("Cannot open the report " + path.string());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     static const std::string kKey = "\"address\": \"";
-    std::vector<uint32_t> addresses;
     for (size_t at = text.find(kKey); at != std::string::npos; at = text.find(kKey, at + 1u)) {
         addresses.push_back(static_cast<uint32_t>(std::strtoul(text.c_str() + at + kKey.size(), nullptr, 16)));
     }
     return addresses;
 }
 
-/// Code that the program read into memory by itself. Pages that only have code of `program` are left
-/// out: `--entries` recompiles that as a part of the program.
+/// Code that the program read into memory by itself, or that it keeps among its data. Pages that only have code from
+/// the code_ranges() of `program` are left out: `--entries` recompiles that as a part of the program.
 std::optional<anypsp::recompiler::RecompiledModule> open_code(std::span<const uint8_t> file,
                                                               const anypsp::loader::LoadedElf& program) {
     using Recorded = anypsp::RecordedCode;
@@ -49,11 +59,16 @@ std::optional<anypsp::recompiler::RecompiledModule> open_code(std::span<const ui
     anypsp::recompiler::RecompiledModule module;
     module.is_module = false;
     module.elf.module_info.name = "(code)";
+    const auto parts = anypsp::recompiler::code_ranges(program);
+    const auto among_data = [&](uint32_t address) {
+        return std::none_of(parts.begin(), parts.end(), [&](const auto& part) { return address >= part.first && address < part.second; });
+    };
     const auto is_new = [&](uint32_t address, const Recorded::Page& page) {
         for (uint32_t i = 0; i < page.code.size(); ++i) {
             uint32_t now = 0, before = 0;
             std::memcpy(&now, page.bytes.data() + i * 4u, sizeof(now));
-            if (page.code[i] && (!program.read_u32(address + i * 4u, before) || now != before)) return true;
+            if (!page.code[i]) continue;
+            if (!program.read_u32(address + i * 4u, before) || now != before || among_data(address + i * 4u)) return true;
         }
         return false;
     };
@@ -136,7 +151,7 @@ std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json>] [--modules <folder>] [--large-memory]\n";
+        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json or folder>] [--modules <folder>] [--large-memory]\n";
         return 1;
     }
 

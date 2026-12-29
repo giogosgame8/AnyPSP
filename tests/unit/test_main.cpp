@@ -27,6 +27,7 @@ void run_guest_runtime_tests();
 void run_paf_library_tests();
 void run_ge_tests();
 void run_host_settings_tests();
+void run_launcher_tests();
 
 static void run_all() {
     run_nid_and_loader_tests();
@@ -53,6 +54,7 @@ static void run_all() {
     run_paf_library_tests();
     run_ge_tests();
     run_host_settings_tests();
+    run_launcher_tests();
 }
 
 int main() {

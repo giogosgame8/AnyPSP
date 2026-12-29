@@ -21,8 +21,10 @@ their menus or first scenes; nobody has played one from start to end. The graphi
 
 Later, when more games run (wishes of the project owner):
 
-- **A launcher**: one window with all games and their covers, which builds a game when it is chosen for the first time, starts it
-  and keeps settings for each one.
+- [x] **A launcher**: one window with all games and their covers, which builds a game when it is chosen for the first time, starts it
+  and keeps settings for each one ([how to use it](../user/USAGE.md#the-launcher-windows)). Tried with PaRappa: built from its disc,
+  played, and built again with the code that the first run found. It reads the DualSense, which was not tried with a real one.
+  Still missing: homebrew (`EBOOT.PBP`), and changing keys in the window.
 - **A graphics page in the launcher**: every feature has its own switch, for all games or for one, and presets set them together
   (original, enhanced, maximum). Without a choice games look as on a PSP, only sharper. The features:
   - Picture: better enlarging (NVIDIA Image Scaling, AMD FSR), smoother edges, clearer textures in the distance. These need only
@@ -242,9 +244,13 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
       race driven for 100 seconds: 1,152 damaged palette colors before, none now. A whole race is still to be checked.
     - [x] Smooth videos: when a program copies a picture inside of video memory, the graphics card is asked for all of it once and
       not for every few rows. In the opening video of Ridge Racer 2, a fifth of the pictures came too late (823 of 3,970), now none
-      of 2,098. Three minutes of a race through most of
-      the course (city, tunnels, hills, two views) ran at 60 pictures per second, none later than 21 ms, with nothing missing in the
-      pictures looked at. Not seen yet: nitro, the end of a race and its replay.
+      of 2,098. A race of ten minutes up to its result screen
+      ran at 60 pictures per second: one picture took 45 ms, no other more than 21 ms, and nothing was missing in the pictures looked
+      at. The course was driven by a test program that lost on time. Not seen yet: winning a race, and the replay.
+    - [x] Code that a game keeps among its data is recompiled, too, when `--keep-modules` has saved it (PaRappa: 5 places were
+      interpreted in every run, now none).
+    - [ ] A jump in the delay slot of another jump ends the program (`cpu/delayslot/branch`; it gave wrong results before). No game
+      is known to need it.
     - [ ] PaRappa stops in its first lesson: the music's frame 938 cannot be decoded, and the game waits for it forever. The file in
       memory equals the disc image, in which a few frames have single wrong bits, so that image seems to be damaged. To be compared
       with another copy. The PSP also reports an error for a damaged frame, so AnyPSP does not skip it.

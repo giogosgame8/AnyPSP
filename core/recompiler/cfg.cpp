@@ -117,6 +117,12 @@ std::set<uint32_t> find_jump_table(const loader::LoadedElf& elf, const std::vect
 
 } // namespace
 
+std::vector<std::pair<uint32_t, uint32_t>> code_ranges(const loader::LoadedElf& elf) {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    for (const auto& range : build_exec_ranges(elf)) out.emplace_back(range.start, range.end);
+    return out;
+}
+
 CfgResult analyze_cfg(const loader::LoadedElf& elf, std::span<const uint32_t> known_entries) {
     CfgResult result;
     const auto exec_ranges = build_exec_ranges(elf);

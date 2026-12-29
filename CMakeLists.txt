@@ -104,6 +104,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/fiber.cpp
     core/runtime/guest_stacks.cpp
     core/runtime/dualsense.cpp
+    core/runtime/host_gamepad.cpp
     core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
     core/runtime/scheduler.cpp
@@ -236,6 +237,20 @@ add_executable(anypsp-recomp
 )
 target_link_libraries(anypsp-recomp PRIVATE anypsp_recompiler anypsp_runtime)
 
+# The launcher: a window with all games
+add_library(anypsp_library STATIC core/launcher/library.cpp)
+target_include_directories(anypsp_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(anypsp_library PUBLIC anypsp_loader anypsp_runtime)
+if(WIN32)
+    add_executable(anypsp-launcher WIN32
+        core/launcher/main.cpp
+        core/launcher/build_job.cpp
+    )
+    target_compile_definitions(anypsp-launcher PRIVATE UNICODE _UNICODE
+        ANYPSP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(anypsp-launcher PRIVATE anypsp_library d2d1 dwrite windowscodecs ole32 shell32)
+endif()
+
 if(ANYPSP_BUILD_TESTS)
     enable_testing()
 
@@ -261,12 +276,14 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_paf_libraries.cpp
         tests/unit/test_ge.cpp
         tests/unit/test_host_settings.cpp
+        tests/unit/test_launcher.cpp
         tests/unit/test_sce_deflt.cpp
         tests/unit/test_threadman_and_utility.cpp
         tests/unit/test_utility_dialogs.cpp
         tests/unit/test_guest_runtime.cpp
     )
     target_link_libraries(anypsp_unit_tests PRIVATE
+        anypsp_library
         anypsp_recompiler
         anypsp_media
         anypsp_prx

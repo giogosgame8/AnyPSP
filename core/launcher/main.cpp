@@ -1,0 +1,611 @@
+// The launcher: one window with all games, that builds and starts them and changes their settings.
+#include "launcher/build_job.hpp"
+#include "launcher/library.hpp"
+#include "runtime/host_gamepad.hpp"
+
+#include <windows.h>
+#include <windowsx.h>
+
+#include <d2d1.h>
+#include <dwrite.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <iterator>
+
+namespace {
+
+namespace fs = std::filesystem;
+using Microsoft::WRL::ComPtr;
+using namespace anypsp::launcher;
+
+constexpr UINT kBuildFinished = WM_APP + 1;
+constexpr UINT_PTR kPadTimer = 1, kProgressTimer = 2;
+constexpr float kTile = 216.0f, kTileHeight = 120.0f, kTileStep = 240.0f, kRowStep = 172.0f;
+constexpr float kTop = 84.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 380.0f;
+
+struct Choice {
+    const char* name;  ///< in the settings file
+    const wchar_t* label;
+    std::vector<std::pair<const char*, const wchar_t*>> values;
+};
+
+const std::vector<Choice>& choices() {
+    static const std::vector<Choice> all = {
+        {"full_screen", L"Full screen", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"window_size", L"Window size", {{"1", L"1x"}, {"2", L"2x"}, {"3", L"3x"}, {"4", L"4x"}}},
+        {"sharpness", L"Sharpness", {{"auto", L"Automatic"}, {"1", L"As on a PSP"}, {"2", L"2x"}, {"3", L"3x"}, {"4", L"4x"}, {"6", L"6x"}, {"8", L"8x"}}},
+        {"smooth_colors", L"Smooth colors", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"whole_pixels", L"Whole pixels only", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"volume", L"Volume", {{"0", L"0 %"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
+        {"pause_in_background", L"Pause in the background", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"use_graphics_card", L"Draw with the graphics card", {{"no", L"Off"}, {"yes", L"On"}}},
+    };
+    return all;
+}
+
+std::wstring wide(std::string_view text) {
+    std::wstring out(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), static_cast<int>(out.size()));
+    return out;
+}
+
+std::string read_text(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+fs::path own_folder() {
+    wchar_t path[1024];
+    GetModuleFileNameW(nullptr, path, 1024);
+    return fs::path(path).parent_path();
+}
+
+/// Where the list of folders and the built games are: beside the launcher if it has a folders.txt, else in the user's
+/// folder for programs.
+fs::path data_folder() {
+    std::error_code ignored;
+    if (fs::is_regular_file(own_folder() / "folders.txt", ignored)) return own_folder();
+    PWSTR local = nullptr;
+    fs::path out = own_folder();
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) out = fs::path(local) / "AnyPSP";
+    CoTaskMemFree(local);
+    return out;
+}
+
+class Launcher {
+public:
+    bool create(HINSTANCE instance) {
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory_.GetAddressOf())) ||
+            FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(writer_.GetAddressOf()))) ||
+            FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pictures_)))) {
+            return false;
+        }
+        title_font_ = font(26.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        font_ = font(15.0f, DWRITE_FONT_WEIGHT_NORMAL);
+        small_font_ = font(13.0f, DWRITE_FONT_WEIGHT_NORMAL);
+        state_font_ = font(14.0f, DWRITE_FONT_WEIGHT_NORMAL);
+        state_font_->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        state_font_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        WNDCLASSEXW type{};
+        type.cbSize = sizeof(type);
+        type.lpfnWndProc = &Launcher::handle;
+        type.hInstance = instance;
+        type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        type.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        type.lpszClassName = L"AnyPSPLauncher";
+        RegisterClassExW(&type);
+        const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
+        hwnd_ = CreateWindowExW(0, type.lpszClassName, L"AnyPSP", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                                static_cast<int>(1060 * scale), static_cast<int>(720 * scale), nullptr, nullptr, instance, this);
+        if (!hwnd_) return false;
+        search();
+        ShowWindow(hwnd_, SW_SHOWDEFAULT);
+        SetTimer(hwnd_, kPadTimer, 30, nullptr);
+        return true;
+    }
+
+private:
+    struct Button {
+        D2D1_RECT_F place;
+        std::function<void()> action;
+    };
+
+    ComPtr<IDWriteTextFormat> font(float size, DWRITE_FONT_WEIGHT weight) {
+        ComPtr<IDWriteTextFormat> out;
+        writer_->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &out);
+        out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        out->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        ComPtr<IDWriteInlineObject> dots;
+        const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        if (SUCCEEDED(writer_->CreateEllipsisTrimmingSign(out.Get(), &dots))) out->SetTrimming(&trimming, dots.Get());
+        return out;
+    }
+
+    // ---- The games ----
+
+    void search() {
+        const fs::path before = games_.empty() ? fs::path() : games_[selected_].disc;
+        folders_.clear();
+        std::ifstream in(data_ / "folders.txt", std::ios::binary);
+        for (std::string line; std::getline(in, line);) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            if (!line.empty()) folders_.push_back(wide(line));
+        }
+        games_.clear();
+        for (const auto& folder : folders_) {
+            auto found = find_games(folder, data_ / "built");
+            std::move(found.begin(), found.end(), std::back_inserter(games_));
+        }
+        covers_.clear();
+        background_.Reset();
+        selected_ = 0;
+        for (size_t i = 0; i < games_.size(); ++i) {
+            if (games_[i].disc == before) selected_ = i;
+        }
+        select(selected_);
+    }
+
+    void add_folder() {
+        ComPtr<IFileOpenDialog> dialog;
+        ComPtr<IShellItem> item;
+        PWSTR path = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
+        dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        dialog->SetTitle(L"Folder with your games (.iso or .cso)");
+        if (FAILED(dialog->Show(hwnd_)) || FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return;
+        const fs::path folder = path;
+        CoTaskMemFree(path);
+        if (std::find(folders_.begin(), folders_.end(), folder) == folders_.end()) {
+            std::error_code ignored;
+            fs::create_directories(data_, ignored);
+            const auto name = folder.u8string();
+            std::string text = read_text(data_ / "folders.txt");
+            if (!text.empty() && text.back() != '\n') text += '\n';
+            text.append(name.begin(), name.end()).append("\n");
+            std::ofstream(data_ / "folders.txt", std::ios::binary) << text;
+        }
+        search();
+    }
+
+    void select(size_t index) {
+        if (index != selected_) message_.clear();
+        selected_ = index;
+        background_.Reset();
+        settings_.clear();
+        if (!games_.empty()) {
+            settings_ = read_text(games_[index].root / "anypsp.ini");
+            if (settings_.empty()) settings_ = anypsp::default_settings_text();
+        }
+        reveal_ = true;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    bool built() const {
+        std::error_code ignored;
+        return !games_.empty() && fs::is_regular_file(games_[selected_].program, ignored);
+    }
+
+    /// Copies the files for the PSP's own keyboard, if the user has put them beside the built games.
+    void copy_keyboard_files(const Game& game) {
+        for (const char* name : {"font/ltn0.pgf", "font/jpn0.pgf", "font/kr0.pgf", "vsh/resource/osk_plugin.rco"}) {
+            const fs::path from = data_ / "flash0" / name, to = game.root / "flash0" / name;
+            std::error_code ignored;
+            if (!fs::is_regular_file(from, ignored) || fs::exists(to, ignored)) continue;
+            fs::create_directories(to.parent_path(), ignored);
+            fs::copy_file(from, to, ignored);
+        }
+    }
+
+    void play() {
+        if (games_.empty() || game_ || job_.running()) return;
+        if (!built()) return build();
+        const Game& game = games_[selected_];
+        std::error_code ignored;
+        fs::create_directories(game.root, ignored);
+        fs::create_directories(data_ / "logs", ignored);
+        if (!game.built_elsewhere) fs::create_directories(game.folder() / "runs", ignored);
+        copy_keyboard_files(game);
+        const auto log = data_ / "logs" / (game.disc.stem().wstring() + L".txt");
+        game_ = start_program(game.program, start_arguments(game), game.folder(), log, false);
+        message_ = game_ ? L"" : L"The game cannot be started.";
+        if (game_) {
+            SetTimer(hwnd_, kProgressTimer, 500, nullptr);
+            ShowWindow(hwnd_, SW_MINIMIZE);
+        }
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void build() {
+        if (games_.empty() || game_ || job_.running() || games_[selected_].built_elsewhere) return;
+        message_.clear();
+        build_start_ = GetTickCount64();
+        job_.start(games_[selected_], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)),
+                   [](void* window) { PostMessageW(static_cast<HWND>(window), kBuildFinished, 0, 0); }, hwnd_);
+        SetTimer(hwnd_, kProgressTimer, 500, nullptr);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void look_at_game() {
+        if (game_ && WaitForSingleObject(game_, 0) == WAIT_OBJECT_0) {
+            DWORD code = 0;
+            GetExitCodeProcess(game_, &code);
+            CloseHandle(game_);
+            game_ = nullptr;
+            message_ = code == 0 ? L"" : L"The game stopped with an error. Its last messages are in the folder \"logs\".";
+            settings_.clear();
+            select(selected_);
+            ShowWindow(hwnd_, SW_RESTORE);
+        }
+        if (!game_ && !job_.running()) KillTimer(hwnd_, kProgressTimer);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void change(size_t index, int step) {
+        if (games_.empty() || index >= choices().size()) return;
+        const Choice& choice = choices()[index];
+        const std::string now = setting(settings_, choice.name);
+        const auto count = static_cast<int>(choice.values.size());
+        int place = 0;
+        for (int i = 0; i < count; ++i) {
+            if (now == choice.values[static_cast<size_t>(i)].first) place = i;
+        }
+        place = (place + step + count) % count;
+        settings_ = with_setting(settings_, choice.name, choice.values[static_cast<size_t>(place)].first);
+        std::error_code ignored;
+        const fs::path& root = games_[selected_].root;
+        fs::create_directories(root, ignored);
+        std::ofstream out(root / "anypsp.ini", std::ios::binary);
+        out << settings_;
+        message_ = !out.flush() ? L"The settings cannot be saved." : game_ ? L"Settings count from the next start." : L"";
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    // ---- Keys and buttons ----
+
+    size_t columns() const {
+        const float width = target_ ? target_->GetSize().width - (show_settings_ ? kPanel : 0.0f) : 1000.0f;
+        return static_cast<size_t>(std::max(1.0f, (width - 2 * kLeft + kTileStep - kTile) / kTileStep));
+    }
+
+    void move(int x, int y) {
+        if (show_settings_) {
+            const auto count = static_cast<int>(choices().size());
+            if (y != 0) row_ = static_cast<size_t>((static_cast<int>(row_) + y + count) % count);
+            if (x != 0) change(row_, x);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+        if (games_.empty()) return;
+        const auto next = static_cast<ptrdiff_t>(selected_) + x + y * static_cast<ptrdiff_t>(columns());
+        if (next >= 0 && next < static_cast<ptrdiff_t>(games_.size())) select(static_cast<size_t>(next));
+    }
+
+    void toggle_settings() {
+        show_settings_ = !show_settings_ && !games_.empty();
+        reveal_ = true;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void key(WPARAM code) {
+        switch (code) {
+        case VK_LEFT: return move(-1, 0);
+        case VK_RIGHT: return move(1, 0);
+        case VK_UP: return move(0, -1);
+        case VK_DOWN: return move(0, 1);
+        case VK_RETURN: return show_settings_ ? move(1, 0) : play();
+        case VK_TAB: return toggle_settings();
+        case VK_ESCAPE:
+            if (show_settings_) toggle_settings();
+            return;
+        case VK_F5: return search();
+        default: return;
+        }
+    }
+
+    void read_gamepad() {
+        anypsp::HostKeys held;
+        float x = 0.0f, y = 0.0f;
+        const bool active = GetForegroundWindow() == hwnd_;
+        if (active) pad_.read(held, x, y);
+        if (x < -0.5f) held.set(anypsp::kPadLeft);
+        if (x > 0.5f) held.set(anypsp::kPadRight);
+        if (y > 0.5f) held.set(anypsp::kPadUp);
+        if (y < -0.5f) held.set(anypsp::kPadDown);
+        // A button that is still held when the user comes back from a game does not count.
+        if (!active || !was_active_) pad_before_.set();
+        was_active_ = active;
+        const auto pressed = held & ~pad_before_;
+        pad_before_ = held;
+        if (!active) return;
+        const std::pair<anypsp::HostKey, WPARAM> keys[] = {
+            {anypsp::kPadLeft, VK_LEFT}, {anypsp::kPadRight, VK_RIGHT}, {anypsp::kPadUp, VK_UP}, {anypsp::kPadDown, VK_DOWN},
+            {anypsp::kPadA, VK_RETURN}, {anypsp::kPadB, VK_ESCAPE}, {anypsp::kPadY, VK_TAB}, {anypsp::kPadStart, VK_RETURN}};
+        for (const auto& [button, code] : keys) {
+            if (pressed.test(button)) return key(code);
+        }
+    }
+
+    void click(float x, float y) {
+        for (auto it = buttons_.rbegin(); it != buttons_.rend(); ++it) { // the last one drawn is on top
+            if (x < it->place.left || x >= it->place.right || y < it->place.top || y >= it->place.bottom) continue;
+            const auto action = it->action; // it may draw again
+            return action();
+        }
+    }
+
+    // ---- The picture ----
+
+    ComPtr<ID2D1Bitmap> decode(const std::vector<uint8_t>& png) {
+        ComPtr<IWICStream> stream;
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ComPtr<IWICFormatConverter> converter;
+        ComPtr<ID2D1Bitmap> out;
+        if (png.empty() || FAILED(pictures_->CreateStream(&stream)) ||
+            FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(png.data()), static_cast<DWORD>(png.size()))) ||
+            FAILED(pictures_->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) ||
+            FAILED(decoder->GetFrame(0, &frame)) || FAILED(pictures_->CreateFormatConverter(&converter)) ||
+            FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+            return nullptr;
+        }
+        target_->CreateBitmapFromWicBitmap(converter.Get(), nullptr, &out);
+        return out;
+    }
+
+    void fill(const D2D1_RECT_F& place, uint32_t color, float opacity = 1.0f, float round = 0.0f) {
+        brush_->SetColor(D2D1::ColorF(color, opacity));
+        target_->FillRoundedRectangle(D2D1::RoundedRect(place, round, round), brush_.Get());
+    }
+
+    void text(const std::wstring& what, const D2D1_RECT_F& place, IDWriteTextFormat* format, uint32_t color,
+              DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+        format->SetTextAlignment(align);
+        brush_->SetColor(D2D1::ColorF(color));
+        target_->DrawTextW(what.c_str(), static_cast<UINT32>(what.size()), format, place, brush_.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    void button(const std::wstring& label, const D2D1_RECT_F& place, uint32_t color, std::function<void()> action) {
+        fill(place, color, 1.0f, 6.0f);
+        text(label, place, font_.Get(), 0xFFFFFF, DWRITE_TEXT_ALIGNMENT_CENTER);
+        buttons_.push_back({place, std::move(action)});
+    }
+
+    void draw_games(const D2D1_RECT_F& area) {
+        const size_t across = columns();
+        const float height = area.bottom - area.top;
+        const float rows = static_cast<float>((games_.size() + across - 1) / across);
+        if (reveal_) {
+            const float top = static_cast<float>(selected_ / across) * kRowStep;
+            scroll_ = std::clamp(scroll_, top + kRowStep - height, std::max(0.0f, top));
+            reveal_ = false;
+        }
+        scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, rows * kRowStep - height));
+        covers_.resize(games_.size());
+        target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_ALIASED);
+        for (size_t i = 0; i < games_.size(); ++i) {
+            const float x = kLeft + static_cast<float>(i % across) * kTileStep;
+            const float y = area.top + 8.0f + static_cast<float>(i / across) * kRowStep - scroll_;
+            if (y > area.bottom || y + kRowStep < area.top) continue;
+            const auto place = D2D1::RectF(x, y, x + kTile, y + kTileHeight);
+            if (i == selected_) fill(D2D1::RectF(x - 4, y - 4, x + kTile + 4, y + kTileHeight + 4), 0x3D8BFD, 1.0f, 8.0f);
+            fill(place, 0x1B2230, 1.0f, 4.0f);
+            if (!covers_[i]) covers_[i] = decode(games_[i].icon);
+            if (covers_[i]) target_->DrawBitmap(covers_[i].Get(), place, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            text(wide(games_[i].title), D2D1::RectF(x, y + kTileHeight + 6, x + kTile, y + kTileHeight + 30), font_.Get(),
+                 i == selected_ ? 0xFFFFFF : 0xB8C0CC);
+            const auto visible = D2D1::RectF(x, std::max(y, area.top), x + kTile, std::min(y + kTileHeight + 30, area.bottom));
+            buttons_.push_back({visible, [this, i] { select(i); }});
+        }
+        target_->PopAxisAlignedClip();
+    }
+
+    void draw_settings(const D2D1_RECT_F& area) {
+        fill(area, 0x0E131C, 0.92f);
+        text(L"Settings", D2D1::RectF(area.left + 24, area.top + 12, area.right, area.top + 52), title_font_.Get(), 0xFFFFFF);
+        float y = area.top + 64;
+        for (size_t i = 0; i < choices().size(); ++i, y += 42) {
+            const Choice& choice = choices()[i];
+            if (i == row_) fill(D2D1::RectF(area.left + 12, y, area.right - 12, y + 38), 0x27364D, 1.0f, 6.0f);
+            const std::string now = setting(settings_, choice.name);
+            std::wstring shown = wide(now);
+            for (const auto& [value, label] : choice.values) {
+                if (now == value) shown = label;
+            }
+            text(choice.label, D2D1::RectF(area.left + 24, y, area.right - 150, y + 38), font_.Get(), 0xD5DBE4);
+            text(L"\u2039  " + shown + L"  \u203A", D2D1::RectF(area.right - 150, y, area.right - 24, y + 38), font_.Get(), 0x7DB3FF,
+                 DWRITE_TEXT_ALIGNMENT_TRAILING);
+            buttons_.push_back({D2D1::RectF(area.left + 12, y, area.right - 12, y + 38), [this, i] {
+                row_ = i;
+                change(i, 1);
+            }});
+        }
+        text(L"Only for this game. Keys can be changed in its anypsp.ini.", D2D1::RectF(area.left + 24, y + 6, area.right - 12, y + 30),
+             small_font_.Get(), 0x8A94A3);
+        const fs::path root = games_[selected_].root;
+        button(L"Open the game's folder", D2D1::RectF(area.left + 24, y + 40, area.right - 24, y + 76), 0x27364D, [this, root] {
+            std::error_code ignored;
+            fs::create_directories(root, ignored);
+            ShellExecuteW(hwnd_, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        });
+    }
+
+    void draw_bar(const D2D1_RECT_F& area) {
+        fill(area, 0x0E131C, 0.92f);
+        const Game& game = games_[selected_];
+        std::wstring state = game_ ? L"Running" : built() ? L"Ready to play" : L"Not built yet. The first start builds the game, which takes some minutes.";
+        if (!message_.empty()) state = message_;
+        if (job_.running()) {
+            const ULONGLONG seconds = (GetTickCount64() - build_start_) / 1000;
+            wchar_t time[32];
+            swprintf_s(time, L" (%llu:%02llu)", seconds / 60, seconds % 60);
+            state = wide(job_.step()) + time;
+            if (job_.disc() != game.disc) state = L"Another game is being built: " + state;
+        }
+        const float right = area.right - kLeft;
+        const bool again = built() && !game.built_elsewhere;
+        const float buttons = right - (again ? 460.0f : 320.0f);
+        text(wide(game.title), D2D1::RectF(kLeft, area.top + 16, buttons - 16, area.top + 56), title_font_.Get(), 0xFFFFFF);
+        text(state, D2D1::RectF(kLeft, area.top + 58, buttons - 16, area.bottom - 4), state_font_.Get(), 0xB8C0CC);
+        const float top = area.top + 30, bottom = area.top + 78;
+        const bool busy = game_ || job_.running();
+        button(built() ? L"Play" : L"Build", D2D1::RectF(right - 160, top, right, bottom), busy ? 0x3A4558 : 0x2F7DF6, [this] { play(); });
+        button(L"Settings", D2D1::RectF(right - 310, top, right - 174, bottom), 0x27364D, [this] { toggle_settings(); });
+        if (again) button(L"Build again", D2D1::RectF(right - 460, top, right - 324, bottom), 0x27364D, [this] { build(); });
+    }
+
+    void draw() {
+        if (!target_) {
+            RECT client{};
+            GetClientRect(hwnd_, &client);
+            const auto size = D2D1::SizeU(static_cast<UINT32>(client.right), static_cast<UINT32>(client.bottom));
+            const auto dpi = static_cast<float>(GetDpiForWindow(hwnd_));
+            if (FAILED(factory_->CreateHwndRenderTarget(D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(), dpi, dpi),
+                                                        D2D1::HwndRenderTargetProperties(hwnd_, size), &target_)) ||
+                FAILED(target_->CreateSolidColorBrush(D2D1::ColorF(0), brush_.ReleaseAndGetAddressOf()))) {
+                target_.Reset();
+                return;
+            }
+        }
+        buttons_.clear();
+        const auto size = target_->GetSize();
+        target_->BeginDraw();
+        target_->Clear(D2D1::ColorF(0x121824));
+        if (!games_.empty()) {
+            if (!background_) background_ = decode(games_[selected_].background);
+            if (background_) {
+                // As large as the window without other proportions; what is too much is cut off.
+                const auto own = background_->GetSize();
+                const float scale = std::max(size.width / own.width, size.height / own.height);
+                const float w = own.width * scale, h = own.height * scale, x = (size.width - w) / 2, y = (size.height - h) / 2;
+                target_->DrawBitmap(background_.Get(), D2D1::RectF(x, y, x + w, y + h), 0.35f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
+        }
+        text(L"AnyPSP", D2D1::RectF(kLeft, 16, 300, 64), title_font_.Get(), 0xFFFFFF);
+        button(L"Add a folder", D2D1::RectF(size.width - kLeft - 140, 20, size.width - kLeft, 56), 0x27364D, [this] { add_folder(); });
+        button(L"Look again", D2D1::RectF(size.width - kLeft - 290, 20, size.width - kLeft - 154, 56), 0x27364D, [this] { search(); });
+        if (games_.empty()) {
+            text(folders_.empty() ? L"Add the folder where the images (.iso or .cso) of your own games are." : L"There are no games in your folders.",
+                 D2D1::RectF(0, 0, size.width, size.height), font_.Get(), 0xB8C0CC, DWRITE_TEXT_ALIGNMENT_CENTER);
+        } else {
+            const float side = show_settings_ ? kPanel : 0.0f, end = size.height - kBar;
+            draw_games(D2D1::RectF(0, kTop, size.width - side, end));
+            if (show_settings_) draw_settings(D2D1::RectF(size.width - side, kTop - 12, size.width, end));
+            draw_bar(D2D1::RectF(0, end, size.width, size.height));
+        }
+        if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
+            target_.Reset();
+            background_.Reset();
+            covers_.clear();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+    }
+
+    LRESULT message(UINT type, WPARAM w, LPARAM l) {
+        switch (type) {
+        case WM_PAINT:
+            draw();
+            ValidateRect(hwnd_, nullptr);
+            return 0;
+        case WM_SIZE:
+            if (target_) target_->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l)));
+            reveal_ = true;
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+        case WM_DPICHANGED: {
+            const auto& place = *reinterpret_cast<const RECT*>(l);
+            if (target_) target_->SetDpi(static_cast<float>(LOWORD(w)), static_cast<float>(LOWORD(w)));
+            SetWindowPos(hwnd_, nullptr, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
+        case WM_GETMINMAXINFO: {
+            const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
+            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(680 * scale)};
+            return 0;
+        }
+        case WM_KEYDOWN: key(w); return 0;
+        case WM_LBUTTONDOWN: {
+            const float scale = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f;
+            click(static_cast<float>(GET_X_LPARAM(l)) / scale, static_cast<float>(GET_Y_LPARAM(l)) / scale);
+            return 0;
+        }
+        case WM_MOUSEWHEEL:
+            scroll_ -= static_cast<float>(GET_WHEEL_DELTA_WPARAM(w)) * 0.7f;
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+        case WM_TIMER:
+            if (w == kPadTimer) read_gamepad();
+            else look_at_game();
+            return 0;
+        case kBuildFinished:
+            message_ = wide(job_.error());
+            look_at_game();
+            return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_DESTROY: PostQuitMessage(0); return 0;
+        default: return DefWindowProcW(hwnd_, type, w, l);
+        }
+    }
+
+    static LRESULT CALLBACK handle(HWND hwnd, UINT type, WPARAM w, LPARAM l) {
+        if (type == WM_NCCREATE) {
+            auto* self = static_cast<Launcher*>(reinterpret_cast<const CREATESTRUCTW*>(l)->lpCreateParams);
+            self->hwnd_ = hwnd;
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        }
+        auto* self = reinterpret_cast<Launcher*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        return self ? self->message(type, w, l) : DefWindowProcW(hwnd, type, w, l);
+    }
+
+    ComPtr<ID2D1Factory> factory_;
+    ComPtr<IDWriteFactory> writer_;
+    ComPtr<IWICImagingFactory> pictures_;
+    ComPtr<ID2D1HwndRenderTarget> target_;
+    ComPtr<ID2D1SolidColorBrush> brush_;
+    ComPtr<IDWriteTextFormat> title_font_, font_, small_font_, state_font_;
+    ComPtr<ID2D1Bitmap> background_;
+    std::vector<ComPtr<ID2D1Bitmap>> covers_;
+    HWND hwnd_ = nullptr;
+
+    fs::path data_ = data_folder();
+    std::vector<fs::path> folders_;
+    std::vector<Game> games_;
+    std::string settings_; ///< the text of the selected game's file
+    size_t selected_ = 0, row_ = 0;
+    bool show_settings_ = false, reveal_ = true;
+    float scroll_ = 0.0f;
+    std::wstring message_;
+    std::vector<Button> buttons_;
+    HANDLE game_ = nullptr;
+    BuildJob job_;
+    ULONGLONG build_start_ = 0;
+    anypsp::HostGamepad pad_;
+    anypsp::HostKeys pad_before_;
+    bool was_active_ = false;
+};
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+    {
+        Launcher launcher;
+        if (!launcher.create(instance)) {
+            MessageBoxW(nullptr, L"The window cannot be opened.", L"AnyPSP", MB_ICONERROR);
+            return 1;
+        }
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    CoUninitialize();
+    return 0;
+}

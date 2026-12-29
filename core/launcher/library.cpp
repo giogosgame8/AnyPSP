@@ -1,0 +1,209 @@
+#include "launcher/library.hpp"
+
+#include "loader/disc_image.hpp"
+#include "loader/param_sfo.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace anypsp::launcher {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr uint32_t kLargestPicture = 4u << 20;
+
+std::vector<uint8_t> read_file(loader::DiscImage& disc, const std::string& path) {
+    const auto entry = disc.find(path);
+    if (!entry || entry->is_directory || entry->size > kLargestPicture) return {};
+    std::vector<uint8_t> data(entry->size);
+    data.resize(disc.read(uint64_t{entry->sector} * loader::DiscImage::kSectorSize, data.data(), data.size()));
+    return data;
+}
+
+std::string lower(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return text;
+}
+
+bool has_type(const fs::path& path, std::string_view type) {
+    const auto name = path.extension().u8string();
+    return lower({name.begin(), name.end()}) == type;
+}
+
+std::string_view trim(std::string_view text) {
+    const size_t first = text.find_first_not_of(" \t\r");
+    if (first == std::string_view::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+}
+
+/// Where the value of a setting is: from behind the '=' to the comment or the end of the line.
+std::optional<std::pair<size_t, size_t>> find_value(std::string_view text, std::string_view name) {
+    for (size_t start = 0; start < text.size();) {
+        const size_t end = std::min(text.find('\n', start), text.size());
+        const auto line = text.substr(start, end - start);
+        const auto code = line.substr(0, line.find('#'));
+        const size_t equals = code.find('=');
+        if (equals != std::string_view::npos && lower(std::string(trim(code.substr(0, equals)))) == name) {
+            const size_t length = code.size() - (code.ends_with('\r') ? 1u : 0u);
+            return std::pair{start + equals + 1, start + length};
+        }
+        start = end + 1;
+    }
+    return std::nullopt;
+}
+
+/// The files directly in a folder and its folders. Folders that cannot be read are left out.
+void list(const fs::path& folder, std::vector<fs::path>& files, std::vector<fs::path>* folders) {
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        std::error_code ignored;
+        if (it->is_regular_file(ignored)) files.push_back(it->path());
+        else if (folders && it->is_directory(ignored)) folders->push_back(it->path());
+    }
+    std::sort(files.begin(), files.end());
+}
+
+} // namespace
+
+std::optional<Game> read_game(const fs::path& path) {
+    try {
+        loader::DiscImage disc(path);
+        const auto param = loader::ParamSfo::parse(read_file(disc, "PSP_GAME/PARAM.SFO"));
+        if (!param) return std::nullopt;
+        Game game;
+        game.disc = path;
+        game.title = param->text("TITLE");
+        std::replace_if(game.title.begin(), game.title.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');
+        game.id = param->text("DISC_ID");
+        game.icon = read_file(disc, "PSP_GAME/ICON0.PNG");
+        game.background = read_file(disc, "PSP_GAME/PIC1.PNG");
+        if (trim(game.title).empty()) {
+            const auto name = path.stem().u8string();
+            game.title.assign(name.begin(), name.end());
+        }
+        return game;
+    } catch (const std::exception&) {
+        return std::nullopt; // damaged or something else
+    }
+}
+
+std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
+    std::vector<Game> games;
+    std::set<std::string> used;
+    const auto search = [&](const fs::path& where, std::vector<fs::path>* folders) {
+        std::vector<fs::path> files, programs;
+        list(where, files, folders);
+        std::copy_if(files.begin(), files.end(), std::back_inserter(programs), [](const auto& f) { return has_type(f, ".exe"); });
+        const size_t first = games.size();
+        for (const auto& file : files) {
+            if (!has_type(file, ".iso") && !has_type(file, ".cso")) continue;
+            auto game = read_game(file);
+            if (!game) continue;
+            std::string name;
+            for (const char c : game->id) {
+                if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-') name += c;
+            }
+            fs::path own = name;
+            if (name.empty()) own = file.stem();
+            else if (!used.insert(name).second) own += fs::path("-").concat(file.stem().native()); // another copy
+            game->program = built / own / "game.exe";
+            game->root = built / own / "anypsp_root";
+            games.push_back(std::move(*game));
+        }
+        std::error_code ignored;
+        if (games.size() == first + 1 && programs.size() == 1 && fs::is_directory(where / "anypsp_root", ignored)) {
+            games.back().program = programs[0];
+            games.back().root = where / "anypsp_root";
+            games.back().built_elsewhere = true;
+        }
+    };
+    std::vector<fs::path> folders;
+    search(folder, &folders);
+    std::sort(folders.begin(), folders.end());
+    for (const auto& inner : folders) search(inner, nullptr);
+    std::stable_sort(games.begin(), games.end(), [](const Game& a, const Game& b) { return lower(a.title) < lower(b.title); });
+    return games;
+}
+
+std::string setting(std::string_view text, std::string_view name) {
+    const auto place = find_value(text, name);
+    return place ? std::string(trim(text.substr(place->first, place->second - place->first))) : std::string();
+}
+
+std::string with_setting(std::string text, std::string_view name, std::string_view value) {
+    const auto place = find_value(text, name);
+    if (!place) {
+        if (!text.empty() && text.back() != '\n') text += '\n';
+        return text.append(name).append(" = ").append(value).append("\n");
+    }
+    std::string written = " " + std::string(value);
+    const size_t before = place->second - place->first;
+    if (place->second < text.size() && text[place->second] == '#') { // keep the comments in their column
+        written.resize(std::max(before, written.size() + 1), ' ');
+    }
+    return text.replace(place->first, before, written);
+}
+
+std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler, const fs::path& source) {
+    const fs::path code = game.folder() / "code", build = code / "build";
+    const fs::path modules = game.folder() / "modules", reports = game.folder() / "runs";
+    std::error_code ignored;
+    BuildStep translate{"Translating the game", recompiler, {game.disc.wstring(), L"--out", code.wstring()}};
+    if (fs::is_directory(modules, ignored)) {
+        translate.arguments.insert(translate.arguments.end(), {L"--modules", modules.wstring()});
+    }
+    if (fs::is_directory(reports, ignored)) {
+        translate.arguments.insert(translate.arguments.end(), {L"--entries", reports.wstring()});
+    }
+    return {std::move(translate),
+            {"Preparing the build", "cmake",
+             {L"-S", code.wstring(), L"-B", build.wstring(), L"-DANYPSP_SOURCE_DIR=" + source.wstring(),
+              L"-DANYPSP_BUILD_TESTS=OFF", L"-DCMAKE_BUILD_TYPE=Release"}},
+            {"Building the game", "cmake",
+             {L"--build", build.wstring(), L"--config", L"Release", L"--target", L"recompiled_app", L"--parallel"}}};
+}
+
+fs::path build_result(const Game& game) {
+    return game.folder() / "code" / "build" / "Release" / "recompiled_app.exe";
+}
+
+std::vector<std::wstring> start_arguments(const Game& game) {
+    std::vector<std::wstring> out = {L"--window", L"--disc", game.disc.wstring(), L"--root", game.root.wstring()};
+    if (!game.built_elsewhere) {
+        // A program only reports the code that its own build lacked, so every run gets a report of its own.
+        fs::path report;
+        std::error_code ignored;
+        for (int number = 1; report.empty() || fs::exists(report, ignored); ++number) {
+            report = game.folder() / "runs" / (std::to_string(number) + ".json");
+        }
+        out.insert(out.end(), {L"--keep-modules", (game.folder() / "modules").wstring(), L"--report", report.wstring()});
+    }
+    return out;
+}
+
+std::wstring command_line(const fs::path& program, const std::vector<std::wstring>& arguments) {
+    std::wstring line = L"\"" + program.wstring() + L"\"";
+    for (const auto& argument : arguments) {
+        line += L' ';
+        if (!argument.empty() && argument.find_first_of(L" \t\"") == std::wstring::npos) {
+            line += argument;
+            continue;
+        }
+        line += L'"';
+        size_t backslashes = 0;
+        for (const wchar_t c : argument) {
+            // Backslashes only count as such before a quote.
+            if (c == L'"') line.append(backslashes + 1, L'\\');
+            backslashes = c == L'\\' ? backslashes + 1 : 0;
+            line += c;
+        }
+        line.append(backslashes, L'\\');
+        line += L'"';
+    }
+    return line;
+}
+
+} // namespace anypsp::launcher

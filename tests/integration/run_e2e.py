@@ -255,14 +255,15 @@ def build_starter_elf(out_path: Path) -> None:
 
 
 def build_overlay_elf(out_path: Path) -> None:
-    """A program that copies two functions to the same place, one after the other, and ends with 10 * first + second."""
-    base, code, data, place = 0x08900000, 0x140, 0x280, 0x08A00000
-    seg = bytearray(0x300)
+    """A program that copies two functions to the same place, one after the other, and ends with 10 * first + second
+    + what a function among its data returns."""
+    base, code, data, place = 0x08900000, 0x140, 0x2C0, 0x08A00000
+    seg = bytearray(0x340)
     address = add_imports(seg, base, b"Overlay", {
         "UtilsForUser": ["sceKernelIcacheInvalidateAll"],
         "LoadExecForUser": ["sceKernelExitGameWithStatus"],
     })
-    s0, v0, t0, t1, t2, ra = 16, 2, 8, 9, 10, 31
+    s0, s1, v0, t0, t1, t2, ra = 16, 17, 2, 8, 9, 10, 31
 
     def run_part(number: int) -> list[int]:
         part = []
@@ -272,8 +273,9 @@ def build_overlay_elf(out_path: Path) -> None:
         return [*part, *asm_call(address["sceKernelIcacheInvalidateAll"]), asm_jal(place), 0]
 
     program = [
+        asm_jal(base + data + 32), 0, asm_addu(s1, v0, 0),  # before any code is replaced
         *run_part(0), asm_addiu(t0, 0, 10), 0x00480018, 0x00008012,  # mult $v0, $t0; mflo $s0
-        *run_part(1), asm_addu(4, s0, v0),
+        *run_part(1), asm_addu(4, s0, v0), asm_addu(4, 4, s1),
         asm_jal(address["sceKernelExitGameWithStatus"]), 0, asm_jr(ra), 0,
     ]
     assert code + len(program) * 4 <= data
@@ -281,6 +283,7 @@ def build_overlay_elf(out_path: Path) -> None:
     # The first function returns 3. The second one jumps within itself and returns 4.
     struct.pack_into("<4I", seg, data, asm_jr(ra), asm_addiu(v0, 0, 3), 0, 0)
     struct.pack_into("<4I", seg, data + 16, asm_addiu(v0, 0, 4), asm_bne(v0, 0, 1), 0, asm_jr(ra))
+    struct.pack_into("<2I", seg, data + 32, asm_jr(ra), asm_addiu(v0, 0, 5))
     write_elf(out_path, seg, base, base + code, code, len(program) * 4)
 
 
@@ -441,7 +444,7 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
             result = subprocess.run([str(find("overlay")), "--keep-modules", str(tmp / "kept"), "--report",
                                      str(tmp / "overlay.json")], cwd=tmp, timeout=60)
             interpreted = json.loads((tmp / "overlay.json").read_text(encoding="utf-8"))["interpreted"]
-            if result.returncode != 34 or bool(interpreted) != (step == "first"):
+            if result.returncode != 39 or bool(interpreted) != (step == "first"):
                 errors.append(f"Overlays, {step} run: result {result.returncode}, interpreted {interpreted}")
             if step == "first":
                 subprocess.run([args.recomp, str(tmp / "overlay.elf"), "--out", str(tmp / "overlay"), "--modules",
