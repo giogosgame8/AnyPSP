@@ -501,6 +501,9 @@ void SoftwareGeBackend::transfer_block() {
     constexpr uint32_t kChunk = 64;
     const uint32_t distance = (dst + (dy * dst_stride + dx) * bpp) - (src + (sy * src_stride + sx) * bpp);
     const uint32_t chunk = distance != 0 && distance < row_size ? kChunk : row_size;
+    // Everything at once, because each wait for the graphics card takes long.
+    finish_drawing_to(src + (sy * src_stride + sx) * bpp, size_t{h - 1u} * src_stride * bpp + row_size);
+    finish_drawing_to(dst + (dy * dst_stride + dx) * bpp, size_t{h - 1u} * dst_stride * bpp + row_size);
     std::vector<uint8_t> bytes(chunk);
     bool valid = true;
     for (uint32_t y = 0; y < h && valid; ++y) {

@@ -14,6 +14,7 @@
 #include <bit>
 #include <initializer_list>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -420,10 +421,60 @@ void test_copied_pictures() {
     }
 }
 
+/// A card on which nothing is ever really drawn. It counts how often the CPU has to wait for it.
+class CountingDrawer final : public anypsp::gpu::ShapeDrawer {
+public:
+    explicit CountingDrawer(uint32_t& waits) : m_waits(waits) {}
+    bool draw(const anypsp::gpu::Shape*, size_t, uint32_t, const uint8_t*) override {
+        m_news.assign(kVramSize / kBlock, true);
+        return true;
+    }
+    void read_back(uint32_t start, uint32_t end, uint8_t* vram) override {
+        bool waits = false;
+        for (uint32_t block = start / kBlock; block * kBlock < std::min(end, kVramSize); ++block) {
+            if (!m_news[block]) continue;
+            std::fill_n(vram + block * kBlock, kBlock, static_cast<uint8_t>(block + 1u));
+            m_news[block] = false;
+            waits = true;
+        }
+        m_waits += waits ? 1u : 0u;
+    }
+    std::shared_ptr<const anypsp::gpu::MipLevel> copy_texture(const Picture&, const uint8_t*) override { return nullptr; }
+    void read_textures() override {}
+    bool has_news() const override { return std::find(m_news.begin(), m_news.end(), true) != m_news.end(); }
+    void memory_changed() override {}
+    uint32_t set_quality(uint32_t, bool, uint8_t*) override { return 1; }
+    bool read_picture(const Picture&, const uint8_t*, std::vector<uint32_t>&) override { return false; }
+    bool show_picture(const WindowPlace&, const Picture&, const uint32_t*, const uint8_t*) override { return false; }
+
+private:
+    static constexpr uint32_t kBlock = 4096;
+    std::vector<bool> m_news = std::vector<bool>(kVramSize / kBlock);
+    uint32_t& m_waits;
+};
+
+/// Copying a whole picture inside of video memory waits for the card once for each side, not for every few rows.
+void test_copy_waits_once() {
+    Fixture f;
+    uint32_t waits = 0;
+    f.ge.set_drawer(std::make_unique<CountingDrawer>(waits));
+    struct Vertex { uint32_t color; int16_t x, y, z, pad; };
+    const Vertex corners[2] = {{0xFF0000FFu, 0, 0, 0, 0}, {0xFF0000FFu, 480, 272, 0, 0}};
+    f.mem.write_block(kVertices, corners, sizeof(corners));
+    // Draws a rectangle, then copies 480 x 272 pixels of 32 bits from 0x04000000 to 0x04088000.
+    f.run({0x9C000000u, 0x9D040200u, 0xD2000003u, 0xD4000000u, 0xD5043DDFu, 0x15000000u, 0x16043DDFu,
+           0x1280011Cu, 0x10080000u, 0x01920000u, 0x04060002u,
+           0xB2000000u, 0xB3040200u, 0xB4088000u, 0xB5040200u, 0xEB000000u, 0xEC000000u, 0xEE043DDFu, 0xEA000001u, kFinish, kEnd}, f.ge);
+    EXPECT_TRUE(waits >= 1u && waits <= 2u);
+    EXPECT_EQ(f.mem.read_u8(0x04088000u), 1u); // what the card had there
+    EXPECT_EQ(f.mem.read_u8(0x04088000u + 271u * 2048u), 136u);
+}
+
 } // namespace
 
 void run_ge_tests() {
     test_copied_pictures();
+    test_copy_waits_once();
     test_threads();
     Fixture f;
     test_calls(f);

@@ -240,6 +240,9 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - [x] No damaged colors after a while: drawing now also stops at the end of the drawing region (command 0x16), not only
       at the scissor. Ridge Racer 2 keeps its palettes right of the visible picture and was painting over them. The same
       race driven for 100 seconds: 1,152 damaged palette colors before, none now. A whole race is still to be checked.
+    - [x] Smooth videos: when a program copies a picture inside of video memory, the graphics card is asked for all of it once and
+      not for every few rows. In the opening video of Ridge Racer 2, a fifth of the pictures came too late (823 of 3,970), now none
+      of 2,098. The first part of a race runs at 60 pictures per second; the other parts are still to be measured.
     - [x] No flickering dots: Ridge Racer 2 changes its dither pattern for every picture. The card keeps the full colors next to
       the 16-bit ones and shows those (setting `smooth_colors`). Between pictures of the paused race about 250 of 32640 compared
       points still change (CPU drawing: up to 12500).
