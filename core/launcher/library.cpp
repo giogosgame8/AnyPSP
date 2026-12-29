@@ -318,6 +318,23 @@ std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler,
              {L"--build", build.wstring(), L"--config", L"Release", L"--target", L"recompiled_app", L"--parallel"}}};
 }
 
+void forget_moved_build(const Game& game) {
+    constexpr std::string_view kFrom = "CMAKE_HOME_DIRECTORY:INTERNAL=";
+    const fs::path code = game.folder() / "code", build = code / "build";
+    bool moved = false;
+    {
+        std::ifstream cache(build / "CMakeCache.txt");
+        for (std::string line; std::getline(cache, line);) {
+            if (!line.starts_with(kFrom)) continue;
+            const std::string from = line.substr(kFrom.size());
+            std::error_code gone;
+            moved = !fs::equivalent(fs::path(std::u8string(from.begin(), from.end())), code, gone);
+        }
+    }
+    std::error_code ignored;
+    if (moved) fs::remove_all(build, ignored);
+}
+
 void copy_files(const Game& game) {
     constexpr auto kNewer = fs::copy_options::recursive | fs::copy_options::update_existing | fs::copy_options::skip_symlinks;
     if (game.menu) {

@@ -83,6 +83,9 @@ struct BuildStep {
 std::vector<BuildStep> build_steps(const Game& game, const std::filesystem::path& recompiler,
                                    const std::filesystem::path& source);
 
+/// CMake refuses to go on with a build whose folder was moved or copied, so that one is removed and made again.
+void forget_moved_build(const Game& game);
+
 /// Copies the files of homebrew, or the firmware for the menu, to where the program looks for them. What it has changed
 /// there since stays, unless the user has a newer file. Throws std::filesystem::filesystem_error.
 void copy_files(const Game& game);

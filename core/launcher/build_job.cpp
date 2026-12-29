@@ -101,6 +101,7 @@ void BuildJob::cancel() {
 
 void BuildJob::run(const Game& game, const std::vector<BuildStep>& steps) {
     fs::create_directories(game.folder());
+    forget_moved_build(game);
     if (!game.has_disc()) {
         {
             const std::lock_guard lock(mutex_);

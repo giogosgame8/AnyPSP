@@ -258,6 +258,16 @@ void test_builds_and_starts(const fs::path& top) {
     // A program only reports what its own build lacked, so a run must not replace the report of another.
     EXPECT_TRUE(start_arguments(game).back() == (game.folder() / "runs" / "3.json").wstring());
 
+    // A build goes on where it was made, and starts again in a folder that was moved.
+    const fs::path cache = game.folder() / "code" / "build" / "CMakeCache.txt";
+    const auto text = (game.folder() / "code").generic_u8string();
+    write(cache, "A:B=C\nCMAKE_HOME_DIRECTORY:INTERNAL=" + std::string(text.begin(), text.end()) + "\n");
+    forget_moved_build(game);
+    EXPECT_TRUE(fs::exists(cache));
+    write(cache, "CMAKE_HOME_DIRECTORY:INTERNAL=" + std::string(text.begin(), text.end()) + "/before\n");
+    forget_moved_build(game);
+    EXPECT_TRUE(!fs::exists(cache) && fs::exists(game.folder() / "code"));
+
     const auto start = start_arguments(game);
     EXPECT_TRUE(std::find(start.begin(), start.end(), L"--keep-modules") != start.end());
     game.built_elsewhere = true;
