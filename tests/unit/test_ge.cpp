@@ -686,6 +686,26 @@ void test_shaded_corners() {
     EXPECT_EQ(floor_after(lit(0.5f, 1.0f, 0)), 255u); // from behind the eye
     f.run({0x17000000u, 0x18000000u, kFinish, kEnd}, f.ge);
 
+    // Two walls with a dark gap from column 210 to 270: white ones shine into it, gray ones do not.
+    card->set_look({false, 0, 1, 0, 0, 0, 0, 100});
+    for (const uint32_t color : {0xFFFFFFFFu, 0xFF808080u}) {
+        const auto wall_at = [&](float left, float right) {
+            auto corners = join({corner(left, -4, -8), corner(right, -4, -8), corner(left, 4, -8), corner(right, -4, -8),
+                                 corner(right, 4, -8), corner(left, 4, -8)});
+            for (size_t i = 0; i < corners.size(); i += 4u) corners[i] = color;
+            return corners;
+        };
+        f.write(kVertices, join({wall_at(-9, -1), wall_at(1, 9)}));
+        f.run(list, f.ge);
+        f.ge.flush();
+        const auto red = [&](uint32_t x, uint32_t y) { return f.mem.read_u32(kColor + (y * 512u + x) * 4u) & 255u; };
+        EXPECT_EQ(red(100, 136), color & 255u);
+        EXPECT_EQ(red(205, 155), 0x80u); // comes on top
+        EXPECT_EQ(red(240, 30), 0u);     // far from both
+        if (color == 0xFFFFFFFFu) EXPECT_TRUE(red(214, 100) > 30u && red(214, 100) < 120u && red(225, 100) < red(214, 100));
+        else EXPECT_EQ(red(214, 100), 0u);
+    }
+
     // Far away the depth has few steps. A slanted wall must not get stripes from them.
     card->set_look({false, 0, 1, 100, 0, 0, 100});
     f.write(kVertices, join({corner(-60, -60, -40), corner(60, -60, -160), corner(-60, 60, -40), corner(60, -60, -160), corner(60, 60, -160),

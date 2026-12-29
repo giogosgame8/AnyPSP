@@ -45,9 +45,9 @@ void test_parsing() {
     EXPECT_EQ(parse("sharpness = 3\nsharpness = Auto", 0).sharpness, 0u);
     EXPECT_EQ(parse("sharpness = 9", 1).sharpness, 0u);
     // Without a choice, a game looks as on a PSP.
-    EXPECT_TRUE(!defaults.smooth_edges && !defaults.better_enlarging && defaults.crispness == 0u && defaults.clear_textures == 1u && defaults.shaded_corners == 0u && defaults.shadows == 0u && !defaults.save_textures);
-    const HostSettings better = parse("smooth_edges = yes\nbetter_enlarging = yes\ncrispness = 40\nclear_textures = 16\nshaded_corners = 60\nshadows = 70\nsave_textures = yes", 0);
-    EXPECT_TRUE(better.smooth_edges && better.better_enlarging && better.crispness == 40u && better.clear_textures == 16u && better.shaded_corners == 60u && better.shadows == 70u && better.save_textures);
+    EXPECT_TRUE(!defaults.smooth_edges && !defaults.better_enlarging && defaults.crispness == 0u && defaults.clear_textures == 1u && defaults.shaded_corners == 0u && defaults.shadows == 0u && defaults.glow == 0u && !defaults.save_textures);
+    const HostSettings better = parse("smooth_edges = yes\nbetter_enlarging = yes\ncrispness = 40\nclear_textures = 16\nshaded_corners = 60\nshadows = 70\nglow = 30\nsave_textures = yes", 0);
+    EXPECT_TRUE(better.smooth_edges && better.better_enlarging && better.crispness == 40u && better.clear_textures == 16u && better.shaded_corners == 60u && better.shadows == 70u && better.glow == 30u && better.save_textures);
     // Every button but Home has a key, and no key does two things.
     HostKeys used;
     for (size_t action = 0; action < anypsp::kHostActionCount; ++action) {

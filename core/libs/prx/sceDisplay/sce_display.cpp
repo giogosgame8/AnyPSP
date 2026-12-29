@@ -142,13 +142,14 @@ bool find_picture(gpu::ShapeDrawer::Picture& picture) {
     return picture.start < VRAM_SIZE && picture.format <= 3u;
 }
 
-/// The values of smooth_edges (0 or 1), crispness, clear_textures, shaded_corners and shadows for saved pictures, like "1,40,16,60,60".
+/// The values of smooth_edges (0 or 1), crispness, clear_textures, shaded_corners, shadows and glow for saved pictures, like
+/// "1,40,16,60,60,50".
 gpu::ShapeDrawer::Look look_of_saved_frames() {
-    unsigned edges = 0, crispness = 0, textures = 1, corners = 0, shadows = 0;
+    unsigned edges = 0, crispness = 0, textures = 1, corners = 0, shadows = 0, glow = 0;
     if (const char* const request = std::getenv("ANYPSP_LOOK")) {
-        std::sscanf(request, "%u,%u,%u,%u,%u", &edges, &crispness, &textures, &corners, &shadows);
+        std::sscanf(request, "%u,%u,%u,%u,%u,%u", &edges, &crispness, &textures, &corners, &shadows, &glow);
     }
-    return {edges != 0u, crispness, textures, corners, 0, 0, shadows};
+    return {edges != 0u, crispness, textures, corners, 0, 0, shadows, glow};
 }
 
 /// The graphics card, set to draw as ANYPSP_SHARPNESS and ANYPSP_LOOK say. nullptr without them.
@@ -250,7 +251,8 @@ bool show_with_card(CpuContext* ctx) {
     const uint32_t times = g_window->picture_scale() == scale ? scale : 1u;
     const NativeWindow::Place at = g_window->place_of(picture.width * times, picture.height * times);
     const HostSettings& wanted = g_window->settings();
-    gpu::ShapeDrawer::Look look{wanted.smooth_edges, wanted.crispness, wanted.clear_textures, wanted.shaded_corners, 0, 0, wanted.shadows};
+    gpu::ShapeDrawer::Look look{wanted.smooth_edges, wanted.crispness, wanted.clear_textures, wanted.shaded_corners, 0, 0,
+                                wanted.shadows, wanted.glow};
     if (wanted.better_enlarging) {
         look.enlarged_width = static_cast<uint32_t>(std::max(0, at.width));
         look.enlarged_height = static_cast<uint32_t>(std::max(0, at.height));

@@ -80,15 +80,19 @@ struct CardPicture {
 
 struct Shading {
     float focal_x = 0, focal_y = 0, center_x = 0, center_y = 0;
-    float depth_far = 0, depth_part = 0, strength = 0, unused = 0;
+    float depth_far = 0, depth_part = 0, strength = 0, glow = 0;
     uint32_t left = 0, top = 0, width = 0, height = 0; // in places
     std::array<float, 3> sun{};
     float shadows = 0;
+    uint32_t glow_width = 0, glow_height = 0; // in cells
+    uint32_t across = 0, down = 0;            // the way of cs_blur()
 };
 
 constexpr uint32_t kBlock = 4096, kBlocks = ShapeDrawer::kVramSize / kBlock;
 constexpr uint32_t kTexels = 32u << 20;
 constexpr uint32_t kViewSize = 1024; // no target is larger
+constexpr uint32_t kGlowCell = 2; // pixels of the PSP in each direction, as in the shader
+constexpr uint32_t kGlowCells = (kViewSize / kGlowCell) * (kViewSize / kGlowCell);
 constexpr uint32_t kMostEnlarged = 8192;
 constexpr uint32_t kSceneSize = 512u * 4u * 272u; // bytes of a whole picture, at most
 
@@ -147,7 +151,7 @@ private:
     void upload_changes(const uint8_t* vram);
     bool place_texture(const std::shared_ptr<const MipLevel>& mip, uint32_t& at);
     bool add_state(const DrawState& s, uint32_t depth_width);
-    /// The 3D scene that is being drawn, for Look::shaded_corners and Look::shadows.
+    /// The 3D scene that is being drawn, for Look::shaded_corners, Look::shadows and Look::glow.
     struct Scene {
         bool is_open = false;
         CardState state;
@@ -160,8 +164,11 @@ private:
     bool m_was_shaded = false; // since the depth was cleared
     void add_to_scene(const Shape& shape);
     bool ends_scene(const DrawState& next) const;
-    void shade_scene();
-    std::array<ComPtr<ID3D11ComputeShader>, 2> m_shade_shader, m_apply_shader;
+    void finish_scene();
+    bool looks_change_scenes() const { return m_look.shaded_corners != 0u || m_look.shadows != 0u || m_look.glow != 0u; }
+    std::array<ComPtr<ID3D11ComputeShader>, 2> m_shade_shader, m_apply_shader, m_bright_shader, m_glow_shader;
+    ComPtr<ID3D11ComputeShader> m_blur_shader;
+    ComPtr<ID3D11UnorderedAccessView> m_glow_view;
     ComPtr<ID3D11Buffer> m_shading;
     ComPtr<ID3D11UnorderedAccessView> m_shades_view;
     size_t m_shades_room = 0;
@@ -262,7 +269,9 @@ bool D3d11Drawer::start(std::string& problem) {
     macros.push_back({nullptr, nullptr});
     const std::string textures = std::string(kSmoothColors) + kTextureShader;
     const std::string shapes = std::string(kSmoothColors) + kShapeShader + kShapePixels, pictures = std::string(kSmoothColors) + kPictureShader;
-    const std::string shading = "#define RasterizerOrderedBuffer RWBuffer\n" + std::string(kSmoothColors) + kShapeShader + kShapePixels + kShadingShader;
+    const std::string scene = "#define RasterizerOrderedBuffer RWBuffer\n" + std::string(kSmoothColors) + kShapeShader + kShapePixels +
+                              kSceneConstants;
+    const std::string shading = scene + kShadingShader, glowing = scene + kGlowShader;
     const auto compile = [&](std::string_view source, const char* entry, const char* target, ComPtr<ID3DBlob>& code) {
         ComPtr<ID3DBlob> messages;
         if (SUCCEEDED(D3DCompile(source.data(), source.size(), "drawer", macros.data(), nullptr, entry, target,
@@ -272,10 +281,11 @@ bool D3d11Drawer::start(std::string& problem) {
         problem = messages ? static_cast<const char*>(messages->GetBufferPointer()) : "the shader does not compile";
         return false;
     };
-    ComPtr<ID3DBlob> vertex_code, upload_code, window_code, edges_code, enlarge_code, crisp_code;
+    ComPtr<ID3DBlob> vertex_code, upload_code, window_code, edges_code, enlarge_code, crisp_code, blur_code;
     if (!compile(shapes, "vs_main", "vs_5_0", vertex_code) || !compile(kUploadShader, "cs_main", "cs_5_0", upload_code) ||
         !compile(pictures, "vs_main", "vs_5_0", window_code) || !compile(pictures, "cs_edges", "cs_5_0", edges_code) ||
-        !compile(pictures, "cs_enlarge", "cs_5_0", enlarge_code) || !compile(pictures, "cs_crisp", "cs_5_0", crisp_code)) {
+        !compile(pictures, "cs_enlarge", "cs_5_0", enlarge_code) || !compile(pictures, "cs_crisp", "cs_5_0", crisp_code) ||
+        !compile(glowing, "cs_blur", "cs_5_0", blur_code)) {
         return false;
     }
     if (fails(m_device->CreateVertexShader(vertex_code->GetBufferPointer(), vertex_code->GetBufferSize(), nullptr,
@@ -289,15 +299,18 @@ bool D3d11Drawer::start(std::string& problem) {
         fails(m_device->CreateComputeShader(enlarge_code->GetBufferPointer(), enlarge_code->GetBufferSize(), nullptr,
                                             &m_enlarge_shader), "picture shader") ||
         fails(m_device->CreateComputeShader(crisp_code->GetBufferPointer(), crisp_code->GetBufferSize(), nullptr,
-                                            &m_crisp_shader), "picture shader")) {
+                                            &m_crisp_shader), "picture shader") ||
+        fails(m_device->CreateComputeShader(blur_code->GetBufferPointer(), blur_code->GetBufferSize(), nullptr,
+                                            &m_blur_shader), "glow shader")) {
         return false;
     }
     for (size_t smooth = 0; smooth < 2u; ++smooth) {
         if (smooth) macros[macros.size() - 2u] = {"SMOOTH", "1"};
-        ComPtr<ID3DBlob> draw, show, read, copy, shade, apply;
+        ComPtr<ID3DBlob> draw, show, read, copy, shade, apply, bright, glow;
         if (!compile(shapes, "ps_main", "ps_5_0", draw) || !compile(pictures, "ps_main", "ps_5_0", show) ||
             !compile(pictures, "cs_main", "cs_5_0", read) || !compile(textures, "cs_main", "cs_5_0", copy) ||
-            !compile(shading, "cs_shade", "cs_5_0", shade) || !compile(shading, "cs_apply", "cs_5_0", apply)) {
+            !compile(shading, "cs_shade", "cs_5_0", shade) || !compile(shading, "cs_apply", "cs_5_0", apply) ||
+            !compile(glowing, "cs_bright", "cs_5_0", bright) || !compile(glowing, "cs_glow", "cs_5_0", glow)) {
             return false;
         }
         if (fails(m_device->CreatePixelShader(draw->GetBufferPointer(), draw->GetBufferSize(), nullptr, &m_pixel_shader[smooth]),
@@ -311,7 +324,11 @@ bool D3d11Drawer::start(std::string& problem) {
             fails(m_device->CreateComputeShader(shade->GetBufferPointer(), shade->GetBufferSize(), nullptr,
                                                 &m_shade_shader[smooth]), "shading shader") ||
             fails(m_device->CreateComputeShader(apply->GetBufferPointer(), apply->GetBufferSize(), nullptr,
-                                                &m_apply_shader[smooth]), "shading shader")) {
+                                                &m_apply_shader[smooth]), "shading shader") ||
+            fails(m_device->CreateComputeShader(bright->GetBufferPointer(), bright->GetBufferSize(), nullptr,
+                                                &m_bright_shader[smooth]), "glow shader") ||
+            fails(m_device->CreateComputeShader(glow->GetBufferPointer(), glow->GetBufferSize(), nullptr,
+                                                &m_glow_shader[smooth]), "glow shader")) {
             return false;
         }
     }
@@ -333,6 +350,12 @@ bool D3d11Drawer::start(std::string& problem) {
     picture.ByteWidth = sizeof(CardPicture);
     D3D11_BUFFER_DESC shading_info = batch;
     shading_info.ByteWidth = sizeof(Shading);
+    D3D11_BUFFER_DESC glow_cells{};
+    glow_cells.ByteWidth = kGlowCells * 2u * 12u; // cs_blur() reads one half and writes the other
+    glow_cells.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+    glow_cells.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    glow_cells.StructureByteStride = 12;
+    ComPtr<ID3D11Buffer> glow;
     D3D11_SHADER_RESOURCE_VIEW_DESC texels_view{};
     texels_view.Format = DXGI_FORMAT_R32_UINT;
     texels_view.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
@@ -345,6 +368,8 @@ bool D3d11Drawer::start(std::string& problem) {
            !fails(make_vram(1, false) ? S_OK : E_FAIL, "video memory") &&
            !fails(m_device->CreateBuffer(&picture, nullptr, &m_picture_info), "constants") &&
            !fails(m_device->CreateBuffer(&shading_info, nullptr, &m_shading), "constants") &&
+           !fails(m_device->CreateBuffer(&glow_cells, nullptr, &glow), "memory for the glow") &&
+           !fails(m_device->CreateUnorderedAccessView(glow.Get(), nullptr, &m_glow_view), "memory for the glow") &&
            !fails(m_device->CreateBuffer(&out, nullptr, &m_vram_out), "memory to read back") &&
            !fails(m_device->CreateBuffer(&texels, nullptr, &m_texels), "texture memory") &&
            !fails(m_device->CreateBuffer(&batch, nullptr, &m_batch), "constants") &&
@@ -482,7 +507,7 @@ bool D3d11Drawer::open_window(const WindowPlace& place) {
 
 bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) {
     if (place.width <= 0 || place.height <= 0 || (!pixels && !is_inside(picture)) || !open_window(place)) return false;
-    if (!pixels && m_scene.is_open && m_scene.state.color_base == picture.start) shade_scene();
+    if (!pixels && m_scene.is_open && m_scene.state.color_base == picture.start) finish_scene();
     CardPicture info = info_of(picture);
     if (pixels) {
         m_pixels.assign(pixels, pixels + size_t{picture.width} * picture.height);
@@ -602,7 +627,7 @@ bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std:
     if (!is_inside(picture)) return false;
     upload_changes(vram);
     m_memory_changed = true; // as in show_picture()
-    if (m_scene.is_open && m_scene.state.color_base == picture.start) shade_scene();
+    if (m_scene.is_open && m_scene.state.color_base == picture.start) finish_scene();
     CardPicture info = info_of(picture);
     size_t made = 0;
     if (!make_picture(info, made)) return false;
@@ -651,7 +676,7 @@ std::shared_ptr<const MipLevel> D3d11Drawer::copy_texture(const Picture& picture
     bool news = false;
     for (uint32_t block = picture.start / kBlock; block <= (end - 1u) / kBlock; ++block) news |= m_news[block];
     if (!news) return nullptr;
-    if (const uint32_t scene = m_scene.state.color_base; m_scene.is_open && scene < end && picture.start < scene + kSceneSize) shade_scene();
+    if (const uint32_t scene = m_scene.state.color_base; m_scene.is_open && scene < end && picture.start < scene + kSceneSize) finish_scene();
     // The place of an older one that nobody needs any more: only m_copies and m_places still know it.
     uint32_t place = 0;
     const auto old = std::find_if(m_copies.begin(), m_copies.end(), [&](const auto& mip) {
@@ -898,28 +923,32 @@ bool D3d11Drawer::ends_scene(const DrawState& next) const {
     return (next.through && !next.z_test) || (next.regs[0x9C] & 0x1FFFF0u) != m_scene.state.color_base;
 }
 
-void D3d11Drawer::shade_scene() {
+void D3d11Drawer::finish_scene() {
     m_scene.is_open = false;
     // Small ones are mirrors and pictures for reflections, which a program makes in between.
     const int32_t left = std::max(m_scene.x0, 0), top = std::max(m_scene.y0, 0);
     const uint32_t shadows = m_scene.sun == std::array<float, 3>{} ? 0u : std::min(m_look.shadows, 100u);
-    if ((m_look.shaded_corners == 0u && shadows == 0u) || m_scene.x1 - left < 200 || m_scene.y1 - top < 100) return;
+    const bool shades = m_look.shaded_corners != 0u || shadows != 0u, glows = m_look.glow != 0u;
+    if ((!shades && !glows) || m_scene.x1 - left < 200 || m_scene.y1 - top < 100) return;
     const Eye& eye = m_scene.eye;
     Shading info{eye.focal_x, eye.focal_y, eye.center_x, eye.center_y, eye.depth_far, eye.depth_part,
-                 static_cast<float>(std::min(m_look.shaded_corners, 100u)) / 100.0f, 0,
+                 static_cast<float>(std::min(m_look.shaded_corners, 100u)) / 100.0f, static_cast<float>(std::min(m_look.glow, 100u)) / 100.0f,
                  static_cast<uint32_t>(left) * m_scale, static_cast<uint32_t>(top) * m_scale,
                  static_cast<uint32_t>(m_scene.x1 - left + 1) * m_scale, static_cast<uint32_t>(m_scene.y1 - top + 1) * m_scale,
                  m_scene.sun, static_cast<float>(shadows) / 100.0f};
-    if (const size_t size = size_t{info.width} * info.height; size > m_shades_room) {
+    const uint32_t cell = kGlowCell * m_scale;
+    info.glow_width = (info.width + cell - 1u) / cell;
+    info.glow_height = (info.height + cell - 1u) / cell;
+    if (const size_t size = size_t{info.width} * info.height; shades && size > m_shades_room) {
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = static_cast<uint32_t>(size * 4u);
         desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
         desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
         desc.StructureByteStride = 4;
-        ComPtr<ID3D11Buffer> shades;
+        ComPtr<ID3D11Buffer> buffer;
         m_shades_room = 0;
-        if (FAILED(m_device->CreateBuffer(&desc, nullptr, &shades)) ||
-            FAILED(m_device->CreateUnorderedAccessView(shades.Get(), nullptr, m_shades_view.ReleaseAndGetAddressOf()))) {
+        if (FAILED(m_device->CreateBuffer(&desc, nullptr, &buffer)) ||
+            FAILED(m_device->CreateUnorderedAccessView(buffer.Get(), nullptr, m_shades_view.ReleaseAndGetAddressOf()))) {
             return;
         }
         m_shades_room = size;
@@ -928,21 +957,34 @@ void D3d11Drawer::shade_scene() {
     m_was_shaded = true;
     const Batch batch{0, 0, 0, m_scale};
     m_context->UpdateSubresource(m_batch.Get(), 0, nullptr, &batch, 0, 0);
-    m_context->UpdateSubresource(m_shading.Get(), 0, nullptr, &info, 0, 0);
     m_context->OMSetRenderTargets(0, nullptr, nullptr);
     ID3D11Buffer* const constants[2] = {m_batch.Get(), m_shading.Get()};
     ID3D11ShaderResourceView* const list = m_state_buffer.view();
-    ID3D11UnorderedAccessView* const memory[3] = {m_vram_view.Get(), m_full_colors_view.Get(), m_shades_view.Get()};
+    ID3D11UnorderedAccessView* const memory[4] = {m_vram_view.Get(), m_full_colors_view.Get(), m_shades_view.Get(), m_glow_view.Get()};
     m_context->CSSetConstantBuffers(0, 2, constants);
     m_context->CSSetShaderResources(1, 1, &list);
-    m_context->CSSetUnorderedAccessViews(0, 3, memory, nullptr);
-    for (ID3D11ComputeShader* const step : {m_shade_shader[m_smooth].Get(), m_apply_shader[m_smooth].Get()}) {
+    m_context->CSSetUnorderedAccessViews(0, 4, memory, nullptr);
+    const auto run = [&](ID3D11ComputeShader* step, uint32_t width, uint32_t height) {
+        m_context->UpdateSubresource(m_shading.Get(), 0, nullptr, &info, 0, 0);
         m_context->CSSetShader(step, nullptr, 0);
-        m_context->Dispatch((info.width + 7u) / 8u, (info.height + 7u) / 8u, 1);
+        m_context->Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+    };
+    if (shades) {
+        run(m_shade_shader[m_smooth].Get(), info.width, info.height);
+        run(m_apply_shader[m_smooth].Get(), info.width, info.height);
     }
-    ID3D11UnorderedAccessView* const none[3]{};
+    if (glows) {
+        run(m_bright_shader[m_smooth].Get(), info.glow_width, info.glow_height);
+        info.across = 1;
+        run(m_blur_shader.Get(), info.glow_width, info.glow_height);
+        info.across = 0;
+        info.down = 1;
+        run(m_blur_shader.Get(), info.glow_width, info.glow_height);
+        run(m_glow_shader[m_smooth].Get(), info.width, info.height);
+    }
+    ID3D11UnorderedAccessView* const none[4]{};
     ID3D11ShaderResourceView* const nothing = nullptr;
-    m_context->CSSetUnorderedAccessViews(0, 3, none, nullptr);
+    m_context->CSSetUnorderedAccessViews(0, 4, none, nullptr);
     m_context->CSSetShaderResources(1, 1, &nothing);
 }
 
@@ -956,7 +998,7 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
             state = shape.state;
             if (m_scene.is_open && ends_scene(*state)) {
                 draw_lists();
-                shade_scene();
+                finish_scene();
             }
             if (state->clearing && state->target.depth && (state->regs[0xD3] & 0x400u) != 0u) m_was_shaded = false;
             if (!add_state(*state, depth_width)) {
@@ -968,7 +1010,7 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
             }
         }
         add_shape(shape);
-        if (m_look.shaded_corners != 0u || m_look.shadows != 0u) add_to_scene(shape);
+        if (looks_change_scenes()) add_to_scene(shape);
     }
     if (!draw_lists()) return false;
     const auto touch = [&](uint32_t start, uint32_t end) {

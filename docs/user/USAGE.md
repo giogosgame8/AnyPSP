@@ -121,6 +121,8 @@ These can make games look better than on a PSP. They need the graphics card and 
 - `shadows = 1` to `100`: things in 3D scenes throw shadows, away from the light of the game. That works only in games that set a light
   which shines from one direction, like the sun, and only things in the picture throw one. Games that already draw or paint shadows then
   have both.
+- `glow = 1` to `100`: bright places of 3D scenes, such as the sky or lamps, shine into the dark ones around them. Speed, lives and other
+  things on top stay as they are.
 
 In the launcher's settings, a preset sets them together with the sharpness: As on a PSP, Sharp (what a new game has), Enhanced and
 Maximum. A game that was built with an older AnyPSP needs `Build again` for them.
@@ -154,7 +156,8 @@ exchanged with a real PSP or with other emulators.
 ## Multiplayer
 Programs that run on the same computer find each other over ad hoc, like PSPs in the same room: up to 8 at a time. Start each
 player's program, then make a group in one and join it in the others, as on a PSP. There is nothing to set up. Other computers cannot
-join yet. It has been checked with recordings of two PSPs, not yet with a commercial game.
+join yet. It has been checked with recordings of two PSPs and with the start of a race between two copies of Ridge Racer 2, each in its own
+folder with its own saves.
 
 `ANYPSP_ADHOC=off` switches the wireless switch off for a program. `ANYPSP_ADHOC=<port>` makes it use that UDP port and the 7 after
 it (normally 27312 to 27319), so that only programs with the same number see each other. They listen on this computer only.
@@ -167,9 +170,9 @@ program. It works without a window, for example to compare what a program draws 
 ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
 ```
 
-`ANYPSP_SHARPNESS=<1 to 8>` saves it as the graphics card draws it, with that many times the pixels, and `ANYPSP_LOOK=1,40,16,50,50`
-with it sets `smooth_edges`, `crispness`, `clear_textures`, `shaded_corners`
-and `shadows`.
+`ANYPSP_SHARPNESS=<1 to 8>` saves it as the graphics card draws it, with that many times the pixels, and `ANYPSP_LOOK=1,40,16,50,50,25`
+with it sets `smooth_edges`, `crispness`, `clear_textures`, `shaded_corners`,
+`shadows` and `glow`.
 
 ## Programs That Start Other Programs
 Collections and some demos start a second program from their own files. That works, but the second program runs in the

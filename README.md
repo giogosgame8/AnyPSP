@@ -20,10 +20,10 @@
   the output that was recorded on one ([results by group](docs/dev/ROADMAP.md#tasks-plan-of-2026-12-28)).
 - **On Windows:** a launcher that builds and starts games, drawing on the graphics card at up to 8 times the sharpness, sound, videos,
   saves, the on-screen keyboard and gamepads.
-- **Optional:** smoother edges, better enlarging, clearer textures, shaded corners, shadows and texture packs. Without a choice, games
+- **Optional:** smoother edges, better enlarging, clearer textures, shaded corners, shadows, glow and texture packs. Without a choice, games
   look as on a PSP, only sharper.
-- **Multiplayer:** ad hoc play between programs on one computer, checked with recordings of two PSPs. Not tried with a commercial
-  game yet ([how to](docs/user/USAGE.md#multiplayer)).
+- **Multiplayer:** ad hoc play between programs on one computer, checked with recordings of two PSPs. In Ridge Racer 2 two
+  players can race each other ([how to](docs/user/USAGE.md#multiplayer)).
 - **Missing:** multiplayer between computers, the PSP's own menu, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
   and its games needs a C++ compiler. [What comes next](docs/dev/ROADMAP.md).
 

@@ -27,8 +27,8 @@ public:
         uint32_t start = 0, stride = 0, format = 3, width = 0, height = 0;
     };
 
-    /// What the user wants to look better than on a PSP. clear_textures, shaded_corners and shadows change what
-    /// is drawn, the others what is shown.
+    /// What the user wants to look better than on a PSP. clear_textures, shaded_corners, shadows and glow change
+    /// what is drawn, the others what is shown.
     struct Look {
         bool smooth_edges = false;   ///< mixes the pixels at the steps of slanted lines
         uint32_t crispness = 0;      ///< in percent: more contrast between neighbors
@@ -36,6 +36,7 @@ public:
         uint32_t shaded_corners = 0; ///< in percent: darker where things in a 3D scene meet and less light gets
         uint32_t enlarged_width = 0, enlarged_height = 0; ///< smaller pictures get this size, by looking for lines in them
         uint32_t shadows = 0;        ///< in percent: of the things in a 3D scene, where the program has a light like the sun
+        uint32_t glow = 0;           ///< in percent: light around the bright places of a 3D scene
         bool operator==(const Look&) const = default;
     };
 

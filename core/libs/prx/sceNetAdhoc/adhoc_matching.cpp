@@ -421,16 +421,17 @@ void start(CpuContext* ctx, uint32_t priority, uint32_t stack, uint32_t length, 
     ctx->r[2] = 0;
 }
 
-// Both threads of the real library are one here: that of the events.
+// Both threads of the real library are one here: that of the events. The stack of the other one is not checked, because
+// Ridge Racer 2 passes 0 for it. The recordings only have stacks that are both too small or both large enough.
 void sceNetAdhocMatchingStart(CpuContext* ctx) {
-    if (arg(ctx, 2) < kSmallestStack || arg(ctx, 4) < kSmallestStack) { ctx->r[2] = kStackTooSmall; return; }
+    if (arg(ctx, 2) < kSmallestStack) { ctx->r[2] = kStackTooSmall; return; }
     start(ctx, arg(ctx, 1), arg(ctx, 2), arg(ctx, 5), arg(ctx, 6));
 }
 
 /// Also takes the memory partitions for the stacks.
 void sceNetAdhocMatchingStart2(CpuContext* ctx) {
     constexpr uint32_t kPartitions = 8;
-    if (arg(ctx, 2) < kSmallestStack || arg(ctx, 5) < kSmallestStack) { ctx->r[2] = kStackTooSmall; return; }
+    if (arg(ctx, 2) < kSmallestStack) { ctx->r[2] = kStackTooSmall; return; }
     if (arg(ctx, 3) > kPartitions || arg(ctx, 6) > kPartitions) { ctx->r[2] = kBadId; return; }
     start(ctx, arg(ctx, 1), arg(ctx, 2), arg(ctx, 7), arg(ctx, 8));
 }

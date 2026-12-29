@@ -16,7 +16,7 @@ their menus or first scenes; nobody has played one from start to end. The graphi
 2. **Finish the first two games.** Ridge Racer 2: a whole race with its result, and its sound. PaRappa: the other videos, a whole stage, saving.
 3. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
-4. **Try ad hoc multiplayer with real games** (task 29 works in the recordings), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
+4. **Try ad hoc multiplayer with more games** (Ridge Racer 2 works, task 29), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
    moves up.
 
 Later, when more games run (wishes of the project owner):
@@ -44,7 +44,11 @@ Later, when more games run (wishes of the project owner):
       after nothing needed it. Without such a light there are no shadows. Only things in the picture throw one, and how thick they are
       is a guess. Seen at a race start of Ridge Racer 2 only; 20 seconds of driving there with all features at the maximum and 4 times
       the size kept 60 pictures a second, the slowest took 26 ms with and without shadows.
-    - [ ] Reflections, glow, then ray tracing and path tracing.
+    - [x] Glow (`glow`): bright places light up what is next to them. Seen at a race start of Ridge Racer 2 only. It took the graphics
+      card 0.04 ms of the 16.7 ms per picture at twice the size.
+    - [ ] Reflections. Games do not tell which surfaces are shiny. The only sign is that some are drawn with a picture of their
+      surroundings, so that is where to begin.
+    - [ ] Ray tracing and path tracing.
   - Motion and screen: screens wider than 16:9, which the PSP already has, and 60 pictures a second for games made for 30. Mostly work for every single game.
   - [x] Textures: packs that replace them ([how](../user/USAGE.md#texture-packs)). Packs come from their makers, never with AnyPSP.
     Tried at a race start of Ridge Racer 2 with a test pattern for 144 textures of twice the size. Not tried with a real pack, and not
@@ -87,7 +91,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Achievements (RetroAchievements). Needs the internet and the rules of that service.
 
 **4. Games look and run better than on a PSP**
-- [ ] The rest of the graphics page above: reflections, glow, wider screens.
+- [ ] The rest of the graphics page above: reflections, wider screens.
 - [ ] 60 pictures a second for games made for 30. RT64 draws pictures in between by matching the objects of two pictures, so the game itself
   keeps its speed. That is more general than changing every game, and gives the motion that other techniques need.
 - [ ] Mods: replacing functions of a game with own code, as N64: Recompiled does. This is a strength of a recompiler, and the base for
@@ -532,7 +536,10 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     game mode), `sceNetAdhocctl`, `sceNetAdhocMatching`, `sceNetAdhocDiscover`. 72 of the 95 `net/adhoc` recordings, made with one PSP or
     with two, give the same output. Of the other 23, most print how long the radio or the processor takes, 3 need the internet part
     (task 30), and `gamemodescan` depends on when a scan starts. The recordings show at most two consoles, so what three or more see of
-    each other follows from the rules for two. No commercial game has been tried. Left: that, several computers, then the public ad hoc
+    each other follows from the rules for two. Ridge Racer 2 is the first commercial game tried (2026-12-29): two copies find each other,
+    choose cars, and drive on the same track with the same times and positions. It needed two corrections: new groups are on channel
+    11, and `sceNetAdhocMatchingStart` accepts a second stack of size 0. Not seen: the end of such a race, and when the game notices
+    that the other player is gone (24 seconds after closing one copy the other still drove on). Left: more games, several computers, then the public ad hoc
     server protocol, so that AnyPSP can play with PPSSPP.
 30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29. Left: `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
     it; `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.

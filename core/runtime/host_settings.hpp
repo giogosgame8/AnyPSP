@@ -42,6 +42,7 @@ struct HostSettings {
     uint32_t crispness = 0;          ///< of the picture that is shown, in percent
     bool better_enlarging = false;   ///< when the window has more pixels than the picture
     uint32_t shaded_corners = 0;     ///< in 3D scenes, in percent
+    uint32_t glow = 0;               ///< around the bright places of 3D scenes, in percent
     uint32_t shadows = 0;            ///< in 3D scenes with a light like the sun, in percent
     uint32_t clear_textures = 1;     ///< looks at a texture for each pixel in the distance
     bool save_textures = false;      ///< as files, for those who make other ones

@@ -449,14 +449,19 @@ void ps_main(Corner i) {
 /// occlusion in screen space; the light of a real scene also depends on what the picture does not show.
 /// Shadows come from the same step: something between a place and the sun that the program set. Only what is in the picture can
 /// throw one, and how thick things are is a guess.
-inline constexpr char kShadingShader[] = R"(
+inline constexpr char kSceneConstants[] = R"(
 cbuffer Shading : register(b1) {
     float2 focal, center;
-    float depth_far, depth_part, strength, unused_part;
+    float depth_far, depth_part, strength, glow;
     uint2 corner, size; // in places
     float3 sun; // the way to the light, like place_of()
     float shadows;
+    uint2 glow_size, way; // in cells
 };
+)";
+
+/// Comes after kSceneConstants. Darker corners and shadows.
+inline constexpr char kShadingShader[] = R"(
 RWStructuredBuffer<float> shades : register(u2);
 
 static const float kReach = 14.0; // pixels of the PSP
@@ -557,6 +562,74 @@ void cs_apply(uint3 spot : SV_DispatchThreadID) {
     uint before = load_color(s.format, place), c = before & 0xFF000000u;
     for (uint sh = 0; sh < 24u; sh += 8u) c |= (uint)((float)channel(before, sh) * shade + 0.5) << sh;
     store_color(s.format, place, c, c);
+}
+)";
+
+/// Comes after kSceneConstants. Light around the bright places of a scene, as eyes and cameras see it: cs_bright() keeps what is
+/// brighter than a limit in a small picture, cs_blur() spreads that out, one direction at a time, and cs_glow() adds it.
+inline constexpr char kGlowShader[] = R"(
+RWStructuredBuffer<float3> cells : register(u3); // the picture twice: cs_blur() reads one and writes the other
+
+static const uint kCell = 2; // pixels of the PSP in each direction
+static const float kLimit = 0.7;
+
+float3 color_of(uint before) { return float3(channel(before, 0u), channel(before, 8u), channel(before, 16u)) / 255.0; }
+uint color_place(State s, uint2 spot) {
+    uint2 at = spot / scale, inside = spot % scale;
+    g_copy = (inside.y * scale + inside.x) * 0x100000u;
+    return (s.color_base + at.y * s.color_stride + at.x * (s.format == 3u ? 4u : 2u)) >> 1;
+}
+
+[numthreads(8, 8, 1)]
+void cs_bright(uint3 spot : SV_DispatchThreadID) {
+    if (any(spot.xy >= glow_size)) return;
+    State s = states[0];
+    float3 sum = 0.0;
+    uint side = kCell * scale, step = max(1u, side / 4u), count = 0u;
+    for (uint y = step / 2u; y < side; y += step) {
+        for (uint x = step / 2u; x < side; x += step) {
+            uint2 at = corner + min(spot.xy * side + uint2(x, y), size - 1u);
+            float3 c = color_of(load_color(s.format, color_place(s, at)));
+            sum += c * smoothstep(kLimit, 1.0, max(c.r, max(c.g, c.b)));
+            ++count;
+        }
+    }
+    cells[spot.y * glow_size.x + spot.x] = sum / (float)count;
+}
+
+[numthreads(8, 8, 1)]
+void cs_blur(uint3 spot : SV_DispatchThreadID) {
+    if (any(spot.xy >= glow_size)) return;
+    uint half_size = glow_size.x * glow_size.y, from = way.x != 0u ? 0u : half_size;
+    float3 sum = 0.0;
+    float whole = 0.0;
+    for (int i = -12; i <= 12; ++i) {
+        int2 at = (int2)spot.xy + i * (int2)way;
+        float part = exp(-(float)(i * i) / 50.0);
+        whole += part;
+        if (all(at >= 0) && all(at < (int2)glow_size)) sum += part * cells[from + at.y * (int)glow_size.x + at.x];
+    }
+    cells[half_size - from + spot.y * glow_size.x + spot.x] = sum / whole;
+}
+
+[numthreads(8, 8, 1)]
+void cs_glow(uint3 spot : SV_DispatchThreadID) {
+    if (any(spot.xy >= size)) return;
+    float2 at = (float2(spot.xy) + 0.5) / (float)(kCell * scale) - 0.5, part = frac(at);
+    int2 first = (int2)floor(at), last = (int2)glow_size - 1;
+    float3 light = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        int2 step = int2(i & 1, i >> 1), cell = clamp(first + step, 0, last);
+        light += cells[cell.y * (int)glow_size.x + cell.x] * (step.x ? part.x : 1.0 - part.x) * (step.y ? part.y : 1.0 - part.y);
+    }
+    light *= 0.7 * glow;
+    if (max(light.r, max(light.g, light.b)) < 0.002) return;
+    State s = states[0];
+    uint place = color_place(s, corner + spot.xy), before = load_color(s.format, place);
+    float3 c = color_of(before);
+    uint3 lit = (uint3)((c + light * (1.0 - c)) * 255.0 + 0.5); // never more than white
+    uint after = (before & 0xFF000000u) | lit.r | (lit.g << 8) | (lit.b << 16);
+    store_color(s.format, place, after, after);
 }
 )";
 

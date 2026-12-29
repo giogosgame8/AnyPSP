@@ -14,7 +14,7 @@ in. AnyPSP contains no games: you need your own copy, with a program that is not
 
 | Game | State | Seen |
 |------|-------|------|
-| Ridge Racer 2 (Europe) | Playable | Menus, saving, a whole race up to its result at 60 pictures a second. Not seen: winning, the replay |
+| Ridge Racer 2 (Europe) | Playable | Menus, saving, a whole race up to its result at 60 pictures a second. Two copies race each other over ad hoc (only the first minute seen). Not seen: winning, the replay |
 | PaRappa the Rapper (Europe) | Stops | First lesson with 3D figures, lyrics and voices, then it waits forever for a part of the music that cannot be decoded. The disc image that was used is probably damaged |
 | LocoRoco (Europe) | In the game | New game, the first talk |
 | Tony Hawk's Underground 2 Remix | In the game | Menus, a new story, the first 3D skate park |

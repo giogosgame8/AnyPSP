@@ -1,4 +1,6 @@
 // The network between programs on one computer, and the messages of the ad hoc libraries.
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "runtime/local_network.hpp"
 #include "unit/test_framework.hpp"
@@ -82,8 +84,42 @@ void test_reader() {
 
 } // namespace
 
+void test_groups() {
+    using namespace anypsp::prx::adhoc;
+    EXPECT_EQ(new_group(GroupName{}, GroupMode::Normal).channel, 11u); // Ridge Racer 2 overlooks others
+}
+
+/// Only the stack of the thread for events is checked: Ridge Racer 2 passes 0 for the other one.
+void test_matching_stacks() {
+    anypsp::nid::NidRegistry nids;
+    anypsp::GuestMemory mem;
+    anypsp::CpuContext ctx;
+    anypsp::prx::register_all_prx_modules(nids);
+    ctx.mem = &mem;
+    ctx.r[29] = 0x08F00000u;
+    const auto call = [&](const char* name, const std::vector<uint32_t>& arguments) {
+        const auto entry = nids.lookup("sceNetAdhocMatching", anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(entry && entry->handler);
+        if (!entry || !entry->handler) return 0xffffffffu;
+        for (size_t i = 0; i < arguments.size(); ++i) ctx.r[4 + i] = arguments[i];
+        entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    const auto start = [&](uint32_t id, uint32_t events, uint32_t input) { return call("sceNetAdhocMatchingStart", {id, 0x30, events, 0x30, input, 0, 0}); };
+    EXPECT_EQ(call("sceNetAdhocMatchingInit", {0x8000}), 0u);
+    const uint32_t id = call("sceNetAdhocMatchingCreate", {1, 8, 1, 0x4000, 1'000'000, 5'000'000, 5, 1'000'000});
+    EXPECT_TRUE(id > 0u && id < 0x80000000u);
+    EXPECT_EQ(start(id, 0, 0x2000), 0x80410815u);
+    EXPECT_EQ(start(id, 0x4C00, 0), 0u);
+    EXPECT_EQ(call("sceNetAdhocMatchingStop", {id}), 0u);
+    EXPECT_EQ(call("sceNetAdhocMatchingDelete", {id}), 0u);
+    EXPECT_EQ(call("sceNetAdhocMatchingTerm", {}), 0u);
+}
+
 void run_local_network_tests() {
     test_messages();
     test_places();
     test_reader();
+    test_groups();
+    test_matching_stacks();
 }

@@ -124,6 +124,7 @@ bool apply(HostSettings& settings, std::string_view name, std::string_view value
     if (name == "save_textures") return parse_yes_no(value, settings.save_textures);
     if (name == "crispness") return parse_number(value, 0, 100, settings.crispness);
     if (name == "shaded_corners") return parse_number(value, 0, 100, settings.shaded_corners);
+    if (name == "glow") return parse_number(value, 0, 100, settings.glow);
     if (name == "shadows") return parse_number(value, 0, 100, settings.shadows);
     if (name == "clear_textures") return parse_number(value, 1, 16, settings.clear_textures);
     if (name == "sharpness" && value == "auto") return settings.sharpness = 0, true;
@@ -155,6 +156,7 @@ better_enlarging = no      # yes: follows the lines when the window has more pix
 crispness = 0              # 0 to 100: more contrast between neighboring pixels
 shaded_corners = 0         # 0 to 100: 3D scenes get darker where things meet
 shadows = 0                # 0 to 100: things in 3D scenes throw shadows, if the game has a light like the sun
+glow = 0                   # 0 to 100: the bright places of 3D scenes shine into the dark ones around them
 save_textures = no         # yes: writes the textures of the game into textures/saved, for those who make other ones
 clear_textures = 1         # 1: as on a PSP, up to 16: textures such as roads stay clear in the distance
 

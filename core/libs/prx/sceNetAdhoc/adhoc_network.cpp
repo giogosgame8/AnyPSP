@@ -354,6 +354,8 @@ Group new_group(const GroupName& name, GroupMode mode) {
     Group group;
     group.name = name;
     group.mode = mode;
+    // The recordings have 1, 6 or 11. Ridge Racer 2 takes 11 for the setting "automatic" and overlooks other groups.
+    group.channel = 11;
     std::random_device random;
     for (uint8_t& byte : group.id) byte = static_cast<uint8_t>(random());
     group.id[0] = static_cast<uint8_t>((group.id[0] & 0xfcu) | 2u); // an address that nobody was given
