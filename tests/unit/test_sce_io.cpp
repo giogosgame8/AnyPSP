@@ -278,7 +278,7 @@ void run_sce_io_tests() {
     // Files are found without regard to case and by the short names of the memory stick.
     fd = open("ms0:/A long name.text", 0x202);
     EXPECT_EQ(call("sceIoClose", fd), 0u);
-    for (const char* name : {"ms0:/a LONG name.TEXT", "ms0:/ALONGN~1.TEX"}) {
+    for (const char* name : {"ms0:/a LONG name.TEXT", "ms0:/ALONGN~1.TEX", "MS0:/A long name.text"}) {
         fd = open(name, 1);
         EXPECT_TRUE(fd < 0x80000000u);
         EXPECT_EQ(call("sceIoClose", fd), 0u);

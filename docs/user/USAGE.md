@@ -126,6 +126,10 @@ interpreted, which is slower, recompile the program with what the run found:
 anypsp-recomp input.elf --out ./recomp_out --entries run.json
 ```
 
+When a program stops or waits forever, `ANYPSP_TRACE_CALLS=<file>` writes down each function that it calls: from where, the first
+six arguments, text that they point to, and the result. The last lines show what it did before it stopped. This makes the program
+slower.
+
 ### Programs that load more code
 
 Many games keep part of their code in PRX files (modules), or read it over older code (overlays). This code runs in the

@@ -61,6 +61,9 @@ public:
     bool has_library(std::string_view library) const;
     const std::vector<NidEntry>& entries() const { return entries_; }
 
+    /// From now on writes each call of an implemented function, with its result, into a file.
+    bool trace_calls(const char* path);
+
     void clear();
 
 private:

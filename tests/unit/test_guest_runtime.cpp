@@ -469,6 +469,42 @@ void ge_signal_tests() {
     }
 }
 
+/// The thread that runs module_start gets the stack and priority that the program declares.
+void small_start_stack_main(CpuContext* ctx) {
+    EXPECT_EQ(call(ctx, "SysMemUserForUser", "sceKernelTotalFreeMemSize", {}), 0x0A000000u - 0x08A00000u - 0x1000u);
+    EXPECT_EQ(call(ctx, "ThreadManForUser", "sceKernelGetThreadCurrentPriority", {}), 0x18u);
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {4u});
+}
+
+void start_thread_tests() {
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &small_start_stack_main);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = g_nids;
+    ctx.dispatch_table = &table;
+    anypsp::prx::write_start_arguments(&ctx, "ms0:/EBOOT.PBP");
+    EXPECT_EQ(anypsp::prx::run_guest_main(
+                  &ctx, kRoot, {.image_end = 0x08A00000u, .start_priority = 0x18u, .start_stack = 0xF80u}), 4);
+
+    anypsp::loader::LoadedElf elf;
+    EXPECT_EQ(elf.start_thread().stack_size, 0x40000u);
+    const uint32_t words[] = {3u, 0x18u, 0x1000u, 0x80000000u};
+    anypsp::loader::Segment segment;
+    segment.vaddr = 0x08804000u;
+    segment.filesz = segment.memsz = sizeof(words);
+    segment.data.resize(sizeof(words));
+    std::memcpy(segment.data.data(), words, sizeof(words));
+    elf.segments.push_back(segment);
+    auto& entry = elf.exports.emplace_back();
+    entry.library = "root";
+    entry.nid = anypsp::nid::compute_nid("module_start_thread_parameter");
+    entry.target_addr = 0x08804000u;
+    EXPECT_EQ(elf.start_thread().stack_size, 0x1000u);
+    EXPECT_EQ(elf.start_thread().priority, 0x18u);
+}
+
 /// Homebrew with MEMSIZE in its PARAM.SFO gets 52 MB, everything else 24 MB.
 void memory_size_main(CpuContext* ctx) {
     const auto sysmem = [&](const char* name, std::vector<uint32_t> args) {
@@ -1048,6 +1084,7 @@ void run_guest_runtime_tests() {
     g_nids = &nids;
     ge_signal_tests();
     memory_size_tests();
+    start_thread_tests();
     sysclib_tests();
     kernel_alias_and_heap_tests();
     sas_vag_tests();

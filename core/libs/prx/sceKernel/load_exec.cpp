@@ -211,6 +211,8 @@ int32_t run_requested_program(CpuContext* ctx) {
     program.text_size = sizes.text;
     program.data_size = sizes.data;
     program.bss_size = sizes.bss;
+    program.start_priority = elf.start_thread().priority;
+    program.start_stack = elf.start_thread().stack_size;
     for (const auto& segment : elf.segments) {
         program.segments.emplace_back(segment.vaddr, segment.memsz);
         ctx->mem->write_block(segment.vaddr, segment.data.data(), segment.data.size());

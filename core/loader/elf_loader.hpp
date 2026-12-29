@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -120,6 +121,15 @@ struct LoadedElf {
     MemorySizes memory_sizes() const;
     /// Address of an export without a library name, such as `module_start`.
     std::optional<uint32_t> find_module_export(std::string_view name) const;
+    /// The words that an export such as `module_start_thread_parameter` points to: count, priority,
+    /// stack size, attributes.
+    std::optional<std::array<uint32_t, 4>> thread_parameters(std::string_view name) const;
+    /// What the thread that runs a program's module_start gets.
+    struct StartThread {
+        uint32_t priority = 0x20;
+        uint32_t stack_size = 0x40000;
+    };
+    StartThread start_thread() const;
     /// First address after the loaded segments.
     uint32_t end_address() const;
     std::string format_inspect_summary() const;

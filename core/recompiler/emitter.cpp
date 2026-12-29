@@ -455,7 +455,9 @@ std::string program_info(const loader::LoadedElf& elf) {
         << "        program.image_end = " << hex32(elf.end_address()) << ";\n"
         << "        program.text_size = " << hex32(sizes.text) << ";\n"
         << "        program.data_size = " << hex32(sizes.data) << ";\n"
-        << "        program.bss_size = " << hex32(sizes.bss) << ";\n";
+        << "        program.bss_size = " << hex32(sizes.bss) << ";\n"
+        << "        program.start_priority = " << hex32(elf.start_thread().priority) << ";\n"
+        << "        program.start_stack = " << hex32(elf.start_thread().stack_size) << ";\n";
     for (const auto& segment : elf.segments) {
         out << "        program.segments.push_back({" << hex32(segment.vaddr) << ", " << hex32(segment.memsz) << "});\n";
     }

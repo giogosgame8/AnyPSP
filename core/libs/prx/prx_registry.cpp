@@ -1,3 +1,5 @@
+#include <cstdlib>
+
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 
@@ -105,6 +107,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_extra_exports(reg);
     // Must stay last: it copies handlers registered by everything above.
     register_sce_firmware_nids(reg);
+    if (const char* path = std::getenv("ANYPSP_TRACE_CALLS")) reg.trace_calls(path);
 }
 
 } // namespace anypsp::prx

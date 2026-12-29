@@ -300,8 +300,8 @@ struct ThreadState {
 };
 
 /// Stack of the thread that runs module_start, at the top of user memory.
-constexpr uint32_t kRootStackSize = 0x40000u;
-uint32_t root_stack() { return sysmem::user_end() - kRootStackSize; }
+uint32_t g_root_stack_size = 0x40000u;
+uint32_t root_stack() { return sysmem::user_end() - g_root_stack_size; }
 
 /// Stack for interrupt handlers, at the end of kernel memory.
 constexpr uint32_t kInterruptPartition = 4;
@@ -322,7 +322,7 @@ void ensure_tm() {
     main_thread.status = TM_THREAD_RUNNING;
     main_thread.exit_status = static_cast<int32_t>(TM_ERR_NOT_DORMANT);
     main_thread.stack_addr = root_stack();
-    main_thread.stack_size = kRootStackSize;
+    main_thread.stack_size = g_root_stack_size;
     g_threads[main_thread.uid] = main_thread;
     g_current_thread = main_thread.uid;
     g_root_thread = main_thread.uid;
@@ -3889,7 +3889,10 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     g_vtimers.clear();
     g_callbacks.clear();
     g_tls_pools.clear();
+    g_root_stack_size = (program.start_stack + 0xFFu) & ~0xFFu;
     ensure_tm();
+    ThreadState& root_thread = g_threads.at(g_root_thread);
+    root_thread.priority = root_thread.init_priority = static_cast<int32_t>(program.start_priority);
     g_dispatch_disabled = g_interrupt_depth = 0;
     g_compiled_sdk_version = 0;
     g_reschedule = false;
@@ -3901,7 +3904,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     reset_atrac();
     reset_audiocodec();
     reset_modules(ctx, entry, program);
-    sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, root_stack());
+    sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, g_root_stack_size, root_stack());
     sysmem::allocate(kInterruptPartition, sysmem::Placement::High, kInterruptStackSize);
     // Like every stack it starts filled. Later stacks are placed here and show what is below.
     if (ctx->mem && ctx->r[29] > root_stack() && ctx->r[29] < sysmem::user_end()) {

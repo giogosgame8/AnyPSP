@@ -46,6 +46,8 @@ struct ProgramInfo {
         uint32_t stub = 0;
     };
     std::vector<Import> imports; // of a program that was not recompiled; others call directly
+    uint32_t start_priority = 0x20; // of the thread that runs module_start
+    uint32_t start_stack = 0x40000;
 };
 
 /// Runs a recompiled program from its module_start `entry` with real guest

@@ -131,16 +131,6 @@ void link_import(CpuContext* ctx, const std::string& library, uint32_t nid, uint
     if (ctx->dispatch_table) ctx->dispatch_table->register_function(stub, &module_import);
 }
 
-std::optional<std::array<uint32_t, 4>> thread_parameters(const loader::LoadedElf& elf, const char* name) {
-    const auto address = elf.find_module_export(name);
-    std::array<uint32_t, 4> words{};
-    if (!address) return std::nullopt;
-    for (uint32_t i = 0; i < words.size(); ++i) {
-        if (!elf.read_u32(*address + i * 4u, words[i])) return std::nullopt;
-    }
-    return words;
-}
-
 /// Firmware modules are encrypted, and AnyPSP provides their libraries itself. Loading one only
 /// gives an id, so that programs which insist on loading them go on.
 uint32_t add_stand_in(std::string name) {
@@ -228,8 +218,8 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
     module.start = elf.find_module_export("module_start");
     if (!module.start && elf.entry_point != loader::kNoEntryPoint) module.start = elf.entry_point;
     module.stop = elf.find_module_export("module_stop");
-    module.start_thread = thread_parameters(elf, "module_start_thread_parameter");
-    module.stop_thread = thread_parameters(elf, "module_stop_thread_parameter");
+    module.start_thread = elf.thread_parameters("module_start_thread_parameter");
+    module.stop_thread = elf.thread_parameters("module_stop_thread_parameter");
     use_recompiled_code(ctx, file, base, elf.end_address() - base);
     for (const auto& import : elf.imports) {
         if (import.is_variable) {

@@ -56,6 +56,7 @@ target_link_libraries(anypsp_media PRIVATE anypsp_ffmpeg)
 add_library(anypsp_nid STATIC
     core/libs/nid/sha1.cpp
     core/libs/nid/nid_registry.cpp
+    core/libs/nid/call_trace.cpp
 )
 target_include_directories(anypsp_nid PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 

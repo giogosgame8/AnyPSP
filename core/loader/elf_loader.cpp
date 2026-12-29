@@ -313,6 +313,27 @@ std::optional<uint32_t> LoadedElf::find_module_export(std::string_view name) con
     return std::nullopt;
 }
 
+std::optional<std::array<uint32_t, 4>> LoadedElf::thread_parameters(std::string_view name) const {
+    const auto address = find_module_export(name);
+    std::array<uint32_t, 4> words{};
+    if (!address) return std::nullopt;
+    for (uint32_t i = 0; i < words.size(); ++i) {
+        if (!read_u32(*address + i * 4u, words[i])) return std::nullopt;
+    }
+    return words;
+}
+
+LoadedElf::StartThread LoadedElf::start_thread() const {
+    constexpr uint32_t kDefault = 0xFFFFFFFFu, kMaxStack = 0x00400000u, kMaxPriority = 0x77u;
+    StartThread thread;
+    if (const auto words = thread_parameters("module_start_thread_parameter")) {
+        const auto [count, priority, stack_size, attributes] = *words;
+        if (priority != kDefault && priority > 0u && priority <= kMaxPriority) thread.priority = priority;
+        if (stack_size != 0u && stack_size <= kMaxStack) thread.stack_size = std::max(stack_size, 0x200u);
+    }
+    return thread;
+}
+
 uint32_t LoadedElf::end_address() const {
     uint32_t end = 0;
     for (const auto& segment : segments) end = std::max(end, segment.vaddr + segment.memsz);

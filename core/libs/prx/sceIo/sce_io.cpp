@@ -163,8 +163,17 @@ struct Location {
     bool is_root() const { return inside.empty(); }
 };
 
+/// Some games write the names of devices in capitals.
+std::string lower_case(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    }
+    return text;
+}
+
 /// The device behind a name, or nothing when the PSP has no such device.
-std::optional<Location> find_device(const std::string& name) {
+std::optional<Location> find_device(const std::string& written_name) {
+    const std::string name = lower_case(written_name);
     Location location;
     location.device = name;
     if (name == "ms0" || name == "host0" || name == "flash0" || name == "flash1") return location;
@@ -1270,7 +1279,7 @@ void sceIoDevctl(CpuContext* ctx) {
         ctx->r[2] = 0;
         return;
     }
-    const std::string device = name.substr(0, name.find(':'));
+    const std::string device = lower_case(name.substr(0, name.find(':')));
     if (device.starts_with("flashfat")) {
         constexpr uint32_t kFlush = 0x5802u;
         ctx->r[2] = arguments.command == kFlush ? 0u : SCE_KERNEL_ERROR_UNSUP;

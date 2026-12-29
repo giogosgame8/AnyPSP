@@ -1,9 +1,16 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "loader/elf_loader.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
 
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <vector>
 
 namespace {
@@ -104,7 +111,39 @@ std::vector<uint8_t> build_synthetic_elf() {
 
 } // namespace
 
+void call_trace_tests() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("anypsp-calls-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    anypsp::GuestMemory mem;
+    mem.write_block(0x08900000u, "host0:/a.txt", 13);
+    anypsp::CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.r[4] = 0x08900000u;
+    ctx.r[5] = 0x1Au;
+    ctx.r[31] = 0x08804010u;
+    anypsp::nid::NidRegistry reg;
+    reg.register_handler("Test", 1u, "first", [](anypsp::CpuContext* c) { c->r[2] = 0x80010002u; });
+    reg.register_handler("Test", 2u, "second", [](anypsp::CpuContext* c) { c->r[2] = c->r[5]; });
+    reg.register_handler("Test", 3u, "missing", nullptr, false);
+    EXPECT_TRUE(reg.trace_calls(path.string().c_str()));
+    EXPECT_TRUE(reg.lookup("Test", 3u)->handler == nullptr);
+    reg.lookup("Test", 1u)->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x80010002u);
+    reg.lookup("Test", 2u)->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x1Au);
+    EXPECT_TRUE(!anypsp::nid::NidRegistry().trace_calls(nullptr)); // closes the file
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_TRUE(text.find("08804010 first(8900000 \"host0:/a.txt\", 1A, ") != std::string::npos);
+    EXPECT_TRUE(text.find(") = 80010002\n") != std::string::npos);
+    EXPECT_TRUE(text.ends_with(") = 1A"));
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
 void run_nid_and_loader_tests() {
+    call_trace_tests();
     // Known PSP NID: sha1("sceIoWrite")[0..4] LE
     const uint32_t write_nid = anypsp::nid::compute_nid("sceIoWrite");
     EXPECT_EQ(write_nid, 0x42EC03ACu);
