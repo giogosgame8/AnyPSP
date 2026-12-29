@@ -7,15 +7,17 @@
 
 ## Next up (2026-12-29)
 
-Two commercial games run up to their first stage or race (task 24), so games now show what is missing better than lists of functions do.
+Two commercial games run up to their first stage or race (task 24), and the graphics card draws (task 14). Games now show what is
+missing better than lists of functions do.
 
-1. **Try more games** (task 24): one at a time, from discs that contributors own. Note where each one stops, fix the cause, go on.
-   Also finish the first two. PaRappa: videos, a whole stage, saving. Ridge Racer 2: a whole race with its result, and the sound.
-2. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
+1. **Try the other readable games** (task 24). 18 of the 20 discs whose program can be read without keys have not been started yet.
+   First a short look at each, one at a time: does it start, how far does it get, what stops it. Then fix what stops the most games.
+   This also tests drawing on the graphics card with more than one game.
+2. **Finish the first two games.** Ridge Racer 2: a whole race with its result, and its sound. PaRappa: the other videos, a whole stage, saving.
+3. **Sharper pictures** (task 14): draw with more pixels than a PSP has. The graphics card makes room for it.
+4. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
-3. **Draw with the graphics card** (task 14), for sharper pictures and for games that are too heavy for the CPU.
-   Ridge Racer 2 now runs at full speed on the CPU, but its main thread is about 78% busy, so heavier games may not.
-4. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
+5. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
    moves up.
 
 ## Tasks (plan of 2026-12-28)
@@ -181,17 +183,27 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
       differ in whether a call lets other threads run.
     - `mpeg/avcdetail` and `mp4/avchold` look into the decoder's own memory and need `sceMp4` (task 27).
     - Not seen yet with the video of a real game; it was tested with the suite's own videos.
-14. [ ] **Graphics card and platforms.** Today the picture is drawn by the CPU and shown by a Win32 window.
+14. [ ] **Graphics card and platforms.** On Windows the graphics card draws. Linux still has no window.
     - [x] A fast software renderer (2026-12-29). Shapes are collected and drawn by several threads, each with its own rows, so the
       picture does not depend on the number of threads; decoded textures are kept while their data stays the same. 300 random
       scenes give the same bytes in video memory as the old renderer. One picture on 8 threads of an i5-14600K, before and after:
       four full screens blended 24.9 and 2.3 ms, 400 sprites with 20 textures 22.7 and 2.6 ms, 20,000 triangles 23.3 and 5.5 ms.
       A PSP game has 16.7 ms for a picture. Measure with `cmake --build build --target anypsp_ge_bench`.
-    - [ ] A hardware `GeBackend` (Vulkan or Direct3D 11/OpenGL). It has to read back what programs draw into memory (render to
-      texture, copies out of VRAM), decode textures into a cache that notices changes, and keep the software renderer as the
-      reference: the 116 `gpu` tests must give the same results as before.
+    - [x] Drawing on the graphics card (2026-12-29), with Direct3D 11 on Windows. The card keeps a copy of video memory in the PSP's
+      own layout, and one shader follows the rules of the software renderer with the same integers. Pixels go back to memory when
+      the program or the display looks at them. Programs with a window use it unless `use_graphics_card = no`; `ANYPSP_DRAW=card`
+      or `cpu` chooses for tests.
+      - Compared with the CPU (`anypsp_ge_bench compare 60`): 50 of 60 random scenes give the same bytes, in the others 220 bytes
+        differ altogether, most likely from rounding in divisions. The 157 `gpu`, `display` and `utility` recordings give the same
+        results.
+      - One picture on an RTX 4070 and on the CPU of the same computer: four full screens blended 0.7 and 2.7 ms, 400 sprites 1.4 and
+        2.4 ms, 20,000 triangles 5.2 and 7.4 ms. The first race of Ridge Racer 2 needs 70 to 80% of one processor core instead of
+        360 to 410%, at full speed both ways.
+      - It needs rasterizer ordered views, which older cards lack; then the CPU draws. Only tried on one card so far.
+      - Shapes whose color and depth memory overlap are still drawn by the CPU, and textures are still decoded there.
     - [ ] One SDL backend for window, sound and gamepads, so Linux gets all three. Sound plugs in at `host_audio.hpp`.
-    - [ ] Higher internal resolution and scaling to the window come free with this.
+    - [ ] Sharper pictures: several copies of video memory on the card, each for one of the places inside a PSP pixel. The window
+      then has to show the picture from the card, and textures that were drawn before have to be read there too.
 
 ### Milestone E - From test programs to whole games
 Found on 2026-12-28 by comparing AnyPSP with what other PSP recompilers needed for their first commercial game
@@ -292,7 +304,7 @@ the tests above say; all three have been dealt with.
 
     | Game | Seen so far |
     |------|-------------|
-    | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures, lyrics, music and voices. Recompiles in under a second, builds in 45 seconds. Not checked yet: videos, scoring, saving |
+    | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures, a video, lyrics, music and voices. Recompiles in under a second, builds in 45 seconds. Not checked yet: the other videos, scoring, saving |
     | Ridge Racer 2 (Europe) | Logos, mini-game, menus, a video with subtitles, driver profile, saving and loading, over a minute of the first race at full speed. Recompiles in 2 seconds, builds in 134 seconds. Not checked yet: sound, the end of a race |
 
     Of 45 disc images looked at, 20 have a program that can be read without keys. The others need a copy of `EBOOT.BIN` that
@@ -366,6 +378,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 
 ### Remaining differences in groups that mostly pass
 - `cpu`: 19 of 56 (last bits of VFPU functions, branches in delay slots, the data cache).
+- `display/hcount` passes only sometimes (measured 2026-12-29): the longest gap between two readings is a few lines too long.
 - `gpu`: 16 of 116; `threads`: 21 of 165, mostly the time single calls take; `io`, `misc` and others: 13 of 39.
   Look at them when a game shows the same symptom.
 - VSH menu work (see the VSH track below). The largest gray areas have almost no public documentation, so raising the
@@ -434,7 +447,7 @@ Each task ends with the tables here updated and a push to `main`.
 - [ ] Expanded `sceKernel` / `sceIo` / `sceRtc` / `sceUtils` NID coverage (stateful `sceKernel` memory/thread APIs, `sceFont`, `sceMp3`, `sceAtrac3plus`, VSH Syscon/SysMem driver state landed; VSH trace still shows 663 pending imports, largest `scePaf` 270, `vsh` 49, `sceVshBridge` 43, `sceUmdMan_driver` 35, `sceMgr_driver` 32, `SysMemForKernel` 31, `LoadCoreForKernel` 9, `ModuleMgrForKernel` 9)
 
 ## v0.3.0 - Graphics & Media
-- [ ] OpenGL / Vulkan `GeBackend` implementation, task 14 (software `SoftwareGeBackend` landed: 3D MVP + near-clip + viewport, scissor clipping, Z-test, alpha blend, RGB565/5551/4444 framebuffer flush to VRAM, textured `GU_SPRITES` with vertex-color modulation, GE vertex stride alignment, signed 8-bit positions, incremental `sceGeListUpdateStallAddr` execution)
+- [x] Drawing on the graphics card, task 14: Direct3D 11 (software `SoftwareGeBackend` landed: 3D MVP + near-clip + viewport, scissor clipping, Z-test, alpha blend, RGB565/5551/4444 framebuffer flush to VRAM, textured `GU_SPRITES` with vertex-color modulation, GE vertex stride alignment, signed 8-bit positions, incremental `sceGeListUpdateStallAddr` execution)
 - [x] Texture swizzling & CLUT decoding
 - [ ] Optional SDL2 input & audio backends, task 14 (`sceAudio` plays through Win32 `waveOut` in `host_audio.cpp`, the place to add another backend; `sceCtrl` samples are injectable; an optional SDL2 front-end is still open)
 - [x] `sceMpeg` video decoding, task 13 (`sceAtrac3plus`, `sceMp3` and `sceAudiocodec` decode since task 12)

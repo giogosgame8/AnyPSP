@@ -91,6 +91,7 @@ public:
     /// Width in bytes of the lines that the VRAM mirrors are arranged for (0, or 0x200 to 0x1000).
     /// Returns the previous one.
     uint32_t set_vram_translation(uint32_t width);
+    uint32_t vram_translation() const { return vram_translation_; }
     /// The mirrors change the order of memory only inside aligned blocks of this many bytes.
     uint32_t vram_mirror_block() const { return vram_translation_ ? std::bit_ceil(vram_translation_ * 16u) : 0x800u; }
 

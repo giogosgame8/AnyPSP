@@ -56,4 +56,4 @@
 
 7. **`core/gpu`**
    - GE display-list parser (`NOP`, `VADDR`, `IADDR`, `BASE`, `PRIM`, `FINISH`, `END`, `CALL`, `RET`, `JUMP`, matrix/state setters).
-   - Pluggable `GeBackend` interface with `NullGeBackend` and `RecordingGeBackend` (ready for OpenGL/Vulkan backends).
+   - Pluggable `GeBackend` interface with `NullGeBackend` and `RecordingGeBackend` ; `SoftwareGeBackend` works out the shapes and draws them on the CPU or hands them to a `ShapeDrawer` (Direct3D 11).

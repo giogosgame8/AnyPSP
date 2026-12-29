@@ -26,6 +26,8 @@ public:
     /// Characters typed since the last call.
     std::string take_text();
     void present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height);
+    /// What draws, as the user chose.
+    bool use_graphics_card() const { return use_graphics_card_; }
     /// The controls as of the last pump_events().
     const HostInput& input() const { return input_; }
 
@@ -33,6 +35,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     HostInput input_;
+    bool use_graphics_card_ = true;
 };
 
 } // namespace anypsp

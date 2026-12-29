@@ -35,5 +35,5 @@ improvement, write the results of all groups with `--json` and update the stored
 ## Measuring speed
 
 `python tests/bench/cpu_bench.py` writes small programs to recompile; each prints a checksum that must not change. The target
-`anypsp_ge_bench` measures drawing. With the environment variable `ANYPSP_SKIP_WAITS=1` a recompiled program does not sleep, so
+`anypsp_ge_bench` measures drawing, with `ANYPSP_GPU=1` on the graphics card, and `compare 60` checks the card against the CPU. With the environment variable `ANYPSP_SKIP_WAITS=1` a recompiled program does not sleep, so
 its run time is the time it computes. Add `--max-vblanks <n>` to end it after a fixed number of pictures.

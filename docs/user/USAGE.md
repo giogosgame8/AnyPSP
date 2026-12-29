@@ -77,6 +77,9 @@ The first start with a window writes `anypsp.ini` into the root folder. All keys
 as the volume, the size of the window, full screen, whether the picture is only enlarged by whole numbers, the dead zone of the
 stick, and whether the program pauses while another window is active (it goes on unless you change it, but takes no keys then).
 
+The graphics card draws if it can (Direct3D 11.3 with rasterizer ordered views). If a picture looks wrong, try
+`use_graphics_card = no` in `anypsp.ini`: the CPU then draws, more slowly.
+
 Gamepads work if Windows offers them through XInput, as it does for Xbox controllers. Others need a program that translates them.
 
 Messages, save lists and the on-screen keyboard appear over the picture. Type the keyboard's text on the

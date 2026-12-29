@@ -1,6 +1,7 @@
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "gpu/ge_parser.hpp"
+#include "gpu/shape_drawer.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
@@ -14,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -259,8 +262,11 @@ void run_ge(CpuContext* ctx) {
     if (g_active_backend == &g_default_sw_backend) {
         static const GuestMemory* memory = nullptr;
         static uint32_t data_version = 0;
+        static const bool chosen = std::getenv("ANYPSP_DRAW") != nullptr;
+        if (chosen && !memory) draw_with_graphics_card(false);
         g_default_sw_backend.set_deferred(true);
         g_default_sw_backend.set_depth_block(ctx->mem->vram_mirror_block());
+        g_default_sw_backend.set_depth_width(ctx->mem->vram_translation());
         if (std::exchange(memory, ctx->mem) != ctx->mem) {
             g_default_sw_backend.set_memory_reader(reader);
             g_default_sw_backend.set_host_memory([mem = ctx->mem](uint32_t addr, size_t size) -> uint8_t* {
@@ -839,6 +845,14 @@ void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func) 
 
 void set_ge_backend(gpu::GeBackend* backend) {
     g_active_backend = backend ? backend : &g_default_sw_backend;
+}
+
+void draw_with_graphics_card(bool wanted) {
+    if (const char* choice = std::getenv("ANYPSP_DRAW")) wanted = std::string_view(choice) == "card";
+    if (wanted == g_default_sw_backend.has_drawer()) return;
+    std::string problem;
+    g_default_sw_backend.set_drawer(wanted ? gpu::make_shape_drawer(problem) : nullptr);
+    if (!problem.empty()) std::fprintf(stderr, "[AnyPSP] The CPU draws: %s\n", problem.c_str());
 }
 
 gpu::SoftwareGeBackend& default_ge_backend() {

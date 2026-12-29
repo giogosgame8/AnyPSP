@@ -17,6 +17,10 @@ void set_ge_backend(gpu::GeBackend* backend);
 /// Returns the default built-in 480x272 SoftwareGeBackend owned by sceGe.
 gpu::SoftwareGeBackend& default_ge_backend();
 
+/// Chooses between the graphics card and the CPU. The CPU draws when no card is good enough, and in
+/// programs without a window. The environment variable ANYPSP_DRAW=card or cpu goes before `wanted`.
+void draw_with_graphics_card(bool wanted);
+
 /// Changes the handlers of a registered GE callback, for lists already using it too.
 void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func);
 

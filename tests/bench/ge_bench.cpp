@@ -4,8 +4,12 @@
 //   anypsp_ge_bench random N             draws N random scenes and prints a checksum of video
 //                                        memory for each, to compare two versions of the renderer
 //
-// The number of threads can follow at the end. 0 draws every shape at once.
+//   anypsp_ge_bench compare N            draws N random scenes on the CPU and on the graphics card
+//                                        and counts the bytes of video memory that differ
+//
+// With ANYPSP_GPU=1 the graphics card draws. The number of threads can follow at the end. 0 draws every shape at once.
 #include "bench/ge_scenes.hpp"
+#include "gpu/shape_drawer.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -18,7 +22,16 @@ using anypsp_test::Scene;
 
 int g_threads = -1; // the renderer's own choice
 
+bool use_card(Scene& scene) {
+    static bool told = false;
+    std::string problem;
+    scene.ge.set_drawer(anypsp::gpu::make_shape_drawer(problem));
+    if (!scene.ge.has_drawer() && !std::exchange(told, true)) std::printf("No graphics card: %s\n", problem.c_str());
+    return scene.ge.has_drawer();
+}
+
 void set_up(Scene& scene) {
+    if (std::getenv("ANYPSP_GPU")) use_card(scene);
     scene.ge.set_deferred(g_threads != 0);
     if (g_threads > 0) scene.ge.set_threads(static_cast<uint32_t>(g_threads));
 }
@@ -35,6 +48,7 @@ void time_scene(const char* name, Draw draw) {
         scene.clear();
         draw(scene);
         scene.ge.on_finish();
+        if (scene.ge.has_drawer()) scene.ge.flush(); // or it would only collect work
         ++frames;
         ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
     }
@@ -98,9 +112,34 @@ void typical() {
     });
 }
 
+int compare(int count) {
+    uint64_t total = 0, large = 0, scenes = 0;
+    for (int seed = 1; seed <= count; ++seed) {
+        Scene cpu(static_cast<uint32_t>(seed)), card(static_cast<uint32_t>(seed));
+        set_up(cpu);
+        card.ge.set_deferred(true);
+        if (!use_card(card)) return 1;
+        anypsp_test::draw_random(cpu);
+        anypsp_test::draw_random(card);
+        const uint8_t *a = cpu.mem.host_ptr(0x04000000, 0x200000), *b = card.mem.host_ptr(0x04000000, 0x200000);
+        uint32_t differ = 0;
+        for (uint32_t i = 0; i < 0x200000; ++i) {
+            if (a[i] == b[i]) continue;
+            ++differ;
+            if (std::abs(a[i] - b[i]) > 8) ++large;
+        }
+        if (differ) std::printf("scene %d: %u bytes differ\n", seed, differ), ++scenes;
+        total += differ;
+    }
+    std::printf("%llu of %d scenes differ, %llu bytes, %llu by more than 8\n", static_cast<unsigned long long>(scenes), count,
+                static_cast<unsigned long long>(total), static_cast<unsigned long long>(large));
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 3 && std::string(argv[1]) == "compare") return compare(std::atoi(argv[2]));
     const bool random = argc >= 3 && std::string(argv[1]) == "random";
     const int threads = random ? 3 : 1;
     if (argc > threads) g_threads = std::atoi(argv[threads]);

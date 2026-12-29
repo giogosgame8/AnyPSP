@@ -329,6 +329,7 @@ NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string& t
     if (!impl_->open) return;
     // A program started from another one may not get to the front, and then must not wait for it.
     impl_->active = true;
+    use_graphics_card_ = settings.use_graphics_card;
     impl_->set_volume(settings.volume);
     impl_->set_full_screen(settings.full_screen);
 }

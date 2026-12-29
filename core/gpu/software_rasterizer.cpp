@@ -1,6 +1,7 @@
 #include "gpu/software_rasterizer.hpp"
 
 #include "gpu/ge_math.hpp"
+#include "gpu/shape_drawer.hpp"
 #include "gpu/worker_pool.hpp"
 
 #include <algorithm>
@@ -333,6 +334,7 @@ uint32_t wrap_vram(uint32_t addr) {
 /// Writes in units of 32 bytes, because two of the VRAM mirrors are only contiguous that far.
 bool SoftwareGeBackend::store_bytes(uint32_t addr, const uint8_t* src, size_t size) {
     finish_drawing_to(addr, size);
+    if (drawer_) drawer_->memory_changed();
     fingerprints_.clear();
     for (size_t done = 0; done < size;) {
         const uint32_t at = addr + static_cast<uint32_t>(done);
@@ -354,11 +356,13 @@ const uint8_t* SoftwareGeBackend::direct(uint32_t addr, size_t size) {
 
 /// Draws the waiting shapes when they can change this memory.
 void SoftwareGeBackend::finish_drawing_to(uint32_t addr, size_t size) {
-    if (shapes_.empty() || (addr & 0x0F000000u) != 0x04000000u) return;
+    if (!is_waiting() || (addr & 0x0F000000u) != 0x04000000u) return;
     const uint32_t start = addr & 0x007FFFFFu;
     const auto touches = [&](const Range& range) { return start < range.end && start + size > range.start; };
     // The mirrors show the same memory in other orders.
-    if (start + size > kVramSize || touches(color_range()) || touches(depth_range())) flush();
+    if (start + size > kVramSize || touches(color_range()) || touches(depth_range())) draw_waiting();
+    if (start + size > kVramSize) read_back(0, kVramSize);
+    else read_back(start, start + static_cast<uint32_t>(size));
 }
 
 bool SoftwareGeBackend::fetch(uint32_t addr, void* dst, size_t size) {
@@ -1312,7 +1316,7 @@ void SoftwareGeBackend::immediate_vertex(uint32_t data) {
 }
 
 void SoftwareGeBackend::on_finish() {
-    flush();
+    draw_waiting();
     fingerprints_.clear();
     ++frames_finished_;
 }
@@ -1359,7 +1363,7 @@ void SoftwareGeBackend::begin_draw(bool through) {
         // Rows of one target only belong to one thread. Rows of another may lie across them.
         const Target& last = states_.back()->target;
         const bool same_depth = !target.depth || !depth_ || (target.depth == depth_ && target.depth_stride == depth_stride_);
-        if (target.color != last.color || target.color_stride != last.color_stride || !same_depth) flush();
+        if (target.color != last.color || target.color_stride != last.color_stride || !same_depth) draw_waiting();
     }
     if (target.depth) {
         depth_ = target.depth;
@@ -1391,7 +1395,7 @@ void SoftwareGeBackend::begin_draw(bool through) {
 
 void SoftwareGeBackend::end_draw() {
     constexpr size_t kMostShapes = 1u << 14;
-    if (!deferred_ || shapes_.size() >= kMostShapes) flush();
+    if (!deferred_ || shapes_.size() >= kMostShapes) draw_waiting();
 }
 
 void SoftwareGeBackend::add(const Shape& shape) {
@@ -1434,19 +1438,51 @@ void SoftwareGeBackend::set_threads(uint32_t threads) {
     pool_ = std::make_unique<WorkerPool>(std::max(1u, threads));
 }
 
+void SoftwareGeBackend::set_drawer(std::unique_ptr<ShapeDrawer> drawer) {
+    flush();
+    drawer_ = std::move(drawer);
+}
+
+bool SoftwareGeBackend::is_waiting() const { return !shapes_.empty() || (drawer_ && drawer_->has_news()); }
+
+void SoftwareGeBackend::flush() {
+    draw_waiting();
+    if (!drawer_) return;
+    read_back(0, kVramSize);
+    drawer_->memory_changed(); // from here on programs write without telling
+}
+
+void SoftwareGeBackend::read_back(uint32_t start, uint32_t end) {
+    if (!drawer_ || !drawer_->has_news()) return;
+    if (uint8_t* vram = host_ ? host_(0x04000000u, kVramSize) : nullptr) drawer_->read_back(start, end, vram);
+}
+
+/// False when the CPU has to draw.
+bool SoftwareGeBackend::draw_on_card() {
+    if (!drawer_ || !host_ || !states_.back()->target.color) return false;
+    const uint8_t* vram = host_(0x04000000u, kVramSize);
+    if (!vram || !drawer_->draw(shapes_.data(), shapes_.size(), depth_width_, vram)) return false;
+    pixels_written_ += static_cast<uint32_t>(waiting_cost_);
+    return true;
+}
+
 /// Draws all waiting shapes. The picture is cut into groups of rows, and each group is drawn by one
 /// thread in the order of the shapes, so the result does not depend on the number of threads.
-void SoftwareGeBackend::flush() {
+void SoftwareGeBackend::draw_waiting() {
     if (!shapes_.empty()) {
         constexpr uint64_t kWorthSharing = 6000; // pixels
         const Range color = color_range(), depth = depth_range();
         const bool overlap = color.start < depth.end && depth.start < color.end;
-        if (overlap || waiting_cost_ < kWorthSharing) {
-            PixelWriter writer;
-            for (const Shape& shape : shapes_) writer.draw(shape, shape.y0, shape.y1);
-            pixels_written_ += writer.written();
-        } else {
-            draw_in_groups();
+        if (overlap || !draw_on_card()) {
+            read_back(0, kVramSize);
+            if (overlap || waiting_cost_ < kWorthSharing) {
+                PixelWriter writer;
+                for (const Shape& shape : shapes_) writer.draw(shape, shape.y0, shape.y1);
+                pixels_written_ += writer.written();
+            } else {
+                draw_in_groups();
+            }
+            if (drawer_) drawer_->memory_changed();
         }
     }
     shapes_.clear();

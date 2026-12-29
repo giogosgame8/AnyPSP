@@ -116,6 +116,7 @@ bool apply(HostSettings& settings, std::string_view name, std::string_view value
     if (name == "full_screen") return parse_yes_no(value, settings.full_screen);
     if (name == "whole_pixels") return parse_yes_no(value, settings.whole_pixels);
     if (name == "pause_in_background") return parse_yes_no(value, settings.pause_in_background);
+    if (name == "use_graphics_card") return parse_yes_no(value, settings.use_graphics_card);
     for (const ActionInfo& info : kActions) {
         if (info.name == name) return parse_keys(value, settings.keys[static_cast<size_t>(info.action)]);
     }
@@ -135,6 +136,7 @@ window_size = 2            # times 480 x 272
 full_screen = no
 whole_pixels = no          # yes: enlarge only by 2, 3, 4 ... with a black border around
 pause_in_background = no   # stop while another window is active
+use_graphics_card = yes    # no: the CPU draws
 
 # The PSP's buttons. Each can have several keys, separated by commas.
 # Keys: A to Z, 0 to 9, F1 to F24, Up, Down, Left, Right, Enter, Space, Tab, Backspace, Escape, Shift, Ctrl,

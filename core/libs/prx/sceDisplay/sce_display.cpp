@@ -1,6 +1,7 @@
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
+#include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
@@ -469,6 +470,7 @@ void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(p
 void set_display_window(NativeWindow* window) {
     g_window = window;
     set_audio_output_enabled(window != nullptr); // whoever watches also wants to hear it
+    draw_with_graphics_card(window && window->use_graphics_card());
 }
 bool has_display_window() { return g_window && g_window->is_open(); }
 std::string take_window_text() { return g_window ? g_window->take_text() : std::string(); }

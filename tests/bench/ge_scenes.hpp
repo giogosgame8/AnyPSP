@@ -101,6 +101,7 @@ public:
     }
     uint64_t checksum() {
         ge.on_finish();
+        ge.flush();
         const uint8_t* vram = mem.host_ptr(0x04000000, 0x200000);
         uint64_t hash = 0xCBF29CE484222325u;
         for (size_t i = 0; i < 0x200000; i += 8) {

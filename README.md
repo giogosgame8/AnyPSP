@@ -113,7 +113,7 @@ python tools/progress.py --json
 
 AnyPSP is in early **v0.1.0** foundation bring-up. Core ELF/PRX loading, NID hashing/registry, Allegrex integer decoding, C++20 static recompilation, guest memory, fallback interpreter, core HLE PRX stubs, GE display-list parsing, end-to-end synthetic ELF recompilation, and diagnostics reporting are working and tested in CI.
 
-See [ROADMAP.md](docs/dev/ROADMAP.md) for upcoming milestones (full VFPU execution, cooperative threading, hardware OpenGL/Vulkan GE backend, real homebrew bring-up).
+See [ROADMAP.md](docs/dev/ROADMAP.md) for upcoming milestones (full VFPU execution, cooperative threading, real homebrew bring-up).
 
 ## License
 

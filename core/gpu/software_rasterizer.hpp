@@ -71,6 +71,7 @@ struct GeVertex {
 /// Vertices are worked out at once and turn into shapes. With set_deferred() shapes wait until
 /// flush() or until their pixels are needed, so that several threads can draw them together.
 class WorkerPool;
+class ShapeDrawer;
 
 class SoftwareGeBackend final : public GeBackend {
 public:
@@ -96,7 +97,13 @@ public:
     void set_deferred(bool deferred) { deferred_ = deferred; }
     /// Depth values change places in memory inside aligned blocks of this many bytes (a power of two).
     void set_depth_block(uint32_t bytes) { depth_block_ = bytes; }
-    bool is_waiting() const { return !shapes_.empty(); }
+    /// Width of the lines that depth memory is arranged for, see GuestMemory::set_vram_translation().
+    void set_depth_width(uint32_t bytes) { depth_width_ = bytes; }
+    /// Lets a graphics card draw what goes to guest memory. nullptr: the CPU.
+    void set_drawer(std::unique_ptr<ShapeDrawer> drawer);
+    bool has_drawer() const { return drawer_ != nullptr; }
+    /// Are there shapes to draw, or pixels that are not in guest memory yet?
+    bool is_waiting() const;
     /// Looks at the texture again before the next draw. Unless `data_changed`, memory is most likely the same.
     void check_textures(bool data_changed) {
         texture_dirty_ = true;
@@ -186,6 +193,9 @@ private:
     void begin_draw(bool through);
     void end_draw();
     void draw_in_groups();
+    void draw_waiting();
+    bool draw_on_card();
+    void read_back(uint32_t start, uint32_t end);
     void add(const Shape& shape);
     void add_point(const ScreenVertex& a);
     void add_line(const ScreenVertex& a, const ScreenVertex& b);
@@ -254,6 +264,8 @@ private:
     uint32_t depth_block_ = 0x10000; // the largest one
     std::vector<std::vector<uint32_t>> groups_; // shapes in each group of rows
     std::unique_ptr<WorkerPool> pool_;
+    std::unique_ptr<ShapeDrawer> drawer_;
+    uint32_t depth_width_ = 0x400;
     bool target_bound_ = false;
     bool depth_bound_ = false;
     bool blend_enabled_ = false;
