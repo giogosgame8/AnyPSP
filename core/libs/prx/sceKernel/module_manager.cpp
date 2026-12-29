@@ -19,6 +19,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -148,6 +149,21 @@ uint32_t add_stand_in(std::string name) {
     return id;
 }
 
+/// Some discs hold decrypted copies of firmware modules. AnyPSP's own libraries take their place too:
+/// the real ones need drivers and hardware that are not there.
+bool provided_module(const CpuContext* ctx, const loader::LoadedElf& elf) {
+    if (!ctx->nids) return false;
+    std::set<std::string> libraries, working;
+    for (const auto& entry : elf.exports) {
+        if (entry.library == "root" || entry.is_variable) continue;
+        if (!entry.library.starts_with("sce")) return false;
+        libraries.insert(entry.library);
+        const auto* provided = ctx->nids->lookup(entry.library, entry.nid);
+        if (provided && provided->handler && provided->implemented) working.insert(entry.library);
+    }
+    return !libraries.empty() && libraries == working;
+}
+
 struct RecompiledModule {
     uint64_t checksum;
     uint32_t address;
@@ -235,6 +251,12 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
 /// Loads a file's contents and returns the module id or an error.
 uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) {
     constexpr size_t kEncryptedHeader = 0x150;
+    // Encrypted modules can have another header around them: "~SCE" and its size.
+    if (uint32_t header = 0; file.size() >= 8 && std::memcmp(file.data(), "~SCE", 4) == 0) {
+        std::memcpy(&header, file.data() + 4, sizeof(header));
+        if (header < 8u || header >= file.size()) return kErrUnsupportedType;
+        file = file.subspan(header);
+    }
     if (file.size() >= kEncryptedHeader && std::memcmp(file.data(), "~PSP", 4) == 0) {
         const char* name = reinterpret_cast<const char*>(file.data()) + 0x0A;
         return add_stand_in(std::string(name, strnlen(name, 28)));
@@ -246,6 +268,7 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) 
         return kErrUnsupportedType;
     }
     if (elf.segments.empty() || elf.segments[0].vaddr >= 0x08000000u) return kErrUnsupportedType;
+    if (provided_module(ctx, elf)) return add_stand_in(elf.module_info.name);
     // Reading takes a while, in which other threads run. The memory is filled at the end.
     guest_delay_us(ctx, 3000 + file.size() / 16);
     return place_module(ctx, file, elf, high);

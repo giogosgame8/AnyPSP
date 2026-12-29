@@ -34,7 +34,7 @@ struct HostSettings {
     uint32_t window_size = 2;        ///< times the size of the PSP's screen
     bool full_screen = false;
     bool whole_pixels = false;       ///< every pixel of the PSP gets the same size
-    bool pause_in_background = true;
+    bool pause_in_background = false;
     uint32_t dead_zone = 20;         ///< of the stick, in percent
 
     /// The settings of default_settings_text().

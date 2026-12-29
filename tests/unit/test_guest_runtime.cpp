@@ -385,6 +385,8 @@ void module_main(CpuContext* ctx) {
     EXPECT_EQ(manager("sceKernelStartModule", {encrypted, 0u, 0u, 0u, 0u}), encrypted);
     EXPECT_EQ(manager("sceKernelStopModule", {encrypted, 0u, 0u, 0u, 0u}), 0u);
     EXPECT_EQ(manager("sceKernelUnloadModule", {encrypted}), encrypted);
+    const uint32_t wrapped = load("ms0:/wrapped.prx");
+    EXPECT_EQ(manager("sceKernelStartModule", {wrapped, 0u, 0u, 0u, 0u}), wrapped);
     call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {5u});
 }
 
@@ -401,6 +403,9 @@ void module_tests() {
     std::vector<uint8_t> encrypted(0x200, 0); // only the marker of an encrypted file
     std::memcpy(encrypted.data(), "~PSP", 4);
     save("encrypted.prx", encrypted);
+    encrypted.insert(encrypted.begin(), 0x40, 0); // the same with another header around it
+    std::memcpy(encrypted.data(), "~SCE\x40", 5);
+    save("wrapped.prx", encrypted);
 
     const std::string previous = anypsp::prx::get_vfs_root();
     anypsp::prx::set_vfs_root(root.string());

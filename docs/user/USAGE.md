@@ -75,7 +75,7 @@ Options of the generated program:
 
 The first start with a window writes `anypsp.ini` into the root folder. All keys and gamepad buttons can be changed there, as well
 as the volume, the size of the window, full screen, whether the picture is only enlarged by whole numbers, the dead zone of the
-stick, and whether the program pauses while another window is active (it does unless you change it).
+stick, and whether the program pauses while another window is active (it goes on unless you change it, but takes no keys then).
 
 Gamepads work if Windows offers them through XInput, as it does for Xbox controllers. Others need a program that translates them.
 

@@ -5,7 +5,19 @@
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
 
-## Next tasks (plan of 2026-12-28)
+## Next up (2026-12-29)
+
+The first commercial game reaches its first stage (task 24), so games now show what is missing better than lists of functions do.
+
+1. **Try more games** (task 24): one at a time, from discs that contributors own. Note where each one stops, fix the cause, go on.
+   First finish PaRappa: check its sound and videos, play the whole stage, save and load.
+2. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
+   Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
+3. **Draw with the graphics card** (task 14), for sharper pictures and for games that are too heavy for the CPU.
+4. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
+   moves up.
+
+## Tasks (plan of 2026-12-28)
 
 **Goal:** a commercial-style program boots, draws, plays sound and saves. NID counts
 cannot show this, so the main measure from here is
@@ -275,7 +287,18 @@ the tests above say; all three have been dealt with.
     | The noose (ONScripter) | Menu and the start of the story |
     | iDaft | Its only screen; the sounds were not checked |
 
-    They showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
+    Commercial games (2026-12-29, only results; the program comes from the disc's unencrypted `BOOT.BIN`, no keys are used):
+
+    | Game | Seen so far |
+    |------|-------------|
+    | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures and lyrics. Recompiles in under a second, builds in 45 seconds. Not checked yet: sound, videos, scoring, saving |
+
+    Of 45 disc images looked at, 20 have a program that can be read without keys. The others need a copy of `EBOOT.BIN` that
+    their owner has decrypted.
+    It showed one gap, closed: modules on a disc with a `~SCE` header around the encrypted file were refused, so music, text and
+    video never started. Decrypted copies of firmware modules on a disc now also make way for AnyPSP's own libraries.
+
+    The homebrew programs showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
     deep calls, and video data that a program copies into the decoder itself.
 25. [x] **Help with missing things.** (done 2026-12-29) `--report run.json` writes the functions called, the addresses interpreted, the
     graphics commands that were ignored, and the error when a program stops, in the format of `docs/dev/DIAGNOSTICS.md`.
@@ -306,10 +329,11 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     `sceJpegMJpegCscWithColorOption`, `sceJpegDecompressAllImage`, and calls of `sceMpeg` that programs with their own video format use
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.
 28. [ ] **Custom firmware calls (about 50).** `SystemCtrl*`, `KUBridge`, `ArkCtrl`, `semaphore`: only homebrew and plugins use them.
-29. [ ] **Ad hoc multiplayer (about 85).** `sceNetAdhoc` (25), `sceNetAdhocctl` (20), `sceNetAdhocMatching` (16), `sceNetAdhocDiscover` (6),
+29. [ ] **Ad hoc multiplayer (about 85).** Being written (2026-12-29): sockets, groups and game mode between programs on one computer;
+    not built or tested yet. `sceNetAdhoc` (25), `sceNetAdhocctl` (20), `sceNetAdhocMatching` (16), `sceNetAdhocDiscover` (6),
     `sceNet` and the `_lib` copies. Games of one local network first, then the public ad hoc server protocol, so that AnyPSP can play
     with PPSSPP. The 126 `net` tests cover much of it.
-30. [ ] **Internet (about 110).** `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
+30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29. Left: `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
     it; `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
     Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls
@@ -341,7 +365,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 1. *A game starts:* 15, 16, 17, 18
 2. *A game can be played:* 13 (videos), 26, 19, 14 (graphics card), 20
 3. *It runs fast enough:* 21 with 4 (done)
-4. *More games:* 24, 25 (done), 27, 22 (done), 23 (done)
+4. *More games:* 24 (now first), 25 (done), 27, 22 (done), 23 (done)
 5. *Online and extras:* 29, 30, 28, 31
 
 Each task ends with the tables here updated and a push to `main`.

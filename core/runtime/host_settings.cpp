@@ -134,7 +134,7 @@ volume = 100               # 0 to 100
 window_size = 2            # times 480 x 272
 full_screen = no
 whole_pixels = no          # yes: enlarge only by 2, 3, 4 ... with a black border around
-pause_in_background = yes  # stop while another window is active
+pause_in_background = no   # stop while another window is active
 
 # The PSP's buttons. Each can have several keys, separated by commas.
 # Keys: A to Z, 0 to 9, F1 to F24, Up, Down, Left, Right, Enter, Space, Tab, Backspace, Escape, Shift, Ctrl,

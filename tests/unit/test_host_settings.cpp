@@ -36,7 +36,7 @@ void test_parsing() {
     const HostSettings defaults = parse(anypsp::default_settings_text(), 0);
     EXPECT_EQ(defaults.volume, 100u);
     EXPECT_EQ(defaults.window_size, 2u);
-    EXPECT_TRUE(defaults.pause_in_background && !defaults.full_screen && !defaults.whole_pixels);
+    EXPECT_TRUE(!defaults.pause_in_background && !defaults.full_screen && !defaults.whole_pixels);
     // Every button but Home has a key, and no key does two things.
     HostKeys used;
     for (size_t action = 0; action < anypsp::kHostActionCount; ++action) {
