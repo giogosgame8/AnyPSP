@@ -117,8 +117,8 @@ uint32_t sample_mip(const DrawState& s, uint32_t level, float u, float v, bool l
         if (!is_finite(t)) t = 0.0f;
         return std::clamp(t * size, -1.0e6f, 1.0e6f);
     };
-    float tu = to_texel(u, s.mip_columns[level]);
-    float tv = to_texel(v, s.mip_rows[level]);
+    float tu = to_texel(u, s.mip_columns[level] * static_cast<float>(mip.times));
+    float tv = to_texel(v, s.mip_rows[level] * static_cast<float>(mip.times));
     const uint32_t* texels = mip.rgba.data();
     if (!linear) {
         return texels[static_cast<size_t>(wrap(floor_int(tv), mip.height, clamp_v)) * mip.width +

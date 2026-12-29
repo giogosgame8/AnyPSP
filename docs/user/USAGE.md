@@ -123,6 +123,16 @@ Maximum. A game that was built with an older AnyPSP needs `Build again` for them
 Xbox controllers and others that Windows offers through XInput work, and so does the DualSense of the PlayStation 5, by USB or
 Bluetooth: its buttons are the ones of the PSP, with Options as Start and Create as Select. Others need a program that translates them.
 
+### Texture Packs
+PNG files in the folder `textures` in the root folder take the place of the game's textures (Windows only). A file has the name of
+the texture that it replaces, and 1, 2 or 4 times its size in both directions; folders inside of `textures` are fine. To make a
+pack, set `save_textures = yes`, play, and find the game's textures with their names in `textures/saved`. Nothing in `saved` is used
+for playing, so copy what you change to another place in `textures`. The first 5000 textures of a run are saved; videos can use that
+up. A texture that the game draws itself, such as a mirror, cannot be replaced.
+
+The saved textures belong to the makers of the game: do not share them.
+
+### Messages and Saves
 Messages, save lists and the on-screen keyboard appear over the picture. Type the keyboard's text with the
 gamepad as on a PSP (press Cross on a key until the right letter comes, then R; Start when it is done; Select changes between
 letters, numbers, web addresses and the full-size keyboard), or on the

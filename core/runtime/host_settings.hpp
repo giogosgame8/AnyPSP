@@ -43,6 +43,8 @@ struct HostSettings {
     bool better_enlarging = false;   ///< when the window has more pixels than the picture
     uint32_t shaded_corners = 0;     ///< in 3D scenes, in percent
     uint32_t clear_textures = 1;     ///< looks at a texture for each pixel in the distance
+    bool save_textures = false;      ///< as files, for those who make other ones
+    std::string folder;              ///< where the file is, from load_settings()
     uint32_t dead_zone = 20;         ///< of the stick, in percent
 
     /// The settings of default_settings_text().

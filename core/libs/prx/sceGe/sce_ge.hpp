@@ -4,6 +4,7 @@
 #include "gpu/software_rasterizer.hpp"
 
 #include <cstdint>
+#include <filesystem>
 
 namespace anypsp {
 struct CpuContext;
@@ -20,6 +21,9 @@ gpu::SoftwareGeBackend& default_ge_backend();
 /// Chooses between the graphics card and the CPU. The CPU draws when no card is good enough, and in
 /// programs without a window. The environment variable ANYPSP_DRAW=card or cpu goes before `wanted`.
 void draw_with_graphics_card(bool wanted);
+
+/// Uses the pictures in this folder for textures, see gpu::TextureFiles, and saves the textures with `save`.
+void use_texture_files(const std::filesystem::path& folder, bool save);
 
 /// See SoftwareGeBackend::finished_drawer().
 gpu::ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& vram);

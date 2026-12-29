@@ -56,7 +56,7 @@ struct CardState {
     uint32_t depth_on = 0, depth_base = 0, depth_stride = 0, depth_width = 0;
     uint32_t through = 0, blend = 0, z_test = 0, textured = 0, mip_count = 0, write_protect = 0;
     float depth_min = 0, depth_max = 0;
-    std::array<uint32_t, 8> mip_at{}, mip_width{}, mip_height{};
+    std::array<uint32_t, 8> mip_at{}, mip_width{}, mip_height{}, mip_times{};
     std::array<float, 8> mip_columns{}, mip_rows{};
     std::array<uint32_t, kRegisters.size()> r{};
 };
@@ -789,6 +789,7 @@ bool D3d11Drawer::add_state(const DrawState& s, uint32_t depth_width) {
         if (!mip) break;
         if (!place_texture(mip, c.mip_at[level])) return false;
         c.mip_width[level] = mip->width;
+        c.mip_times[level] = mip->times;
         c.mip_height[level] = mip->height;
     }
     m_states.push_back(c);

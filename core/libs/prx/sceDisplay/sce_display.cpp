@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <utility>
@@ -553,6 +554,9 @@ void set_display_window(NativeWindow* window) {
     g_window = window;
     set_audio_output_enabled(window != nullptr); // whoever watches also wants to hear it
     draw_with_graphics_card(window && window->settings().use_graphics_card);
+    if (window && !window->settings().folder.empty()) {
+        use_texture_files(std::filesystem::path(window->settings().folder) / "textures", window->settings().save_textures);
+    }
 }
 bool has_display_window() { return g_window && g_window->is_open(); }
 uint32_t buttons_beside_text() { return g_window ? g_window->input().buttons_beside_text : get_ctrl_buttons(); }

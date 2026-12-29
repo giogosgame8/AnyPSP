@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <filesystem>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
@@ -533,6 +534,89 @@ void test_clear_textures() {
     EXPECT_EQ(red_at(16, 0x000u), red_at(1, 0x000u)); // the program wants single texels
 }
 
+/// The textures of a program as files, and a finer picture in the place of one.
+void test_texture_files() {
+#ifdef _WIN32
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / "anypsp_test_textures";
+    fs::remove_all(folder);
+    const auto pictures_in = [](const fs::path& where) {
+        std::vector<fs::path> all;
+        for (const auto& file : fs::directory_iterator(where)) all.push_back(file.path());
+        return all;
+    };
+    std::vector<uint32_t> texels(8u * 8u, 0xFF0000FFu);
+    texels[1] = 0x40302010u; // clear in part
+    for (const bool with_card : {false, true}) {
+        Fixture f;
+        anypsp::gpu::ShapeDrawer* card = nullptr;
+        if (with_card) {
+            std::string problem;
+            auto drawer = anypsp::gpu::make_shape_drawer(problem);
+            if (!drawer) break;
+            card = drawer.get();
+            f.ge.set_drawer(std::move(drawer));
+        }
+        f.write(anypsp_test::kTextures, texels);
+        // A rectangle of 8 pixels: u, v, x, y, z of 16 bits.
+        f.write(kVertices, {0u, 0u, 0x00080000u, 0x00080008u, 8u});
+        const auto list = join({kTarget, {0x1E000001u, 0xA0000000u | (anypsp_test::kTextures & 0xFFFFFFu),
+                                          0xA8000000u | ((anypsp_test::kTextures >> 8) & 0xF0000u) | 8u, 0xB8000303u, 0xC2000000u, 0xC3000003u,
+                                          0xC6000000u, 0xC7000101u, 0xC9000103u, 0xCB000000u, 0x12800102u, 0x10080000u,
+                                          0x01000000u | (kVertices & 0xFFFFFFu), 0x04060002u, kFinish, kEnd}});
+        const auto draw = [&](bool save) {
+            f.ge.set_texture_files(std::make_unique<anypsp::gpu::TextureFiles>(folder, save));
+            f.run(list, f.ge);
+            if (!card) f.ge.flush();
+        };
+        const auto pixel = [&](uint32_t x) {
+            f.ge.flush();
+            return f.mem.read_u32(kColor + (3u * 512u + x) * 4u) & 0xFFFFFFu;
+        };
+        fs::remove_all(folder);
+        draw(true);
+        EXPECT_EQ(pixel(5), 0x0000FFu);
+        const auto saved = pictures_in(folder / "saved");
+        EXPECT_EQ(saved.size(), 1u);
+        if (saved.size() != 1u) break;
+        anypsp::gpu::TextureImage image;
+        EXPECT_TRUE(anypsp::gpu::read_png(saved[0], image));
+        EXPECT_TRUE(image.width == 8u && image.height == 8u && image.rgba == texels);
+
+        // What was saved is not used, only what somebody puts beside it. Twice the size: green and blue columns.
+        image = {16, 16, std::vector<uint32_t>(256)};
+        for (size_t i = 0; i < image.rgba.size(); ++i) image.rgba[i] = i % 2u == 0u ? 0xFF00FF00u : 0xFFFF0000u;
+        EXPECT_TRUE(anypsp::gpu::write_png(saved[0], image));
+        draw(false);
+        EXPECT_EQ(pixel(5), 0x0000FFu);
+        fs::create_directories(folder / "pack");
+        fs::copy_file(saved[0], folder / "pack" / saved[0].filename());
+        if (card) {
+            std::vector<uint8_t> vram(anypsp::gpu::ShapeDrawer::kVramSize);
+            f.mem.read_block(0x04000000u, vram.data(), vram.size());
+            EXPECT_EQ(card->set_quality(2, false, vram.data()), 2u);
+            draw(false);
+            uint32_t scale = 2;
+            const uint8_t* memory = nullptr;
+            std::vector<uint32_t> shown;
+            EXPECT_TRUE(f.ge.finished_drawer(scale, false, memory) == card && scale == 2u);
+            EXPECT_TRUE(card->read_picture({kColor - 0x04000000u, 2048, 3, 8, 8}, memory, shown));
+            EXPECT_EQ(shown.size(), 256u);
+            if (shown.size() == 256u) EXPECT_TRUE(shown[16 * 5 + 6] == 0xFF00FF00u && shown[16 * 5 + 7] == 0xFFFF0000u);
+        } else {
+            draw(false);
+            EXPECT_TRUE(pixel(5) == 0x00FF00u || pixel(5) == 0xFF0000u);
+        }
+        // Not a size that fits: the program's own texture.
+        image = {12, 12, std::vector<uint32_t>(144, 0xFF00FF00u)};
+        EXPECT_TRUE(anypsp::gpu::write_png(folder / "pack" / saved[0].filename(), image));
+        draw(false);
+        EXPECT_EQ(pixel(5), 0x0000FFu);
+    }
+    fs::remove_all(folder);
+#endif
+}
+
 /// A white floor that ends at a white wall: only the corner between them gets darker, and nothing that comes on top.
 void test_shaded_corners() {
     std::string problem;
@@ -650,6 +734,7 @@ void run_ge_tests() {
     test_looks();
     test_clear_textures();
     test_shaded_corners();
+    test_texture_files();
     test_copy_waits_once();
     test_threads();
     Fixture f;

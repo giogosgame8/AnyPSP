@@ -651,6 +651,19 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
         known->second.last_use = frames_finished_;
         return known->second.mip;
     }
+    std::string file_name;
+    if (texture_files_ && cacheable) {
+        char name[64];
+        std::snprintf(name, sizeof(name), "%016llx-%016llx-%ux%u-%u", static_cast<unsigned long long>(key.data[0]),
+                      static_cast<unsigned long long>(key.palette[0]), w, h, fmt);
+        file_name = name;
+        if (auto mip = texture_files_->find(file_name, w, h)) {
+            texture_bytes_ += mip->rgba.size() * 4u;
+            textures_[key] = {mip, frames_finished_};
+            if (texture_bytes_ > kTextureCacheBytes) drop_old_textures();
+            return mip;
+        }
+    }
     if (swizzled) {
         copy = unswizzle_16x8(data, row_bytes, stored_rows);
         data = copy.data();
@@ -691,6 +704,7 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     mip->rgba = std::move(rgba);
     mip->width = w;
     mip->height = h;
+    if (!file_name.empty() && texture_files_->saves()) texture_files_->save(file_name, *mip);
     if (cacheable) {
         texture_bytes_ += mip->rgba.size() * 4u;
         textures_[key] = {mip, frames_finished_};
@@ -1480,6 +1494,14 @@ void SoftwareGeBackend::set_drawer(std::unique_ptr<ShapeDrawer> drawer) {
     flush();
     texture_dirty_ = true; // the old one may have it
     drawer_ = std::move(drawer);
+}
+
+void SoftwareGeBackend::set_texture_files(std::unique_ptr<TextureFiles> files) {
+    flush();
+    texture_files_ = std::move(files);
+    textures_.clear();
+    texture_bytes_ = 0;
+    texture_dirty_ = true;
 }
 
 bool SoftwareGeBackend::is_waiting() const { return !shapes_.empty() || (drawer_ && drawer_->has_news()); }

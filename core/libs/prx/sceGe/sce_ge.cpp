@@ -861,6 +861,12 @@ gpu::ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& 
     return g_active_backend == &g_default_sw_backend ? g_default_sw_backend.finished_drawer(scale, smooth, vram) : nullptr;
 }
 
+void use_texture_files(const std::filesystem::path& folder, bool save) {
+    std::error_code error;
+    if (!save && !std::filesystem::is_directory(folder, error)) return;
+    g_default_sw_backend.set_texture_files(std::make_unique<gpu::TextureFiles>(folder, save));
+}
+
 gpu::SoftwareGeBackend& default_ge_backend() {
     g_default_sw_backend.flush();
     return g_default_sw_backend;

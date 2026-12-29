@@ -4,6 +4,7 @@
 #include <atomic>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -120,6 +121,7 @@ bool apply(HostSettings& settings, std::string_view name, std::string_view value
     if (name == "smooth_colors") return parse_yes_no(value, settings.smooth_colors);
     if (name == "smooth_edges") return parse_yes_no(value, settings.smooth_edges);
     if (name == "better_enlarging") return parse_yes_no(value, settings.better_enlarging);
+    if (name == "save_textures") return parse_yes_no(value, settings.save_textures);
     if (name == "crispness") return parse_number(value, 0, 100, settings.crispness);
     if (name == "shaded_corners") return parse_number(value, 0, 100, settings.shaded_corners);
     if (name == "clear_textures") return parse_number(value, 1, 16, settings.clear_textures);
@@ -151,6 +153,7 @@ smooth_edges = no          # yes: slanted lines without steps
 better_enlarging = no      # yes: follows the lines when the window has more pixels than the picture
 crispness = 0              # 0 to 100: more contrast between neighboring pixels
 shaded_corners = 0         # 0 to 100: 3D scenes get darker where things meet
+save_textures = no         # yes: writes the textures of the game into textures/saved, for those who make other ones
 clear_textures = 1         # 1: as on a PSP, up to 16: textures such as roads stay clear in the distance
 
 # The PSP's buttons. Each can have several keys, separated by commas.
@@ -216,12 +219,15 @@ HostSettings load_settings(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         std::ofstream(path) << default_settings_text(); // no harm if it cannot be written
-        return HostSettings::defaults();
+        HostSettings settings = HostSettings::defaults();
+        settings.folder = std::filesystem::path(path).parent_path().string();
+        return settings;
     }
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     std::vector<std::string> problems;
     HostSettings settings = parse_settings(text, problems);
     for (const auto& problem : problems) std::cerr << "[AnyPSP] " << path << ": " << problem << "\n";
+    settings.folder = std::filesystem::path(path).parent_path().string();
     return settings;
 }
 

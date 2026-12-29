@@ -48,7 +48,7 @@ struct State {
     uint depth_on, depth_base, depth_stride, depth_width;
     uint through, blend, z_test, textured, mip_count, write_protect;
     float depth_min, depth_max;
-    uint mip_at[8], mip_width[8], mip_height[8];
+    uint mip_at[8], mip_width[8], mip_height[8], mip_times[8];
     float mip_columns[8], mip_rows[8];
     uint r[REGISTERS];
 };
@@ -112,8 +112,8 @@ uint wrap(int i, uint size, bool hold) { return hold ? (uint)clamp(i, 0, (int)si
 uint sample_mip(State s, uint level, float u, float v, bool blur) {
     uint at = s.mip_at[level], width = s.mip_width[level], height = s.mip_height[level];
     bool hold_u = (s.rC7 & 1u) != 0u, hold_v = (s.rC7 & 0x100u) != 0u;
-    precise float tu = clamp((finite(u) ? u : 0.0) * s.mip_columns[level], -1.0e6, 1.0e6);
-    precise float tv = clamp((finite(v) ? v : 0.0) * s.mip_rows[level], -1.0e6, 1.0e6);
+    precise float tu = clamp((finite(u) ? u : 0.0) * s.mip_columns[level] * (float)s.mip_times[level], -1.0e6, 1.0e6);
+    precise float tv = clamp((finite(v) ? v : 0.0) * s.mip_rows[level] * (float)s.mip_times[level], -1.0e6, 1.0e6);
     if (!blur) return texels[at + wrap((int)floor(tv), height, hold_v) * width + wrap((int)floor(tu), width, hold_u)];
     tu -= 0.5;
     tv -= 0.5;
@@ -370,7 +370,8 @@ void ps_main(Corner i) {
     g_copy = (inside.y * scale + inside.x) * 0x100000u;
     g_dither = s.through ? at : spot;
     // Flat pictures stay as they are. Between their pixels they would mix with their neighbors in the texture.
-    float2 p = s.through ? float2(at) + 0.5 : (float2(spot) + 0.5) / (float)scale;
+    // Pictures of the user have more texels than pixels, and those can show.
+    float2 p = s.through && !(s.textured && s.mip_times[0] > 1u) ? float2(at) + 0.5 : (float2(spot) + 0.5) / (float)scale;
     precise float f[12];
     uint k;
     [branch] if (h.kind == 2u) {

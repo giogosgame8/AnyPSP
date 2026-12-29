@@ -41,7 +41,10 @@ Later, when more games run (wishes of the project owner):
       there keeps 60 pictures a second, and the slowest picture took 28 ms instead of 24.
     - [ ] Shadows, reflections, glow, then ray tracing and path tracing.
   - Motion and screen: screens wider than 16:9, which the PSP already has, and 60 pictures a second for games made for 30. Mostly work for every single game.
-  - Textures: packs that replace them. Packs come from their makers, never with AnyPSP.
+  - [x] Textures: packs that replace them ([how](../user/USAGE.md#texture-packs)). Packs come from their makers, never with AnyPSP.
+    Tried at a race start of Ridge Racer 2 with a test pattern for 144 textures of twice the size. Not tried with a real pack, and not
+    with the packs of emulators, which name their files differently. A picture is read when a game first uses it, so large packs may
+    make a game stop for a moment.
   - DLSS needs the motion of everything in the picture, and its license has to be checked against GPL v2 first.
 - **Playing over the internet.**
 

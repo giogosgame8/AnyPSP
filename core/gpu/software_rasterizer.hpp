@@ -2,6 +2,7 @@
 
 #include "gpu/ge_backend.hpp"
 #include "gpu/pixel_pipeline.hpp"
+#include "gpu/texture_files.hpp"
 
 #include <array>
 #include <cstdint>
@@ -102,6 +103,8 @@ public:
     /// Lets a graphics card draw what goes to guest memory. nullptr: the CPU.
     void set_drawer(std::unique_ptr<ShapeDrawer> drawer);
     bool has_drawer() const { return drawer_ != nullptr; }
+    /// Pictures for the textures that come from now on. nullptr: none.
+    void set_texture_files(std::unique_ptr<TextureFiles> files);
     /// The graphics card, ready to show what was drawn so far with this quality, see
     /// ShapeDrawer::set_quality(). nullptr when only the CPU draws. `vram` is video memory.
     ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& vram);
@@ -295,6 +298,7 @@ private:
     };
     std::map<std::pair<uint32_t, size_t>, Fingerprint> fingerprints_; // by address and size
     uint32_t mip_count_ = 0;
+    std::unique_ptr<TextureFiles> texture_files_;
     // Vertices without texture coordinates or normals use the last ones that were read.
     std::array<float, 2> last_uv_{};
     std::array<float, 3> last_normal_{0.0f, 0.0f, 1.0f};

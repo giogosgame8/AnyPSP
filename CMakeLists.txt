@@ -82,10 +82,11 @@ add_library(anypsp_gpu STATIC
     core/gpu/software_rasterizer.cpp
     core/gpu/worker_pool.cpp
     core/gpu/d3d11_drawer.cpp
+    core/gpu/texture_files.cpp
 )
 target_include_directories(anypsp_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 if(WIN32)
-    target_link_libraries(anypsp_gpu PUBLIC d3d11 d3dcompiler)
+    target_link_libraries(anypsp_gpu PUBLIC d3d11 d3dcompiler ole32 windowscodecs)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(anypsp_gpu PUBLIC Threads::Threads)
