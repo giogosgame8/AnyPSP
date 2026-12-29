@@ -454,7 +454,7 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
             interpreted = json.loads((tmp / f"{name}.json").read_text(encoding="utf-8"))["interpreted"]
             if interpreted:
                 errors.append(f"This was not recompiled in {name}: {interpreted}")
-        for _ in range(20):  # starting and ending must work every time
+        for _ in range(20 if os.name == "nt" else 200):  # it did not end every time on Linux
             run("picture", ANYPSP_SAVE_FRAME="5:picture.bmp")
         if args.keep_picture:
             shutil.copyfile(tmp / "picture.bmp", args.keep_picture)

@@ -19,6 +19,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Shows where a test program stands that does not end.
+      - name: Install a debugger (Linux)
+        if: runner.os == 'Linux'
+        run: command -v gdb || (sudo apt-get update && sudo apt-get install -y gdb)
+
       - name: Configure CMake (Linux)
         if: runner.os == 'Linux'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANYPSP_BUILD_TESTS=ON
