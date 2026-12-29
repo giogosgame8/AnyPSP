@@ -22,7 +22,7 @@ struct ScreenVertex {
 struct MipLevel {
     uint32_t width = 0; // stored texels, at most 512 in each direction
     uint32_t height = 0;
-    std::vector<uint32_t> rgba;
+    std::vector<uint32_t> rgba; // empty while only the graphics card has it, see ShapeDrawer::copy_texture()
 };
 
 /// How a primitive reads its texture. `level` counts sixteenths of a mip level.

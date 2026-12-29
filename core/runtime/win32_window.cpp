@@ -99,6 +99,7 @@ struct NativeWindow::Impl {
     bool paused = false;      // by the user
     bool held_by_system = false; // while the window is moved or a menu is open
     bool full_screen = false;
+    bool shown_by_card = false;
     WINDOWPLACEMENT placement{};
     uint32_t volume = 100, volume_before_mute = 100;
     HostKeys down;            // keys held now
@@ -170,17 +171,12 @@ struct NativeWindow::Impl {
         }
     }
 
-    void draw(HDC hdc) const {
+    /// As large as fits without changing the shape, in the middle.
+    Place place_of(uint32_t picture_w, uint32_t picture_h) const {
         RECT client{};
         GetClientRect(hwnd, &client);
         const int width = client.right, height = client.bottom;
-        if (width <= 0 || height <= 0) return;
-        if (picture.empty()) {
-            FillRect(hdc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-            return;
-        }
-        // As large as fits without changing the shape, in the middle.
-        const int pw = static_cast<int>(picture_width), ph = static_cast<int>(picture_height);
+        const int pw = static_cast<int>(picture_w), ph = static_cast<int>(picture_h);
         int w = width, h = height;
         if (settings.whole_pixels && width >= pw && height >= ph) {
             const int times = std::min(width / pw, height / ph);
@@ -191,7 +187,22 @@ struct NativeWindow::Impl {
         } else {
             h = std::max(1, MulDiv(width, ph, pw));
         }
-        const int x = (width - w) / 2, y = (height - h) / 2;
+        return {hwnd, width, height, (width - w) / 2, (height - h) / 2, w, h};
+    }
+
+    void draw(HDC hdc) const {
+        if (shown_by_card) return;
+        RECT client{};
+        GetClientRect(hwnd, &client);
+        const int width = client.right, height = client.bottom;
+        if (width <= 0 || height <= 0) return;
+        if (picture.empty()) {
+            FillRect(hdc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            return;
+        }
+        const int pw = static_cast<int>(picture_width), ph = static_cast<int>(picture_height);
+        const Place place = place_of(picture_width, picture_height);
+        const int x = place.x, y = place.y, w = place.width, h = place.height;
         const auto black = [&](int left, int top, int right, int bottom) {
             if (left < right && top < bottom) PatBlt(hdc, left, top, right - left, bottom - top, BLACKNESS);
         };
@@ -251,6 +262,7 @@ struct NativeWindow::Impl {
         case WM_ENTERMENULOOP: hold(true); return 0;
         case WM_EXITSIZEMOVE:
         case WM_EXITMENULOOP: hold(false); return 0;
+        case WM_LBUTTONDBLCLK: set_full_screen(!full_screen); return 0;
         case WM_SETCURSOR:
             if (full_screen && LOWORD(lp) == HTCLIENT) {
                 SetCursor(nullptr);
@@ -308,6 +320,7 @@ NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string& t
     impl_->title = title;
     impl_->settings = settings;
     WNDCLASSA wc{};
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = Impl::window_proc;
     wc.hInstance = GetModuleHandleA(nullptr);
     wc.hCursor = LoadCursorA(nullptr, MAKEINTRESOURCEA(32512)); // the arrow
@@ -330,6 +343,7 @@ NativeWindow::NativeWindow(uint32_t width, uint32_t height, const std::string& t
     // A program started from another one may not get to the front, and then must not wait for it.
     impl_->active = true;
     use_graphics_card_ = settings.use_graphics_card;
+    smooth_colors_ = settings.smooth_colors;
     impl_->set_volume(settings.volume);
     impl_->set_full_screen(settings.full_screen);
 }
@@ -340,6 +354,22 @@ NativeWindow::~NativeWindow() {
 }
 
 bool NativeWindow::is_open() const { return impl_->open; }
+
+NativeWindow::Place NativeWindow::place_of(uint32_t width, uint32_t height) const { return impl_->place_of(width, height); }
+void NativeWindow::shown_by_card() { impl_->shown_by_card = true; }
+
+uint32_t NativeWindow::picture_scale() const {
+    const HostSettings& settings = impl_->settings;
+    if (settings.sharpness != 0) return settings.sharpness;
+    RECT client{};
+    GetClientRect(impl_->hwnd, &client);
+    constexpr int kWidth = 480, kHeight = 272;
+    // Rounded up, except when every pixel has to get the same size.
+    const int w = settings.whole_pixels ? 0 : kWidth - 1, h = settings.whole_pixels ? 0 : kHeight - 1;
+    const int times = std::min((client.right + w) / kWidth, (client.bottom + h) / kHeight);
+    // More than 4 was too slow for Ridge Racer 2 on a GeForce RTX 4070, so that has to be asked for.
+    return static_cast<uint32_t>(std::clamp(times, 1, 4));
+}
 
 bool NativeWindow::pump_events() {
     if (!impl_->open) return false;
@@ -364,6 +394,7 @@ std::string NativeWindow::take_text() {
 
 void NativeWindow::present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height) {
     if (!impl_->open || !rgba_pixels || width == 0 || height == 0) return;
+    impl_->shown_by_card = false;
     // Windows wants red and blue the other way around.
     impl_->picture.resize(static_cast<size_t>(width) * height);
     std::transform(rgba_pixels, rgba_pixels + impl_->picture.size(), impl_->picture.begin(), [](uint32_t p) {
@@ -387,6 +418,9 @@ struct NativeWindow::Impl {};
 NativeWindow::NativeWindow(uint32_t, uint32_t, const std::string&, const HostSettings&) {}
 NativeWindow::~NativeWindow() = default;
 bool NativeWindow::is_open() const { return false; }
+uint32_t NativeWindow::picture_scale() const { return 1; }
+NativeWindow::Place NativeWindow::place_of(uint32_t, uint32_t) const { return {}; }
+void NativeWindow::shown_by_card() {}
 bool NativeWindow::pump_events() { return false; }
 std::string NativeWindow::take_text() { return {}; }
 void NativeWindow::present_rgba(const uint32_t*, uint32_t, uint32_t) {}

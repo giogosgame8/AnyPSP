@@ -1,5 +1,6 @@
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "gpu/shape_drawer.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
@@ -96,6 +97,7 @@ void sceDisplayDisable(CpuContext* ctx) {
 
 NativeWindow* g_window = nullptr;
 std::vector<uint32_t> g_present_buf;
+uint32_t g_present_width = 0, g_present_height = 0;
 std::string g_dump_ppm_path;
 uint32_t g_dump_after_vblanks = 0;
 uint32_t g_max_vblanks = 0;
@@ -129,12 +131,38 @@ uint32_t decode_fb_pixel(GuestMemory& mem, uint32_t byte_addr, int32_t fmt) {
     }
 }
 
+/// The displayed picture in video memory. False when it is somewhere else.
+bool find_picture(gpu::ShapeDrawer::Picture& picture) {
+    picture.start = GuestMemory::mask_addr(g_display.fb_addr) - VRAM_BASE;
+    picture.format = static_cast<uint32_t>(g_display.pixel_format);
+    picture.stride = static_cast<uint32_t>(std::max(g_display.buffer_width, g_display.width)) * (picture.format == 3u ? 4u : 2u);
+    picture.width = static_cast<uint32_t>(std::max(1, g_display.width));
+    picture.height = static_cast<uint32_t>(std::max(1, g_display.height));
+    return picture.start < VRAM_SIZE && picture.format <= 3u;
+}
+
+/// Reads the picture with more pixels than a PSP shows, for save_requested_frame().
+bool read_sharp_frame() {
+    static const char* const request = std::getenv("ANYPSP_SHARPNESS");
+    gpu::ShapeDrawer::Picture picture;
+    if (!request || !find_picture(picture) || dialog_shown()) return false;
+    auto scale = static_cast<uint32_t>(std::atoi(request));
+    const uint8_t* vram = nullptr;
+    gpu::ShapeDrawer* drawer = finished_drawer(scale, true, vram);
+    if (!drawer || !drawer->read_picture(picture, vram, g_present_buf)) return false;
+    g_present_width = picture.width * scale;
+    g_present_height = picture.height * scale;
+    return true;
+}
+
 /// Reads the picture that the display shows into g_present_buf.
 void read_frame(CpuContext* ctx) {
     const uint32_t w = static_cast<uint32_t>(std::max(1, g_display.width));
     const uint32_t h = static_cast<uint32_t>(std::max(1, g_display.height));
     const uint32_t stride = static_cast<uint32_t>(std::max(g_display.buffer_width, g_display.width));
     const uint32_t bpp = (g_display.pixel_format == 3) ? 4u : 2u;
+    g_present_width = w;
+    g_present_height = h;
     g_present_buf.resize(static_cast<size_t>(w) * h);
     for (uint32_t y = 0; y < h; ++y) {
         const uint32_t row_addr = g_display.fb_addr + y * stride * bpp;
@@ -155,13 +183,12 @@ void save_requested_frame(CpuContext* ctx) {
     const unsigned long vblank = std::strtoul(request, &path, 10);
     if (*path != ':' || g_display.vblank_count < vblank) return;
     try {
-        read_frame(ctx);
+        if (!read_sharp_frame()) read_frame(ctx);
     } catch (const MemoryAccessError&) {
         return;
     }
-    const auto w = static_cast<uint32_t>(std::max(1, g_display.width));
+    const uint32_t w = g_present_width, height = g_present_height;
     const auto size = static_cast<uint32_t>(g_present_buf.size() * 4u);
-    const uint32_t height = size / 4u / w;
     // File header from its third byte on, then BITMAPINFOHEADER for 32 bits per pixel.
     const uint32_t header[13] = {54u + size, 0, 54, 40, w, height, 1u | (32u << 16), 0, size, 0, 0, 0, 0};
     if (std::FILE* file = std::fopen(path + 1, "wb")) {
@@ -180,15 +207,39 @@ void save_requested_frame(CpuContext* ctx) {
     std::exit(0);
 }
 
+/// Lets the graphics card show the picture, with as many pixels as the window has room for.
+bool show_with_card(CpuContext* ctx) {
+    gpu::ShapeDrawer::Picture picture;
+    const bool in_video_memory = find_picture(picture);
+    uint32_t scale = g_window->picture_scale();
+    const uint8_t* vram = nullptr;
+    gpu::ShapeDrawer* drawer = finished_drawer(scale, g_window->smooth_colors(), vram);
+    if (!drawer) return false;
+    const uint32_t* pixels = nullptr;
+    if (!in_video_memory || dialog_shown()) {
+        read_frame(ctx);
+        pixels = g_present_buf.data();
+    }
+    const uint32_t times = g_window->picture_scale() == scale ? scale : 1u;
+    const NativeWindow::Place at = g_window->place_of(picture.width * times, picture.height * times);
+    if (!drawer->show_picture({at.window, at.window_width, at.window_height, at.x, at.y, at.width, at.height}, picture, pixels,
+                              vram)) {
+        return false;
+    }
+    g_window->shown_by_card();
+    return true;
+}
+
 void present_current_frame(CpuContext* ctx) {
     save_requested_frame(ctx);
     if (!g_window || !g_window->is_open() || !ctx || !ctx->mem)
         return;
     if (g_display_enabled && g_foreground && !g_hold_mode) {
         try {
-            read_frame(ctx);
-            g_window->present_rgba(g_present_buf.data(), static_cast<uint32_t>(std::max(1, g_display.width)),
-                                   static_cast<uint32_t>(std::max(1, g_display.height)));
+            if (!show_with_card(ctx)) {
+                read_frame(ctx);
+                g_window->present_rgba(g_present_buf.data(), g_present_width, g_present_height);
+            }
         } catch (const MemoryAccessError&) {
             // The address may lie beyond the memory of this model.
         }

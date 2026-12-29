@@ -354,13 +354,18 @@ const uint8_t* SoftwareGeBackend::direct(uint32_t addr, size_t size) {
     return host_(addr, size);
 }
 
-/// Draws the waiting shapes when they can change this memory.
-void SoftwareGeBackend::finish_drawing_to(uint32_t addr, size_t size) {
-    if (!is_waiting() || (addr & 0x0F000000u) != 0x04000000u) return;
-    const uint32_t start = addr & 0x007FFFFFu;
+/// Draws the waiting shapes when they can change this part of video memory.
+void SoftwareGeBackend::draw_waiting_in(uint32_t start, size_t size) {
     const auto touches = [&](const Range& range) { return start < range.end && start + size > range.start; };
     // The mirrors show the same memory in other orders.
     if (start + size > kVramSize || touches(color_range()) || touches(depth_range())) draw_waiting();
+}
+
+/// Brings memory up to date when waiting shapes or the graphics card have something newer.
+void SoftwareGeBackend::finish_drawing_to(uint32_t addr, size_t size) {
+    if (!is_waiting() || (addr & 0x0F000000u) != 0x04000000u) return;
+    const uint32_t start = addr & 0x007FFFFFu;
+    draw_waiting_in(start, size);
     if (start + size > kVramSize) read_back(0, kVramSize);
     else read_back(start, start + static_cast<uint32_t>(size));
 }
@@ -573,6 +578,14 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     const uint32_t stored_rows = swizzled ? (rows + 7u) & ~7u : rows;
     // The last rows may run past mapped memory when the size is rounded up.
     const size_t size = static_cast<size_t>(row_bytes) * stored_rows;
+    if (drawer_ && host_ && fmt <= 3u && !swizzled && (addr & 0x0F000000u) == 0x04000000u) {
+        const uint32_t start = addr & 0x007FFFFFu;
+        const uint8_t* vram = start + size <= kVramSize ? host_(0x04000000u, kVramSize) : nullptr;
+        if (vram) {
+            draw_waiting_in(start, size);
+            if (auto mip = drawer_->copy_texture({start, row_bytes, fmt, w, h}, vram)) return mip;
+        }
+    }
     const uint8_t* data = direct(addr, size);
     std::vector<uint8_t> copy;
     if (!data) {
@@ -1440,6 +1453,7 @@ void SoftwareGeBackend::set_threads(uint32_t threads) {
 
 void SoftwareGeBackend::set_drawer(std::unique_ptr<ShapeDrawer> drawer) {
     flush();
+    texture_dirty_ = true; // the old one may have it
     drawer_ = std::move(drawer);
 }
 
@@ -1455,6 +1469,15 @@ void SoftwareGeBackend::flush() {
 void SoftwareGeBackend::read_back(uint32_t start, uint32_t end) {
     if (!drawer_ || !drawer_->has_news()) return;
     if (uint8_t* vram = host_ ? host_(0x04000000u, kVramSize) : nullptr) drawer_->read_back(start, end, vram);
+}
+
+ShapeDrawer* SoftwareGeBackend::finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& vram) {
+    uint8_t* memory = drawer_ && host_ ? host_(0x04000000u, kVramSize) : nullptr;
+    if (!memory) return nullptr;
+    draw_waiting();
+    vram = memory;
+    scale = drawer_->set_quality(scale, smooth, memory);
+    return scale != 0u ? drawer_.get() : nullptr;
 }
 
 /// False when the CPU has to draw.
@@ -1475,6 +1498,7 @@ void SoftwareGeBackend::draw_waiting() {
         const bool overlap = color.start < depth.end && depth.start < color.end;
         if (overlap || !draw_on_card()) {
             read_back(0, kVramSize);
+            if (drawer_) drawer_->read_textures();
             if (overlap || waiting_cost_ < kWorthSharing) {
                 PixelWriter writer;
                 for (const Shape& shape : shapes_) writer.draw(shape, shape.y0, shape.y1);

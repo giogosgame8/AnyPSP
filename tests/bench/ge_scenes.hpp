@@ -130,6 +130,37 @@ public:
     uint32_t start = kVertices, at = kVertices;
 };
 
+/// Uses pictures that were just drawn as textures, also while drawing into the same picture.
+inline void draw_reflections(Scene& s) {
+    constexpr uint32_t kTargets[3] = {0, 0x88000, 0x1C0000};
+    uint32_t format[3] = {3, 3, 3};
+    s.clear();
+    for (uint32_t i = 0; i < 24; ++i) {
+        const uint32_t from = s.pick(3), to = s.pick(3);
+        format[to] = i < 3 ? s.pick(4) : format[to];
+        s.set(0x9C, kTargets[to]);
+        s.set(0x9D, (to == 0 ? 512u : 256u) | (0x04 << 16));
+        s.set(0xD2, format[to]);
+        const uint32_t right = to == 0 ? 479u : 255u, bottom = to == 0 ? 271u : 127u;
+        s.set(0xD5, right | (bottom << 10));
+        if (i < 3 || s.pick(3) == 0) {
+            s.texture(s.pick(16) * 0x4000, s.pick(6), 6, 6, s.pick(2) != 0);
+        } else {
+            s.set(0xA0, kTargets[from]);
+            s.set(0xA8, (from == 0 ? 512u : 256u) | 0x040000u);
+            s.set(0xB8, (4 + s.pick(5)) | ((4 + s.pick(4)) << 8));
+            s.set(0xC3, format[from]);
+            s.set(0xC6, s.pick(2) * 0x101);
+            s.set(0xCB, 0);
+        }
+        s.set(0xC9, s.pick(4) | (s.pick(2) << 8));
+        const float x = s.between(0, 200), y = s.between(0, 90);
+        s.vertex(0, 0, 0xFF000000u | static_cast<uint32_t>(s.random()), x, y, 0);
+        s.vertex(1, 1, 0xFF000000u | static_cast<uint32_t>(s.random()), x + s.between(20, 250), y + s.between(20, 150), 0);
+        s.draw(6, true);
+    }
+}
+
 /// Draws shapes of all kinds with random settings and returns the checksum of video memory.
 inline uint64_t draw_random(Scene& s) {
     s.set(0xD2, s.pick(4));

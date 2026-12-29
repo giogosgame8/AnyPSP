@@ -69,7 +69,7 @@ Options of the generated program:
 
 | Key | Effect |
 |-----|--------|
-| `F11` or `Alt+Enter` | Full screen and back |
+| `F11`, `Alt+Enter` or a double click | Full screen without borders, and back |
 | `F9` or `Pause` | Pause. Time in the program stands still |
 | `F7` / `F8` / `F6` | Quieter / louder / sound off and on |
 
@@ -79,6 +79,11 @@ stick, and whether the program pauses while another window is active (it goes on
 
 The graphics card draws if it can (Direct3D 11.3 with rasterizer ordered views). If a picture looks wrong, try
 `use_graphics_card = no` in `anypsp.ini`: the CPU then draws, more slowly.
+
+With the graphics card, games are drawn with more pixels than a PSP has. `sharpness = auto` takes what the window shows, up to
+4 times in each direction; 1 to 8 set it by hand. If a game is slow, try 2 or 1: 6 and 8 are too much even for a fast card.
+Flat pictures such as menus and videos keep the pixels they were made with. `smooth_colors = yes` leaves out the dots that games
+draw because the PSP has few colors, and that flicker on a PC screen.
 
 Gamepads work if Windows offers them through XInput, as it does for Xbox controllers. Others need a program that translates them.
 

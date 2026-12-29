@@ -14,11 +14,20 @@ missing better than lists of functions do.
    First a short look at each, one at a time: does it start, how far does it get, what stops it. Then fix what stops the most games.
    This also tests drawing on the graphics card with more than one game.
 2. **Finish the first two games.** Ridge Racer 2: a whole race with its result, and its sound. PaRappa: the other videos, a whole stage, saving.
-3. **Sharper pictures** (task 14): draw with more pixels than a PSP has. The graphics card makes room for it.
-4. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
+3. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
-5. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
+4. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
    moves up.
+
+Later, when more games run (wishes of the project owner):
+
+- **A launcher**: one window with all games and their covers, which builds a game when it is chosen for the first time, starts it
+  and keeps settings for each one.
+- **Modern features for each game**: wide screens, 60 pictures a second for games made for 30, smoother edges, better textures,
+  playing over the internet. Wide screens and 60 pictures a second mostly need work for every single game.
+- **Features of new graphics cards**, each with a choice in the settings and off at first: better enlarging (NVIDIA Image Scaling,
+  AMD FSR), then lighting with the choice off / ray tracing / path tracing. Games do not tell where their lights are, so lighting
+  needs work for every game. DLSS needs the motion of everything in the picture, and its license has to be checked against GPL v2 first.
 
 ## Tasks (plan of 2026-12-28)
 
@@ -202,8 +211,18 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
       - It needs rasterizer ordered views, which older cards lack; then the CPU draws. Only tried on one card so far.
       - Shapes whose color and depth memory overlap are still drawn by the CPU, and textures are still decoded there.
     - [ ] One SDL backend for window, sound and gamepads, so Linux gets all three. Sound plugs in at `host_audio.hpp`.
-    - [ ] Sharper pictures: several copies of video memory on the card, each for one of the places inside a PSP pixel. The window
-      then has to show the picture from the card, and textures that were drawn before have to be read there too.
+    - [x] Sharper pictures: several copies of video memory on the card, each for one of the places inside a PSP pixel. The card
+      shows the picture in the window itself. Setting `sharpness`. Ridge Racer 2 in full screen (3840x2160, GeForce RTX 4070): full
+      speed at 4 times in each direction, 84% at 6, far too slow at 8, so the automatic setting stops at 4.
+    - [x] No needless waiting for the card: only what was really drawn comes back to the CPU (games keep palettes right next to a
+      picture), and textures of something that was just drawn are made on the card. The same race needs 23% of a processor core
+      instead of 86%. `anypsp_ge_bench reflections N` compares such textures with the CPU: no differences in 20 scenes.
+    - [x] No flickering dots: Ridge Racer 2 changes its dither pattern for every picture. The card keeps the full colors next to
+      the 16-bit ones and shows those (setting `smooth_colors`). Between pictures of the paused race about 250 of 32640 compared
+      points still change (CPU drawing: up to 12500).
+    - [ ] Textures and block copies that use an earlier picture still read it with the PSP's pixels.
+    - [ ] `anypsp_ge_bench compare 60`: scene 56 differs from the CPU by a few hundred bytes, and by others each time. Also in 40a1707.
+    - [ ] Choose the sharpness by the speed of the card; 8 times at full speed.
 
 ### Milestone E - From test programs to whole games
 Found on 2026-12-28 by comparing AnyPSP with what other PSP recompilers needed for their first commercial game

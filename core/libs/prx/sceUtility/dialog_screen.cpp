@@ -109,6 +109,7 @@ struct Canvas {
 
 void show_dialog(const DialogScreen& screen) { g_screen = screen; }
 void hide_dialog() { g_screen.reset(); }
+bool dialog_shown() { return g_screen.has_value(); }
 
 void draw_dialog(uint32_t* pixels, uint32_t width, uint32_t height) {
     if (!g_screen || width < 160 || height < 120) return;

@@ -21,6 +21,7 @@ enum class DialogAnswer { Pending, Confirm, Cancel };
 /// Shows `screen` until the next call or hide_dialog().
 void show_dialog(const DialogScreen& screen);
 void hide_dialog();
+bool dialog_shown();
 
 /// Draws the current dialog, if there is one, over a finished picture of R8G8B8A8 pixels.
 void draw_dialog(uint32_t* pixels, uint32_t width, uint32_t height);

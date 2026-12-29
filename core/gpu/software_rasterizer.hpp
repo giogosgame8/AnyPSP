@@ -102,6 +102,9 @@ public:
     /// Lets a graphics card draw what goes to guest memory. nullptr: the CPU.
     void set_drawer(std::unique_ptr<ShapeDrawer> drawer);
     bool has_drawer() const { return drawer_ != nullptr; }
+    /// The graphics card, ready to show what was drawn so far with this quality, see
+    /// ShapeDrawer::set_quality(). nullptr when only the CPU draws. `vram` is video memory.
+    ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& vram);
     /// Are there shapes to draw, or pixels that are not in guest memory yet?
     bool is_waiting() const;
     /// Looks at the texture again before the next draw. Unless `data_changed`, memory is most likely the same.
@@ -182,6 +185,7 @@ private:
     bool fetch(uint32_t addr, void* dst, size_t size);
     const uint8_t* direct(uint32_t addr, size_t size);
     void finish_drawing_to(uint32_t addr, size_t size);
+    void draw_waiting_in(uint32_t start, size_t size);
     bool store_bytes(uint32_t addr, const uint8_t* src, size_t size);
     void immediate_vertex(uint32_t data);
     bool in_drawing_space(const ScreenVertex& v) const;

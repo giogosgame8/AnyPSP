@@ -38,6 +38,11 @@ void test_parsing() {
     EXPECT_EQ(defaults.window_size, 2u);
     EXPECT_TRUE(!defaults.pause_in_background && !defaults.full_screen && !defaults.whole_pixels);
     EXPECT_TRUE(defaults.use_graphics_card && !parse("use_graphics_card = no", 0).use_graphics_card);
+    EXPECT_EQ(defaults.sharpness, 0u);
+    EXPECT_TRUE(defaults.smooth_colors && !parse("smooth_colors = no", 0).smooth_colors);
+    EXPECT_EQ(parse("sharpness = 3", 0).sharpness, 3u);
+    EXPECT_EQ(parse("sharpness = 3\nsharpness = Auto", 0).sharpness, 0u);
+    EXPECT_EQ(parse("sharpness = 9", 1).sharpness, 0u);
     // Every button but Home has a key, and no key does two things.
     HostKeys used;
     for (size_t action = 0; action < anypsp::kHostActionCount; ++action) {

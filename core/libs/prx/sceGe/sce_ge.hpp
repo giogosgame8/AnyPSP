@@ -21,6 +21,9 @@ gpu::SoftwareGeBackend& default_ge_backend();
 /// programs without a window. The environment variable ANYPSP_DRAW=card or cpu goes before `wanted`.
 void draw_with_graphics_card(bool wanted);
 
+/// See SoftwareGeBackend::finished_drawer().
+gpu::ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& vram);
+
 /// Changes the handlers of a registered GE callback, for lists already using it too.
 void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func);
 

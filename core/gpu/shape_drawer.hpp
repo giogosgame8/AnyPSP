@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace anypsp::gpu {
 
@@ -14,6 +15,17 @@ namespace anypsp::gpu {
 class ShapeDrawer {
 public:
     static constexpr uint32_t kVramSize = 0x200000;
+    static constexpr uint32_t kMostScale = 8;
+
+    /// Where to show a picture, and where it is in video memory. Strides in bytes, the format as in FRAMEBUFPIXFORMAT.
+    struct WindowPlace {
+        void* window = nullptr; // the system's handle
+        int32_t window_width = 0, window_height = 0;
+        int32_t x = 0, y = 0, width = 0, height = 0; // of the picture inside of it
+    };
+    struct Picture {
+        uint32_t start = 0, stride = 0, format = 3, width = 0, height = 0;
+    };
 
     virtual ~ShapeDrawer() = default;
 
@@ -22,10 +34,24 @@ public:
     virtual bool draw(const Shape* shapes, size_t count, uint32_t depth_width, const uint8_t* vram) = 0;
     /// Brings the pixels drawn into this range from the card to `vram`.
     virtual void read_back(uint32_t start, uint32_t end, uint8_t* vram) = 0;
+    /// A texture from something that was drawn, `format` 0 to 3 as for pictures. The card makes it without
+    /// waiting. nullptr when nothing was drawn there, or when `vram` has it already.
+    virtual std::shared_ptr<const MipLevel> copy_texture(const Picture& picture, const uint8_t* vram) = 0;
+    /// Gives all textures of the card that are still in use to the CPU.
+    virtual void read_textures() = 0;
     /// Is something on the card that `vram` does not have yet?
     virtual bool has_news() const = 0;
     /// Somebody else may have written to video memory.
     virtual void memory_changed() = 0;
+    /// Draws `scale` x `scale` places inside each pixel from now on. Programs still see one of them.
+    /// With `smooth` the card also remembers colors that 16 bits are too few for. Returns the scale that
+    /// there is memory for, or 0.
+    virtual uint32_t set_quality(uint32_t scale, bool smooth, uint8_t* vram) = 0;
+    /// Reads a picture with all the places, as RGBA, scale * width pixels in a row.
+    virtual bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) = 0;
+    /// Shows a picture in a window without a detour through the CPU: the one in video memory, or
+    /// `pixels` as RGBA in its size.
+    virtual bool show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) = 0;
 };
 
 /// A drawer for this computer, or nullptr with the reason.

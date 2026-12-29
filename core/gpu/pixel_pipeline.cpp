@@ -173,6 +173,7 @@ bool limit(const DrawState& s, Shape& shape) {
 }
 
 int32_t pixel_of(float v) { return static_cast<int32_t>(std::floor(std::clamp(v, -1.0f, 4096.0f))); }
+int32_t last_pixel_of(float v) { return static_cast<int32_t>(std::ceil(std::clamp(v, -1.0f, 4096.0f))) - 1; }
 
 float edge_fn(float ax, float ay, float bx, float by, float px, float py) {
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
@@ -235,9 +236,10 @@ bool make_triangle(const DrawState& s, const ScreenVertex& a, const ScreenVertex
     }
     out.kind = Shape::Kind::Triangle;
     out.x0 = pixel_of(std::min({a.x, in_b.x, in_c.x}));
-    out.x1 = pixel_of(std::max({a.x, in_b.x, in_c.x}));
+    // An edge between two pixels does not reach the next one. Games keep palettes right behind a picture.
+    out.x1 = last_pixel_of(std::max({a.x, in_b.x, in_c.x}));
     out.y0 = pixel_of(std::min({a.y, in_b.y, in_c.y}));
-    out.y1 = pixel_of(std::max({a.y, in_b.y, in_c.y}));
+    out.y1 = last_pixel_of(std::max({a.y, in_b.y, in_c.y}));
     const bool swap = area < 0.0f;
     const ScreenVertex& b = swap ? in_c : in_b;
     const ScreenVertex& c = swap ? in_b : in_c;

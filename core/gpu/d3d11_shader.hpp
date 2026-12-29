@@ -2,7 +2,36 @@
 
 /// The shader of d3d11_drawer.cpp. Does for one pixel what PixelWriter does, with the same integers.
 /// rXX stands for the last payload of the GE command XX. Video memory is an array of 16-bit words.
+///
+/// For sharper pictures there are scale * scale copies of video memory. Each has the pixels as seen
+/// from another place inside of them. What programs write goes into all copies.
 namespace anypsp::gpu {
+
+/// Colors with all their bits, next to the 16-bit ones that programs see. Those are dithered, with a
+/// pattern that many games change for every picture because the PSP's slow screen mixes them. An entry
+/// counts only while it still fits its word, so nobody has to delete it when something else changes that.
+inline constexpr char kSmoothColors[] = R"(
+uint expand5(uint v) { v &= 31u; return (v << 3) | (v >> 2); }
+uint expand6(uint v) { v &= 63u; return (v << 2) | (v >> 4); }
+
+uint expand_color(uint format, uint raw) {
+    if (format == 0u) return (expand5(raw >> 11) << 16) | (expand6(raw >> 5) << 8) | expand5(raw);
+    if (format == 1u) {
+        return ((raw & 0x8000u) ? 0xFF000000u : 0u) | (expand5(raw >> 10) << 16) | (expand5(raw >> 5) << 8) | expand5(raw);
+    }
+    return ((raw & 15u) | ((raw & 0xF0u) << 4) | ((raw & 0xF00u) << 8) | ((raw & 0xF000u) << 12)) * 17u;
+}
+
+uint sign_of(uint raw) { return ((raw ^ (raw >> 8)) + 1u) & 255u; }
+
+uint smooth_color(uint entry, uint plain, uint raw) {
+    if ((entry >> 24) != sign_of(raw)) return plain;
+    for (uint sh = 0; sh < 24u; sh += 8u) {
+        if (abs((int)((entry >> sh) & 255u) - (int)((plain >> sh) & 255u)) > 25) return plain;
+    }
+    return (entry & 0x00FFFFFFu) | (plain & 0xFF000000u);
+}
+)";
 
 inline constexpr char kShapeShader[] = R"(
 struct Shape {
@@ -23,11 +52,17 @@ struct State {
     float mip_columns[8], mip_rows[8];
     uint r[REGISTERS];
 };
-cbuffer Batch : register(b0) { uint first_shape; float view_width, view_height; uint unused; };
+cbuffer Batch : register(b0) { uint first_shape; float view_width, view_height; uint scale; };
 StructuredBuffer<Shape> shapes : register(t0);
 StructuredBuffer<State> states : register(t1);
 Buffer<uint> texels : register(t2);
 RasterizerOrderedBuffer<uint> vram : register(u0);
+#ifdef SMOOTH
+RasterizerOrderedBuffer<uint> full_colors : register(u1);
+#endif
+
+static uint g_copy = 0u; // start of the copy that the pixel belongs to
+static uint2 g_dither = uint2(0u, 0u); // place in the dither pattern
 
 struct Corner { float4 pos : SV_Position; nointerpolation uint shape : SHAPE; };
 
@@ -116,26 +151,30 @@ uint texture_color(State s, float u, float v, int level) {
     return rgba;
 }
 
-uint expand5(uint v) { v &= 31u; return (v << 3) | (v >> 2); }
-uint expand6(uint v) { v &= 63u; return (v << 2) | (v >> 4); }
-
 uint load_color(uint format, uint at) {
+    at += g_copy;
     uint raw = vram[at];
     if (format == 3u) return raw | (vram[at + 1u] << 16);
-    if (format == 0u) return (expand5(raw >> 11) << 16) | (expand6(raw >> 5) << 8) | expand5(raw);
-    if (format == 1u) {
-        return ((raw & 0x8000u) ? 0xFF000000u : 0u) | (expand5(raw >> 10) << 16) | (expand5(raw >> 5) << 8) | expand5(raw);
-    }
-    return ((raw & 15u) | ((raw & 0xF0u) << 4) | ((raw & 0xF00u) << 8) | ((raw & 0xF000u) << 12)) * 17u;
+    uint plain = expand_color(format, raw);
+#ifdef SMOOTH
+    return smooth_color(full_colors[at], plain, raw);
+#else
+    return plain;
+#endif
 }
 
-void store_color(uint format, uint at, uint c) {
+/// `smooth` is the color before dithering.
+void store_color(uint format, uint at, uint c, uint smooth) {
     uint r = channel(c, 0), g = channel(c, 8), b = channel(c, 16), a = channel(c, 24), raw = c & 0xFFFFu;
     if (format == 0u) raw = (r >> 3) | ((g >> 2) << 5) | ((b >> 3) << 11);
     else if (format == 1u) raw = (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10) | ((a >> 7) << 15);
     else if (format == 2u) raw = (r >> 4) | ((g >> 4) << 4) | ((b >> 4) << 8) | ((a >> 4) << 12);
+    at += g_copy;
     vram[at] = raw;
     if (format == 3u) vram[at + 1u] = c >> 16;
+#ifdef SMOOTH
+    else full_colors[at] = (smooth & 0x00FFFFFFu) | (sign_of(raw) << 24);
+#endif
 }
 
 /// Where GuestMemory::vram_mirror_offset() finds a depth value.
@@ -150,7 +189,8 @@ uint depth_place(State s, uint x, uint y) {
     return (at ^ (width * 8u + 0x40u)) >> 1;
 }
 
-uint dithered(State s, uint c, uint2 at) {
+uint dithered(State s, uint c) {
+    uint2 at = g_dither;
     if ((s.r20 & 1u) == 0u) return c;
     uint4 rows = uint4(s.rE2, s.rE3, s.rE4, s.rE5);
     int entry = (int)((rows[at.y & 3u] >> ((at.x & 3u) * 4u)) & 15u), change = entry - (entry & 8) * 2;
@@ -230,11 +270,11 @@ uint logic(uint op, uint a, uint d) {
 
 void write_pixel(State s, uint2 at, float z, uint src) {
     uint place = (s.color_base + at.y * s.color_stride + at.x * (s.format == 3u ? 4u : 2u)) >> 1;
-    uint z_place = depth_place(s, at.x, at.y), own_z = (uint)clamp(z, 0.0, 65535.0);
+    uint z_place = g_copy + depth_place(s, at.x, at.y), own_z = (uint)clamp(z, 0.0, 65535.0);
     if (s.rD3 & 1u) { // clear mode
         uint keep = s.write_protect | ((s.rD3 & 0x100u) ? 0u : 0x00FFFFFFu) | ((s.rD3 & 0x200u) ? 0u : 0xFF000000u);
         uint before = load_color(s.format, place);
-        store_color(s.format, place, (before & keep) | (dithered(s, src, at) & ~keep));
+        store_color(s.format, place, (before & keep) | (dithered(s, src) & ~keep), (before & keep) | (src & ~keep));
         if (s.depth_on && (s.rD3 & 0x400u)) vram[z_place] = own_z;
         return;
     }
@@ -269,15 +309,17 @@ void write_pixel(State s, uint2 at, float z, uint src) {
             vram[z_place] = own_z;
         }
     }
-    uint result = dst;
+    uint result = dst, smooth = dst;
     if (passed) {
         if (stencil_test) stencil = stencil_op(s, 16, stencil);
         result = s.blend ? blended(s, src, dst) : src;
-        result = dithered(s, result, at);
-        if (s.r28 & 1u) result = logic(s.rE6, result, dst);
+        smooth = result;
+        result = dithered(s, result);
+        if (s.r28 & 1u) smooth = result = logic(s.rE6, result, dst);
     }
     result = (result & 0x00FFFFFFu) | (stencil << 24);
-    store_color(s.format, place, (dst & s.write_protect) | (result & ~s.write_protect));
+    store_color(s.format, place, (dst & s.write_protect) | (result & ~s.write_protect),
+                (dst & s.write_protect) | (smooth & ~s.write_protect));
 }
 
 bool outside(float w, float2 p, float2 q) {
@@ -288,8 +330,11 @@ bool outside(float w, float2 p, float2 q) {
 void ps_main(Corner i) {
     Shape h = shapes[i.shape];
     State s = states[h.state];
-    uint2 at = (uint2)i.pos.xy;
-    float2 p = float2(at) + 0.5;
+    uint2 spot = (uint2)i.pos.xy, at = spot / scale, inside = spot % scale;
+    g_copy = (inside.y * scale + inside.x) * 0x100000u;
+    g_dither = s.through ? at : spot;
+    // Flat pictures stay as they are. Between their pixels they would mix with their neighbors in the texture.
+    float2 p = s.through ? float2(at) + 0.5 : (float2(spot) + 0.5) / (float)scale;
     precise float f[12];
     uint k;
     [branch] if (h.kind == 2u) {
@@ -321,7 +366,7 @@ void ps_main(Corner i) {
             float columns = s.mip_columns[0], rows = s.mip_rows[0];
             precise float steps = max(max(abs(h.g[0] - u * h.g[2]) * columns, abs(h.g[1] - v * h.g[2]) * rows),
                                       max(abs(h.g[3] - u * h.g[5]) * columns, abs(h.g[4] - v * h.g[5]) * rows));
-            level = mip_level(s, steps * abs(inv_q));
+            level = mip_level(s, steps * abs(inv_q) / (s.through ? 1.0 : (float)scale));
         }
         uint texel;
         [branch] if (f[6] <= 0.0 && !s.through && (s.rC0 & 3u) == 1u) {
@@ -355,6 +400,92 @@ void ps_main(Corner i) {
         col = rgb | (col & 0xFF000000u);
     }
     write_pixel(s, at, f[7], col);
+}
+)";
+
+/// Copies what programs wrote into all copies of video memory, 64 bytes at a time.
+inline constexpr char kUploadShader[] = R"(
+struct Piece { uint start; uint words[16]; };
+StructuredBuffer<Piece> pieces : register(t0);
+RWBuffer<uint> vram : register(u0);
+[numthreads(32, 1, 1)]
+void cs_main(uint3 group : SV_GroupID, uint word : SV_GroupIndex) {
+    uint two = pieces[group.x].words[word >> 1];
+    vram[group.y * 0x100000u + pieces[group.x].start + word] = (word & 1u) ? two >> 16 : two & 0xFFFFu;
+}
+)";
+
+/// Makes a texture of something that was drawn, from the copy that programs see.
+inline constexpr char kTextureShader[] = R"(
+cbuffer Copy : register(b0) { uint start, stride, format, width, height, columns, target, unused; };
+Buffer<uint> vram : register(t0);
+Buffer<uint> full_colors : register(t1);
+RWBuffer<uint> texels : register(u0);
+[numthreads(8, 8, 1)]
+void cs_main(uint3 at : SV_DispatchThreadID) {
+    if (at.x >= width || at.y >= height) return;
+    uint c = 0u;
+    if (at.x < columns) {
+        uint place = start + at.y * stride + at.x * (format == 3u ? 2u : 1u), raw = vram[place];
+        if (format == 3u) {
+            c = raw | (vram[place + 1u] << 16);
+        } else {
+            c = expand_color(format, raw);
+#ifdef SMOOTH
+            c = smooth_color(full_colors[place], c, raw);
+#endif
+            if (format == 0u) c |= 0xFF000000u;
+        }
+    }
+    texels[target + at.y * width + at.x] = c;
+}
+)";
+
+/// Puts the copies of a picture together, for a file (cs_main) or for a window (vs_main, ps_main).
+inline constexpr char kPictureShader[] = R"(
+cbuffer Picture : register(b0) {
+    uint start, stride, format, width, height, scale, from_pixels, unused;
+    float left, top, across, down; // its place in the window
+};
+Buffer<uint> vram : register(t0);
+Buffer<uint> full_colors : register(t1);
+StructuredBuffer<uint> pixels : register(t2);
+RWStructuredBuffer<uint> picture : register(u0);
+
+uint color_at(uint2 spot) {
+    if (from_pixels) return pixels[spot.y * width + spot.x];
+    uint2 at = spot / scale, inside = spot % scale;
+    uint place = (inside.y * scale + inside.x) * 0x100000u + start + at.y * stride + at.x * (format == 3u ? 2u : 1u);
+    uint raw = vram[place];
+    if (format == 3u) return raw | (vram[place + 1u] << 16);
+#ifdef SMOOTH
+    return smooth_color(full_colors[place], expand_color(format, raw), raw);
+#else
+    return expand_color(format, raw);
+#endif
+}
+
+float4 vs_main(uint id : SV_VertexID) : SV_Position {
+    return float4(id == 1u ? 3.0 : -1.0, id == 2u ? -3.0 : 1.0, 0.5, 1.0);
+}
+
+float4 ps_main(float4 pos : SV_Position) : SV_Target {
+    // Four looks for each pixel of the window, which mixes pixels of the picture at their borders.
+    float2 size = float2(width, height) * (from_pixels ? 1.0 : (float)scale), step = size / float2(across, down);
+    float2 middle = (pos.xy - float2(left, top)) * step;
+    float3 sum = 0.0;
+    for (uint i = 0; i < 4u; ++i) {
+        float2 look = middle + step * (float2(i & 1u, i >> 1) * 0.5 - 0.25);
+        uint c = color_at((uint2)clamp(look, 0.0, size - 1.0));
+        sum += float3(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u);
+    }
+    return float4(sum / (4.0 * 255.0), 1.0);
+}
+
+[numthreads(8, 8, 1)]
+void cs_main(uint3 spot : SV_DispatchThreadID) {
+    if (spot.x >= width * scale || spot.y >= height * scale) return;
+    picture[spot.y * width * scale + spot.x] = color_at(spot.xy) | 0xFF000000u;
 }
 )";
 

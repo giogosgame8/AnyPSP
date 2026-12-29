@@ -855,6 +855,10 @@ void draw_with_graphics_card(bool wanted) {
     if (!problem.empty()) std::fprintf(stderr, "[AnyPSP] The CPU draws: %s\n", problem.c_str());
 }
 
+gpu::ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& vram) {
+    return g_active_backend == &g_default_sw_backend ? g_default_sw_backend.finished_drawer(scale, smooth, vram) : nullptr;
+}
+
 gpu::SoftwareGeBackend& default_ge_backend() {
     g_default_sw_backend.flush();
     return g_default_sw_backend;

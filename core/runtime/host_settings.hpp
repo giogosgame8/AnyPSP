@@ -36,6 +36,8 @@ struct HostSettings {
     bool whole_pixels = false;       ///< every pixel of the PSP gets the same size
     bool pause_in_background = false;
     bool use_graphics_card = true;   ///< to draw, if it can
+    bool smooth_colors = true;       ///< more than the 32768 of most games, without their dots
+    uint32_t sharpness = 0;          ///< times the PSP's pixels in each direction; 0: what the window shows, up to 4
     uint32_t dead_zone = 20;         ///< of the stick, in percent
 
     /// The settings of default_settings_text().

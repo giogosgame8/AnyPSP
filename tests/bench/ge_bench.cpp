@@ -6,6 +6,7 @@
 //
 //   anypsp_ge_bench compare N            draws N random scenes on the CPU and on the graphics card
 //                                        and counts the bytes of video memory that differ
+//   anypsp_ge_bench reflections N        the same with textures that were drawn before
 //
 // With ANYPSP_GPU=1 the graphics card draws. The number of threads can follow at the end. 0 draws every shape at once.
 #include "bench/ge_scenes.hpp"
@@ -112,15 +113,17 @@ void typical() {
     });
 }
 
-int compare(int count) {
+int compare(int count, bool reflections) {
     uint64_t total = 0, large = 0, scenes = 0;
     for (int seed = 1; seed <= count; ++seed) {
         Scene cpu(static_cast<uint32_t>(seed)), card(static_cast<uint32_t>(seed));
         set_up(cpu);
         card.ge.set_deferred(true);
         if (!use_card(card)) return 1;
-        anypsp_test::draw_random(cpu);
-        anypsp_test::draw_random(card);
+        for (Scene* scene : {&cpu, &card}) {
+            if (reflections) anypsp_test::draw_reflections(*scene), scene->ge.on_finish(), scene->ge.flush();
+            else anypsp_test::draw_random(*scene);
+        }
         const uint8_t *a = cpu.mem.host_ptr(0x04000000, 0x200000), *b = card.mem.host_ptr(0x04000000, 0x200000);
         uint32_t differ = 0;
         for (uint32_t i = 0; i < 0x200000; ++i) {
@@ -139,7 +142,8 @@ int compare(int count) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc >= 3 && std::string(argv[1]) == "compare") return compare(std::atoi(argv[2]));
+    if (argc >= 3 && std::string(argv[1]) == "compare") return compare(std::atoi(argv[2]), false);
+    if (argc >= 3 && std::string(argv[1]) == "reflections") return compare(std::atoi(argv[2]), true);
     const bool random = argc >= 3 && std::string(argv[1]) == "random";
     const int threads = random ? 3 : 1;
     if (argc > threads) g_threads = std::atoi(argv[threads]);
