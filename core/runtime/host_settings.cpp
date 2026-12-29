@@ -62,6 +62,7 @@ constexpr KeyName kKeyNames[] = {
     {"PadA", kPadA}, {"PadB", kPadB}, {"PadX", kPadX}, {"PadY", kPadY}, {"PadLB", kPadLB}, {"PadRB", kPadRB},
     {"PadLT", kPadLT}, {"PadRT", kPadRT}, {"PadBack", kPadBack}, {"PadStart", kPadStart}, {"PadLS", kPadLS},
     {"PadRS", kPadRS}, {"PadUp", kPadUp}, {"PadRight", kPadRight}, {"PadDown", kPadDown}, {"PadLeft", kPadLeft},
+    {"PadRSUp", kPadRSUp}, {"PadRSRight", kPadRSRight}, {"PadRSDown", kPadRSDown}, {"PadRSLeft", kPadRSLeft},
 };
 
 std::string clean(std::string_view text) {
@@ -178,6 +179,7 @@ clear_textures = 1         # 1: as on a PSP, up to 16: textures such as roads st
 #   Numpad9, Add, Subtract, Multiply, Divide, Decimal, or None.
 # Gamepad, with the names of an Xbox controller: PadA, PadB, PadX, PadY, PadLB, PadRB, PadLT, PadRT, PadBack,
 #   PadStart, PadLS, PadRS, PadUp, PadDown, PadLeft, PadRight. Its left stick is the PSP's stick.
+#   The right stick, for games that turn the view with buttons: PadRSUp, PadRSDown, PadRSLeft, PadRSRight.
 #   On a DualSense, PadA is Cross, PadB Circle, PadX Square, PadY Triangle, PadBack Create and PadStart Options.
 up = Up, PadUp
 down = Down, PadDown
@@ -260,6 +262,14 @@ HostSettings load_settings(const std::string& path) {
     allow_internet(settings.internet);
     settings.folder = std::filesystem::path(path).parent_path().string();
     return settings;
+}
+
+void add_right_stick(HostKeys& down, float x, float y) {
+    constexpr float kFar = 0.5f;
+    if (y > kFar) down.set(kPadRSUp);
+    if (y < -kFar) down.set(kPadRSDown);
+    if (x > kFar) down.set(kPadRSRight);
+    if (x < -kFar) down.set(kPadRSLeft);
 }
 
 HostInput map_input(const HostSettings& settings, const HostKeys& down, float stick_x, float stick_y) {

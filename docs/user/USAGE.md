@@ -22,6 +22,12 @@ twice, gives them to every game in the window and to those that you add later. *
 and press the new key or gamepad button within 6 seconds. It replaces the old one of the same kind, and whatever else used it loses it.
 `Delete` takes all keys from a line.
 
+*Cheats* lists the cheats of a game and switches them on and off. AnyPSP brings none. Put them, in the format of CWCheat, into a file
+`cheats.ini` in the game's folder (beside `anypsp.ini`), or put a collection for many games as `cheat.db` beside the built games. They
+count from the next start and only fit exactly one version of a game. They can damage saves, so keep a copy. Codes that change the
+program itself work too, but the changed part runs more slowly. Lines that AnyPSP does not know make a cheat unusable; choose it to
+see why.
+
 | | Keyboard | Gamepad |
 |-|----------|---------|
 | Choose a game or a setting | Arrow keys | Directional pad or stick |
@@ -99,6 +105,7 @@ Options of the generated program:
 |-----|----------|----------------------|
 | Directional pad | Arrow keys | Directional pad |
 | Stick | `I` `J` `K` `L` | Left stick |
+| Nothing, until you choose it | | Right stick: four buttons, for example for turning the view |
 | Cross / Circle / Square / Triangle | `Z` / `X` / `A` / `S` | A / B / X / Y |
 | L / R | `Q` / `W` | LB or LT / RB or RT |
 | Start / Select | `Enter` / `Space` | Start / Back |

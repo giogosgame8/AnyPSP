@@ -269,7 +269,7 @@ void send_from(CpuContext* ctx, int32_t socket, uint32_t data, uint32_t size, ui
     if (to != 0)
         if (const int32_t error = read_address(ctx, to, to_size, address)) { finish(ctx, error); return; }
     if (g_stack.keeps_messages(socket)) size = std::min(size, g_stack.send_buffer(socket) + 1u); // is too long either way
-    if (size != 0 && (data == 0 || !ctx->mem->host_ptr(data, size))) { finish(ctx, -kBadPointer); return; }
+    if (size != 0 && (data == 0 || !ctx->mem->device_ptr(data, size))) { finish(ctx, -kBadPointer); return; }
     finish(ctx, send_data(ctx, socket, read_data(ctx, data, size), flags, to != 0 ? &address.address : nullptr));
 }
 
@@ -336,7 +336,7 @@ void sceNetInetSendmsg(CpuContext* ctx) {
     if (!parts || (message.control != 0 && message.control_size != 0)) { finish(ctx, -kInvalid); return; }
     std::vector<uint8_t> data;
     for (const auto& [at, size] : *parts) {
-        if (size != 0 && (at == 0 || !ctx->mem->host_ptr(at, size))) { finish(ctx, -kBadPointer); return; }
+        if (size != 0 && (at == 0 || !ctx->mem->device_ptr(at, size))) { finish(ctx, -kBadPointer); return; }
         const auto part = read_data(ctx, at, size);
         data.insert(data.end(), part.begin(), part.end());
     }

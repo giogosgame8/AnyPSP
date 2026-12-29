@@ -47,6 +47,8 @@ public:
     /// Looks for functions whose code the program has replaced, as games do that load parts of
     /// their code over others. New code that was not recompiled runs in the interpreter.
     void check_code(const GuestMemory& mem, uint32_t start = 0, uint32_t size = UINT32_MAX);
+    /// Whether functions were recompiled from this place in memory.
+    bool has_code(uint32_t start, uint32_t size) const;
     /// Forgets the recompiled functions of a module that leaves memory.
     void remove_code(uint32_t start, uint32_t size);
     size_t size() const { return table_.size(); }

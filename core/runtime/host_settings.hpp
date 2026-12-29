@@ -23,9 +23,13 @@ constexpr size_t kHostActionCount = static_cast<size_t>(HostAction::Count);
 enum HostKey : uint16_t {
     kPadA = 0x100, kPadB, kPadX, kPadY, kPadLB, kPadRB, kPadLT, kPadRT, kPadBack, kPadStart, kPadLS, kPadRS,
     kPadUp, kPadRight, kPadDown, kPadLeft,
+    kPadRSUp, kPadRSRight, kPadRSDown, kPadRSLeft, // the right stick, which a PSP does not have
     kHostKeyCount
 };
 using HostKeys = std::bitset<kHostKeyCount>;
+
+/// Adds the directions into which the right stick is pushed: -1 to 1, with up and right positive.
+void add_right_stick(HostKeys& down, float x, float y);
 
 /// What the user can choose, from a text file with lines like "cross = Z, PadA".
 struct HostSettings {

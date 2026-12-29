@@ -81,17 +81,21 @@ no code was looked at. The order inside a block is the order to do them. Things 
 **2. Easier to use**
 - [x] Front page of the project: says what works today and shows the measured results.
 - [x] Launcher: homebrew (`EBOOT.PBP`), keys and gamepad buttons in the window, one setting for all games.
-- [ ] Launcher: use with a gamepad only (adding a folder needs the mouse), copying saves from and to a memory card.
+- [ ] Launcher: use with a gamepad only (adding a folder needs the mouse).
+- Copying saves from and to a real PSP will not work: a PSP encrypts them with Sony's keys, and AnyPSP has none.
 - [ ] Linux: programs build and run there, but the window, sound, gamepads and the graphics card drawing only exist for Windows. Needs
   the SDL part of task 14 and a Vulkan version of the drawing. That would also be the way to the Steam Deck.
 
 **3. Playing is more comfortable**
 - [x] Screenshots with a key (`F12`), speeding up (`F4`) and slowing down (`F3`). The sound keeps up by getting higher or deeper; keeping
   its pitch would need a better method.
-- [ ] Right stick for the camera (as buttons first, really analog only with work for a game), rumble, tilting the gamepad.
+- [x] The right stick as four buttons that can be chosen, for games that turn the view with buttons (2026-12-29, not tried with a real
+  gamepad). Really analog only with work for a game.
+- [ ] Tilting the gamepad. A PSP has no rumble, so no game asks for it.
 - [ ] Less delay between a button and the picture: measure it first.
-- [ ] Cheats in the CWCheat format, which players already have files for. Codes that change data can work. Codes that change the program
-  cannot work directly, because the program is already translated.
+- [x] Cheats in the CWCheat format, which players already have files for, with a list in the launcher (2026-12-29). Codes that change the
+  program work too: the runtime notices that the code is another one and interprets it. Pointer codes with repeated writes are refused, because
+  the public description is not sure what they do.
 - [ ] Save states. Hard here: a running game also lives on the stacks of native code, which cannot simply be written to a file. The
   saves of the games themselves work.
 - [ ] Achievements (RetroAchievements). Needs the internet and the rules of that service.

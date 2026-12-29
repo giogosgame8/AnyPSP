@@ -22,8 +22,10 @@ bool read_dualsense_report(std::span<const uint8_t> report, HostKeys& down, floa
         return false;
     }
     constexpr float kMiddle = 127.5f;
-    x = (static_cast<float>(report[stick]) - kMiddle) / kMiddle;
-    y = (kMiddle - static_cast<float>(report[stick + 1])) / kMiddle;
+    const auto position = [&](size_t at) { return (static_cast<float>(report[at]) - kMiddle) / kMiddle; };
+    x = position(stick);
+    y = -position(stick + 1);
+    add_right_stick(down, position(stick + 2), -position(stick + 3));
 
     // The directions are one number, clockwise from up; 8 is none.
     const uint32_t direction = report[buttons] & 15u;

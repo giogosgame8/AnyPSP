@@ -1,6 +1,7 @@
 // The launcher: one window with all games, that builds and starts them and changes their settings.
 #include "launcher/build_job.hpp"
 #include "launcher/library.hpp"
+#include "runtime/cheats.hpp"
 #include "runtime/host_gamepad.hpp"
 
 #include <windows.h>
@@ -38,6 +39,7 @@ struct Choice {
 constexpr char kPreset[] = "preset"; // not a setting, but sets several
 constexpr char kGroup[] = "";        // only a heading
 constexpr char kKeysPage[] = "keys";    // leads to the list of keys
+constexpr char kCheatsPage[] = "cheats"; // leads to the list of cheats
 constexpr char kForAll[] = "for_all";   // gives all games these settings
 
 const std::vector<Choice>& choices() {
@@ -63,6 +65,7 @@ const std::vector<Choice>& choices() {
         {"home_network", L"Multiplayer between computers", {{"no", L"Off"}, {"yes", L"On"}}},
         {"internet", L"Internet for the game", {{"no", L"Off"}, {"yes", L"On"}}},
         {kKeysPage, L"Keys and buttons", {}},
+        {kCheatsPage, L"Cheats", {}},
         {kForAll, L"Use these settings for all games", {}},
     };
     return all;
@@ -326,6 +329,31 @@ private:
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
+    /// Reads the game's cheats. The first time they can come out of a collection for many games beside the built ones.
+    void open_cheats() {
+        const Game& game = games_[selected_];
+        cheats_text_ = read_text(game.root / "cheats.ini");
+        if (cheats_text_.empty()) cheats_text_ = anypsp::cheats_for_game(read_text(data_ / "cheat.db"), game.id);
+        cheats_ = anypsp::Cheats(cheats_text_).all();
+        cheat_row_ = first_cheat_ = 0;
+        page_ = Page::Cheats;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void change_cheat(size_t row) {
+        if (row >= cheats_.size() || !cheats_[row].problem.empty()) return;
+        cheat_row_ = row;
+        cheats_text_ = anypsp::with_cheat(cheats_text_, cheats_[row], !cheats_[row].on);
+        cheats_ = anypsp::Cheats(cheats_text_).all();
+        const fs::path root = games_[selected_].root;
+        std::error_code ignored;
+        fs::create_directories(root, ignored);
+        std::ofstream out(root / "cheats.ini", std::ios::binary);
+        out << cheats_text_;
+        message_ = !out.flush() ? L"The cheats cannot be saved." : game_ ? L"Cheats count from the next start." : L"";
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
     /// The next key or button is for the chosen button of the PSP.
     void wait_for_key(size_t row) {
         key_row_ = row;
@@ -347,9 +375,10 @@ private:
         if (choice.name == kForAll) return use_for_all();
         sure_ = false;
         if (choice.name == kKeysPage) {
-            show_keys_ = true;
+            page_ = Page::Keys;
             return InvalidateRect(hwnd_, nullptr, FALSE), void();
         }
+        if (choice.name == kCheatsPage) return open_cheats();
         if (choice.name == kGroup) return;
         const auto next = [&](size_t place, size_t count) {
             if (place >= count) return step > 0 ? size_t{0} : count - 1;
@@ -373,9 +402,16 @@ private:
     }
 
     void move(int x, int y) {
-        if (show_settings_ && show_keys_) {
+        if (show_settings_ && page_ == Page::Keys) {
             const auto count = static_cast<int>(key_settings().size());
             key_row_ = static_cast<size_t>((static_cast<int>(key_row_) + y + count) % count);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+        if (show_settings_ && page_ == Page::Cheats) {
+            const auto count = static_cast<int>(cheats_.size());
+            if (count != 0) cheat_row_ = static_cast<size_t>((static_cast<int>(cheat_row_) + y + count) % count);
+            if (x != 0) change_cheat(cheat_row_);
             InvalidateRect(hwnd_, nullptr, FALSE);
             return;
         }
@@ -395,15 +431,17 @@ private:
 
     void toggle_settings() {
         show_settings_ = !show_settings_ && !games_.empty();
-        show_keys_ = waiting_ = sure_ = false;
+        page_ = Page::Settings;
+        waiting_ = sure_ = false;
         reveal_ = true;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
     /// Out of the list of keys, then out of the settings.
     void back() {
-        if (!show_keys_) return show_settings_ ? toggle_settings() : void();
-        show_keys_ = waiting_ = false;
+        if (page_ == Page::Settings) return show_settings_ ? toggle_settings() : void();
+        page_ = Page::Settings;
+        waiting_ = false;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
@@ -418,9 +456,9 @@ private:
         case VK_RIGHT: return move(1, 0);
         case VK_UP: return move(0, -1);
         case VK_DOWN: return move(0, 1);
-        case VK_RETURN: return show_settings_ && show_keys_ ? wait_for_key(key_row_) : show_settings_ ? move(1, 0) : play();
+        case VK_RETURN: return show_settings_ && page_ == Page::Keys ? wait_for_key(key_row_) : show_settings_ ? move(1, 0) : play();
         case VK_DELETE:
-            if (!show_settings_ || !show_keys_) return;
+            if (!show_settings_ || page_ != Page::Keys) return;
             settings_ = with_setting(settings_, key_settings()[key_row_], "None");
             return save_settings();
         case VK_TAB: return toggle_settings();
@@ -566,8 +604,33 @@ private:
         button(L"Back", D2D1::RectF(area.left + 24, y + 32, area.right - 24, y + 62), 0x27364D, [this] { back(); });
     }
 
+    void draw_cheats(const D2D1_RECT_F& area) {
+        fill(area, 0x0E131C, 0.92f);
+        float y = area.top + 8;
+        text(L"Cheats", D2D1::RectF(area.left + 24, y, area.right, y + kRow), heading_font_.Get(), 0xFFFFFF);
+        y += kRow;
+        const size_t end = scroll_list(first_cheat_, cheat_row_, cheats_.size(), (area.bottom - y - 140) / kKeyRow);
+        for (size_t i = first_cheat_; i < end; ++i, y += kKeyRow) {
+            const anypsp::Cheats::Cheat& cheat = cheats_[i];
+            const auto place = D2D1::RectF(area.left + 12, y, area.right - 12, y + kKeyRow - 1);
+            if (i == cheat_row_) fill(place, 0x27364D, 1.0f, 6.0f);
+            const bool usable = cheat.problem.empty();
+            text(wide(cheat.name), D2D1::RectF(area.left + 24, y, area.right - 110, y + kKeyRow - 1), font_.Get(), usable ? 0xD5DBE4 : 0x6B7482);
+            text(!usable ? L"Unusable" : cheat.on ? L"On" : L"Off", D2D1::RectF(area.right - 110, y, area.right - 24, y + kKeyRow - 1), font_.Get(),
+                 usable && cheat.on ? 0x7DB3FF : 0x6B7482, DWRITE_TEXT_ALIGNMENT_TRAILING);
+            buttons_.push_back({place, [this, i] { cheat_row_ = i; change_cheat(i); }});
+        }
+        const std::wstring help = cheats_.empty() ? L"Put cheats in the format of CWCheat into a file cheats.ini in the game's folder, or a collection "
+                                                    L"for many games as cheat.db beside the built games. AnyPSP brings none."
+                                  : !cheats_[cheat_row_].problem.empty() ? wide(cheats_[cheat_row_].problem)
+                                  : L"Cheats can damage saves. They only work with exactly this version of a game.";
+        text(help, D2D1::RectF(area.left + 24, y + 6, area.right - 24, y + 92), state_font_.Get(), 0x8A94A3);
+        button(L"Back", D2D1::RectF(area.left + 24, y + 98, area.right - 24, y + 128), 0x27364D, [this] { back(); });
+    }
+
     void draw_settings(const D2D1_RECT_F& area) {
-        if (show_keys_) return draw_keys(area);
+        if (page_ == Page::Keys) return draw_keys(area);
+        if (page_ == Page::Cheats) return draw_cheats(area);
         fill(area, 0x0E131C, 0.92f);
         float y = area.top + 4;
         const size_t end = scroll_list(first_row_, row_, choices().size(), (area.bottom - y - 84) / kRow); // two groups need 8 more
@@ -588,7 +651,7 @@ private:
             for (const auto& [value, label] : choice.values) {
                 if (now == value) shown = label;
             }
-            const bool leads = choice.name == kKeysPage || choice.name == kForAll;
+            const bool leads = choice.name == kKeysPage || choice.name == kCheatsPage || choice.name == kForAll;
             text(choice.label, D2D1::RectF(area.left + 24, y, area.right - (leads ? 40 : 150), y + kRow - 2), font_.Get(), 0xD5DBE4);
             text(leads ? L"\u203A" : L"\u2039  " + shown + L"  \u203A", D2D1::RectF(area.right - 150, y, area.right - 24, y + kRow - 2), font_.Get(), 0x7DB3FF,
                  DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -759,7 +822,11 @@ private:
     size_t key_row_ = 4;
     size_t first_row_ = 0, first_key_ = 0; ///< the first ones that are shown
     bool show_settings_ = false, reveal_ = true;
-    bool show_keys_ = false; ///< in place of the other settings
+    enum class Page { Settings, Keys, Cheats };
+    Page page_ = Page::Settings; ///< what the side shows
+    std::string cheats_text_;    ///< the file with the cheats of the selected game
+    std::vector<anypsp::Cheats::Cheat> cheats_;
+    size_t cheat_row_ = 0, first_cheat_ = 0;
     bool waiting_ = false;   ///< for a key
     bool sure_ = false;      ///< that all games shall change
     ULONGLONG wait_end_ = 0;

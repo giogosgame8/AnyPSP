@@ -194,6 +194,7 @@ void test_dualsense() {
         const auto read = [&](uint8_t first, uint8_t second, uint8_t right, uint8_t low, float& x, float& y) {
             report[form.stick] = right;
             report[form.stick + 1] = low;
+            report[form.stick + 2] = report[form.stick + 3] = 0x80;
             report[form.buttons] = first;
             report[form.buttons + 1] = second;
             HostKeys down;
@@ -210,6 +211,11 @@ void test_dualsense() {
         expected.reset().set(kPadRight).set(kPadDown).set(kPadX).set(kPadB).set(kPadY).set(kPadLT).set(kPadBack);
         EXPECT_TRUE(read(0xD3, 0x14, 0x00, 0xFF, x, y) == expected);
         EXPECT_TRUE(x == -1.0f && y == -1.0f);
+        report[form.stick + 2] = 0xF0; // the right stick to the right and up
+        report[form.stick + 3] = 0x10;
+        HostKeys down;
+        EXPECT_TRUE(read_dualsense_report(report, down, x, y));
+        EXPECT_TRUE(down == HostKeys(expected).set(kPadRSRight).set(kPadRSUp));
     }
     HostKeys down;
     float x = 0.0f, y = 0.0f;
@@ -228,7 +234,7 @@ void test_key_names() {
         const HostSettings settings = parse_settings("cross = " + name, problems);
         EXPECT_TRUE(problems.empty() && settings.keys[static_cast<size_t>(HostAction::Cross)] == std::vector<uint16_t>{code});
     }
-    EXPECT_EQ(named, size_t{26 + 10 + 24 + 10 + 28 + 16});
+    EXPECT_EQ(named, size_t{26 + 10 + 24 + 10 + 28 + 20});
     EXPECT_EQ(key_name(kPadStart), std::string("PadStart"));
     EXPECT_EQ(key_name(0x5B), std::string());
 }
@@ -241,6 +247,11 @@ void test_buttons_beside_text() {
     const HostInput typed = map_input(settings, down, 0.0f, 0.0f);
     EXPECT_EQ(typed.buttons, 0x4040u);
     EXPECT_EQ(typed.buttons_beside_text, 0x40u);
+    HostKeys right_stick;
+    anypsp::add_right_stick(right_stick, -0.4f, -0.8f);
+    EXPECT_TRUE(right_stick == HostKeys().set(kPadRSDown));
+    std::vector<std::string> problems;
+    EXPECT_EQ(map_input(parse_settings("r = PadRSDown", problems), right_stick, 0.0f, 0.0f).buttons, 0x200u);
     const HostInput pad = map_input(settings, HostKeys().set(kPadA), -0.9f, 0.0f);
     EXPECT_EQ(pad.buttons, 0x4000u);
     EXPECT_EQ(pad.buttons_beside_text, 0x4080u);

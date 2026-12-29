@@ -52,6 +52,14 @@ void DispatchTable::check_code(const GuestMemory& mem, uint32_t start, uint32_t 
     for (const Code* code : back) register_function(code->address, code->function);
 }
 
+bool DispatchTable::has_code(uint32_t start, uint32_t size) const {
+    start &= 0x1FFFFFFFu;
+    return std::any_of(code_.begin(), code_.end(), [&](const Code& code) {
+        const uint32_t address = code.address & 0x1FFFFFFFu;
+        return address < start + size && start < address + code.size;
+    });
+}
+
 void DispatchTable::remove_code(uint32_t start, uint32_t size) {
     std::erase_if(code_, [&](Code& code) {
         if (code.address - start >= size) return false;

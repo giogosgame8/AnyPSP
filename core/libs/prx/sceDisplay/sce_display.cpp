@@ -7,7 +7,10 @@
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
+#include "runtime/cheats.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_sleep.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
@@ -19,8 +22,11 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <initializer_list>
+#include <iostream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -486,8 +492,31 @@ void wait_vblank(CpuContext* ctx, bool callbacks) {
 void sceDisplayWaitVblank(CpuContext* ctx) { wait_vblank(ctx, false); }
 void sceDisplayWaitVblankCB(CpuContext* ctx) { wait_vblank(ctx, true); }
 
+/// The cheats that the user has switched on, from the file beside anypsp.ini.
+Cheats load_cheats() {
+    std::ifstream in(std::filesystem::path(get_vfs_root()) / "cheats.ini", std::ios::binary);
+    if (!in) return Cheats();
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    Cheats cheats(text);
+    for (const auto& cheat : cheats.all()) {
+        if (cheat.on) std::cerr << "[AnyPSP] Cheat \"" << cheat.name << "\": " << (cheat.problem.empty() ? "on" : cheat.problem) << "\n";
+    }
+    return cheats;
+}
+
+void run_cheats(CpuContext* ctx) {
+    constexpr uint32_t kVblanksBetween = 5; // about as often as PPSSPP does it
+    static const Cheats cheats = load_cheats();
+    if (!cheats.any_on() || g_display.vblank_count % kVblanksBetween != 0 || !ctx->mem) return;
+    cheats.run(*ctx->mem, get_ctrl_buttons(), [&](uint32_t address, uint32_t size) {
+        // It may have been code. Then the recompiled functions made from it are not used any more.
+        if (ctx->dispatch_table && ctx->dispatch_table->has_code(address, size)) ctx->dispatch_table->check_code(*ctx->mem, address, size);
+    });
+}
+
 void vblank_reached(CpuContext* ctx) {
     ++g_display.vblank_count;
+    if (guest_runtime_active()) run_cheats(ctx);
     g_display.fb_addr = g_latched_addr;
     g_foreground = g_latched_addr != 0;
     present_current_frame(ctx);

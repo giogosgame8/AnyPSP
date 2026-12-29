@@ -73,6 +73,7 @@ public:
         if (state.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) down.set(kPadRT);
         x = std::max(-1.0f, static_cast<float>(state.Gamepad.sThumbLX) / 32767.0f);
         y = std::max(-1.0f, static_cast<float>(state.Gamepad.sThumbLY) / 32767.0f);
+        add_right_stick(down, static_cast<float>(state.Gamepad.sThumbRX) / 32767.0f, static_cast<float>(state.Gamepad.sThumbRY) / 32767.0f);
         return true;
     }
 

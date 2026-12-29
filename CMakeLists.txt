@@ -107,6 +107,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/dualsense.cpp
     core/runtime/home_network.cpp
     core/runtime/host_gamepad.cpp
+    core/runtime/cheats.cpp
     core/runtime/host_internet.cpp
     core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
@@ -296,6 +297,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_firmware_exports.cpp
         tests/unit/test_paf_libraries.cpp
         tests/unit/test_ge.cpp
+        tests/unit/test_cheats.cpp
         tests/unit/test_host_settings.cpp
         tests/unit/test_launcher.cpp
         tests/unit/test_sce_deflt.cpp
