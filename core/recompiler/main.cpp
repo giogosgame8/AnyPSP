@@ -2,17 +2,22 @@
 #include "loader/program_file.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
+#include "runtime/code_recorder.hpp"
 #include "runtime/dispatch.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,24 +40,84 @@ std::vector<uint32_t> interpreted_addresses(const char* path) {
     return addresses;
 }
 
-/// The modules that a recompiled program saved with `--keep-modules`: `<address>_<checksum>.prx`.
+/// Code that the program read into memory by itself. Pages that only have code of `program` are left
+/// out: `--entries` recompiles that as a part of the program.
+std::optional<anypsp::recompiler::RecompiledModule> open_code(std::span<const uint8_t> file,
+                                                              const anypsp::loader::LoadedElf& program) {
+    using Recorded = anypsp::RecordedCode;
+    const auto code = Recorded::from_file(file);
+    anypsp::recompiler::RecompiledModule module;
+    module.is_module = false;
+    module.elf.module_info.name = "(code)";
+    const auto is_new = [&](uint32_t address, const Recorded::Page& page) {
+        for (uint32_t i = 0; i < page.code.size(); ++i) {
+            uint32_t now = 0, before = 0;
+            std::memcpy(&now, page.bytes.data() + i * 4u, sizeof(now));
+            if (page.code[i] && (!program.read_u32(address + i * 4u, before) || now != before)) return true;
+        }
+        return false;
+    };
+    for (const auto& [address, page] : code.pages) {
+        auto& segments = module.elf.segments;
+        if (segments.empty() || segments.back().vaddr + segments.back().memsz != address) {
+            auto& segment = segments.emplace_back();
+            segment.type = 1u; // PT_LOAD
+            segment.vaddr = segment.paddr = address;
+        }
+        auto& segment = segments.back();
+        segment.data.insert(segment.data.end(), page.bytes.begin(), page.bytes.end());
+        segment.filesz = segment.memsz = static_cast<uint32_t>(segment.data.size());
+        if (!is_new(address, page)) continue;
+        auto& sections = module.elf.sections;
+        if (sections.empty() || sections.back().addr + sections.back().size != address) {
+            uint32_t first = 0;
+            while (!page.code[first]) ++first;
+            auto& section = sections.emplace_back();
+            section.flags = 0x4u; // SHF_EXECINSTR
+            section.addr = address + first * 4u;
+        }
+        sections.back().size = address + Recorded::kPageSize - sections.back().addr;
+    }
+    if (module.elf.sections.empty()) return std::nullopt;
+    module.address = *code.entries.begin();
+    module.elf.entry_point = module.address;
+    module.cfg = anypsp::recompiler::analyze_cfg(module.elf, std::vector<uint32_t>(code.entries.begin(), code.entries.end()));
+    return module;
+}
+
+/// What a recompiled program saved with `--keep-modules`: modules as `<address>_<checksum>.prx`, and
+/// other code as `<address>_<checksum>.code`.
 std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string& folder,
-                                                               const std::vector<uint32_t>& entries) {
+                                                               const std::vector<uint32_t>& entries,
+                                                               const anypsp::loader::LoadedElf& program) {
     std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::directory_iterator(folder)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".prx") files.push_back(entry.path());
+        const auto type = entry.path().extension();
+        if (entry.is_regular_file() && (type == ".prx" || type == ".code")) files.push_back(entry.path());
     }
     std::sort(files.begin(), files.end());
     std::vector<anypsp::recompiler::RecompiledModule> modules;
+    const auto announce = [&] {
+        const auto& module = modules.back();
+        std::cout << "Module " << module.elf.module_info.name << " at 0x" << std::hex << module.address << std::dec << ": "
+                  << module.cfg.functions.size() << " functions\n";
+    };
     for (const auto& path : files) {
+        std::ifstream in(path, std::ios::binary);
+        const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (path.extension() == ".code") {
+            if (auto code = open_code(file, program)) {
+                modules.push_back(std::move(*code));
+                announce();
+            }
+            continue;
+        }
         const std::string name = path.filename().string();
         char* end = nullptr;
         const auto address = static_cast<uint32_t>(std::strtoul(name.c_str(), &end, 16));
         if (end != name.c_str() + 8 || *end != '_') {
             throw std::runtime_error(name + " is not named like a module that --keep-modules saved");
         }
-        std::ifstream in(path, std::ios::binary);
-        const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         auto& module = modules.emplace_back();
         module.elf = anypsp::loader::load_elf_from_memory(file);
         module.elf.rebase(address);
@@ -62,8 +127,7 @@ std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string
         std::copy_if(entries.begin(), entries.end(), std::back_inserter(inside),
                      [&](uint32_t entry) { return module.elf.find_segment(entry) != nullptr; });
         module.cfg = anypsp::recompiler::analyze_cfg(module.elf, inside);
-        std::cout << "Module " << module.elf.module_info.name << " at 0x" << std::hex << address << std::dec << ": "
-                  << module.cfg.functions.size() << " functions\n";
+        announce();
     }
     return modules;
 }
@@ -137,7 +201,7 @@ int main(int argc, char** argv) {
              program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string(),
              anypsp::code_checksum(program.executable),
              module_folder.empty() ? std::vector<anypsp::recompiler::RecompiledModule>()
-                                   : open_modules(module_folder, entries)});
+                                   : open_modules(module_folder, entries, elf)});
 
         std::cout << "Recompiled " << input_path << " -> " << out_dir << "\n"
                   << "  Functions emitted:    " << summary.functions_emitted << "\n"

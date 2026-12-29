@@ -469,7 +469,7 @@ std::string program_info(const loader::LoadedElf& elf) {
 
 /// Writes the functions of a program or module into `files` and declares them in `<base>.hpp`.
 void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs::path& out_dir, const std::string& base,
-                    const std::string& space, SourceFiles& files, EmitSummary& summary) {
+                    const std::string& space, SourceFiles& files, EmitSummary& summary, bool loaded = true) {
     summary.unknown_opcodes += cfg.unknown_opcodes;
     summary.vfpu_opcodes += cfg.vfpu_opcodes;
 
@@ -483,6 +483,7 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
         << "void anypsp_register_inner_entries(anypsp::DispatchTable& table);\n\n";
     for (const auto& [addr, fn] : cfg.functions) {
         hpp << "void " << fn.name << "(anypsp::CpuContext* ctx);\n";
+        if (!fn.is_import_stub) hpp << "extern bool " << fn.name << "_replaced;\n";
     }
 
     // 2. Source
@@ -510,17 +511,17 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
     // Written at the end, when all entries are known.
     std::ostringstream entries;
     cpp << "void anypsp_register_recompiled_functions(anypsp::DispatchTable& table) {\n"
-        << "    struct Entry { uint32_t address, size; uint64_t checksum; anypsp::GuestFunc function; };\n"
+        << "    struct Entry { uint32_t address, size; uint64_t checksum; anypsp::GuestFunc function; bool* replaced; };\n"
         << "    static const Entry entries[] = {\n";
     for (const auto& [addr, fn] : cfg.functions) {
         // Import stubs are not code of the program: the PSP rewrites them when it loads it.
         const uint32_t size = fn.is_import_stub ? 0u : code_end(fn) - fn.start;
         cpp << "        {" << hex32(addr) << ", " << size << "u, " << (size != 0u ? checksum(addr, code_end(fn)) : 0u) << "u, &"
-            << fn.name << "},\n";
+            << fn.name << ", " << (fn.is_import_stub ? "nullptr" : "&" + fn.name + "_replaced") << "},\n";
     }
-    cpp << "        {0, 0, 0, nullptr}};\n"
+    cpp << "        {0, 0, 0, nullptr, nullptr}};\n"
         << "    for (const Entry* e = entries; e->function; ++e) {\n"
-        << "        if (e->size != 0u) table.register_code(e->address, e->size, e->checksum, e->function);\n"
+        << "        if (e->size != 0u) table.register_code(e->address, e->size, e->checksum, e->function, e->replaced" << (loaded ? "" : ", false") << ");\n"
         << "        else table.register_function(e->address, e->function);\n"
         << "    }\n"
         << "    anypsp_register_inner_entries(table);\n"
@@ -592,10 +593,11 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
         });
 
         cpp << "// Function at " << hex32(fn.start) << " .. " << hex32(fn.end) << "\n"
+            << "bool " << fn.name << "_replaced = false;\n"
             << (resume_points.empty() && inner.empty() ? "void " + fn.name + "(anypsp::CpuContext* ctx) {\n"
                                       : "static void " + fn.name + "_from(anypsp::CpuContext* ctx, uint32_t resume) {\n")
             << "    if (" << (resume_points.empty() && inner.empty() ? "" : "resume == 0u && ")
-            << "anypsp::code_replaced && anypsp::run_replaced_code(ctx, " << hex32(fn.start) << ")) return;\n"
+            << fn.name << "_replaced) [[unlikely]] return anypsp::run_replaced_code(ctx, " << hex32(fn.start) << ");\n"
             << "    ctx->r[0] = 0;\n";
         if (!resume_points.empty() || !inner.empty()) {
             std::set<uint32_t> starts(resume_points.begin(), resume_points.end());
@@ -743,7 +745,7 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
             hpp << "void " << name << "(anypsp::CpuContext* ctx);\n";
             cpp << "void " << name << "(anypsp::CpuContext* ctx) { " << fn.name << "_from(ctx, " << hex32(at) << "); }\n\n";
             entries << "    table.register_code(" << hex32(at) << ", " << code_end(fn) - at << "u, " << checksum(at, code_end(fn)) << "u, &"
-                    << name << ");\n";
+                    << name << (loaded ? "" : ", nullptr, false") << ");\n";
         }
         files.end_function();
     }
@@ -775,9 +777,13 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
         const auto& module = options.modules[i];
         const std::string name = "recomp_module" + std::to_string(i + 1u);
         SourceFiles module_files(out_dir, name, name);
-        emit_functions(module.elf, module.cfg, out_dir, name, name, module_files, summary);
+        emit_functions(module.elf, module.cfg, out_dir, name, name, module_files, summary, module.is_module);
         sources.insert(sources.end(), module_files.names().begin(), module_files.names().end());
         module_headers << "#include \"" << name << ".hpp\"\n";
+        if (!module.is_module) {
+            module_list << "    if (!other) " << name << "::anypsp_register_recompiled_functions(dispatch);\n";
+            continue;
+        }
         module_list << "    anypsp::prx::add_recompiled_module(" << module.checksum << "u, " << hex32(module.address) << ", &"
                     << name << "::anypsp_register_recompiled_functions);\n";
     }
@@ -794,6 +800,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "#include \"runtime/win32_window.hpp\"\n"
              << "#include \"libs/nid/nid_registry.hpp\"\n"
              << "#include \"libs/prx/prx_registry.hpp\"\n"
+             << "#include \"runtime/code_recorder.hpp\"\n"
              << "#include \"libs/prx/sceDisplay/sce_display.hpp\"\n"
              << "#include \"libs/prx/sceIo/sce_io.hpp\"\n"
              << "#include \"libs/prx/sceUtility/sce_utility.hpp\"\n"
@@ -814,6 +821,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << (options.disc_image.empty() ? "nullptr" : cpp_string(options.disc_image))
              << "; // an ISO or CSO file instead of disc0/\n"
              << "    const char* report_path = \"\";\n"
+             << "    const char* keep_folder = \"\"; // for code that the program loads\n"
              << "    const char* start_request = nullptr; // from another program that starts this one\n"
              << "    uint32_t max_vblanks = 0;\n"
              << "    for (int i = 1; i < argc; ++i) {\n"
@@ -824,7 +832,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        else if (std::strcmp(argv[i], \"--confirm-deletes\") == 0) anypsp::prx::set_confirm_deletes(true);\n"
              << "        else if (std::strcmp(argv[i], \"--osk-text\") == 0 && i + 1 < argc) anypsp::prx::set_osk_text(argv[++i]);\n"
              << "        else if (std::strcmp(argv[i], anypsp::prx::kStartOption) == 0 && i + 1 < argc) start_request = argv[++i];\n"
-             << "        else if (std::strcmp(argv[i], \"--keep-modules\") == 0 && i + 1 < argc) anypsp::prx::keep_modules(argv[++i]);\n"
+             << "        else if (std::strcmp(argv[i], \"--keep-modules\") == 0 && i + 1 < argc) anypsp::prx::keep_modules(keep_folder = argv[++i]);\n"
              << "        else if (std::strcmp(argv[i], \"--report\") == 0 && i + 1 < argc) report_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--dump-frame\") == 0 && i + 1 < argc) dump_frame_path = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--max-vblanks\") == 0 && i + 1 < argc) max_vblanks = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));\n"
@@ -856,7 +864,8 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    const bool other = anypsp::prx::start_request_is_for_other(" << options.checksum << "u);\n"
              << "    if (!other) anypsp_register_recompiled_functions(dispatch);\n"
              << module_list.str()
-             << "    anypsp::RunReport report(report_path, nids, dispatch);\n\n";
+             << "    anypsp::RunReport report(report_path, nids, dispatch);\n"
+             << "    const anypsp::CodeRecorder recorder(keep_folder, mem, dispatch);\n\n";
 
     const char* const own_path =
         options.disc_image.empty() ? "ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP" : "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";

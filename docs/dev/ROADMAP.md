@@ -192,13 +192,15 @@ the tests above say; all three have been dealt with.
       64-bit words. A generated program of 428,000 instructions: 0.5 s to recompile, 15 s to compile with `/O2`, 9.3 MB executable.
     - `setjmp`/`longjmp` work: recompiled functions are native ones, so `longjmp` throws an exception that ends in the function
       that called `setjmp`. Lua and other libraries need it.
-16. [ ] **Code that changes while the program runs.** Many games load parts of their code (overlays) over older ones.
+16. [x] **Code that changes while the program runs.** (done 2026-12-29) Many games load parts of their code (overlays) over older ones.
     - [x] Notice it (2026-12-28): `DispatchTable::check_code` compares checksums after `sceKernelIcacheInvalidate*`. Changed code runs
       in the interpreter until the old code is back.
     - [x] Recompile a game's own PRX modules (2026-12-29): `--keep-modules` saves the ones a program loads and
       `anypsp-recomp --modules` makes native code of them, used when file and address match. All module recordings give the same
       output with it, and none of their module code is interpreted any more. Not tried with a real game yet.
-    - [ ] The same for overlays, code that the program reads into memory by itself without loading it as a module.
+    - [x] The same for overlays (2026-12-29): `--keep-modules` also saves other code that was interpreted, as `.code` files. Several
+      functions can be known for one address; `check_code` picks the one whose code is in memory. The integration test covers it.
+      Code only counts as changed after `sceKernelIcacheInvalidate*`, as on the PSP.
 17. [x] **Start from the user's own disc or EBOOT.PBP.** (done 2026-12-28) `anypsp-recomp` takes the program out of an ISO or CSO image
     (`EBOOT.BIN` or `BOOT.BIN`, whichever is a plain ELF) or a PBP file. A program from a disc uses the image as `disc0:` and starts
     in `PSP_GAME/USRDIR`; the window shows the title of `PARAM.SFO`. Encrypted files get a clear message: decryption keys stay out

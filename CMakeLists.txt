@@ -87,6 +87,7 @@ target_link_libraries(anypsp_gpu PUBLIC Threads::Threads)
 add_library(anypsp_runtime STATIC
     core/audio/music_visualizer.cpp
     core/runtime/guest_memory.cpp
+    core/runtime/code_recorder.cpp
     core/runtime/cpu_context.cpp
     core/runtime/dispatch.cpp
     core/runtime/diagnostics.cpp
@@ -221,7 +222,7 @@ target_link_libraries(anypsp_ge_bench PRIVATE anypsp_runtime anypsp_gpu)
 add_executable(anypsp-recomp
     core/recompiler/main.cpp
 )
-target_link_libraries(anypsp-recomp PRIVATE anypsp_recompiler)
+target_link_libraries(anypsp-recomp PRIVATE anypsp_recompiler anypsp_runtime)
 
 if(ANYPSP_BUILD_TESTS)
     enable_testing()

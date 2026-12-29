@@ -7,6 +7,7 @@
 4. Executes the native binary and verifies stdout and exit code 0.
 5. Does the same with a program that draws, and compares points of the picture it shows.
 6. Lets a program start another one in its place.
+7. Recompiles code that a program copies over other code while it runs.
 """
 
 from __future__ import annotations
@@ -253,6 +254,36 @@ def build_starter_elf(out_path: Path) -> None:
     write_elf(out_path, seg, base, base + code, code, len(program) * 4)
 
 
+def build_overlay_elf(out_path: Path) -> None:
+    """A program that copies two functions to the same place, one after the other, and ends with 10 * first + second."""
+    base, code, data, place = 0x08900000, 0x140, 0x280, 0x08A00000
+    seg = bytearray(0x300)
+    address = add_imports(seg, base, b"Overlay", {
+        "UtilsForUser": ["sceKernelIcacheInvalidateAll"],
+        "LoadExecForUser": ["sceKernelExitGameWithStatus"],
+    })
+    s0, v0, t0, t1, t2, ra = 16, 2, 8, 9, 10, 31
+
+    def run_part(number: int) -> list[int]:
+        part = []
+        for at in range(0, 16, 4):  # copies four instructions
+            part += [asm_lui(t0, base >> 16), 0x8D090000 | data + number * 16 + at,  # lw $t1, ..($t0)
+                     asm_lui(t2, place >> 16), asm_sw(t1, t2, at)]
+        return [*part, *asm_call(address["sceKernelIcacheInvalidateAll"]), asm_jal(place), 0]
+
+    program = [
+        *run_part(0), asm_addiu(t0, 0, 10), 0x00480018, 0x00008012,  # mult $v0, $t0; mflo $s0
+        *run_part(1), asm_addu(4, s0, v0),
+        asm_jal(address["sceKernelExitGameWithStatus"]), 0, asm_jr(ra), 0,
+    ]
+    assert code + len(program) * 4 <= data
+    struct.pack_into(f"<{len(program)}I", seg, code, *program)
+    # The first function returns 3. The second one jumps within itself and returns 4.
+    struct.pack_into("<4I", seg, data, asm_jr(ra), asm_addiu(v0, 0, 3), 0, 0)
+    struct.pack_into("<4I", seg, data + 16, asm_addiu(v0, 0, 4), asm_bne(v0, 0, 1), 0, asm_jr(ra))
+    write_elf(out_path, seg, base, base + code, code, len(program) * 4)
+
+
 def build_picture_elf(out_path: Path) -> None:
     """A program that draws one picture with the GE and shows it for good."""
     base = 0x08900000
@@ -341,7 +372,8 @@ def main() -> int:
 
     tmp = Path(tempfile.mkdtemp(prefix="anypsp_e2e_"))
     try:
-        programs = {"hello": build_test_elf, "picture": build_picture_elf, "starter": build_starter_elf}
+        programs = {"hello": build_test_elf, "picture": build_picture_elf, "starter": build_starter_elf,
+                    "overlay": build_overlay_elf}
         build_dir = tmp / "build"
         # Write a tiny CMakeLists that builds against the source tree with tests disabled for speed.
         cmake_txt = f"""cmake_minimum_required(VERSION 3.22)
@@ -404,6 +436,19 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
             output = run("starter")
             if "Hello from AnyPSP!" not in output or "interpreter" in output:
                 errors.append(f"The recompiled second program did not run: {output!r}")
+        # A program replaces its code: first in the interpreter, then with native code for both parts.
+        for step in ("first", "second"):
+            result = subprocess.run([str(find("overlay")), "--keep-modules", str(tmp / "kept"), "--report",
+                                     str(tmp / "overlay.json")], cwd=tmp, timeout=60)
+            interpreted = json.loads((tmp / "overlay.json").read_text(encoding="utf-8"))["interpreted"]
+            if result.returncode != 34 or bool(interpreted) != (step == "first"):
+                errors.append(f"Overlays, {step} run: result {result.returncode}, interpreted {interpreted}")
+            if step == "first":
+                subprocess.run([args.recomp, str(tmp / "overlay.elf"), "--out", str(tmp / "overlay"), "--modules",
+                                str(tmp / "kept")], check=True)
+                subprocess.run(["cmake", "-S", str(tmp), "-B", str(build_dir)], check=True)
+                subprocess.run(["cmake", "--build", str(build_dir), "--config", args.config, "--target", "overlay",
+                                "--parallel"], check=True)
         for error in errors:
             print(f"Error: {error}", file=sys.stderr)
         return 1 if errors else 0

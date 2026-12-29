@@ -1,4 +1,5 @@
 #include "runtime/dispatch.hpp"
+#include "runtime/code_recorder.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/interpreter.hpp"
@@ -21,33 +22,47 @@ GuestFunc DispatchTable::lookup(uint32_t guest_addr) const {
     return (it != table_.end()) ? it->second : nullptr;
 }
 
-void DispatchTable::register_code(uint32_t guest_addr, uint32_t size, uint64_t checksum, GuestFunc fn) {
-    register_function(guest_addr, fn);
-    code_.push_back({guest_addr, size, checksum, fn, false});
+void DispatchTable::set_replaced(Code& code, bool replaced) {
+    code.replaced = replaced;
+    if (code.flag) *code.flag = replaced;
+}
+
+void DispatchTable::register_code(uint32_t guest_addr, uint32_t size, uint64_t checksum, GuestFunc fn, bool* replaced,
+                                  bool loaded) {
+    if (loaded) register_function(guest_addr, fn);
+    code_.push_back({guest_addr, size, checksum, fn, replaced, false});
+    set_replaced(code_.back(), !loaded);
 }
 
 void DispatchTable::check_code(const GuestMemory& mem, uint32_t start, uint32_t size) {
+    if (recorder_) recorder_->code_changed();
     start &= 0x1FFFFFFFu; // cached and uncached addresses are the same memory
     const uint64_t end = uint64_t{start} + size;
+    std::vector<const Code*> back;
     for (auto& code : code_) {
         const uint32_t address = code.address & 0x1FFFFFFFu;
         if (address >= end || uint64_t{address} + code.size <= start) continue;
         const bool replaced = code_checksum({mem.host_ptr(code.address, code.size), code.size}) != code.checksum;
         if (replaced == code.replaced) continue;
-        code.replaced = replaced;
-        if (replaced) remove_function(code.address);
-        else register_function(code.address, code.function);
+        set_replaced(code, replaced);
+        if (!replaced) back.push_back(&code);
+        else if (lookup(code.address) == code.function) remove_function(code.address);
     }
-    code_replaced = std::any_of(code_.begin(), code_.end(), [](const Code& code) { return code.replaced; });
+    for (const Code* code : back) register_function(code->address, code->function);
 }
 
 void DispatchTable::remove_code(uint32_t start, uint32_t size) {
-    std::erase_if(code_, [&](const Code& code) {
+    std::erase_if(code_, [&](Code& code) {
         if (code.address - start >= size) return false;
+        set_replaced(code, true);
         remove_function(code.address);
         return true;
     });
-    code_replaced = std::any_of(code_.begin(), code_.end(), [](const Code& code) { return code.replaced; });
+}
+
+void DispatchTable::count_interpreted(uint32_t guest_addr) {
+    ++interpreted_[guest_addr];
+    if (recorder_) recorder_->saw(guest_addr);
 }
 
 void DispatchTable::register_export(std::string_view library, uint32_t nid, uint32_t guest_addr) {
@@ -137,10 +152,9 @@ bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::initial
     return jump.sp < entry_sp && std::find(targets.begin(), targets.end(), jump.pc) != targets.end();
 }
 
-bool run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {
-    if (!ctx->dispatch_table || ctx->dispatch_table->lookup(guest_addr)) return false;
+void run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {
+    if (!ctx->dispatch_table) throw std::runtime_error("Recompiled code was replaced without a dispatch table");
     dispatch(ctx, guest_addr);
-    return true;
 }
 
 } // namespace anypsp

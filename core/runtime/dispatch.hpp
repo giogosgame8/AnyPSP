@@ -15,6 +15,7 @@
 
 namespace anypsp {
 
+class CodeRecorder;
 class GuestMemory;
 using GuestFunc = void (*)(CpuContext* ctx);
 
@@ -37,9 +38,13 @@ public:
     void remove_function(uint32_t guest_addr) { table_.erase(guest_addr); }
 
     /// Registers a function together with the checksum of the `size` bytes of code it was made from.
-    void register_code(uint32_t guest_addr, uint32_t size, uint64_t checksum, GuestFunc fn);
+    /// There may be several for one address, of which check_code picks the one whose code is in memory.
+    /// `*replaced` tells callers that know the function whether that is another one. `loaded` is false
+    /// for code that the program reads into memory later.
+    void register_code(uint32_t guest_addr, uint32_t size, uint64_t checksum, GuestFunc fn, bool* replaced = nullptr,
+                       bool loaded = true);
     /// Looks for functions whose code the program has replaced, as games do that load parts of
-    /// their code over others. The new code runs in the interpreter until the old one is back.
+    /// their code over others. New code that was not recompiled runs in the interpreter.
     void check_code(const GuestMemory& mem, uint32_t start = 0, uint32_t size = UINT32_MAX);
     /// Forgets the recompiled functions of a module that leaves memory.
     void remove_code(uint32_t start, uint32_t size);
@@ -52,17 +57,24 @@ public:
     const uint32_t* find_export(std::string_view library, uint32_t nid) const;
 
     /// Calls of code that was not recompiled, by address.
-    void count_interpreted(uint32_t guest_addr) { ++interpreted_[guest_addr]; }
+    void count_interpreted(uint32_t guest_addr);
     const std::unordered_map<uint32_t, uint64_t>& interpreted() const { return interpreted_; }
 
+    /// Saves the code that is interpreted.
+    void set_recorder(CodeRecorder* recorder) { recorder_ = recorder; }
+    CodeRecorder* recorder() const { return recorder_; }
+
 private:
+    CodeRecorder* recorder_ = nullptr;
     std::unordered_map<uint32_t, uint64_t> interpreted_;
     struct Code {
         uint32_t address, size;
         uint64_t checksum;
         GuestFunc function;
+        bool* flag;
         bool replaced;
     };
+    static void set_replaced(Code& code, bool replaced);
     std::vector<Code> code_;
     std::unordered_map<uint32_t, GuestFunc> table_;
     std::map<std::pair<std::string, uint32_t>, uint32_t> exports_;
@@ -72,12 +84,9 @@ private:
 /// Allegrex interpreter (unless ctx->strict_mode is enabled).
 void dispatch(CpuContext* ctx, uint32_t guest_addr);
 
-/// Whether check_code has found any replaced code.
-inline bool code_replaced = false;
-
-/// Called at the start of recompiled functions, which also call each other directly. Runs the
-/// new code and returns true when that of the function has been replaced.
-bool run_replaced_code(CpuContext* ctx, uint32_t guest_addr);
+/// Called at the start of a recompiled function when its code has been replaced: functions also call
+/// each other directly. Runs the new code.
+void run_replaced_code(CpuContext* ctx, uint32_t guest_addr);
 
 /// A program's longjmp. It leaves the native functions that recompiled ones have become, up to
 /// the one that called setjmp, which goes on where that call returned.

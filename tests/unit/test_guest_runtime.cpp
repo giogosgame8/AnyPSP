@@ -8,6 +8,7 @@
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/code_recorder.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/fpu.hpp"
 #include "runtime/guest_memory.hpp"
@@ -23,6 +24,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -603,8 +606,9 @@ void control_flow_tests() {
 void replaced_code_tests() {
     // The recompiled form of `jr $ra; addiu $v0, $zero, 1`, which the program then overwrites.
     constexpr uint32_t code = 0x08970000u;
+    static bool replaced = false;
     static const auto native = [](CpuContext* ctx) {
-        if (anypsp::code_replaced && anypsp::run_replaced_code(ctx, code)) return;
+        if (replaced) return anypsp::run_replaced_code(ctx, code);
         ctx->r[2] = 1;
         ctx->r[3] = 1; // only the recompiled code does this
     };
@@ -615,7 +619,7 @@ void replaced_code_tests() {
     ctx.dispatch_table = &table;
     mem.write_u32(code, 0x03E00008u);
     mem.write_u32(code + 4u, 0x24020001u);
-    table.register_code(code, 8, anypsp::code_checksum({mem.host_ptr(code, 8), 8}), native);
+    table.register_code(code, 8, anypsp::code_checksum({mem.host_ptr(code, 8), 8}), native, &replaced);
     const auto run = [&](bool direct) {
         ctx.r[2] = ctx.r[3] = 0;
         ctx.r[31] = 0x08980000u;
@@ -634,7 +638,56 @@ void replaced_code_tests() {
     mem.write_u32(code + 4u, 0x24020001u);
     table.check_code(mem);
     EXPECT_EQ(run(true), 11u);
-    EXPECT_TRUE(!anypsp::code_replaced);
+    EXPECT_TRUE(!replaced);
+
+    // While other code is there, it is saved, and then runs as native code as well.
+    const auto folder = std::filesystem::temp_directory_path() / "anypsp_recorded_code";
+    anypsp::RecordedCode recorded;
+    {
+        anypsp::CodeRecorder recorder(folder.string(), mem, table);
+        mem.write_u32(code + 4u, 0x24020002u);
+        table.check_code(mem);
+        EXPECT_EQ(run(true), 20u);
+        EXPECT_EQ(recorder.recorded().size(), 1u);
+        recorded = recorder.recorded().at(0);
+    }
+    EXPECT_TRUE(recorded.entries == std::set<uint32_t>{code});
+    EXPECT_EQ(recorded.pages.at(code).code.count(), 2u);
+    const auto file = std::filesystem::directory_iterator(folder)->path();
+    EXPECT_TRUE(file.filename().string().starts_with("08970000_"));
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    std::filesystem::remove_all(folder);
+    EXPECT_TRUE(anypsp::RecordedCode::from_file(bytes).to_file() == recorded.to_file());
+    bool refused = false;
+    try {
+        (void)anypsp::RecordedCode::from_file({bytes.data(), bytes.size() - 1u});
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    EXPECT_TRUE(refused);
+    auto other = recorded;
+    EXPECT_TRUE(other.merge(recorded));
+    other.pages.at(code).bytes[4] = 3;
+    EXPECT_TRUE(!other.merge(recorded));
+
+    static bool other_replaced = false;
+    table.register_code(code, 8, anypsp::code_checksum({mem.host_ptr(code, 8), 8}), [](CpuContext* ctx) {
+        ctx->r[2] = 2;
+        ctx->r[3] = 2;
+    }, &other_replaced, false);
+    EXPECT_TRUE(other_replaced);
+    table.check_code(mem);
+    EXPECT_TRUE(!other_replaced && replaced);
+    EXPECT_EQ(run(true), 22u);
+    mem.write_u32(code + 4u, 0x24020001u);
+    table.check_code(mem);
+    EXPECT_TRUE(other_replaced && !replaced);
+    EXPECT_EQ(run(false), 11u);
+    mem.write_u32(code + 4u, 0x24020003u); // neither of them
+    table.check_code(mem);
+    EXPECT_EQ(run(true), 30u);
 }
 
 /// setjmp in one function, longjmp two calls further down.

@@ -8,12 +8,14 @@
 
 namespace anypsp::recompiler {
 
-/// A module that the program loads while it runs, relocated to the address it gets.
+/// A module that the program loads while it runs, relocated to the address it gets, or other code
+/// that it reads into memory.
 struct RecompiledModule {
     loader::LoadedElf elf;
     CfgResult cfg;
     uint64_t checksum = 0; ///< code_checksum() of its file
     uint32_t address = 0;
+    bool is_module = true;
 };
 
 struct EmitOptions {

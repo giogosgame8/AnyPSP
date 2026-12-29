@@ -5,6 +5,7 @@
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "loader/elf_loader.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/code_recorder.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -166,8 +167,11 @@ void keep_module(std::span<const uint8_t> file, uint32_t address, uint64_t check
 }
 
 /// Finds native code for a module that was just placed at `address`.
-void use_recompiled_code(CpuContext* ctx, std::span<const uint8_t> file, uint32_t address) {
+void use_recompiled_code(CpuContext* ctx, std::span<const uint8_t> file, uint32_t address, uint32_t size) {
     if (g_recompiled.empty() && g_keep_folder.empty()) return;
+    if (ctx->dispatch_table && ctx->dispatch_table->recorder()) {
+        ctx->dispatch_table->recorder()->add_module(address, size);
+    }
     const uint64_t checksum = code_checksum(file);
     if (!g_keep_folder.empty()) keep_module(file, address, checksum);
     if (!ctx->dispatch_table) return;
@@ -210,7 +214,7 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
     module.stop = elf.find_module_export("module_stop");
     module.start_thread = thread_parameters(elf, "module_start_thread_parameter");
     module.stop_thread = thread_parameters(elf, "module_stop_thread_parameter");
-    use_recompiled_code(ctx, file, base);
+    use_recompiled_code(ctx, file, base, elf.end_address() - base);
     for (const auto& import : elf.imports) {
         if (import.is_variable) {
             std::cerr << "[AnyPSP] module " << module.info.name << ": imported variables of "
@@ -353,7 +357,10 @@ void remove_module(CpuContext* ctx, uint32_t id) {
         if (ctx->dispatch_table) ctx->dispatch_table->remove_export(entry.library, entry.nid, entry.address);
     }
     if (module.block != 0) {
-        if (ctx->dispatch_table) ctx->dispatch_table->remove_code(module.block, module.info.image_end - module.block);
+        if (ctx->dispatch_table) {
+            ctx->dispatch_table->remove_code(module.block, module.info.image_end - module.block);
+            if (auto* const recorder = ctx->dispatch_table->recorder()) recorder->remove_module(module.block);
+        }
         // The kernel overwrites the memory: code with break instructions, data with ones.
         const uint32_t text_end = module.block + module.info.text_size;
         for (uint32_t at = module.block; at + 4u <= module.info.image_end; at += 4u) {
