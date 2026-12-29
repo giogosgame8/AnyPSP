@@ -263,7 +263,7 @@ the tests above say; all three have been dealt with.
 
     | Program | Seen so far |
     |---------|-------------|
-    | Minecraft PSP Edition | Loads a saved world; looking, mining and the menus work. Thin dotted lines between far blocks, to be checked |
+    | Minecraft PSP Edition | Loads a saved world; looking, mining and the menus work. Thin dotted lines between far blocks come from edges that go exactly through pixels; the recordings of a PSP ask for this rule |
     | Buckshot Roulette | Menu, then the first 3D room |
     | Cuphead (Rust remake) | Menus, choice of a save, the whole story book |
     | Plants vs. Zombies (homebrew remake) | First level: planting, shooting, zombies |
@@ -310,6 +310,8 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
 30. [ ] **Internet (about 110).** `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
     it; `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
+    Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls
+    of the camera, microphone and GPS still report success. Which error they give without the device is not documented publicly.
 
 Not possible without Sony's keys, so these stay refusals: `sceAmctrl_driver`, `sceChnnlsv`, `sceNpDrm`, `scePauth`, `sceChkreg_driver`
 (about 27 NIDs).

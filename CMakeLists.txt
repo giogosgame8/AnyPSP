@@ -128,6 +128,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceRtc/sce_rtc.cpp
     core/libs/prx/scePower/sce_power.cpp
     core/libs/prx/sceUmd/sce_umd.cpp
+    core/libs/prx/sceUsb/sce_usb.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
     core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp

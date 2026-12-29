@@ -9,7 +9,6 @@
 namespace anypsp::prx {
 namespace {
 
-uint32_t g_usb_state = 0;
 
 // Remote buttons use the same make/break/press/release layout as the controller.
 RemoteSample g_remote;
@@ -102,14 +101,6 @@ void sceWlanGetEtherAddr(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-// sceUsb
-void sceUsbStart(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUsbStop(CpuContext* ctx) { g_usb_state = 0; ctx->r[2] = 0; }
-void sceUsbGetState(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
-void sceUsbActivate(CpuContext* ctx) { g_usb_state = 0x200u; ctx->r[2] = 0; }
-void sceUsbDeactivate(CpuContext* ctx) { g_usb_state = 0; ctx->r[2] = 0; }
-void sceUsbGetDrvList(CpuContext* ctx) { ctx->r[2] = 0; }
-
 // sceOpenPSID (synthetic non-Sony clean-room ID)
 void sceOpenPSIDGetOpenPSID(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
@@ -139,11 +130,6 @@ void sceSdGetLastIndex(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHprmRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHprmUnregitserCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 
-// Additional sceUsb
-void sceUsbGetDrvState(CpuContext* ctx) { ctx->r[2] = 0x100u; } // stopped
-void sceUsbWaitCancel(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUsbWaitState(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
-void sceUsbWaitStateCB(CpuContext* ctx) { ctx->r[2] = g_usb_state; }
 
 // sceUsbAcc
 void sceUsbAccGetAuthStat(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -201,12 +187,6 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
     reg.register_by_name("sceWlanDrv_lib", "sceWlanDevIsPowerOn", &sceWlanDevIsPowerOn, true);
     reg.register_by_name("sceWlanDrv_lib", "sceWlanGetEtherAddr", &sceWlanGetEtherAddr, true);
 
-    reg.register_by_name("sceUsb", "sceUsbStart", &sceUsbStart, true);
-    reg.register_by_name("sceUsb", "sceUsbStop", &sceUsbStop, true);
-    reg.register_by_name("sceUsb", "sceUsbGetState", &sceUsbGetState, true);
-    reg.register_by_name("sceUsb", "sceUsbActivate", &sceUsbActivate, true);
-    reg.register_by_name("sceUsb", "sceUsbDeactivate", &sceUsbDeactivate, true);
-    reg.register_by_name("sceUsb", "sceUsbGetDrvList", &sceUsbGetDrvList, true);
 
     reg.register_by_name("sceOpenPSID", "sceOpenPSIDGetOpenPSID", &sceOpenPSIDGetOpenPSID, true);
 
@@ -226,10 +206,6 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
 
     reg.register_by_name("sceHprm", "sceHprmRegisterCallback", &sceHprmRegisterCallback, true);
     reg.register_by_name("sceHprm", "sceHprmUnregitserCallback", &sceHprmUnregitserCallback, true);
-    reg.register_by_name("sceUsb", "sceUsbGetDrvState", &sceUsbGetDrvState, true);
-    reg.register_by_name("sceUsb", "sceUsbWaitCancel", &sceUsbWaitCancel, true);
-    reg.register_by_name("sceUsb", "sceUsbWaitState", &sceUsbWaitState, true);
-    reg.register_by_name("sceUsb", "sceUsbWaitStateCB", &sceUsbWaitStateCB, true);
     reg.register_by_name("sceUsbAcc", "sceUsbAccGetAuthStat", &sceUsbAccGetAuthStat, true);
     reg.register_by_name("sceUsbAcc", "sceUsbAccGetInfo", &sceUsbAccGetInfo, true);
     reg.register_by_name("sceUsbstor", "sceUsbstorGetStatus", &sceUsbstorGetStatus, true);

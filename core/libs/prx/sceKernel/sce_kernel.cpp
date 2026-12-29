@@ -73,7 +73,6 @@ constexpr uint32_t TM_ERR_ILLEGAL_TYPE = 0x800201bbu;
 constexpr uint32_t TM_ERR_INTERRUPTS_DISABLED = 0x80020066u;
 constexpr uint32_t TM_ERR_NOT_DORMANT = 0x800201a4u;
 constexpr uint32_t TM_ERR_ILLEGAL_WAIT_MODE = 0x80020195u;
-constexpr uint32_t TM_ERR_ILLEGAL_MODE = 0x800201a5u;
 constexpr uint32_t TM_ERR_CAN_NOT_WAIT = 0x800201a7u;
 constexpr uint32_t TM_ERR_WAIT_TIMEOUT = 0x800201a8u;
 constexpr uint32_t TM_ERR_WAIT_CANCEL = 0x800201a9u;

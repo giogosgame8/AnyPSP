@@ -174,6 +174,24 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(anypsp::host_now_us() - before, 180u + 0x40000u / 235u);
     EXPECT_EQ(kernel(ctx, "sceKernelDeleteThread", {big}), 0u);
 
+    // Nothing is ever connected to the USB port.
+    const auto usb = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "sceUsb", name, std::move(args)); };
+    mem.write_block(kScratch + 0x20u, "USBBusDriver", 13);
+    EXPECT_EQ(usb("sceUsbGetState", {}), 0x80243007u);
+    EXPECT_EQ(usb("sceUsbActivate", {0x1C8u}), 0x80243007u);
+    EXPECT_EQ(usb("sceUsbStart", {kScratch + 0x20u, 0u, 0u}), 0u);
+    EXPECT_EQ(usb("sceUsbGetDrvState", {kScratch + 0x20u}), 1u);
+    EXPECT_EQ(usb("sceUsbGetState", {}), 0x112u);
+    EXPECT_EQ(usb("sceUsbActivate", {0x1C8u}), 0u);
+    EXPECT_EQ(usb("sceUsbWaitState", {0x202u, 0u, 0u}), 0x212u);
+    EXPECT_EQ(usb("sceUsbWaitState", {0x220u, 1u, 0u}), 0x212u); // one of them is enough
+    mem.write_u32(kScratch, 5000u);
+    const uint64_t asked = anypsp::host_now_us();
+    EXPECT_EQ(usb("sceUsbWaitState", {0x220u, 0u, kScratch}), 0x800201a8u);
+    EXPECT_TRUE(anypsp::host_now_us() - asked >= 5000u);
+    EXPECT_EQ(usb("sceUsbStop", {kScratch + 0x20u, 0u, 0u}), 0u);
+    EXPECT_EQ(usb("sceUsbGetDrvState", {kScratch + 0x20u}), 2u);
+
     // Deep calls fit whatever stack the program chose.
     const uint32_t deep = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kDeep, 0x10u, 0x80000u, 0u, 0u});
     mem.write_u32(kScratch + 0x100u, 104u);
