@@ -13,6 +13,7 @@ struct ProgramFile {
     std::vector<uint8_t> executable; ///< an ELF file
     std::string title;               ///< from its PARAM.SFO, or empty
     bool on_disc = false;            ///< the file is the image of a disc
+    bool large_memory = false;       ///< homebrew that asks for the memory of a PSP-2000
 };
 
 /// Reads an ELF or PRX file, an EBOOT.PBP, or an ISO or CSO image of a disc. Throws

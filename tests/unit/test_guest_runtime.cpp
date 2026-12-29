@@ -5,6 +5,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/load_exec.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
 #include "runtime/cpu_context.hpp"
@@ -54,7 +55,7 @@ uint32_t kernel(CpuContext* ctx, const char* name, std::vector<uint32_t> args = 
 
 constexpr uint32_t kRoot = 0x08900000u, kMain = 0x08900100u, kHigh = 0x08900200u, kLow = 0x08900300u,
                    kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u,
-                   kLocker = 0x08900800u, kGreedy = 0x08900900u;
+                   kLocker = 0x08900800u, kGreedy = 0x08900900u, kDeep = 0x08900A00u;
 constexpr uint32_t kNameAddr = 0x08910000u, kScratch = 0x08911000u;
 uint32_t g_sema = 0, g_callback = 0, g_callback_sum = 0, g_alarms = 0;
 
@@ -96,6 +97,15 @@ void locker_thread(CpuContext* ctx) {
     g_order += "v";
     ctx->r[2] = call(ctx, "scePower", "scePowerVolatileMemUnlock", {0u});
 }
+/// Calls itself until the thread's stack is nearly full.
+uint32_t g_deepest = 0;
+void deep_thread(CpuContext* ctx) {
+    ctx->r[29] -= 32u;
+    if (ctx->r[29] > g_deepest) anypsp::dispatch(ctx, kDeep);
+    ctx->r[29] += 32u;
+    ctx->r[2] = 11u;
+}
+
 uint32_t g_queue = 0;
 void greedy_thread(CpuContext* ctx) {
     EXPECT_EQ(kernel(ctx, "sceKernelWaitSema", {g_queue, 2u, 0u}), 0u);
@@ -164,6 +174,14 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(anypsp::host_now_us() - before, 180u + 0x40000u / 235u);
     EXPECT_EQ(kernel(ctx, "sceKernelDeleteThread", {big}), 0u);
 
+    // Deep calls fit whatever stack the program chose.
+    const uint32_t deep = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kDeep, 0x10u, 0x80000u, 0u, 0u});
+    mem.write_u32(kScratch + 0x100u, 104u);
+    EXPECT_EQ(kernel(ctx, "sceKernelReferThreadStatus", {deep, kScratch + 0x100u}), 0u);
+    g_deepest = mem.read_u32(kScratch + 0x100u + 48u) + 0x1000u; // SceKernelThreadInfo::stack
+    EXPECT_EQ(kernel(ctx, "sceKernelStartThread", {deep, 0u, 0u}), 0u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {deep, 0u}), 11u);
+
     // A thread that waits for less than the count still stays behind one that waits for more.
     const uint32_t queue = kernel(ctx, "sceKernelCreateSema", {kNameAddr, 0u, 1u, 2u, 0u});
     g_queue = queue;
@@ -206,6 +224,7 @@ void guest_thread_tests() {
     table.register_function(kAlarm, &on_alarm);
     table.register_function(kLocker, &locker_thread);
     table.register_function(kGreedy, &greedy_thread);
+    table.register_function(kDeep, &deep_thread);
     CpuContext ctx;
     ctx.mem = &mem;
     ctx.nids = &nids;
@@ -424,6 +443,42 @@ void ge_signal_tests() {
         ctx.dispatch_table = &table;
         ctx.r[29] = 0x09FFFF00u;
         EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), arrives);
+    }
+}
+
+/// Homebrew with MEMSIZE in its PARAM.SFO gets 52 MB, everything else 24 MB.
+void memory_size_main(CpuContext* ctx) {
+    const auto sysmem = [&](const char* name, std::vector<uint32_t> args) {
+        return call(ctx, "SysMemUserForUser", name, std::move(args));
+    };
+    constexpr uint32_t kMegabyte = 0x100000u;
+    const bool large = ctx->mem->main_memory_size() == anypsp::LARGE_RAM_SIZE;
+    const uint32_t end = large ? 0x0BC00000u : 0x0A000000u;
+    EXPECT_TRUE(ctx->r[29] > end - 0x200u && ctx->r[29] < end);
+    EXPECT_EQ(sysmem("sceKernelTotalFreeMemSize", {}), end - 0x08A00000u - 0x40000u);
+    const uint32_t block = sysmem("sceKernelAllocPartitionMemory", {2u, kNameAddr, 0u, 40u * kMegabyte, 0u});
+    EXPECT_EQ(block < 0x80000000u, large);
+    if (large) {
+        const uint32_t last = sysmem("sceKernelGetBlockHeadAddr", {block}) + 40u * kMegabyte - 4u;
+        ctx->mem->write_u32(last, 0x12345678u);
+        EXPECT_EQ(ctx->mem->read_u32(last | 0x40000000u), 0x12345678u);
+    }
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {3u});
+}
+
+void memory_size_tests() {
+    for (const bool large : {false, true}) {
+        anypsp::GuestMemory mem;
+        if (large) mem.use_large_memory();
+        anypsp::DispatchTable table;
+        table.register_function(kRoot, &memory_size_main);
+        CpuContext ctx;
+        ctx.mem = &mem;
+        ctx.nids = g_nids;
+        ctx.dispatch_table = &table;
+        anypsp::prx::write_start_arguments(&ctx, "ms0:/EBOOT.PBP");
+        EXPECT_EQ(mem.read_cstr(ctx.r[5]), "ms0:/EBOOT.PBP");
+        EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 3);
     }
 }
 
@@ -936,6 +991,7 @@ void run_guest_runtime_tests() {
     anypsp::prx::register_all_prx_modules(nids);
     g_nids = &nids;
     ge_signal_tests();
+    memory_size_tests();
     sysclib_tests();
     kernel_alias_and_heap_tests();
     sas_vag_tests();

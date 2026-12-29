@@ -26,6 +26,7 @@ struct EmitOptions {
     std::string disc_image; ///< the disc that the program comes from, or empty
     uint64_t checksum = 0;  ///< code_checksum() of the program's ELF file
     std::vector<RecompiledModule> modules;
+    bool large_memory = false; ///< it gets the memory of a PSP-2000
 };
 
 struct EmitSummary {

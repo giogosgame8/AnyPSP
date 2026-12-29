@@ -18,7 +18,7 @@ recorded on real hardware.
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 148 | 17 | 0 | 0 |
+| `threads` | 165 | 10 | 135 | 144 | 21 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
 | `display` | 13 | | | 10 | 3 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
@@ -29,7 +29,7 @@ recorded on real hardware.
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |
 | `font` | 23 | | | 19 | 4 | 0 | 0 |
-| **Total** | **603** | | | **503** | **93** | **7** | **0** |
+| **Total** | **603** | | | **499** | **97** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -258,18 +258,23 @@ the tests above say; all three have been dealt with.
     and compares points of the picture on Windows and Linux. A CI job on Linux compares recordings (`cpu`, `gpu`, `font`, `jpeg`,
     `video` and small groups) with `tests/fixtures/pspautotests_results.json` and fails when a test no longer passes. Linux passes
     all of them that Windows does. Left: homebrew games with free licenses, run to a fixed frame and compared as pictures. Then commercial games that contributors own: only a table of results goes into the repository,
-    never files or code made from them. First homebrew results (2026-12-28, copies that a contributor had on their memory stick; each ran
-    for 2,400 frames without a crash, only the first screens were looked at and nobody has played them yet):
+    never files or code made from them. Homebrew results (2026-12-29, copies that a contributor had on their memory stick, each
+    started in a window and played for up to two minutes with sent key presses; nobody has played one from start to end):
 
     | Program | Seen so far |
     |---------|-------------|
+    | Minecraft PSP Edition | Loads a saved world; looking, mining and the menus work. Thin dotted lines between far blocks, to be checked |
+    | Buckshot Roulette | Menu, then the first 3D room |
+    | Cuphead (Rust remake) | Menus, choice of a save, the whole story book |
+    | Plants vs. Zombies (homebrew remake) | First level: planting, shooting, zombies |
+    | Geometry Dash (homebrew remake) | First level at 60 frames per second |
+    | DDLC-LOVE | Menus and the start of the story. Text is a little too wide for its box |
+    | Minecraft: Story Mode demake | Videos (its own PMP player), menu, first episode |
     | Shottrik | Language menu is right and reacts to keys |
-    | Plants vs. Zombies (homebrew remake) | Main menu is right |
-    | DDLC-LOVE | Language menu is right |
-    | Geometry Dash (homebrew remake) | Loading screen |
     | Bloxorz, iDaft, The noose | Draw a picture |
-    | Minecraft: Story Mode demake | Its own error message, the copy was incomplete |
-    | Buckshot | Only part of a ring is drawn; to be checked |
+
+    They showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
+    deep calls, and video data that a program copies into the decoder itself.
 25. [x] **Help with missing things.** (done 2026-12-29) `--report run.json` writes the functions called, the addresses interpreted, the
     graphics commands that were ignored, and the error when a program stops, in the format of `docs/dev/DIAGNOSTICS.md`.
     `tools/run_report.py run.json` turns it into text. Of the documented graphics commands only two are ignored: smoothing edges
@@ -323,7 +328,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 
 ### Remaining differences in groups that mostly pass
 - `cpu`: 19 of 56 (last bits of VFPU functions, branches in delay slots, the data cache).
-- `gpu`: 16 of 116; `threads`: 17 of 165, mostly the time single calls take; `io`, `misc` and others: 13 of 39.
+- `gpu`: 16 of 116; `threads`: 21 of 165, mostly the time single calls take; `io`, `misc` and others: 13 of 39.
   Look at them when a game shows the same symptom.
 - VSH menu work (see the VSH track below). The largest gray areas have almost no public documentation, so raising the
   NID count is not a goal in itself.

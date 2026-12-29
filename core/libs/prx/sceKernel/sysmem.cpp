@@ -14,6 +14,7 @@ namespace sysmem {
 namespace {
 
 constexpr uint32_t kGranularity = 0x100u;
+constexpr uint32_t kUserEnd = 0x0A000000u, kLargeUserEnd = 0x0BC00000u;
 
 struct Partition {
     uint32_t start = 0;
@@ -65,6 +66,11 @@ uint32_t align_up(uint32_t value, uint32_t alignment) {
 
 } // namespace
 
+uint32_t user_end(const GuestMemory* memory) {
+    return memory && memory->main_memory_size() >= LARGE_RAM_SIZE ? kLargeUserEnd : kUserEnd;
+}
+uint32_t user_end() { return partitions().user.end; }
+
 void set_kernel_program(bool kernel) { g_kernel_program = kernel; }
 
 bool partition_exists(uint32_t partition) { return find(partition) != nullptr; }
@@ -75,8 +81,9 @@ uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error) {
     return allowed ? 0u : kernel_error;
 }
 
-void reset(uint32_t image_end) {
+void reset(uint32_t image_end, const GuestMemory* memory) {
     partitions() = Partitions{};
+    partitions().user.end = user_end(memory);
     g_image_end = image_end;
     if (image_end > kUserStart) {
         partitions().user.blocks[kUserStart] = align_up(image_end, kGranularity) - kUserStart;
@@ -267,7 +274,7 @@ void sceKernelQueryMemoryInfo(CpuContext* ctx) {
     const auto kernel_pointer = [](uint32_t p) { return (p & 0x80000000u) != 0u; };
     const uint32_t physical = address & 0x1FFFFFFFu;
     uint32_t partition = 0;
-    if (physical >= 0x08000000u && physical < kUserEnd) {
+    if (physical >= 0x08000000u && physical < user_end()) {
         partition = physical < 0x08300000u ? 1u
                     : physical < kVolatileStart ? 4u
                     : physical < kUserStart ? 5u : kUserPartition;
@@ -410,9 +417,9 @@ void sceKernelGetSysmemIdList(CpuContext* ctx) {
 void sceKernelGetSysMemoryInfo(CpuContext* ctx) {
     if (const uint32_t out = ctx->r[4]) {
         const uint32_t available = total_free(kUserPartition);
-        ctx->mem->write_u32(out + 0, 0x02000000u);
+        ctx->mem->write_u32(out + 0, ctx->mem->main_memory_size());
         ctx->mem->write_u32(out + 4, available);
-        ctx->mem->write_u32(out + 8, kUserEnd - kUserStart - available);
+        ctx->mem->write_u32(out + 8, user_end() - kUserStart - available);
     }
     ctx->r[2] = 0u;
 }

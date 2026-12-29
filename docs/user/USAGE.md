@@ -29,6 +29,9 @@ The input can be:
 | `EBOOT.PBP` | The program inside. Copy the other files of its folder to `ms0/PSP/GAME/HOMEBREW` in the root folder |
 | `.iso`, `.cso` | `EBOOT.BIN`, or `BOOT.BIN` when the first is encrypted. The generated program uses the image as its disc |
 
+Homebrew whose `PARAM.SFO` has `MEMSIZE` gets the memory of a PSP-2000 (52 MB for programs instead of 24 MB). For an `.elf` or
+`.prx` file, which has no such file, `--large-memory` does the same.
+
 AnyPSP cannot decrypt anything and has no keys. When a program is encrypted, `anypsp-recomp` says so; use a decrypted
 copy that you made from your own game.
 

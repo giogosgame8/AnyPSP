@@ -136,14 +136,14 @@ std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json>] [--modules <folder>]\n";
+        std::cerr << "Usage: anypsp-recomp <program: .elf, .prx, .pbp, .iso or .cso> [--out <output_dir>] [--inspect] [--emit-report] [--reloc-base <hex>] [--entries <report.json>] [--modules <folder>] [--large-memory]\n";
         return 1;
     }
 
     std::string input_path = argv[1];
     std::string out_dir, module_folder;
     bool inspect = false;
-    bool emit_report = false;
+    bool emit_report = false, large_memory = false;
     uint32_t reloc_base = 0;
     std::vector<uint32_t> entries;
 
@@ -153,6 +153,8 @@ int main(int argc, char** argv) {
             inspect = true;
         } else if (arg == "--emit-report") {
             emit_report = true;
+        } else if (arg == "--large-memory") {
+            large_memory = true;
         } else if (arg == "--out" && i + 1 < argc) {
             out_dir = argv[++i];
         } else if (arg == "--reloc-base" && i + 1 < argc) {
@@ -201,7 +203,8 @@ int main(int argc, char** argv) {
              program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string(),
              anypsp::code_checksum(program.executable),
              module_folder.empty() ? std::vector<anypsp::recompiler::RecompiledModule>()
-                                   : open_modules(module_folder, entries, elf)});
+                                   : open_modules(module_folder, entries, elf),
+             large_memory || program.large_memory});
 
         std::cout << "Recompiled " << input_path << " -> " << out_dir << "\n"
                   << "  Functions emitted:    " << summary.functions_emitted << "\n"

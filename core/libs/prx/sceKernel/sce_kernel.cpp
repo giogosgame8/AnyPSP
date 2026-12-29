@@ -302,7 +302,7 @@ struct ThreadState {
 
 /// Stack of the thread that runs module_start, at the top of user memory.
 constexpr uint32_t kRootStackSize = 0x40000u;
-constexpr uint32_t kRootStack = sysmem::kUserEnd - kRootStackSize;
+uint32_t root_stack() { return sysmem::user_end() - kRootStackSize; }
 
 /// Stack for interrupt handlers, at the end of kernel memory.
 constexpr uint32_t kInterruptPartition = 4;
@@ -322,7 +322,7 @@ void ensure_tm() {
     main_thread.priority = 32;
     main_thread.status = TM_THREAD_RUNNING;
     main_thread.exit_status = static_cast<int32_t>(TM_ERR_NOT_DORMANT);
-    main_thread.stack_addr = kRootStack;
+    main_thread.stack_addr = root_stack();
     main_thread.stack_size = kRootStackSize;
     g_threads[main_thread.uid] = main_thread;
     g_current_thread = main_thread.uid;
@@ -908,7 +908,10 @@ void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32
     task->ready_order = ++g_ready_counter;
     const int32_t uid = t.uid;
     const uint32_t entry = t.entry;
-    task->fiber = std::make_unique<Fiber>([uid, entry] { run_guest_thread(uid, entry); });
+    // Native calls need more stack than those of the program. Only what is used takes up memory.
+    constexpr size_t kNativeFactor = 16, kLargestStack = size_t{256} << 20;
+    const size_t stack = std::clamp(t.stack_size * kNativeFactor, Fiber::kDefaultStackSize, kLargestStack);
+    task->fiber = std::make_unique<Fiber>([uid, entry] { run_guest_thread(uid, entry); }, stack);
     t.status = TM_THREAD_READY;
     t.started = true;
     t.suspended = t.delayed_before = false;
@@ -1259,12 +1262,12 @@ uint32_t allocate_stack(CpuContext* ctx, uint32_t& size, uint32_t attr) {
         ctx->r[2] = TM_ERR_ILLEGAL_STACK_SIZE;
         return 0;
     }
-    if (size > sysmem::kUserEnd - sysmem::kUserStart) {
+    if (size > sysmem::user_end() - sysmem::kUserStart) {
         ctx->r[2] = TM_ERR_NO_MEMORY;
         return 0;
     }
     size = (size + 0xffu) & ~0xffu;
-    if (!g_guest_running) return kRootStack - size;
+    if (!g_guest_running) return root_stack() - size;
     const bool low = (attr & TM_ATTR_LOW_STACK) != 0u;
     const uint32_t address =
         sysmem::allocate(sysmem::kUserPartition, low ? sysmem::Placement::Low : sysmem::Placement::High, size);
@@ -1385,7 +1388,7 @@ void sceKernelStartThread(CpuContext* ctx) {
         ++g_thread_depth;
         ctx->r[4] = arglen;
         ctx->r[5] = argp;
-        ctx->r[29] = kRootStack - 0x40u;
+        ctx->r[29] = root_stack() - 0x40u;
         ctx->r[31] = 0u;
         ctx->pc = entry;
         try {
@@ -3880,6 +3883,7 @@ void tm_exit_game(CpuContext* ctx) {
 int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {
     if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
     constexpr uint32_t kKernelModule = 0x1000u;
+    sysmem::reset(program.image_end, ctx->mem);
     sysmem::set_kernel_program((program.attributes & kKernelModule) != 0u);
     g_threads.clear();
     g_alarms.clear();
@@ -3897,14 +3901,13 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     reset_ge();
     reset_atrac();
     reset_audiocodec();
-    sysmem::reset(program.image_end);
     reset_modules(ctx, entry, program);
-    sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, kRootStack);
+    sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::Address, kRootStackSize, root_stack());
     sysmem::allocate(kInterruptPartition, sysmem::Placement::High, kInterruptStackSize);
     // Like every stack it starts filled. Later stacks are placed here and show what is below.
-    if (ctx->mem && ctx->r[29] > kRootStack && ctx->r[29] < sysmem::kUserEnd) {
-        const uint32_t size = ctx->r[29] - kRootStack;
-        std::memset(ctx->mem->host_ptr(kRootStack, size), 0xff, size);
+    if (ctx->mem && ctx->r[29] > root_stack() && ctx->r[29] < sysmem::user_end()) {
+        const uint32_t size = ctx->r[29] - root_stack();
+        std::memset(ctx->mem->host_ptr(root_stack(), size), 0xff, size);
     }
     enable_cpu_interrupts();
     reset_sub_interrupts();
@@ -3922,6 +3925,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
         guest_tasks().clear();
         g_guest_running = false;
         g_current_thread = g_root_thread;
+        sysmem::reset(sysmem::kUserStart);
     };
     try {
         try {
@@ -3930,7 +3934,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
         }
         // module_start returned; the program lives on in the threads it started.
         root_task.done = true;
-        sysmem::release(kRootStack);
+        sysmem::release(root_stack());
         g_threads.at(g_root_thread).status = TM_THREAD_STOPPED;
         complete_waits();
         while (guest_tasks().size() > 1) {

@@ -55,7 +55,9 @@ ProgramFile open_pbp(std::span<const uint8_t> file) {
     const auto program = part(kProgram);
     if (is_encrypted(program)) throw std::runtime_error(kEncryptedMessage);
     if (!starts_with(program, kElf)) throw std::runtime_error("The PBP file holds no program");
-    return {{program.begin(), program.end()}, title_of(part(kParam)), false};
+    // Sony's own firmware ignores MEMSIZE. Custom firmware gives homebrew more memory with 1 or 2.
+    const auto values = ParamSfo::parse(part(kParam));
+    return {{program.begin(), program.end()}, title_of(part(kParam)), false, values && values->number("MEMSIZE") != 0};
 }
 
 /// The PSP starts EBOOT.BIN. BOOT.BIN is the same program without encryption, but most discs

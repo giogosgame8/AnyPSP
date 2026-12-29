@@ -94,6 +94,13 @@ std::vector<uint8_t> ParamSfo::binary(std::string_view key) const {
     return value ? value->data : std::vector<uint8_t>{};
 }
 
+uint32_t ParamSfo::number(std::string_view key) const {
+    const Value* value = find(key);
+    if (!value || value->format != Format::Number || value->data.size() < 4) return 0;
+    return uint32_t{value->data[0]} | uint32_t{value->data[1]} << 8 | uint32_t{value->data[2]} << 16 |
+           uint32_t{value->data[3]} << 24;
+}
+
 void ParamSfo::set_text(std::string_view key, std::string_view value, uint32_t capacity) {
     value = value.substr(0, capacity - 1);
     std::vector<uint8_t> data(value.begin(), value.end());

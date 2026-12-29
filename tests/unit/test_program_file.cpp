@@ -28,9 +28,10 @@ std::string le32(uint32_t value) {
     return out;
 }
 
-std::string param_sfo(const std::string& title) {
+std::string param_sfo(const std::string& title, uint32_t memory = 0) {
     anypsp::loader::ParamSfo values;
     values.set_text("TITLE", title, 128);
+    if (memory != 0) values.set_number("MEMSIZE", memory);
     const auto data = values.serialize();
     return {data.begin(), data.end()};
 }
@@ -122,6 +123,15 @@ void run_program_file_tests() {
     check(make_disc({}, {{"BOOT.BIN", std::string(30, '\0')}, {"EBOOT.BIN", kProgram}}), "", true);
     EXPECT_TRUE(is_encrypted(make_disc(game, {{"BOOT.BIN", std::string(30, '\0')}, {"EBOOT.BIN", kEncrypted}})));
     EXPECT_TRUE(!error(make_disc(game, {})).empty());
+
+    // Homebrew can ask for more memory. What a disc says about it does not count.
+    const auto large = [&](const std::string& content) {
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << content;
+        return anypsp::loader::open_program(path).large_memory;
+    };
+    EXPECT_TRUE(large(make_pbp(param_sfo("Large", 1), kProgram)));
+    EXPECT_TRUE(!large(make_pbp(param, kProgram)));
+    EXPECT_TRUE(!large(make_disc({{"PARAM.SFO", param_sfo("Large", 1)}}, {{"EBOOT.BIN", kProgram}})));
 
     std::error_code ec;
     fs::remove(path, ec);

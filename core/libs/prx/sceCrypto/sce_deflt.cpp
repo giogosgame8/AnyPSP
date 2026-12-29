@@ -19,7 +19,7 @@ constexpr uint32_t kFormatError = 0x80000108u;
 size_t available(GuestMemory* mem, uint32_t addr) {
     if (!mem || !addr) return 0;
     const uint32_t masked = GuestMemory::mask_addr(addr);
-    for (const auto& range : {std::pair{USER_RAM_BASE, USER_RAM_SIZE},
+    for (const auto& range : {std::pair{USER_RAM_BASE, mem->main_memory_size()},
                               std::pair{VRAM_BASE, VRAM_SIZE},
                               std::pair{SCRATCHPAD_BASE, SCRATCHPAD_SIZE}}) {
         if (masked >= range.first && masked - range.first < range.second)

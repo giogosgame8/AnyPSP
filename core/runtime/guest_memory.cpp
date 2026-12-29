@@ -30,6 +30,11 @@ void for_each_mirror_piece(uint32_t addr, size_t len, Copy copy) {
 GuestMemory::GuestMemory()
     : scratchpad_(SCRATCHPAD_SIZE, 0), vram_(VRAM_SIZE, 0), ram_(USER_RAM_SIZE, 0) {}
 
+void GuestMemory::use_large_memory() {
+    ram_size_ = LARGE_RAM_SIZE;
+    ram_.resize(ram_size_);
+}
+
 uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
     if (finish_video_ && mask_addr(addr) - VRAM_BASE < 4u * VRAM_SIZE) finish_video_memory();
     return find(addr, size);
@@ -37,7 +42,7 @@ uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
 
 uint8_t* GuestMemory::find(uint32_t addr, size_t size) const {
     const uint64_t m = mask_addr(addr);
-    if (m >= USER_RAM_BASE && m + size <= static_cast<uint64_t>(USER_RAM_BASE) + USER_RAM_SIZE) {
+    if (m >= USER_RAM_BASE && m + size <= static_cast<uint64_t>(USER_RAM_BASE) + ram_size_) {
         return ram_.data() + static_cast<size_t>(m - USER_RAM_BASE);
     }
     if (m >= VRAM_BASE && m + size <= static_cast<uint64_t>(VRAM_BASE) + VRAM_SIZE) {

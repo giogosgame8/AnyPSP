@@ -1,5 +1,8 @@
 #include "unit/test_framework.hpp"
 
+#include <exception>
+#include <iostream>
+
 void run_nid_and_loader_tests();
 void run_mips_decoder_tests();
 void run_vfpu_tests();
@@ -25,7 +28,7 @@ void run_paf_library_tests();
 void run_ge_tests();
 void run_host_settings_tests();
 
-int main() {
+static void run_all() {
     run_nid_and_loader_tests();
     run_mips_decoder_tests();
     run_vfpu_tests();
@@ -50,7 +53,15 @@ int main() {
     run_paf_library_tests();
     run_ge_tests();
     run_host_settings_tests();
+}
 
+int main() {
+    try {
+        run_all();
+    } catch (const std::exception& ex) {
+        std::cerr << "[FAIL] stopped by an exception: " << ex.what() << "\n";
+        return 1;
+    }
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
               << anypsp_test::g_failures << " failures.\n";
     return (anypsp_test::g_failures == 0) ? 0 : 1;

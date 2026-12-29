@@ -5,6 +5,9 @@
 namespace anypsp::nid {
 class NidRegistry;
 }
+namespace anypsp {
+class GuestMemory;
+}
 
 namespace anypsp::prx {
 
@@ -14,7 +17,6 @@ namespace sysmem {
 
 constexpr uint32_t kUserPartition = 2;
 constexpr uint32_t kUserStart = 0x08800000u;
-constexpr uint32_t kUserEnd = 0x0A000000u;
 constexpr uint32_t kVolatileStart = 0x08400000u;
 
 enum class Placement : uint32_t { Low = 0, High = 1, Address = 2, LowAligned = 3, HighAligned = 4 };
@@ -27,6 +29,11 @@ constexpr uint32_t kErrAllocFailed = 0x800200D9u;
 constexpr uint32_t kErrIllegalAlignment = 0x800200E4u;
 constexpr uint32_t kErrUnknownUid = 0x800200CBu;
 
+/// End of the partition for programs: 24 MB, or 52 MB for homebrew that asks for the large
+/// memory of a PSP-2000. The kernel keeps the last 12 MB of that.
+uint32_t user_end(const GuestMemory* memory);
+uint32_t user_end(); // of the running program
+
 /// Whether the running program is a kernel module, which may use every partition.
 void set_kernel_program(bool kernel);
 
@@ -37,7 +44,7 @@ bool partition_exists(uint32_t partition);
 uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error);
 
 /// Frees everything and marks [kUserStart, image_end) as taken by the program.
-void reset(uint32_t image_end);
+void reset(uint32_t image_end, const GuestMemory* memory = nullptr);
 
 /// Returns the address of the new block, or 0. `argument` is the address for
 /// Placement::Address and the alignment for the aligned placements.

@@ -292,7 +292,7 @@ void sceKernelLoadModuleByID(CpuContext* ctx) {
 void sceKernelLoadModuleBufferUsbWlan(CpuContext* ctx) {
     if (refuse_to_wait(ctx)) return;
     const uint32_t size = ctx->r[4], buffer = ctx->r[5], options = ctx->r[7];
-    if (buffer == 0 || kernel_address(buffer) || size > sysmem::kUserEnd - sysmem::kUserStart) {
+    if (buffer == 0 || kernel_address(buffer) || size > sysmem::user_end() - sysmem::kUserStart) {
         ctx->r[2] = kErrIllegalAddress;
         return;
     }

@@ -19,6 +19,7 @@ public:
 
     std::string text(std::string_view key) const;
     std::vector<uint8_t> binary(std::string_view key) const;
+    uint32_t number(std::string_view key) const; ///< 0 when it is missing
 
     /// `capacity` is the space that the file reserves for the value.
     void set_text(std::string_view key, std::string_view value, uint32_t capacity);

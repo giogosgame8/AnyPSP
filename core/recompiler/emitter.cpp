@@ -874,8 +874,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        ctx.mem = &mem;\n"
              << "        ctx.nids = &nids;\n"
              << "        ctx.dispatch_table = &dispatch;\n"
-             << "        anypsp::prx::write_start_arguments(&ctx, \"" << own_path << "\");\n"
-             << "        if (other) return anypsp::prx::run_requested_program(&ctx);\n\n";
+             << "        if (other) return anypsp::prx::run_requested_program(&ctx);\n"
+             << (options.large_memory ? "        mem.use_large_memory();\n" : "")
+             << "        anypsp::prx::write_start_arguments(&ctx, \"" << own_path << "\");\n\n";
 
     // The program's data, eight bytes to a number, which compiles much faster than single bytes.
     static constexpr char kHex[] = "0123456789ABCDEF";

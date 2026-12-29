@@ -32,6 +32,7 @@ constexpr uint32_t VRAM_SIZE = 0x00200000u; // 2 MiB
 
 constexpr uint32_t USER_RAM_BASE = 0x08000000u;
 constexpr uint32_t USER_RAM_SIZE = 0x02000000u; // 32 MiB
+constexpr uint32_t LARGE_RAM_SIZE = 0x04000000u; // 64 MiB, of a PSP-2000 and later ones
 
 class MemoryAccessError : public std::runtime_error {
 public:
@@ -49,6 +50,10 @@ public:
     ~GuestMemory() { finish_video_memory(); }
     GuestMemory(const GuestMemory&) = delete;
     GuestMemory& operator=(const GuestMemory&) = delete;
+
+    /// Main memory of a PSP-2000. Only before the program and its data are in memory.
+    void use_large_memory();
+    uint32_t main_memory_size() const { return ram_size_; }
 
     static constexpr uint32_t mask_addr(uint32_t addr) { return addr & 0x1FFFFFFFu; }
 
@@ -69,7 +74,7 @@ public:
     /// Main memory in one piece, which nearly all accesses go to, or nullptr for everything else.
     ANYPSP_INLINE uint8_t* main_memory(uint32_t addr, uint32_t size) const {
         const uint32_t at = mask_addr(addr) - USER_RAM_BASE;
-        return at <= USER_RAM_SIZE - size ? ram_.data() + at : nullptr;
+        return at <= ram_size_ - size ? ram_.data() + at : nullptr;
     }
 
     ANYPSP_INLINE uint8_t read_u8(uint32_t addr) const { return read<uint8_t>(addr); }
@@ -117,6 +122,7 @@ private:
     mutable std::vector<uint8_t> scratchpad_;
     mutable std::vector<uint8_t> vram_;
     mutable std::vector<uint8_t> ram_;
+    uint32_t ram_size_ = USER_RAM_SIZE;
     uint32_t vram_translation_ = 0x400u;
     mutable std::function<void()> finish_video_;
     uint32_t data_version_ = 0;

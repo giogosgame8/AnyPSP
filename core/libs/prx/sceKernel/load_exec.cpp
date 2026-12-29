@@ -2,6 +2,7 @@
 
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 #include "loader/elf_loader.hpp"
 #include "loader/program_file.hpp"
 #include "runtime/dispatch.hpp"
@@ -40,7 +41,7 @@ namespace fs = std::filesystem;
 
 constexpr uint32_t kErrIllegalContext = 0x80020064u, kErrIllegalAddress = 0x800200D3u;
 constexpr uint32_t kErrUnsupportedType = 0x80020148u;
-constexpr uint32_t kProgramBase = 0x08804000u, kMemoryEnd = 0x0A000000u;
+constexpr uint32_t kProgramBase = 0x08804000u;
 constexpr uint32_t kMostArguments = 0x1000u;
 
 std::string g_request_file; // where the next request goes, for the process that waits
@@ -182,7 +183,7 @@ void write_start_arguments(CpuContext* ctx, const char* own_path) {
     std::vector<uint8_t> arguments(own_path, own_path + std::strlen(own_path) + 1u);
     if (g_request) arguments = g_request->arguments;
     const auto size = static_cast<uint32_t>(arguments.size());
-    const uint32_t room = std::max(0xC0u, (size + 63u) & ~63u), address = kMemoryEnd - room;
+    const uint32_t room = std::max(0xC0u, (size + 63u) & ~63u), address = sysmem::user_end(ctx->mem) - room;
     if (size != 0) ctx->mem->write_block(address, arguments.data(), size);
     ctx->r[4] = size;
     ctx->r[5] = size != 0 ? address : 0u;
@@ -195,7 +196,10 @@ int32_t run_requested_program(CpuContext* ctx) {
     std::fprintf(stderr,
                  "[AnyPSP] %s runs in the interpreter, which is slow. Recompile it and put it here to make it fast: %s\n",
                  g_request->path.c_str(), recompiled_program_name(g_request->checksum).c_str());
-    auto elf = loader::load_elf_from_memory(loader::open_program(file).executable);
+    const auto opened = loader::open_program(file);
+    if (opened.large_memory) ctx->mem->use_large_memory();
+    write_start_arguments(ctx, "");
+    auto elf = loader::load_elf_from_memory(opened.executable);
     if (!elf.segments.empty() && elf.segments[0].vaddr < 0x08000000u) elf.rebase(kProgramBase);
     ProgramInfo program;
     program.name = elf.module_info.name;
