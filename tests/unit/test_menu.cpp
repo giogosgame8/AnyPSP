@@ -5,9 +5,11 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/load_exec.hpp"
-#include "loader/start_list.hpp"
 #include "libs/prx/sceUmd/sce_umd.hpp"
+#include "libs/prx/sceUtility/sce_utility.hpp"
 #include "loader/elf_loader.hpp"
+#include "loader/start_list.hpp"
+#include "loader/system_settings.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
@@ -361,15 +363,103 @@ void library_tests(Program& program, const fs::path& root) {
     EXPECT_TRUE(taken && taken->arguments == std::vector<uint8_t>({'x', 'y'}));
 }
 
+/// A made-up registry: DATE and SYSTEM in CONFIG, and XMB in SYSTEM. SYSTEM has two blocks.
+void system_settings_tests(const fs::path& root) {
+    std::vector<uint8_t> categories(0x5C + 256 * 58), values(5 * 512);
+    const auto category = [&](uint32_t place, uint32_t parent, const std::string& name, std::initializer_list<uint32_t> blocks) {
+        const size_t at = 0x5C + place * 58;
+        put_u32(categories, at + 4, parent);
+        put_text(categories, at + 14, name);
+        put_u32(categories, at + 44, 0xFFFFFFFFu);
+        for (size_t i = 0; const uint32_t block : blocks) {
+            categories[at + 44 + i++] = static_cast<uint8_t>(block);
+            categories[at + 44 + i++] = 0;
+        }
+    };
+    const auto row = [&](size_t block, size_t number, uint8_t type, const std::string& name, uint32_t value) {
+        const size_t at = block * 512 + number * 32;
+        values[at] = type;
+        put_text(values, at + 1, name);
+        put_u32(values, at + 28, value);
+    };
+    category(7, 0xFFFF, "CONFIG", {0});
+    category(9, 7, "DATE", {1});
+    category(200, 7, "SYSTEM", {2, 4});
+    category(255, 200, "XMB", {3});
+    category(30, 7, "XMB", {1}); // of another category
+    row(1, 1, 2, "time_format", 1);
+    row(1, 2, 2, "language", 99);
+    row(2, 1, 2, "owner_name", 5); // not a text
+    row(2, 2, 3, "owner_name", 40u | 0x04u << 16 | 15u << 24);
+    row(3, 15, 2, "language", 4);
+    const std::string name = "A made-up name of more than 32 letters";
+    for (size_t i = 0; i < name.size(); ++i) values[(i < 32 ? 2 * 512 + 15 * 32 : 4 * 512 - 32) + i] = static_cast<uint8_t>(name[i]);
+
+    const auto found = anypsp::loader::read_system_settings(categories, values);
+    EXPECT_TRUE(found.time_format == 1u && found.language == 4u && !found.date_format && !found.confirm_button);
+    EXPECT_TRUE(found.nickname == name); // goes on in the next block
+    for (const size_t size : {size_t{0}, size_t{0x60}, categories.size() - 58, categories.size() - 1}) {
+        EXPECT_TRUE(!anypsp::loader::read_system_settings({categories.data(), size}, values).language || size > categories.size() - 58);
+    }
+    for (size_t size = 0; size < values.size(); size += 37) anypsp::loader::read_system_settings(categories, {values.data(), size}); // nothing outside
+
+    // Games get them from their own console, or from the folder that the launcher names.
+    fs::create_directories(root / "flash1" / "registry");
+    const auto write = [](const fs::path& file, const std::vector<uint8_t>& data) {
+        std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+    write(root / "flash1" / "registry" / "system.ireg", categories);
+    write(root / "flash1" / "registry" / "system.dreg", values);
+    fs::create_directories(root / "menu");
+    write(root / "menu" / "system.ireg", categories);
+    row(1, 1, 2, "time_format", 0);
+    write(root / "menu" / "system.dreg", values);
+    anypsp::GuestMemory mem;
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    const auto time_format = [&] {
+        anypsp::CpuContext ctx;
+        ctx.mem = &mem;
+        ctx.r[4] = 5;
+        ctx.r[5] = 0x08900000u;
+        nids.lookup("sceUtility", anypsp::nid::compute_nid("sceUtilityGetSystemParamInt"))->handler(&ctx);
+        return mem.read_u32(0x08900000u);
+    };
+    anypsp::prx::set_system_settings_folder("");
+    EXPECT_EQ(time_format(), 1u);
+    anypsp::prx::set_system_settings_folder((root / "menu").string());
+    EXPECT_EQ(time_format(), 0u);
+    fs::remove_all(root / "flash1");
+    anypsp::prx::set_system_settings_folder("");
+}
+
+void impose_tests() {
+    Program program;
+    const auto set = [&](uint32_t what, uint32_t value) { return program.call("sceImpose_driver", 0x3C318569u, {what, value}); };
+    const auto changes = [&] { return program.call("sceImpose_driver", 0x55864BD7u, {}); };
+    changes();
+    EXPECT_EQ(set(0x20, 1), 0u); // the time format
+    EXPECT_EQ(changes(), 0x20u);
+    EXPECT_EQ(changes(), 0u);
+    for (const uint32_t number : {0x80000001u, 0x80000004u}) { // not the volume and the equalizer
+        EXPECT_EQ(set(number, 1), 0u);
+        EXPECT_EQ(changes(), 0u);
+    }
+    set(0x20, 0);
+    changes();
+}
+
 } // namespace
 
 void run_menu_tests() {
     start_list_tests();
     variable_tests();
+    impose_tests();
     const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto root = fs::temp_directory_path() / ("anypsp-menu-test-" + std::to_string(suffix));
     fs::create_directories(root);
     anypsp::prx::set_vfs_root(root.string());
+    system_settings_tests(root);
     Program program;
     file_tests(program, root);
     late_module_tests(program, root);

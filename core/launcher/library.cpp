@@ -363,6 +363,10 @@ std::vector<std::wstring> start_arguments(const Game& game) {
     std::vector<std::wstring> out = {L"--window", L"--root", game.root.wstring()};
     if (game.has_disc()) out.insert(out.end(), {L"--disc", game.file.wstring()});
     if (!game.built_elsewhere) {
+        // On a PSP, what is chosen in its menu counts for every game.
+        const fs::path chosen = game.folder().parent_path() / "psp-menu" / "anypsp_root" / "flash1" / "registry";
+        std::error_code unknown;
+        if (!game.menu && fs::is_regular_file(chosen / "system.dreg", unknown)) out.insert(out.end(), {L"--system-settings", chosen.wstring()});
         // A program only reports the code that its own build lacked, so every run gets a report of its own.
         fs::path report;
         std::error_code ignored;

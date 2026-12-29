@@ -128,7 +128,9 @@ void sceImposeSetParam(CpuContext* ctx) {
     case 0x200: g_backlight_off_time = value; break;
     default: g_impose_params[param] = value; break;
     }
-    if (param != 0x80000006u && param != 0x80000007u) {
+    // From 0x80000001 on they are numbers, not bits: 0x80000004 has nothing to do with 4, the equalizer.
+    constexpr uint32_t kNumbered = 0x80000000u;
+    if ((param & kNumbered) == 0) {
         g_impose_changes |= param;
         if (param == 8 || param == 0x10) g_impose_changes |= 1;
     }

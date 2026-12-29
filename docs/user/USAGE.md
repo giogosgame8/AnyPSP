@@ -268,14 +268,19 @@ menu creates new settings.
 The folder `anypsp_root/ms0` is the memory stick. Photos go into its `PICTURE`, music into `MUSIC`, videos (MP4) into `VIDEO`, and saved
 games are in `PSP/SAVEDATA`.
 
+A playlist is a text file with the ending `.m3u8` in `PSP/PLAYLIST/MUSIC`, with one song in each line, such as `\MUSIC\Song.mp3`. Its songs have
+to be in `MUSIC`; the menu does not accept those in `PSP/MUSIC` here.
+
+What you choose in the menu's settings also counts for your games: language, nickname, date and time format, and time zone. Games that were
+built with an older AnyPSP need *Build again* for that.
+
 Give the menu a disc with `--disc <image>` and start the game from the Game column. A game runs in the interpreter, which is slow,
 until its recompiled program is in `programs`; the console window shows the file name it needs. HOME (the key Home, see `anypsp.ini`) asks
 whether to quit the game, and the menu comes back.
 
 What works: the columns, choosing a color in the theme settings, photos, music, videos, the list of saved games, and starting a game and
 leaving it. What does not: homebrew is shown but refused by the menu, so start it from the launcher; files with copy protection; UMD
-videos and music; formatting the memory stick, which would delete the files in your folder. All settings can be opened, but not each
-one was changed. The internet browser works for pages on the memory stick (`file:/page.html`) and, when you allow the internet (see
+videos and music; formatting the memory stick, which would delete the files in your folder. The internet browser works for pages on the memory stick (`file:/page.html`) and, when you allow the internet (see
 "Internet"), for web sites, with `https` on Windows only. Many sites of today are too much for a browser of 2005. Functions that AnyPSP does not have are named once in the
 console window and then do nothing. The menu shows a readable `flash0/vsh/etc/version.txt` as its version.
 

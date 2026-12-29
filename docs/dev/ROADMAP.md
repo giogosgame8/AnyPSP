@@ -15,8 +15,8 @@ race of Ridge Racer 2 was played. The graphics card draws, there is a launcher, 
 from start to end ([state of each game](../user/GAMES.md)).
 
 - [ ] **1. Finish the PSP's own menu** (being worked on, block 6)
-  - [ ] Change every setting and see that it has its effect and is still there after a restart
-  - [ ] Playlists
+  - [x] Change the settings and see that they have their effect and are still there after a restart (2026-12-29)
+  - [x] Playlists (2026-12-29)
   - [ ] UMD videos and music
   - [ ] The functions that the menu asks for and that do nothing yet
 - [ ] **2. Games from start to end** (block 1, the most important one)
@@ -178,7 +178,14 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [x] `https` (2026-12-29, on Windows): `sceHttp` leaves the encryption and the check of the certificates to the computer, because the PSP's
   own list has expired and today's servers do not speak its versions any more. The browser opened https://lua.org. Sites with an expired,
   self-signed, wrong or untrusted certificate were refused. A PSP lets the user go on anyway after a warning; that is missing, and so is Linux.
-- [ ] Changing each of the settings and seeing its effect. Done: the theme and its color. Then playlists.
+- [x] Changing the settings (2026-12-29): values of the video, photo, system, theme, date, power, display, sound and RSS pages were changed.
+  They show at once and are in the registry; language and UMD settings were also seen after a restart. Not changed: nickname, clock,
+  password, network connections, "Restore Default Settings". AVLS and the normalizer do not change AnyPSP's sound, and it never sleeps.
+- [x] Games follow the menu (2026-12-29): language, nickname, date and time format, time zone and the button that confirms come from what was chosen
+  there, also for games that the launcher starts. Ridge Racer 2 came up in French. The level of parental control is not passed on, because
+  it is not known how a PSP turns it into the number that games get.
+- [x] Playlists (2026-12-29): `.m3u8` files in `PSP/PLAYLIST/MUSIC` play in their own order. The menu only counts songs that are in the
+  folder `MUSIC` of the memory stick, not those in `PSP/MUSIC`.
 - [ ] UMD videos and music.
 - Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from
   AnyPSP's launcher. The menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
@@ -534,7 +541,7 @@ the tests above say; all three have been dealt with.
     | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures, a video, lyrics, music and voices. Recompiles in under a second, builds in 45 seconds. Not checked yet: the other videos, scoring, saving |
     | Ridge Racer 2 (Europe) | Logos, mini-game, menus, a video with subtitles, driver profile, saving and loading, over a minute of the first race at full speed. Recompiles in 2 seconds, builds in 134 seconds. Not checked yet: sound, the end of a race |
 
-    | Avatar: The Last Airbender | Loads files, sound and saves, then stops before its first picture (see "Next up") |
+    | Avatar: The Last Airbender | Loads files, sound and saves, then stops before its first picture: 36 bytes in the middle of a table of functions in its `BOOT.BIN` make no sense, so that file is probably damaged. A PSP would not notice, because it runs the encrypted `EBOOT.BIN` |
     | Family Guy | Opening videos, title |
     | Initial D Street Stage (fan translation) | Save notice, logos, opening scene, title |
     | LEGO Batman | Logos, title, opening scene |

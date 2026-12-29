@@ -11,6 +11,10 @@ void set_osk_text(const std::string& text);
 /// when it is set here.
 void set_confirm_deletes(bool confirm);
 
+/// Where the PSP's menu keeps its settings, `system.ireg` and `system.dreg`. Without this it is the program's own
+/// `flash1:/registry`. Games get the language, the nickname and so on from there.
+void set_system_settings_folder(const std::string& folder);
+
 /// The name of this console in the system settings.
 std::string system_nickname();
 

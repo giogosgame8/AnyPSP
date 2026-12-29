@@ -71,6 +71,7 @@ add_library(anypsp_loader STATIC
     core/loader/packed_relocations.cpp
     core/loader/param_sfo.cpp
     core/loader/start_list.cpp
+    core/loader/system_settings.cpp
     core/loader/program_file.cpp
 )
 target_include_directories(anypsp_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)

@@ -2,12 +2,14 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "libs/prx/sceUtility/on_screen_keyboard.hpp"
 #include "libs/prx/sceUtility/savedata.hpp"
+#include "loader/system_settings.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_sleep.hpp"
@@ -16,12 +18,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
@@ -35,14 +41,41 @@ constexpr uint32_t kErrStringTooLong = 0x80110102u;
 constexpr uint32_t kErrNoSuchParam = 0x80110103u;
 constexpr uint32_t kNickname = 1; // the only text; 2 to 10 are numbers
 
+std::string g_settings_folder;
+std::optional<loader::SystemSettings> g_menu_settings;
+
+/// What the user chose in the PSP's menu, if there is one.
+const loader::SystemSettings& menu_settings() {
+    if (g_menu_settings) return *g_menu_settings;
+    const auto read = [](const std::string& name) {
+        std::vector<uint8_t> file;
+        if (g_settings_folder.empty()) {
+            if (vfs_read_file("flash1:/registry/" + name, file) != 0) file.clear();
+        } else {
+            std::ifstream in(std::filesystem::path(g_settings_folder) / name, std::ios::binary);
+            file.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        return file;
+    };
+    g_menu_settings = loader::read_system_settings(read("system.ireg"), read("system.dreg"));
+    return *g_menu_settings;
+}
+
 bool is_number_param(uint32_t id) { return id > kNickname && id <= 10; }
 
 uint32_t system_param_default(uint32_t id) {
+    const auto& chosen = menu_settings();
     switch (id) {
-    case 8: return 1;  // language: English
-    case 9: return 1;  // the cross button confirms
+    case 2: return chosen.adhoc_channel.value_or(0);
+    case 3: return chosen.wlan_power_save.value_or(0);
+    case 4: return chosen.date_format.value_or(0); // YYYYMMDD
+    case 5: return chosen.time_format.value_or(0); // 24 hours
+    case 6: return chosen.time_zone.value_or(0);
+    case 7: return chosen.summer_time.value_or(0);
+    case 8: return chosen.language.value_or(1);       // English
+    case 9: return chosen.confirm_button.value_or(1); // cross
     case 10: return 9; // parental control level
-    default: return 0; // ad hoc channel, WLAN power save, YYYYMMDD, 24 hours, time zone, summer time
+    default: return 0;
     }
 }
 
@@ -549,7 +582,14 @@ void set_confirm_deletes(bool confirm) { g_confirm_deletes = confirm; }
 
 std::string system_nickname() {
     const auto it = g_sys_param_str.find(kNickname);
-    return it != g_sys_param_str.end() ? it->second : "AnyPSP";
+    if (it != g_sys_param_str.end()) return it->second;
+    const auto& chosen = menu_settings().nickname;
+    return chosen && !chosen->empty() ? *chosen : "AnyPSP";
+}
+
+void set_system_settings_folder(const std::string& folder) {
+    g_settings_folder = folder;
+    g_menu_settings.reset();
 }
 
 void register_sce_utility(nid::NidRegistry& reg) {

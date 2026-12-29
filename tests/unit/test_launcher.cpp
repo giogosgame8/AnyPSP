@@ -339,6 +339,15 @@ void test_builds_and_starts(const fs::path& top) {
     forget_moved_build(game);
     EXPECT_TRUE(!fs::exists(cache) && fs::exists(game.folder() / "code"));
 
+    const fs::path chosen = game.folder().parent_path() / "psp-menu" / "anypsp_root" / "flash1" / "registry";
+    const auto knows_menu = [&](const Game& of) {
+        const auto all = start_arguments(of);
+        return std::find(all.begin(), all.end(), chosen.wstring()) != all.end();
+    };
+    EXPECT_TRUE(!knows_menu(game));
+    write(chosen / "system.dreg", "x");
+    EXPECT_TRUE(knows_menu(game));
+
     const auto start = start_arguments(game);
     EXPECT_TRUE(std::find(start.begin(), start.end(), L"--keep-modules") != start.end());
     game.built_elsewhere = true;
