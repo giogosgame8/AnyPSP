@@ -64,9 +64,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Encrypted games: 25 of the 45 discs looked at. AnyPSP will not get keys. What can be done: explain clearly in the launcher that
   the owner has to decrypt the program, and take that file beside the disc image.
 
-**2. Anyone can use it**
-- [ ] **A download.** There is no release on GitHub yet; today everybody has to build AnyPSP first.
-- [ ] **No Visual Studio needed.** Building a game needs a C++ compiler and CMake. Look for a small one that may be shipped or fetched.
+**2. Easier to use**
 - [ ] Front page of the project: say what works today and show the measured results; it still describes the first steps.
 - [ ] Launcher: homebrew (`EBOOT.PBP`), keys and gamepad buttons in the window, one setting for all games, use with a gamepad only,
   copying saves from and to a memory card.
@@ -105,6 +103,10 @@ no code was looked at. The order inside a block is the order to do them. Things 
 
 **7. Later or maybe**
 - Videos of the game, other languages, macOS and Android.
+
+**8. Last: a download** (decided by the project owner: when the rest is done)
+- [ ] **A download.** There is no release on GitHub yet; today everybody has to build AnyPSP first.
+- [ ] **No Visual Studio needed.** Building a game needs a C++ compiler and CMake. Look for a small one that may be shipped or fetched.
 
 ### NVIDIA, AMD and ray tracing
 
