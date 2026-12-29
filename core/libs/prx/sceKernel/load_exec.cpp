@@ -50,6 +50,23 @@ constexpr const char* kMenu = "flash0:/vsh/module/vshmain.prx";
 std::string g_request_file; // where the next request goes, for the process that waits
 std::optional<StartRequest> g_request, g_next;
 
+/// Reads a program from the PSP's drives. The PSP can decrypt the one that starts a disc, and AnyPSP cannot: it takes the
+/// readable one that open_program() finds for the image. Returns an error of sceIo; throws std::runtime_error.
+uint32_t read_program(const std::string& path, loader::ProgramFile& out) {
+    std::vector<uint8_t> file;
+    if (const uint32_t error = vfs_read_file(path, file)) return error;
+    try {
+        out = loader::open_program(file);
+    } catch (const std::runtime_error&) {
+        const std::string image = vfs_disc_image();
+        std::string name = vfs_full_path(path);
+        for (char& c : name) c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c;
+        if (image.empty() || !name.ends_with(":/PSP_GAME/SYSDIR/EBOOT.BIN") || !name.starts_with("DISC0")) throw;
+        out = loader::open_program(fs::path(std::u8string(image.begin(), image.end())));
+    }
+    return 0;
+}
+
 /// The file of a request: this, the path, and the arguments of the menu and of the program.
 struct RequestHeader {
     uint64_t checksum, menu_checksum;
@@ -211,12 +228,11 @@ void write_start_arguments(CpuContext* ctx, const char* own_path) {
 }
 
 int32_t run_requested_program(CpuContext* ctx) {
-    std::vector<uint8_t> file;
-    if (!g_request || vfs_read_file(g_request->path, file) != 0) throw std::runtime_error("The program is gone");
+    loader::ProgramFile opened;
+    if (!g_request || read_program(g_request->path, opened) != 0) throw std::runtime_error("The program is gone");
     std::fprintf(stderr,
                  "[AnyPSP] %s runs in the interpreter, which is slow. Recompile it and put it here to make it fast: %s\n",
                  g_request->path.c_str(), recompiled_program_name(g_request->checksum).c_str());
-    const auto opened = loader::open_program(file);
     if (opened.large_memory) ctx->mem->use_large_memory();
     write_start_arguments(ctx, "");
     auto elf = loader::load_elf_from_memory(opened.executable);
@@ -255,13 +271,12 @@ namespace {
 
 /// The checksum of a program file. Sets $v0 and returns 0 when it cannot be started.
 uint64_t program_checksum(CpuContext* ctx, const std::string& path) {
-    std::vector<uint8_t> file;
-    if (const uint32_t error = vfs_read_file(path, file)) {
-        ctx->r[2] = error;
-        return 0;
-    }
     try {
-        const auto program = loader::open_program(file);
+        loader::ProgramFile program;
+        if (const uint32_t error = read_program(path, program)) {
+            ctx->r[2] = error;
+            return 0;
+        }
         if (loader::load_elf_from_memory(program.executable).segments.empty()) throw std::runtime_error("no segments");
         return code_checksum(program.executable);
     } catch (const std::runtime_error& error) {

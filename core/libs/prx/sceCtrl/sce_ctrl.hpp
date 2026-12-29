@@ -17,6 +17,7 @@ constexpr uint32_t PSP_CTRL_TRIANGLE = 0x001000u;
 constexpr uint32_t PSP_CTRL_CIRCLE = 0x002000u;
 constexpr uint32_t PSP_CTRL_CROSS = 0x004000u;
 constexpr uint32_t PSP_CTRL_SQUARE = 0x008000u;
+constexpr uint32_t PSP_CTRL_HOME = 0x010000u;
 
 void set_ctrl_state(uint32_t buttons, uint8_t lx = 128, uint8_t ly = 128);
 uint32_t get_ctrl_buttons();

@@ -119,6 +119,7 @@ constexpr const char* kProgramFolder = "PSP/GAME/HOMEBREW";
 constexpr const char* kDiscFolder = "PSP_GAME/USRDIR"; // where programs on a disc start
 std::string g_vfs_root;
 std::unique_ptr<DiscImage> g_disc;
+std::string g_disc_file; // the image it reads
 std::string g_current_device = "ms0";
 std::unordered_map<std::string, std::string> g_working_dirs; // below the device's root
 std::map<int32_t, std::unique_ptr<OpenFile>> g_files;
@@ -1479,7 +1480,9 @@ void set_vfs_root(const std::string& host_dir) {
     }
 }
 std::string get_vfs_root() { return g_vfs_root; }
+std::string vfs_disc_image() { return g_disc ? g_disc_file : std::string(); }
 void set_disc_image(const std::string& image) {
+    g_disc_file = image;
     g_disc = image.empty() ? nullptr : std::make_unique<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
 }
 bool vfs_has_disc() {

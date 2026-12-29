@@ -11,6 +11,7 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_settings.hpp"
+#include "unit/disc_fixture.hpp"
 #include "unit/test_framework.hpp"
 
 #include <algorithm>
@@ -246,6 +247,27 @@ void library_tests(Program& program, const fs::path& root) {
     EXPECT_TRUE(!table.do_without("libMissing", 1));
     table.go_on_without_missing();
     EXPECT_TRUE(table.do_without("libMissing", 1) && table.do_without("libMissing", 1));
+
+    // The program of a disc: when EBOOT.BIN is encrypted, BOOT.BIN takes its place. Other files do not get one.
+    const auto module = made_up_module();
+    const auto image = root / "disc.iso";
+    const std::string encrypted = "~PSP" + std::string(60, 'x');
+    std::ofstream(image, std::ios::binary) << disc_fixture::make_disc(
+        {}, {{"EBOOT.BIN", encrypted}, {"BOOT.BIN", std::string(module.begin(), module.end())}, {"OTHER.BIN", encrypted}});
+    anypsp::prx::set_disc_image(image.string());
+    EXPECT_TRUE(anypsp::prx::vfs_disc_image() == image.string());
+    constexpr uint32_t kPath = 0x08900000;
+    const auto start = [&](const std::string& path) {
+        program.mem.write_block(kPath, path.c_str(), path.size() + 1);
+        program.ctx.halted = false;
+        return program.call("LoadExecForUser", "sceKernelLoadExec", {kPath, 0});
+    };
+    EXPECT_EQ(start("disc0:/PSP_GAME/SYSDIR/OTHER.BIN"), 0x80020148u);
+    EXPECT_TRUE(!anypsp::prx::next_program());
+    EXPECT_EQ(start("disc0:/psp_game/sysdir/eboot.bin"), 0u);
+    const auto& next = anypsp::prx::next_program();
+    EXPECT_TRUE(next && next->checksum != 0 && next->path == "disc0:/psp_game/sysdir/eboot.bin");
+    anypsp::prx::set_vfs_root(root.string()); // takes the disc out again
 
     // A program started after others: the menu to come back to, its note, and the frames that have passed.
     std::vector<uint8_t> request;

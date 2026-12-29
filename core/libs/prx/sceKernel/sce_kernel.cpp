@@ -4225,6 +4225,10 @@ bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks) {
 }
 
 void tm_register_exit_callback(CpuContext* ctx) { sceKernelRegisterExitCallback(ctx); }
+bool tm_has_exit_callback() { return g_callbacks.contains(g_exit_callback); }
+void tm_notify_exit_callback() {
+    if (notify_kernel_callback(static_cast<uint32_t>(g_exit_callback), 0)) guest_wake();
+}
 void tm_get_thread_id(CpuContext* ctx) { sceKernelGetThreadId(ctx); }
 void tm_get_tls_address(CpuContext* ctx) { sceKernelGetTlsAddr(ctx); }
 void tm_check_thread_stack(CpuContext* ctx) { sceKernelCheckThreadStack(ctx); }

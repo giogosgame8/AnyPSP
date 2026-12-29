@@ -3,9 +3,11 @@
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/load_exec.hpp"
+#include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
 #include "runtime/cpu_context.hpp"
@@ -18,6 +20,7 @@
 #include "unit/test_framework.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cstdint>
@@ -28,6 +31,7 @@
 #include <iterator>
 #include <set>
 #include <stdexcept>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -566,6 +570,55 @@ void start_thread_tests() {
     entry.target_addr = 0x08804000u;
     EXPECT_EQ(elf.start_thread().stack_size, 0x1000u);
     EXPECT_EQ(elf.start_thread().priority, 0x18u);
+}
+
+constexpr uint32_t kExitCallback = kRoot + 0x800u;
+uint32_t g_exit_calls = 0;
+
+void exit_callback(CpuContext* ctx) {
+    ++g_exit_calls;
+    call(ctx, "LoadExecForUser", "sceKernelExitGame", {});
+}
+
+void home_button_main(CpuContext* ctx) {
+    ctx->mem->write_block(kNameAddr, "exit", 5);
+    const uint32_t id = call(ctx, "ThreadManForUser", "sceKernelCreateCallback", {kNameAddr, kExitCallback, 0u});
+    EXPECT_EQ(call(ctx, "LoadExecForUser", "sceKernelRegisterExitCallback", {id}), 0u);
+    call(ctx, "sceImpose", "sceImposeSetHomePopup", {1u});
+    call(ctx, "sceImpose", "sceImposeSetLanguageMode", {1u, 1u}); // English, X confirms
+    for (int i = 0; i < 1200; ++i) call(ctx, "sceDisplay", "sceDisplayWaitVblankStartCB", {});
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {1u}); // nothing happened for 20 seconds
+}
+
+/// HOME asks whether to quit, with "No" selected. "Yes" calls the exit callback.
+void home_button_tests() {
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &home_button_main);
+    table.register_function(kExitCallback, &exit_callback);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = g_nids;
+    ctx.dispatch_table = &table;
+    anypsp::prx::write_start_arguments(&ctx, "ms0:/EBOOT.PBP");
+    std::atomic<bool> done{false};
+    std::thread user([&] {
+        using namespace anypsp::prx;
+        while (!done) {
+            for (const uint32_t button : {PSP_CTRL_HOME, PSP_CTRL_CROSS, PSP_CTRL_HOME, PSP_CTRL_UP, PSP_CTRL_CROSS}) {
+                for (const uint32_t held : {button, 0u}) {
+                    set_ctrl_state(held);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+                }
+            }
+        }
+        set_ctrl_state(0);
+    });
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 0);
+    done = true;
+    user.join();
+    EXPECT_EQ(g_exit_calls, 1u);
+    EXPECT_TRUE(!anypsp::prx::dialog_shown());
 }
 
 /// Homebrew with MEMSIZE in its PARAM.SFO gets 52 MB, everything else 24 MB.
@@ -1148,6 +1201,7 @@ void run_guest_runtime_tests() {
     ge_signal_tests();
     own_stack_tests();
     memory_size_tests();
+    home_button_tests();
     start_thread_tests();
     sysclib_tests();
     kernel_alias_and_heap_tests();

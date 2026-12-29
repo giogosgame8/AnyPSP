@@ -240,8 +240,12 @@ Build this like a game, and put copies of the firmware's folders next to the pro
 `anypsp_root/flash1`. The menu writes its settings to `flash1`, so never use your only copy. When `flash1/registry` has no files, the
 menu creates new settings.
 
-It is at an early stage. The menu starts, shows its columns and follows the buttons. Most of its entries have not been tried yet, and
-functions that AnyPSP does not have are named once in the console window and then do nothing. The menu shows a readable
+Give the menu a disc with `--disc <image>` and start the game from the Game column. A game runs in the interpreter, which is slow,
+until its recompiled program is in `programs`; the console window shows the file name it needs. HOME (the key Home, see `anypsp.ini`) asks
+whether to quit the game, and the menu comes back.
+
+It is at an early stage. Moving through the columns, choosing a color in the theme settings, and starting a game and leaving it work.
+Most other entries have not been tried yet, and functions that AnyPSP does not have are named once in the console window and then do nothing. The menu shows a readable
 `flash0/vsh/etc/version.txt` as its version.
 
 ## Finding Out What a Program Still Needs

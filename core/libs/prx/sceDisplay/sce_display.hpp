@@ -36,7 +36,7 @@ void set_display_window(NativeWindow* window);
 bool has_display_window();
 /// Whether the user has closed the window, also after it is gone.
 bool display_window_closed();
-/// How many vblanks this program has seen.
+/// How many vblanks this program has been shown for, also while it stood still.
 uint32_t display_vblanks();
 /// What was typed in the window since the last call, with \r, \b and escape as characters.
 std::string take_window_text();

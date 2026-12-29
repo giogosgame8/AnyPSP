@@ -124,8 +124,10 @@ no code was looked at. The order inside a block is the order to do them. Things 
   and `sceMSAudio_driver` 543DBDD7, 19474552 and 59B4EE6D (copy protection, these stay missing). It goes on without them.
 - [ ] Recompile the menu's modules as well, for speed.
 - [ ] Find out whether the wave in the background is missing: only its colors are seen.
-- [ ] What belongs to it: settings, photos, music, videos, saved data, starting a game from the menu and coming back to it. The way
-  there and back is written, but was not tried with a game.
+- [ ] What belongs to it: settings, photos, music, videos, saved data, starting a game from the menu and coming back to it. Done
+  so far (2026-12-29): the theme's color, which is still there after a restart; a disc in the Game column with its picture and moving
+  icon; starting PaRappa the Rapper from it, leaving with HOME, and coming back. The question that HOME asks looks like AnyPSP's
+  other dialogs, not like the PSP's.
 - [ ] UMD videos and music.
 - Limits: the menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
   they have decrypted. Functions without public documentation are written from what a real PSP can be seen doing, or stay marked as

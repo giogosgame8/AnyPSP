@@ -17,6 +17,8 @@ std::string get_vfs_root();
 
 /// Uses an ISO or CSO image as the disc. Throws std::runtime_error when it cannot be read.
 void set_disc_image(const std::string& image);
+/// The image in use, or an empty text.
+std::string vfs_disc_image();
 
 /// True when there is a disc image or a disc's files in the `disc0` folder.
 bool vfs_has_disc();

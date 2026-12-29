@@ -20,6 +20,9 @@ namespace anypsp::prx {
 
 void tm_exit_game(CpuContext* ctx);
 void tm_register_exit_callback(CpuContext* ctx);
+/// Whether the program has said what to do when the user wants to quit, and asking it to do that.
+bool tm_has_exit_callback();
+void tm_notify_exit_callback();
 void tm_get_thread_id(CpuContext* ctx);
 void tm_get_tls_address(CpuContext* ctx);
 void tm_check_thread_stack(CpuContext* ctx);

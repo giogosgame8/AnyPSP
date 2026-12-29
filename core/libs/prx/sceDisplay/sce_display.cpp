@@ -9,6 +9,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceMedia/impose_settings.hpp"
 #include "runtime/cheats.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
@@ -32,6 +33,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -209,11 +211,12 @@ void read_frame(CpuContext* ctx) {
 }
 
 bool g_window_closed = false;
+uint32_t g_pictures_beside = 0; // shown while the program and its vblanks stood still
 
 /// Vblanks since the user started the first program.
 unsigned long vblanks_of_all() {
     const auto& request = start_request();
-    return (request ? request->vblanks : 0u) + g_display.vblank_count;
+    return (request ? request->vblanks : 0u) + g_display.vblank_count + g_pictures_beside;
 }
 
 /// Splits `<vblank>:<text>,<vblank>:<text>...` and sorts it.
@@ -261,7 +264,7 @@ void save_requested_frame(CpuContext* ctx) {
         return;
     }
     try {
-        if (!read_sharp_frame()) read_frame(ctx);
+        if (dialog_shown() || !read_sharp_frame()) read_frame(ctx);
     } catch (const MemoryAccessError&) {
         return;
     }
@@ -379,6 +382,37 @@ void present_current_frame(CpuContext* ctx) {
         const HostInput& input = g_window->input();
         set_ctrl_state(input.buttons, input.lx, input.ly);
     }
+}
+
+/// The HOME button asks whether to quit. The program stands still meanwhile, and does not see the buttons. For
+/// "Yes" the PSP calls the program's exit callback; without one, HOME does nothing.
+void answer_home_button(CpuContext* ctx) {
+    static bool held = false, asking = false;
+    const bool before = std::exchange(held, (get_ctrl_buttons() & PSP_CTRL_HOME) != 0);
+    if (!held || before || asking || !guest_runtime_active() || dialog_shown() || !home_question_wanted() || !tm_has_exit_callback()) return;
+    asking = true;
+    const bool cross = impose_cross_confirms();
+    DialogScreen screen{"", "Do you want to quit the game?", {"Yes", "No"}, 1,
+                        cross ? "X: confirm    O: cancel" : "O: confirm    X: cancel"};
+    uint32_t buttons = get_ctrl_buttons();
+    const auto show_again = [&] {
+        host_clock_stop(); // the window's own pause may have ended
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        ++g_pictures_beside;
+        present_current_frame(ctx);
+        const uint32_t now = get_ctrl_buttons();
+        return now & ~std::exchange(buttons, now);
+    };
+    auto answer = DialogAnswer::Pending;
+    while (answer == DialogAnswer::Pending) {
+        show_dialog(screen);
+        answer = answer_dialog(screen, show_again(), cross);
+    }
+    hide_dialog();
+    while (buttons != 0) show_again();
+    host_clock_resume();
+    asking = false;
+    if (answer == DialogAnswer::Confirm && screen.selected == 0) tm_notify_exit_callback();
 }
 
 void wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks);
@@ -564,6 +598,7 @@ void vblank_reached(CpuContext* ctx) {
     g_display.fb_addr = g_latched_addr;
     g_foreground = g_latched_addr != 0;
     present_current_frame(ctx);
+    answer_home_button(ctx);
     if (!g_dump_ppm_path.empty() && !g_dumped_frame && g_display.vblank_count >= g_dump_after_vblanks) {
         dump_frame_to_ppm(ctx);
     }
@@ -676,7 +711,7 @@ void set_display_window(NativeWindow* window) {
         use_texture_files(std::filesystem::path(window->settings().folder) / "textures", window->settings().save_textures);
     }
 }
-uint32_t display_vblanks() { return g_display.vblank_count; }
+uint32_t display_vblanks() { return g_display.vblank_count + g_pictures_beside; }
 bool display_window_closed() { return g_window_closed; }
 bool has_display_window() { return g_window && g_window->is_open(); }
 uint32_t buttons_beside_text() { return g_window ? g_window->input().buttons_beside_text : get_ctrl_buttons(); }

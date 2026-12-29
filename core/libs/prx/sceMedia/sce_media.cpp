@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceMedia/impose_settings.hpp"
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/scePower/sce_power.hpp"
@@ -358,5 +359,8 @@ void register_sce_media(nid::NidRegistry& reg) {
 
     // Higher-level networking (clean offline HLE; sceHttp/sceSsl live in sce_http.cpp)
 }
+
+bool home_question_wanted() { return g_impose_home != 0; }
+bool impose_cross_confirms() { return g_impose_btn != 0; }
 
 } // namespace anypsp::prx
