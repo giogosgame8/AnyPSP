@@ -169,12 +169,20 @@ exchanged with a real PSP or with other emulators.
 
 ## Multiplayer
 Programs that run on the same computer find each other over ad hoc, like PSPs in the same room: up to 8 at a time. Start each
-player's program, then make a group in one and join it in the others, as on a PSP. There is nothing to set up. Other computers cannot
-join yet. It has been checked with recordings of two PSPs and with the start of a race between two copies of Ridge Racer 2, each in its own
+player's program, then make a group in one and join it in the others, as on a PSP. There is nothing to set up.
+
+To play with other computers in the same home network, switch on "Multiplayer between computers" in the launcher's settings, or write
+`home_network = yes` into `anypsp.ini`, on every computer and for every program that takes part. Windows then asks once per program
+whether it may use the network: allow it for private networks. Everybody in the same network can join, and nothing is encrypted, so
+leave it off in networks of strangers. This has been checked with recordings of two PSPs between two addresses of one computer, and with
+messages that get lost on the way, but not yet with two real computers.
+
+On one computer it has been checked with recordings of two PSPs and with the start of a race between two copies of Ridge Racer 2, each in its own
 folder with its own saves.
 
 `ANYPSP_ADHOC=off` switches the wireless switch off for a program. `ANYPSP_ADHOC=<port>` makes it use that UDP port and the 7 after
-it (normally 27312 to 27319), so that only programs with the same number see each other. They listen on this computer only.
+it (normally 27312 to 27319), so that only programs with the same number see each other. They listen on this computer only,
+unless `home_network` is on. `ANYPSP_HOME_NETWORK=on` or `off` decides that for one start.
 
 ## Internet
 Games cannot use the internet until you allow it: "Internet for the game" in the launcher's settings, or `internet = yes` in

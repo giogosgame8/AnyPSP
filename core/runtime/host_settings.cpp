@@ -1,4 +1,5 @@
 #include "runtime/host_settings.hpp"
+#include "runtime/home_network.hpp"
 #include "runtime/host_internet.hpp"
 
 #include <algorithm>
@@ -124,6 +125,7 @@ bool apply(HostSettings& settings, std::string_view name, std::string_view value
     if (name == "full_screen") return parse_yes_no(value, settings.full_screen);
     if (name == "whole_pixels") return parse_yes_no(value, settings.whole_pixels);
     if (name == "pause_in_background") return parse_yes_no(value, settings.pause_in_background);
+    if (name == "home_network") return parse_yes_no(value, settings.home_network);
     if (name == "internet") return parse_yes_no(value, settings.internet);
     if (name == "use_graphics_card") return parse_yes_no(value, settings.use_graphics_card);
     if (name == "smooth_colors") return parse_yes_no(value, settings.smooth_colors);
@@ -156,6 +158,7 @@ window_size = 2            # times 480 x 272
 full_screen = no
 whole_pixels = no          # yes: enlarge only by 2, 3, 4 ... with a black border around
 pause_in_background = no   # stop while another window is active
+home_network = no          # yes: ad hoc multiplayer also with other computers in the same network
 internet = no              # yes: the game may use this computer's internet connection
 use_graphics_card = yes    # no: the CPU draws
 sharpness = auto           # 1: as on a PSP, 2 to 8: more pixels, auto: what the window shows, up to 4
@@ -253,6 +256,7 @@ HostSettings load_settings(const std::string& path) {
     std::vector<std::string> problems;
     HostSettings settings = parse_settings(text, problems);
     for (const auto& problem : problems) std::cerr << "[AnyPSP] " << path << ": " << problem << "\n";
+    allow_home_network(settings.home_network);
     allow_internet(settings.internet);
     settings.folder = std::filesystem::path(path).parent_path().string();
     return settings;

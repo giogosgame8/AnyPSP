@@ -285,6 +285,10 @@ void HostSocket::reset_on_close() {
     setsockopt(static_cast<Socket>(m_socket), SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&setting), sizeof(setting));
 }
 
+void HostSocket::enlarge_buffer(int size) {
+    setsockopt(static_cast<Socket>(m_socket), SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&size), sizeof(size));
+}
+
 Status HostSocket::send_to(uint32_t ip, uint16_t port, std::span<const uint8_t> data) {
     const sockaddr_in address = host_address(ip, port);
     const auto count = ::sendto(static_cast<Socket>(m_socket), reinterpret_cast<const char*>(data.data()),
@@ -293,13 +297,13 @@ Status HostSocket::send_to(uint32_t ip, uint16_t port, std::span<const uint8_t> 
 }
 
 Status HostSocket::receive_from(uint32_t& ip, uint16_t& port, std::vector<uint8_t>& data) {
-    data.resize(65'536);
+    thread_local std::vector<uint8_t> buffer(65'536);
     sockaddr_in from{};
     socklen_t size = sizeof(from);
-    const auto count = ::recvfrom(static_cast<Socket>(m_socket), reinterpret_cast<char*>(data.data()), static_cast<int>(data.size()), 0,
+    const auto count = ::recvfrom(static_cast<Socket>(m_socket), reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0,
                                   generic(from), &size);
     const int error = count < 0 ? last_error() : 0;
-    data.resize(count > 0 ? static_cast<size_t>(count) : 0u);
+    data.assign(buffer.begin(), buffer.begin() + std::max<std::ptrdiff_t>(count, 0));
     ip = ntohl(from.sin_addr.s_addr);
     port = ntohs(from.sin_port);
     return count >= 0 ? Status::Ok : status_of(error);

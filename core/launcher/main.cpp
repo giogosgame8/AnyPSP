@@ -60,6 +60,7 @@ const std::vector<Choice>& choices() {
         {"whole_pixels", L"Whole pixels only", {{"no", L"Off"}, {"yes", L"On"}}},
         {"volume", L"Volume", {{"0", L"0 %"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
         {"pause_in_background", L"Pause in the background", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"home_network", L"Multiplayer between computers", {{"no", L"Off"}, {"yes", L"On"}}},
         {"internet", L"Internet for the game", {{"no", L"Off"}, {"yes", L"On"}}},
         {kKeysPage, L"Keys and buttons", {}},
         {kForAll, L"Use these settings for all games", {}},

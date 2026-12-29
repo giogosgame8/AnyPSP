@@ -55,6 +55,7 @@ public:
     /// Closing will break off the connection.
     void reset_on_close();
 
+    void enlarge_buffer(int size); // of what has arrived
     Status send_to(uint32_t ip, uint16_t port, std::span<const uint8_t> data);
     Status receive_from(uint32_t& ip, uint16_t& port, std::vector<uint8_t>& data);
 

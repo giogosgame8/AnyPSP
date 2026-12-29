@@ -2,6 +2,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
+#include "runtime/home_network.hpp"
 #include "runtime/host_sleep.hpp"
 #include "runtime/local_network.hpp"
 
@@ -36,11 +37,11 @@ struct Other {
 struct Network {
     struct Arriving {
         uint64_t due = 0;
-        LocalNetwork::Message message;
+        ConsoleNetwork::Message message;
     };
-    std::unique_ptr<LocalNetwork> link;
+    std::unique_ptr<ConsoleNetwork> link;
     std::deque<Arriving> arriving;
-    std::array<Other, LocalNetwork::kStations> others;
+    std::array<Other, ConsoleNetwork::kMostPlaces> others;
     std::optional<Group> group;
     bool leaving = false;
     std::optional<GroupName> discovers;
@@ -60,18 +61,22 @@ Network& network() {
         // A program that never waits has a clock of its own and cannot talk to others.
         if (std::getenv("ANYPSP_SKIP_WAITS") || !switched_on()) return n;
         const int port = setting ? std::atoi(setting) : kDefaultPort;
-        if (port > 0 && port <= 0xffff) n.link = LocalNetwork::join(static_cast<uint16_t>(port));
+        if (port <= 0 || port > 0xffff) return n;
+        const auto first_port = static_cast<uint16_t>(port);
+        if (home_network_allowed()) n.link = HomeNetwork::join(first_port);
+        if (!n.link) n.link = LocalNetwork::join(first_port);
         return n;
     }();
     return state;
 }
 
-Mac station_mac(uint32_t station) {
-    return {0x02, 0x00, 0x00, 0x41, 0x50, static_cast<uint8_t>(0x50 + station)}; // locally administered
+Mac mac_of(uint32_t place) {
+    const auto& link = network().link;
+    return link ? link->address(place).value_or(kNoMac) : kNoMac;
 }
-std::optional<uint32_t> station_of(const Mac& mac) {
-    for (uint32_t i = 0; i < LocalNetwork::kStations; ++i)
-        if (station_mac(i) == mac) return i;
+std::optional<uint32_t> place_of(const Mac& mac) {
+    for (uint32_t i = 0; network().link && i < ConsoleNetwork::kMostPlaces; ++i)
+        if (network().link->address(i) == mac) return i;
     return std::nullopt;
 }
 
@@ -96,7 +101,7 @@ Group read_group(Reader& from) {
 }
 
 /// Tells the others where this console is.
-void send_beacon() {
+void send_beacon(bool news = true) {
     Network& net = network();
     if (!net.link) return;
     Writer message;
@@ -108,7 +113,7 @@ void send_beacon() {
     if (net.discovers) message.bytes(*net.discovers);
     const std::string name = system_nickname();
     message.bytes({reinterpret_cast<const uint8_t*>(name.data()), name.size()});
-    net.link->send_to_others(with_channel(Channel::Control, message));
+    net.link->announce(with_channel(Channel::Control, message), news);
     net.next_beacon = host_now_us() + kBeaconInterval;
 }
 
@@ -132,9 +137,9 @@ bool on_list(const Other& other) {
     return other.listed && now >= other.listed_at && (other.gone_at == 0 || now < other.gone_at);
 }
 
-void receive_control(uint32_t station, Reader message) {
+void receive_control(uint32_t place, Reader message) {
     Network& net = network();
-    Other& other = net.others[station];
+    Other& other = net.others[place];
     switch (static_cast<Control>(message.number<uint8_t>())) {
     case Control::Beacon: {
         std::optional<Group> group;
@@ -159,7 +164,7 @@ void receive_control(uint32_t station, Reader message) {
         const auto start_in = message.number<uint64_t>();
         std::vector<Mac> members(std::min<size_t>(message.number<uint8_t>(), 16));
         for (Mac& member : members) member = message.array<6>();
-        if (message.ok()) receive_game_ready(station_mac(station), members, start_in);
+        if (message.ok()) receive_game_ready(mac_of(place), members, start_in);
         break;
     }
     }
@@ -189,8 +194,8 @@ void take_messages() {
         net.arriving.pop_front();
         const auto channel = static_cast<Channel>(message->data[0]);
         const Reader reader(std::span<const uint8_t>(message->data).subspan(1));
-        if (channel == Channel::Control) receive_control(message->station, reader);
-        else if (on_list(net.others[message->station])) receive(station_mac(message->station), channel, reader);
+        if (channel == Channel::Control) receive_control(message->place, reader);
+        else if (on_list(net.others[message->place])) receive(mac_of(message->place), channel, reader);
     }
 }
 
@@ -209,10 +214,10 @@ void run_list_timers() {
     if (now < net.next_beacon) return;
     if (net.group || net.discovers) {
         net.last_beacons = 3;
-        send_beacon();
+        send_beacon(false);
     } else if (net.last_beacons != 0) {
         --net.last_beacons;
-        send_beacon();
+        send_beacon(false);
     }
 }
 
@@ -231,7 +236,10 @@ Mac read_mac(const GuestMemory& mem, uint32_t address) {
 }
 void write_mac(GuestMemory& mem, uint32_t address, const Mac& mac) { mem.write_block(address, mac.data(), mac.size()); }
 
-Mac local_mac() { return station_mac(network().link ? network().link->station() : 0u); }
+Mac local_mac() {
+    constexpr Mac kAlone{0x02, 0x00, 0x00, 0x41, 0x50, 0x50};
+    return network().link ? network().link->own_address() : kAlone;
+}
 bool switched_on() {
     const char* setting = std::getenv("ANYPSP_ADHOC");
     return !setting || std::string_view(setting) != "off";
@@ -247,7 +255,7 @@ void send(Channel channel, const Mac& to, const Writer& message) {
     if (!net.link || !net.group || net.leaving) return;
     const auto data = with_channel(channel, message);
     if (to == kBroadcast) net.link->send_to_others(data);
-    else if (const auto station = station_of(to)) net.link->send(*station, data);
+    else if (const auto place = place_of(to)) net.link->send(*place, data);
 }
 
 void changed() { network().changed = true; }
@@ -326,13 +334,13 @@ std::vector<Peer> peers() {
     std::vector<Peer> result;
     const Network& net = network();
     for (uint32_t i = 0; i < net.others.size(); ++i)
-        if (on_list(net.others[i])) result.push_back({station_mac(i), net.others[i].nickname, net.others[i].heard_at});
+        if (on_list(net.others[i])) result.push_back({mac_of(i), net.others[i].nickname, net.others[i].heard_at});
     return result;
 }
 
 bool is_peer(const Mac& mac) {
-    const auto station = station_of(mac);
-    return station && on_list(network().others[*station]);
+    const auto place = place_of(mac);
+    return place && on_list(network().others[*place]);
 }
 
 std::vector<Group> groups_around() {
@@ -347,7 +355,7 @@ std::vector<Group> groups_around() {
 
 void ask_around() {
     if (network().link)
-        network().link->send_to_others(with_channel(Channel::Control, Writer().number(static_cast<uint8_t>(Control::Question))));
+        network().link->announce(with_channel(Channel::Control, Writer().number(static_cast<uint8_t>(Control::Question))), true);
 }
 
 Group new_group(const GroupName& name, GroupMode mode) {
@@ -371,17 +379,17 @@ std::vector<Mac> others_discovering(const GroupName& name) {
     std::vector<Mac> result;
     const Network& net = network();
     for (uint32_t i = 0; i < net.others.size(); ++i)
-        if (net.others[i].discovers == name) result.push_back(station_mac(i));
+        if (net.others[i].discovers == name) result.push_back(mac_of(i));
     return result;
 }
 
 void send_game_ready(const Mac& to, const std::vector<Mac>& members, uint64_t start_in_us) {
-    const auto station = station_of(to);
-    if (!network().link || !station) return;
+    const auto place = place_of(to);
+    if (!network().link || !place) return;
     Writer message;
     message.number(static_cast<uint8_t>(Control::GameReady)).number(start_in_us).number(static_cast<uint8_t>(members.size()));
     for (const Mac& member : members) message.bytes(member);
-    network().link->send(*station, with_channel(Channel::Control, message));
+    network().link->send(*place, with_channel(Channel::Control, message));
 }
 
 } // namespace anypsp::prx::adhoc

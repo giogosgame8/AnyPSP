@@ -37,6 +37,7 @@ struct HostSettings {
     bool full_screen = false;
     bool whole_pixels = false;       ///< every pixel of the PSP gets the same size
     bool pause_in_background = false;
+    bool home_network = false;       ///< ad hoc also with other computers
     bool internet = false;           ///< programs may use the computer's connection
     bool use_graphics_card = true;   ///< to draw, if it can
     bool smooth_colors = true;       ///< more than the 32768 of most games, without their dots

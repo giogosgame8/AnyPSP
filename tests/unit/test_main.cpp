@@ -11,6 +11,7 @@ void run_music_common_tests();
 void run_sce_mp3_tests();
 void run_font_tests();
 void run_small_library_tests();
+void run_home_network_tests();
 void run_local_network_tests();
 void run_inet_stack_tests();
 void run_media_tests();
@@ -40,6 +41,7 @@ static void run_all() {
     run_sce_mp3_tests();
     run_font_tests();
     run_small_library_tests();
+    run_home_network_tests();
     run_local_network_tests();
     run_inet_stack_tests();
     run_media_tests();

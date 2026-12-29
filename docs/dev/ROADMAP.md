@@ -106,7 +106,9 @@ no code was looked at. The order inside a block is the order to do them. Things 
 
 **5. Playing together**
 - [x] Ad hoc between programs on one computer (2026-12-29, task 29).
-- [ ] Ad hoc between computers of one network, then over the internet through a server, then together with PPSSPP (task 29).
+- [x] Ad hoc between computers of one network, with the setting `home_network` (2026-12-29, task 29). Not yet tried with two real computers.
+- [x] The internet functions: access points, names and sockets, with the setting `internet` (2026-12-29, task 30).
+- [ ] Ad hoc over the internet through a server, then together with PPSSPP (task 29).
 
 **6. The whole PSP system** (a goal of the project owner, after the blocks above)
 - [ ] The PSP's own menu (XMB) starts, shows its columns and can be used: the VSH track below. A recording of a real PSP shows 1,989
@@ -545,8 +547,10 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     each other follows from the rules for two. Ridge Racer 2 is the first commercial game tried (2026-12-29): two copies find each other,
     choose cars, and drive on the same track with the same times and positions. It needed two corrections: new groups are on channel
     11, and `sceNetAdhocMatchingStart` accepts a second stack of size 0. Not seen: the end of such a race, and when the game notices
-    that the other player is gone (24 seconds after closing one copy the other still drove on). Left: more games, several computers, then the public ad hoc
-    server protocol, so that AnyPSP can play with PPSSPP.
+    that the other player is gone (24 seconds after closing one copy the other still drove on). Since
+    2026-12-29 also between the computers of a home network, off until the user allows it (`core/runtime/home_network.cpp`): messages are
+    numbered, confirmed and sent again when they get lost. The same 74 recordings match over it, with two addresses of one computer in place
+    of two computers. Left: a try with two real computers, more games, then the public ad hoc server protocol, so that AnyPSP can play with PPSSPP.
 30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29, and so do
     `sceNetInet` (sockets), `sceNetApctl` (finding an access point and connecting) and `sceNetResolver` (names): 20 of the 24 `net/inet`
     recordings give the same output, among them the one of two consoles in one network; most of the others print times. With the setting `internet` these

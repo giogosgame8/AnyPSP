@@ -105,6 +105,14 @@ std::unique_ptr<LocalNetwork> LocalNetwork::join(uint16_t first_port) {
     return nullptr;
 }
 
+ConsoleNetwork::Address LocalNetwork::address_of(uint32_t station) {
+    return {0x02, 0x00, 0x00, 0x41, 0x50, static_cast<uint8_t>(0x50 + station)}; // locally administered
+}
+std::optional<ConsoleNetwork::Address> LocalNetwork::address(uint32_t place) const {
+    if (place >= kStations) return std::nullopt;
+    return address_of(place);
+}
+
 LocalNetwork::~LocalNetwork() { close_socket(static_cast<Socket>(m_socket)); }
 
 void LocalNetwork::send_datagram(uint32_t station, std::span<const uint8_t> data) {

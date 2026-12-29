@@ -35,7 +35,7 @@ void test_messages() {
 
     a->send(b->station(), Bytes{1, 2, 3});
     auto message = receive(*b);
-    EXPECT_TRUE(message && message->station == a->station() && message->data == Bytes({1, 2, 3}));
+    EXPECT_TRUE(message && message->place == a->station() && message->data == Bytes({1, 2, 3}));
     EXPECT_TRUE(!c->receive().has_value());
 
     a->send(b->station(), Bytes{});
@@ -47,7 +47,7 @@ void test_messages() {
     b->send_to_others(large);
     for (LocalNetwork* other : {a.get(), c.get()}) {
         message = receive(*other);
-        EXPECT_TRUE(message && message->station == b->station() && message->data == large);
+        EXPECT_TRUE(message && message->place == b->station() && message->data == large);
     }
     EXPECT_TRUE(!b->receive().has_value()); // not to itself
 }

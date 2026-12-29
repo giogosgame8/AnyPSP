@@ -105,6 +105,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/fiber.cpp
     core/runtime/guest_stacks.cpp
     core/runtime/dualsense.cpp
+    core/runtime/home_network.cpp
     core/runtime/host_gamepad.cpp
     core/runtime/host_internet.cpp
     core/runtime/host_settings.cpp
@@ -279,7 +280,8 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_sce_mp3.cpp
         tests/unit/test_fonts.cpp
         tests/unit/test_small_libraries.cpp
-        tests/unit/test_local_network.cpp
+        tests/unit/test_home_network.cpp
+    tests/unit/test_local_network.cpp
         tests/unit/test_inet_stack.cpp
         tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
