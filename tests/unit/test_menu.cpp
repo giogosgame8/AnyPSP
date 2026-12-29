@@ -1,4 +1,5 @@
 // What the PSP's own menu needs, with made-up files: none of the firmware is in here.
+#include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
@@ -259,6 +260,9 @@ void console_tests(Program& program) {
     EXPECT_EQ(program.call("sceChkreg_driver", "sceChkregCheckRegion", {kFilm, kEurope}), 1u);
     EXPECT_EQ(program.call("sceChkreg_driver", "sceChkregCheckRegion", {kFilm, kNorthAmerica}), 0u);
     EXPECT_EQ(program.call("sceIdStorage_driver", "sceIdStorageLookup", {0x7ABC, 0, kOut, 4}), 0x80000025u);
+    // The console's address, for the system information.
+    EXPECT_EQ(program.call("sceIdStorage_driver", "sceIdStorageLookup", {0x44, 0, kOut, 6}), 0u);
+    EXPECT_TRUE(anypsp::prx::adhoc::read_mac(program.mem, kOut) == anypsp::prx::adhoc::local_mac());
 
     for (const bool present : {false, true}) {
         anypsp::prx::set_disc_in_drive(present);

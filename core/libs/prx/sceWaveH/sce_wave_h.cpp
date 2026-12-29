@@ -857,8 +857,6 @@ void reg_wave_h_chunk_3(nid::NidRegistry& reg) {
     reg.register_handler("sceUsbstormln", 0x25B6F372u, "sceUsbstormlnUnregisterBuffer", &wh_ok, true);
     reg.register_handler("sceUsbstormln", 0x382898DEu, "sceUsbstormlnRegisterBuffer", &wh_ok, true);
     reg.register_handler("sceUsbstormln", 0x5821060Du, "sceUsbstormlnNotifyResponse", &wh_ok, true);
-    reg.register_handler("sceUsbstormln", 0xDEC0FE8Cu, "sceUsbstormlnWaitStatus", &wh_ok, true);
-    reg.register_handler("sceUsbstormln", 0xE11DEFDFu, "sceUsbstormlnCancelWaitStatus", &wh_ok, true);
     reg.register_handler("sceUtility_driver", 0x20C68C34u, "sceUtilityEnd", &wh_ok, true);
     reg.register_handler("sceUtility_driver", 0xF062AEA6u, "sceUtilityInit", &wh_ok, true);
     reg.register_handler("sceUtility_netparam_internal", 0x072DEBF2u, "sceUtilityCreateNetParam", &wh_ok, true);

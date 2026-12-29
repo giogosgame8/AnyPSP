@@ -59,7 +59,7 @@ uint32_t kernel(CpuContext* ctx, const char* name, std::vector<uint32_t> args = 
 
 constexpr uint32_t kRoot = 0x08900000u, kMain = 0x08900100u, kHigh = 0x08900200u, kLow = 0x08900300u,
                    kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u,
-                   kLocker = 0x08900800u, kGreedy = 0x08900900u, kDeep = 0x08900A00u;
+                   kLocker = 0x08900800u, kGreedy = 0x08900900u, kDeep = 0x08900A00u, kStorage = 0x08900B00u;
 constexpr uint32_t kNameAddr = 0x08910000u, kScratch = 0x08911000u;
 uint32_t g_sema = 0, g_callback = 0, g_callback_sum = 0, g_alarms = 0;
 
@@ -111,6 +111,9 @@ void deep_thread(CpuContext* ctx) {
 }
 
 uint32_t g_queue = 0;
+/// Waits for news of the USB connection, as the PSP's menu does.
+void storage_thread(CpuContext* ctx) { ctx->r[2] = call(ctx, "sceUsbstormln", "sceUsbstormlnWaitStatus", {kScratch}) == 0x800201A9u ? 12u : 0u; }
+
 void greedy_thread(CpuContext* ctx) {
     EXPECT_EQ(kernel(ctx, "sceKernelWaitSema", {g_queue, 2u, 0u}), 0u);
     ctx->r[2] = 9u;
@@ -196,6 +199,11 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(usb("sceUsbStop", {kScratch + 0x20u, 0u, 0u}), 0u);
     EXPECT_EQ(usb("sceUsbGetDrvState", {kScratch + 0x20u}), 2u);
 
+    const uint32_t storage = start(ctx, kStorage, 0x10u);
+    EXPECT_TRUE(kernel(ctx, "sceKernelGetThreadExitStatus", {storage}) >= 0x80000000u); // still waits
+    EXPECT_EQ(call(ctx, "sceUsbstormln", "sceUsbstormlnCancelWaitStatus", {}), 0u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {storage, 0u}), 12u);
+
     // Deep calls fit whatever stack the program chose.
     const uint32_t deep = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kDeep, 0x10u, 0x80000u, 0u, 0u});
     mem.write_u32(kScratch + 0x100u, 104u);
@@ -246,6 +254,7 @@ void guest_thread_tests() {
     table.register_function(kAlarm, &on_alarm);
     table.register_function(kLocker, &locker_thread);
     table.register_function(kGreedy, &greedy_thread);
+    table.register_function(kStorage, &storage_thread);
     table.register_function(kDeep, &deep_thread);
     CpuContext ctx;
     ctx.mem = &mem;

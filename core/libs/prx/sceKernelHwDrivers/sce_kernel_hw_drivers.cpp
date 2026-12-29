@@ -1,6 +1,7 @@
 #include "libs/prx/guest_printf.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -247,7 +248,11 @@ void sceIdStorageLookup(CpuContext* ctx) {
     constexpr uint32_t kErrNotFound = 0x80000025u, kErrBadSize = 0x80000104u;
     const auto it = g_ids_leaves.find(static_cast<uint16_t>(ctx->r[4]));
     const uint32_t offset = ctx->r[5], size = ctx->r[7];
-    if (it == g_ids_leaves.end()) {
+    constexpr uint32_t kMacLeaf = 0x44; // begins with the address that the system information shows
+    if (it == g_ids_leaves.end() && ctx->r[4] == kMacLeaf && offset == 0u && size == sizeof(adhoc::Mac)) {
+        adhoc::write_mac(*ctx->mem, ctx->r[6], adhoc::local_mac());
+        ctx->r[2] = 0;
+    } else if (it == g_ids_leaves.end()) {
         ctx->r[2] = kErrNotFound;
     } else if (offset > kLeafSize || size > kLeafSize - offset) {
         ctx->r[2] = kErrBadSize;

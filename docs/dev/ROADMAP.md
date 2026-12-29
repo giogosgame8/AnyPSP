@@ -136,7 +136,10 @@ no code was looked at. The order inside a block is the order to do them. Things 
   `sceUtility_netparam_internal` 6B1BC62C. Those of `sceMSAudio_driver` and `sceMgr_driver` are copy protection and stay missing.
 - [x] The wave in the background (2026-12-29). It is a curved surface, and AnyPSP left out the wrong side of all such surfaces when a
   program asks for one side only. This can also have hidden things in games.
-- [ ] The rest of the settings, playlists, and the internet browser.
+- [x] The Settings column (2026-12-29): every entry except System Update was opened and shows its values, also the battery and system
+  information. USB Connection waits for a cable, which AnyPSP does not have. Formatting the memory stick is refused on purpose, because it is a
+  normal folder with the user's files.
+- [ ] Changing each of the settings and seeing its effect, playlists, and the internet browser.
 - [ ] UMD videos and music.
 - Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from
   AnyPSP's launcher. The menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that

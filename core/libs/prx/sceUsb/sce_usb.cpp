@@ -20,10 +20,11 @@ constexpr uint32_t kErrIllegalAddress = 0x800200D3u, kErrIllegalMode = 0x8002019
 constexpr uint32_t kStarted = 0x002u, kStopped = 0x001u, kDisconnected = 0x010u;
 constexpr uint32_t kDeactivated = 0x100u, kActivated = 0x200u;
 constexpr const char* kFlagName = "SceUsbBus";
+constexpr const char* kStorageFlagName = "SceUsbStorage";
 
 std::set<std::string> g_drivers; // the ones started
 bool g_activated = false;
-uint32_t g_flag = 0;
+uint32_t g_flag = 0, g_storage_flag = 0;
 
 uint32_t port_state() {
     return (g_drivers.empty() ? kStopped : kStarted) | kDisconnected | (g_activated ? kActivated : kDeactivated);
@@ -124,6 +125,18 @@ void sceUsbWaitCancel(CpuContext* ctx) {
 
 void sceUsbGetDrvList(CpuContext* ctx) { ctx->r[2] = 0; } // its arguments are not documented
 
+// The memory stick as a drive of a computer. Without documentation, only what the PSP's menu needs is known: a thread of
+// it waits for news of the connection, which never come without a cable, until the page is closed.
+uint32_t storage_flag() {
+    if (!kernel_flag_exists(g_storage_flag, kStorageFlagName)) g_storage_flag = create_kernel_flag(kStorageFlagName, 0u);
+    return g_storage_flag;
+}
+void sceUsbstormlnWaitStatus(CpuContext* ctx) { ctx->r[2] = wait_kernel_flag(ctx, storage_flag(), 1u, 0u, false); }
+void sceUsbstormlnCancelWaitStatus(CpuContext* ctx) {
+    ctx->r[2] = 0;
+    cancel_kernel_flag_waits(ctx, storage_flag(), 0u);
+}
+
 } // namespace
 
 void register_sce_usb(nid::NidRegistry& reg) {
@@ -137,6 +150,8 @@ void register_sce_usb(nid::NidRegistry& reg) {
     reg.register_by_name("sceUsb", "sceUsbWaitCancel", &sceUsbWaitCancel, true);
     reg.register_by_name("sceUsb", "sceUsbWaitState", &sceUsbWaitState, true);
     reg.register_by_name("sceUsb", "sceUsbWaitStateCB", &sceUsbWaitStateCB, true);
+    reg.register_handler("sceUsbstormln", 0xDEC0FE8Cu, "sceUsbstormlnWaitStatus", &sceUsbstormlnWaitStatus, true);
+    reg.register_handler("sceUsbstormln", 0xE11DEFDFu, "sceUsbstormlnCancelWaitStatus", &sceUsbstormlnCancelWaitStatus, true);
 }
 
 } // namespace anypsp::prx

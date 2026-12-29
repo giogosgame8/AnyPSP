@@ -249,7 +249,8 @@ void press_requested_buttons() {
 void save_requested_frame(CpuContext* ctx) {
     static auto wanted = [] {
         auto all = requests(std::getenv("ANYPSP_SAVE_FRAME"));
-        all.erase(all.begin(), all.lower_bound(vblanks_of_all())); // the programs before this one saved them
+        // The programs before this one saved theirs. What this one has missed on a busy computer is saved late.
+        if (const auto& request = start_request()) all.erase(all.begin(), all.upper_bound(request->vblanks));
         return all;
     }();
     const unsigned long now = vblanks_of_all();
