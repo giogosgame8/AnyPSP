@@ -2,6 +2,8 @@
 
 #include "libs/nid/nid_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
+#include "libs/prx/sceKernel/start_list.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "loader/elf_loader.hpp"
 #include "runtime/cpu_context.hpp"
@@ -21,6 +23,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -70,7 +73,7 @@ struct Module {
     std::optional<uint32_t> start, stop;
     std::optional<std::array<uint32_t, 4>> start_thread, stop_thread; // count, priority, stack, attributes
     std::vector<uint32_t> stubs;
-    std::vector<Export> exports;
+    std::vector<Export> exports, variables;
 
     bool contains(uint32_t address) const {
         if (info.segments.empty()) return false;
@@ -155,6 +158,11 @@ bool provided_module(const CpuContext* ctx, const loader::LoadedElf& elf) {
     return !libraries.empty() && libraries == working;
 }
 
+/// The modules of the PSP's menu are there for real when a user brings them along, unlike those with drivers.
+constexpr std::string_view kMenuModules = "flash0:/vsh/module/";
+/// Of the drivers, these only pass on the menu's wishes to others, or keep its settings in files.
+constexpr std::string_view kMenuDrivers[] = {"/kd/registry.prx", "/kd/vshbridge.prx"};
+
 struct RecompiledModule {
     uint64_t checksum;
     uint32_t address;
@@ -190,6 +198,19 @@ void use_recompiled_code(CpuContext* ctx, std::span<const uint8_t> file, uint32_
     }
 }
 
+/// The address of a variable that a loaded module offers.
+std::optional<uint32_t> find_variable(std::string_view library, uint32_t nid) {
+    for (const auto& [id, module] : g_modules) {
+        for (const Export& entry : module.variables) {
+            if (entry.nid == nid && entry.library == library) return entry.address;
+        }
+        for (const auto& entry : module.info.offered_variables) {
+            if (entry.nid == nid && entry.library == library) return entry.address;
+        }
+    }
+    return std::nullopt;
+}
+
 uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::LoadedElf& elf, bool high) {
     const uint32_t size = elf.end_address();
     const bool kernel = (elf.module_info.attributes & kKernelModule) != 0;
@@ -212,6 +233,11 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
     module.info.text_size = sizes.text;
     module.info.data_size = sizes.data;
     module.info.bss_size = sizes.bss;
+    for (auto& import : elf.imports) {
+        if (!import.is_variable) continue;
+        if (const auto address = find_variable(import.library, import.nid)) elf.link_variable(import, *address);
+        else std::fprintf(stderr, "[AnyPSP] %s: the variable %s_%08X is not there\n", module.info.name.c_str(), import.library.c_str(), import.nid);
+    }
     for (const auto& segment : elf.segments) {
         module.info.segments.emplace_back(segment.vaddr, segment.memsz);
         ctx->mem->write_block(segment.vaddr, segment.data.data(), segment.data.size());
@@ -223,16 +249,16 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
     module.stop_thread = elf.thread_parameters("module_stop_thread_parameter");
     use_recompiled_code(ctx, file, base, elf.end_address() - base);
     for (const auto& import : elf.imports) {
-        if (import.is_variable) {
-            std::cerr << "[AnyPSP] module " << module.info.name << ": imported variables of "
-                      << import.library << " are not linked\n";
-            continue;
-        }
+        if (import.is_variable) continue;
         link_import(ctx, import.library, import.nid, import.stub_addr);
         module.stubs.push_back(import.stub_addr);
     }
     for (const auto& entry : elf.exports) {
-        if (entry.library == "root" || entry.is_variable) continue;
+        if (entry.library == "root") continue;
+        if (entry.is_variable) {
+            module.variables.push_back({entry.library, entry.nid, entry.target_addr});
+            continue;
+        }
         module.exports.push_back({entry.library, entry.nid, entry.target_addr});
         if (ctx->dispatch_table) ctx->dispatch_table->register_export(entry.library, entry.nid, entry.target_addr);
     }
@@ -240,7 +266,7 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
 }
 
 /// Loads a file's contents and returns the module id or an error.
-uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) {
+uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high, bool of_menu = false) {
     constexpr size_t kEncryptedHeader = 0x150;
     // Encrypted modules can have another header around them: "~SCE" and its size.
     if (uint32_t header = 0; file.size() >= 8 && std::memcmp(file.data(), "~SCE", 4) == 0) {
@@ -259,7 +285,13 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) 
         return kErrUnsupportedType;
     }
     if (elf.segments.empty() || elf.segments[0].vaddr >= 0x08000000u) return kErrUnsupportedType;
-    if (provided_module(ctx, elf)) return add_stand_in(elf.module_info.name, elf.module_info.version);
+    if (of_menu) {
+        for (const auto& entry : elf.exports) {
+            if (ctx->nids && entry.library != "root") ctx->nids->set_aside(entry.library);
+        }
+    } else if (provided_module(ctx, elf)) {
+        return add_stand_in(elf.module_info.name, elf.module_info.version);
+    }
     // Reading takes a while, in which other threads run. The memory is filled at the end.
     guest_delay_us(ctx, 3000 + file.size() / 16);
     return place_module(ctx, file, elf, high);
@@ -290,7 +322,7 @@ void sceKernelLoadModule(CpuContext* ctx) {
         ctx->r[2] = path.starts_with("flash0:") ? add_stand_in(path.substr(path.find_last_of("/:") + 1)) : error;
         return;
     }
-    ctx->r[2] = load_module(ctx, file, high_placement(ctx, options));
+    ctx->r[2] = load_module(ctx, file, high_placement(ctx, options), path.starts_with(kMenuModules));
 }
 
 // sceKernelLoadModuleByID(file, flags, options)
@@ -583,6 +615,11 @@ void add_recompiled_module(uint64_t checksum, uint32_t address, void (*register_
     g_recompiled.push_back({checksum, address, register_functions});
 }
 
+void sceKernelGetUserLevel(CpuContext* ctx) {
+    const Module* const program = find_module(g_program);
+    ctx->r[2] = program ? program->info.attributes >> 9 & 7u : 0u;
+}
+
 void keep_modules(const std::string& folder) { g_keep_folder = folder; }
 
 bool module_loaded(std::string_view name) {
@@ -595,6 +632,37 @@ std::optional<uint16_t> loaded_module_version(std::string_view name) {
         if (module.info.version != 0u && module.info.name.starts_with(name)) return module.info.version;
     }
     return std::nullopt;
+}
+
+void start_menu_modules(CpuContext* ctx, const ProgramInfo& program) {
+    if (program.name != "vsh_module") return;
+    set_disc_in_drive(vfs_has_disc());
+    const auto read = [](const std::string& path) {
+        std::vector<uint8_t> file;
+        if (vfs_read_file(path, file) != 0) throw std::runtime_error("The PSP's menu needs " + path + " from your own PSP");
+        return file;
+    };
+    if (ctx->dispatch_table) ctx->dispatch_table->go_on_without_missing();
+    for (const std::string& name : read_start_list(read("flash0:/kd/pspbtcnf.bin"), kMenuMode)) {
+        const std::string path = "flash0:" + name;
+        if (!path.starts_with(kMenuModules) && std::ranges::find(kMenuDrivers, name) == std::end(kMenuDrivers)) {
+            continue; // AnyPSP stands in for the other drivers
+        }
+        const uint32_t id = load_module(ctx, read(path), false, true);
+        Module* const module = find_module(id);
+        if (!module || module->block == 0) throw std::runtime_error(path + " cannot be loaded. Is it still encrypted?");
+        int32_t result = 0;
+        if (module->start && run_module_function(ctx, *module, true, *module->start, 0, 0, 0, result) == 0 && result == 0) {
+            g_modules.at(id).state = State::Started;
+        }
+    }
+    for (const auto& variable : program.variables) {
+        const auto address = find_variable(variable.library, variable.nid);
+        if (!address || *address == variable.linked_to) continue;
+        loader::move_variable(variable.uses, *address - variable.linked_to, [&](uint32_t at) { return ctx->mem->read_u32(at); },
+                              [&](uint32_t at, uint32_t word) { ctx->mem->write_u32(at, word); });
+    }
+    if (ctx->dispatch_table) ctx->dispatch_table->check_code(*ctx->mem);
 }
 
 void load_module_stand_in(CpuContext* ctx) { ctx->r[2] = add_stand_in("unknown"); }

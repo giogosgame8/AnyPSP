@@ -102,6 +102,7 @@ struct OpenFile {
     bool readable = false;
     bool writable = false;
     bool append = false;
+    bool in_flash = false;     // on flash0: or flash1:
     bool debug_link = false;   // host0: the development cable, writes to it do not wait
     uint32_t first_sector = 0; // Disc
     uint64_t size = 0;         // Disc: bytes, Sectors: sectors
@@ -256,7 +257,12 @@ std::vector<NamedEntry> named_entries(const fs::path& directory, std::error_code
 
 /// The path of a file in a directory. The PSP ignores case and also knows files by short names.
 fs::path find_entry(const fs::path& directory, const std::string& name) {
-    const fs::path exact = directory / fs::path(std::u8string(name.begin(), name.end()));
+    fs::path exact = directory;
+    try {
+        exact /= fs::path(std::u8string(name.begin(), name.end()));
+    } catch (const std::system_error&) {
+        exact /= "?"; // not text, so there is no such file
+    }
     std::error_code ec;
     if (fs::exists(exact, ec) || !fs::is_directory(directory, ec)) return exact;
     const auto same = [&](const std::string& other) {
@@ -626,6 +632,7 @@ uint32_t open_file(const Location& location, int32_t flags, OpenFile& file) {
     if (!file.stream.is_open()) return SCE_ERRNO_EACCES;
     file.kind = OpenFile::Kind::Host;
     file.path = location.host;
+    file.in_flash = location.device.starts_with("flash");
     file.append = (flags & PSP_O_APPEND) != 0;
     file.debug_link = location.device == "host0";
     return 0;
@@ -727,8 +734,11 @@ void sceIoWrite(CpuContext* ctx) {
     if (!file) return;
     if (!file->writable) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
     if (cannot_wait(ctx)) return;
-    if (const uint32_t error = buffer_error(ctx, ctx->r[5], size)) { ctx->r[2] = error; return; }
-    const int64_t result = write_file(ctx, *file, ctx->r[5], size);
+    // The settings store creates its file by writing nothing from nowhere, so on flash1: this has to work.
+    // On the memory stick a PSP gives an error.
+    const bool nothing = size == 0u && ctx->r[5] == 0u && file->in_flash;
+    if (const uint32_t error = nothing ? 0u : buffer_error(ctx, ctx->r[5], size)) { ctx->r[2] = error; return; }
+    const int64_t result = nothing ? 0 : write_file(ctx, *file, ctx->r[5], size);
     if (file->kind == OpenFile::Kind::Host && !file->debug_link) device_wait(ctx, size);
     ctx->r[2] = static_cast<uint32_t>(result);
 }
@@ -1123,6 +1133,13 @@ int64_t control_file(CpuContext* ctx, int32_t fd, const ControlArguments& a) {
         if (a.command != kIsInserted && a.command != kIsProtected) return as_result(SCE_KERNEL_ERROR_UNSUP);
         return a.out_size < 4u ? as_result(kErrBadSize) : output(a.command == kIsInserted ? 1u : 0u);
     }
+    // Not described anywhere: the firmware's settings store sends it to its file on flash1: between
+    // the last write and closing it, and gives up when it fails. Taken as "write it out now".
+    constexpr uint32_t kWriteOut = 0x5001u;
+    if (file->in_flash && a.command == kWriteOut) {
+        if (file->writable) file->stream.flush();
+        return file->stream.fail() ? as_result(SCE_ERRNO_EIO) : 0;
+    }
     if (file->kind != OpenFile::Kind::Disc && file->kind != OpenFile::Kind::Sectors) {
         return as_result(SCE_KERNEL_ERROR_UNSUP);
     }
@@ -1245,6 +1262,7 @@ uint32_t memory_stick_command(CpuContext* ctx, const ControlArguments& a) {
     case 0x0201580Bu: return a.in == 0 || a.in_size < 20u ? kErrBadArgument : 0u;
     case 0x02425818u: return free_space_command(ctx, a);
     case 0x02415830u: return move_command(ctx, a);
+    case 0x02425856u: return a.in == 0 || a.in_size != 4u ? SCE_ERRNO_EINVAL : 0u; // characters of short names: unused here
     case 0x0240D81Eu:
     case 0x0241D813u: return SCE_KERNEL_ERROR_PRIV_REQUIRED;
     default: return SCE_KERNEL_ERROR_UNSUP;
@@ -1258,6 +1276,7 @@ uint32_t disc_command(CpuContext* ctx, const ControlArguments& a) {
         return 0u;
     };
     switch (a.command) {
+    case 0x01E18030u: return a.in_size >= 16u ? 1u : SCE_ERRNO_EINVAL; // whether the region fits: always
     case 0x01F20001u: { constexpr uint32_t kGameDisc = 0x10; return output(4, kGameDisc); }
     case 0x01F20002u: // last sector
         return g_disc ? output(0, g_disc->sector_count() - 1u) : SCE_KERNEL_ERROR_UNSUP;
@@ -1288,7 +1307,7 @@ void sceIoDevctl(CpuContext* ctx) {
         return;
     }
     const std::string device = plain_device_name(name.substr(0, name.find(':')));
-    if (device.starts_with("flashfat")) {
+    if (device.starts_with("flash")) { // flashfat1: is the drive below flash1:
         constexpr uint32_t kFlush = 0x5802u;
         ctx->r[2] = arguments.command == kFlush ? 0u : SCE_KERNEL_ERROR_UNSUP;
     } else if (device.starts_with("msstor")) {
@@ -1462,6 +1481,10 @@ void set_vfs_root(const std::string& host_dir) {
 std::string get_vfs_root() { return g_vfs_root; }
 void set_disc_image(const std::string& image) {
     g_disc = image.empty() ? nullptr : std::make_unique<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
+}
+bool vfs_has_disc() {
+    std::error_code ec;
+    return g_disc || (!g_vfs_root.empty() && fs::is_regular_file(fs::path(g_vfs_root) / "disc0" / "UMD_DATA.BIN", ec));
 }
 void start_on_disc() {
     g_current_device = "disc0";

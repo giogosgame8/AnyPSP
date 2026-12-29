@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <span>
 #include <map>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -57,6 +58,10 @@ public:
     void register_export(std::string_view library, uint32_t nid, uint32_t guest_addr);
     void remove_export(std::string_view library, uint32_t nid, uint32_t guest_addr);
     /// Address of a guest module's function, or nothing.
+    /// For firmware on top of drivers that are not all known: reports a missing function once, and answers 0.
+    void go_on_without_missing() { go_on_ = true; }
+    /// Returns whether the program goes on without this function.
+    bool do_without(const char* library, uint32_t nid);
     const uint32_t* find_export(std::string_view library, uint32_t nid) const;
 
     /// Calls of code that was not recompiled, by address.
@@ -81,6 +86,8 @@ private:
     std::vector<Code> code_;
     std::unordered_map<uint32_t, GuestFunc> table_;
     std::map<std::pair<std::string, uint32_t>, uint32_t> exports_;
+    bool go_on_ = false;
+    std::set<std::pair<std::string, uint32_t>> missing_;
 };
 
 /// Dispatches execution to a compiled guest function, or falls back to the

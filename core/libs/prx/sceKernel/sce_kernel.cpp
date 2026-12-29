@@ -2679,7 +2679,8 @@ void sceKernelDcacheWritebackInvalidateAll(CpuContext* ctx) { sceKernelDcacheWri
 // ---------------------------------------------------------------------------
 /// Checks the partition argument that all pools share. Returns true when it is fine.
 bool check_pool_partition(CpuContext* ctx) {
-    const uint32_t error = sysmem::check_user_partition(ctx->r[5], TM_ERR_ILLEGAL_PERM);
+    uint32_t error = sysmem::check_user_partition(ctx->r[5], TM_ERR_ILLEGAL_PERM);
+    if (error == TM_ERR_ILLEGAL_PERM && sysmem::called_from_kernel(ctx)) error = 0;
     if (error) ctx->r[2] = error;
     return error == 0u;
 }
@@ -3933,6 +3934,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     };
     try {
         try {
+            start_menu_modules(ctx, program);
             anypsp::dispatch(ctx, entry);
         } catch (const GuestThreadExit&) {
         }

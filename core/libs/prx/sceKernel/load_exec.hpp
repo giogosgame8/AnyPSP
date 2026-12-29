@@ -7,6 +7,10 @@
 #include <string>
 #include <vector>
 
+namespace anypsp::nid {
+class NidRegistry;
+}
+
 namespace anypsp::prx {
 
 // A program can start another one in its place (sceKernelLoadExec). The other one gets a process of
@@ -19,6 +23,9 @@ struct StartRequest {
     uint64_t checksum = 0;          ///< code_checksum() of its ELF file
     std::string path;               ///< its file on the PSP
     std::vector<uint8_t> arguments; ///< for its module_start
+    uint64_t menu_checksum = 0;     ///< when the PSP's menu starts it: the menu, which comes back afterwards
+    std::vector<uint8_t> menu_arguments;
+    uint32_t vblanks = 0; ///< how many the programs before it have seen
 };
 
 /// Runs `run`, which is all of a recompiled program, and then the programs that it starts.
@@ -32,7 +39,7 @@ void take_start_request(const char* file);
 const std::optional<StartRequest>& start_request();
 
 /// Puts the arguments of the program at the end of the memory: those of the request, or else
-/// `own_path`. Sets the registers for them and the stack pointer below.
+/// `own_path`, which can be null. Sets the registers for them and the stack pointer below.
 void write_start_arguments(CpuContext* ctx, const char* own_path);
 
 /// Whether another program than the recompiled one was requested.
@@ -48,5 +55,8 @@ const std::optional<StartRequest>& next_program();
 std::string recompiled_program_name(uint64_t checksum);
 
 void sceKernelLoadExec(CpuContext* ctx);
+
+/// Starting programs from the PSP's menu, and the menu itself again. After sceFirmwareNids.
+void register_menu_starts(nid::NidRegistry& reg);
 
 } // namespace anypsp::prx

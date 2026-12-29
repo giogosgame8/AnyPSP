@@ -896,16 +896,11 @@ static void reg_firmware_2(nid::NidRegistry& reg) {
     reg.name_pending("LoadCoreForKernel", "sceKernelProbeExecutableObject", {0xB95FA50Du});
     reg.name_pending("LoadExecForKernel", "sceKernelCheckExitCallback", {0x2E96EDF8u, 0x6EAB5462u, 0xB57D0DECu, 0xB848CC2Cu, 0xBBB283C8u, 0xEF9C9627u});
     reg.name_pending("LoadExecForKernel", "sceKernelExitVSHKernel", {0x2398D31Fu, 0x29413885u, 0x9C9BB2D8u, 0xB518D49Fu, 0xC3474C2Au, 0xFCD765C9u});
-    reg.name_pending("LoadExecForKernel", "sceKernelExitVSHVSH", {0x08F7166Cu, 0x5154628Du, 0x5AA1A6D2u, 0x94A1C627u, 0xAEFEF0F4u, 0xD1E9A3D9u});
     reg.name_pending("LoadExecForKernel", "sceKernelInvokeExitCallback", {0x1F08547Au, 0x63BB2F2Cu, 0x8CE2AB86u, 0x915A8B44u, 0xDB53926Cu, 0xE6ED850Eu});
     reg.name_pending("LoadExecForKernel", "sceKernelLoadExecBufferVSHUsbWlan", {0x045174D4u, 0x32224187u, 0x487FFEBAu, 0x818E14A4u, 0xBEF585ECu, 0xDAF3DEE0u});
     reg.name_pending("LoadExecForKernel", "sceKernelLoadExecBufferVSHUsbWlanDebug", {0x0873F9D8u, 0x0C12D5DCu, 0x2B8813AFu, 0x78C4D931u, 0x905FDDB6u, 0xA4D40648u});
-    reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHDisc", {0x067753D8u, 0x3C750E80u, 0x45C6125Bu, 0x73BAD4F8u, 0x8985FE04u, 0xD8320A28u});
     reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHDiscDebug", {0x00FC0987u, 0x0EC5CEFBu, 0x1B305B09u, 0x68053E60u, 0xCFF2CA41u, 0xDEA6A7FCu});
     reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHDiscUpdater", {0x179D905Au, 0x1D92805Bu, 0x6504FDC9u, 0xA882234Du, 0xD364D324u, 0xD4B49C4Bu});
-    reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHMs1", {0x4FB44D27u, 0x7286CF0Bu, 0x783EA19Fu, 0x7C97AFDBu, 0xF2BFD4ACu, 0xF2F73F8Fu});
-    reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHMs2", {0x18910264u, 0x254F01CBu, 0x3D805DE6u, 0x6409EEE5u, 0x88F9B473u, 0xD940C83Cu});
-    reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHMs3", {0x2B073A4Fu, 0x2EBBA360u, 0x4B666644u, 0xBAEB4B89u, 0xCC6A47D2u, 0xE09DAFDCu});
     reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHMs4", {0x16A68007u, 0x2337C49Fu, 0x41D9398Eu, 0x5012BB18u, 0x8E9199D2u, 0xCEFE1100u});
     reg.name_pending("LoadExecForKernel", "sceKernelLoadExecVSHMs5", {0x032A7938u, 0x4F2C345Fu, 0x6FF69DB0u, 0x88F03BAFu, 0xAE7CB8A1u, 0xD35D6403u});
     reg.name_pending("LoadExecForKernel", "sceKernelUnregisterExitCallback", {0x2124A18Du, 0x24114598u, 0x3B5508E9u, 0x71EF3793u, 0x71F9FB1Bu, 0x7C0ADE1Fu});

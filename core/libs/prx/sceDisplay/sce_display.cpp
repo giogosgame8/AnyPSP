@@ -1,5 +1,6 @@
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/sceKernel/load_exec.hpp"
 #include "gpu/shape_drawer.hpp"
 #include "gpu/texture_files.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
@@ -12,6 +13,7 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_settings.hpp"
 #include "runtime/host_sleep.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "runtime/win32_window.hpp"
@@ -27,6 +29,8 @@
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -204,16 +208,52 @@ void read_frame(CpuContext* ctx) {
     draw_dialog(g_present_buf.data(), w, h);
 }
 
-/// For debugging: ANYPSP_SAVE_FRAME=<vblank>:<file> writes the picture shown at that vblank as a
-/// BMP file and ends the program.
+bool g_window_closed = false;
+
+/// Vblanks since the user started the first program.
+unsigned long vblanks_of_all() {
+    const auto& request = start_request();
+    return (request ? request->vblanks : 0u) + g_display.vblank_count;
+}
+
+/// Splits `<vblank>:<text>,<vblank>:<text>...` and sorts it.
+std::map<unsigned long, std::string> requests(const char* text) {
+    std::map<unsigned long, std::string> out;
+    std::istringstream in(text ? text : "");
+    for (std::string part; std::getline(in, part, ',');) {
+        char* rest = nullptr;
+        const unsigned long vblank = std::strtoul(part.c_str(), &rest, 10);
+        if (*rest == ':') out[vblank] = rest + 1;
+    }
+    return out;
+}
+
+/// For debugging: ANYPSP_PRESS=<vblank>:<button>,... presses buttons for a tenth of a second.
+void press_requested_buttons() {
+    static const auto wanted = requests(std::getenv("ANYPSP_PRESS"));
+    constexpr unsigned long kFrames = 6;
+    if (wanted.empty()) return;
+    const unsigned long now = vblanks_of_all();
+    uint32_t buttons = 0;
+    for (const auto& [vblank, name] : wanted) {
+        if (now >= vblank && now < vblank + kFrames) buttons |= button_named(name);
+    }
+    set_ctrl_state(buttons);
+}
+
+/// For debugging: ANYPSP_SAVE_FRAME=<vblank>:<file>,... writes the picture shown at that vblank as a
+/// BMP file, and ends the program after the last one.
 void save_requested_frame(CpuContext* ctx) {
-    static const char* const request = std::getenv("ANYPSP_SAVE_FRAME");
-    if (!request || !ctx || !ctx->mem) return;
-    char* path = nullptr;
-    const unsigned long vblank = std::strtoul(request, &path, 10);
-    if (*path != ':') return;
-    if (g_display.vblank_count < vblank) {
-        if (g_display.vblank_count + 10u >= vblank) {
+    static auto wanted = [] {
+        auto all = requests(std::getenv("ANYPSP_SAVE_FRAME"));
+        all.erase(all.begin(), all.lower_bound(vblanks_of_all())); // the programs before this one saved them
+        return all;
+    }();
+    const unsigned long now = vblanks_of_all();
+    if (wanted.empty() || !ctx || !ctx->mem) return;
+    const auto [vblank, path] = *wanted.begin();
+    if (now < vblank) {
+        if (now + 10u >= vblank) {
             uint32_t scale = 1;
             const uint8_t* vram = nullptr;
             prepare_sharp_frame(scale, vram);
@@ -229,7 +269,7 @@ void save_requested_frame(CpuContext* ctx) {
     const auto size = static_cast<uint32_t>(g_present_buf.size() * 4u);
     // File header from its third byte on, then BITMAPINFOHEADER for 32 bits per pixel.
     const uint32_t header[13] = {54u + size, 0, 54, 40, w, height, 1u | (32u << 16), 0, size, 0, 0, 0, 0};
-    if (std::FILE* file = std::fopen(path + 1, "wb")) {
+    if (std::FILE* file = std::fopen(path.c_str(), "wb")) {
         std::fwrite("BM", 1, 2, file);
         std::fwrite(header, 4, 13, file);
         for (uint32_t y = height; y-- > 0;) {
@@ -241,6 +281,8 @@ void save_requested_frame(CpuContext* ctx) {
         }
         std::fclose(file);
     }
+    wanted.erase(wanted.begin());
+    if (!wanted.empty()) return;
     std::fflush(nullptr);
     std::exit(0);
 }
@@ -312,6 +354,7 @@ bool show_with_card(CpuContext* ctx) {
 }
 
 void present_current_frame(CpuContext* ctx) {
+    press_requested_buttons();
     save_requested_frame(ctx);
     if (!g_window || !g_window->is_open() || !ctx || !ctx->mem)
         return;
@@ -328,6 +371,7 @@ void present_current_frame(CpuContext* ctx) {
         }
     }
     if (!g_window->pump_events()) {
+        g_window_closed = true;
         // The user closed the window. Recompiled code would not notice ctx->halted.
         std::fflush(nullptr);
         std::exit(0);
@@ -632,6 +676,8 @@ void set_display_window(NativeWindow* window) {
         use_texture_files(std::filesystem::path(window->settings().folder) / "textures", window->settings().save_textures);
     }
 }
+uint32_t display_vblanks() { return g_display.vblank_count; }
+bool display_window_closed() { return g_window_closed; }
 bool has_display_window() { return g_window && g_window->is_open(); }
 uint32_t buttons_beside_text() { return g_window ? g_window->input().buttons_beside_text : get_ctrl_buttons(); }
 std::string take_window_text() { return g_window ? g_window->take_text() : std::string(); }

@@ -4,6 +4,7 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/guest_memory.hpp"
 
 namespace anypsp::prx {
 namespace {
@@ -13,6 +14,28 @@ namespace {
 // encountered in system utilities, plugins, and VSH-style homebrew.
 void kd_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void kd_id(CpuContext* ctx) { ctx->r[2] = 1; }
+void kd_model(CpuContext* ctx) { ctx->r[2] = 1; } // PSP-2000, as kuKernelGetModel says
+
+// sceChkregGetPsCode(ScePsCode*): which console this is. Members and values as in uOFW's chkreg.h
+// and openpsid_kernel.h: a PSP-2000 sold in Europe. The factory is not documented, so none is named.
+void kd_ps_code(CpuContext* ctx) {
+    constexpr uint16_t kCompany = 1, kEurope = 5, kBoardOfPsp2000 = 3, kFactory = 0;
+    const uint32_t out = ctx->r[4];
+    ctx->mem->write_u16(out, kCompany);
+    ctx->mem->write_u16(out + 2u, kEurope);
+    ctx->mem->write_u16(out + 4u, kBoardOfPsp2000);
+    ctx->mem->write_u16(out + 6u, kFactory);
+    ctx->r[2] = 0;
+}
+void kd_series(CpuContext* ctx) { ctx->r[2] = 2; } // sceChkregGetPspModel: the PSP-2000 series
+void kd_ps_flags(CpuContext* ctx) { ctx->r[2] = 0x800001FEu; } // only consoles for development have them
+
+// sceChkregCheckRegion(kind of disc, region): whether discs of a region run on this console.
+// Games run everywhere, films and music only in their own region.
+void kd_check_region(CpuContext* ctx) {
+    constexpr uint32_t kGame = 0x00, kEurope = 2;
+    ctx->r[2] = ctx->r[4] == kGame || ctx->r[5] == kEurope ? 1u : 0u;
+}
 void kd_vram_addr(CpuContext* ctx) { ctx->r[2] = 0x04000000u; }
 void kd_vram_size(CpuContext* ctx) { ctx->r[2] = 0x00200000u; }
 
@@ -56,16 +79,16 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemForKernel", "sceKernelDevkitVersion", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelFreeHeapMemory", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelFreePartitionMemory", &kd_ok, true);
-    reg.register_by_name("SysMemForKernel", "sceKernelGetModel", &kd_ok, true);
+    reg.register_by_name("SysMemForKernel", "sceKernelGetModel", &kd_model, true);
     reg.register_by_name("SysMemForKernel", "sceKernelGetUidmanCB", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelPartitionMaxFreeMemSize", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelPartitionTotalFreeMemSize", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelSetParamSfo", &kd_ok, true);
     // ThreadManForKernel (68 APIs): 65 exports share the ThreadManForUser handlers
-    // and state; 3 kernel-only exports remain safe stubs.
+    // and state; 2 kernel-only exports remain safe stubs.
     reg_threadman_kernel_aliases(reg);
     reg.register_by_name("ThreadManForKernel", "sceKernelExtendKernelStack", &kd_ok, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelGetUserLevel", &kd_ok, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelGetUserLevel", &sceKernelGetUserLevel, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelIsUserModeThread", &kd_ok, true);
     // UtilsForKernel (18 APIs)
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheInvalidateRange", &kd_ok, true);
@@ -93,10 +116,10 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("sceAmctrl_driver", "sceDrmBBMacInit", &kd_ok, true);
     reg.register_by_name("sceAmctrl_driver", "sceDrmBBMacUpdate", &kd_ok, true);
     // sceChkreg_driver (4 APIs)
-    reg.register_by_name("sceChkreg_driver", "sceChkregCheckRegion", &kd_ok, true);
-    reg.register_by_name("sceChkreg_driver", "sceChkregGetPsCode", &kd_ok, true);
-    reg.register_by_name("sceChkreg_driver", "sceChkregGetPsFlags", &kd_ok, true);
-    reg.register_by_name("sceChkreg_driver", "sceChkregGetPspModel", &kd_ok, true);
+    reg.register_by_name("sceChkreg_driver", "sceChkregCheckRegion", &kd_check_region, true);
+    reg.register_by_name("sceChkreg_driver", "sceChkregGetPsCode", &kd_ps_code, true);
+    reg.register_by_name("sceChkreg_driver", "sceChkregGetPsFlags", &kd_ps_flags, true);
+    reg.register_by_name("sceChkreg_driver", "sceChkregGetPspModel", &kd_series, true);
     // sceCtrl_driver (22 APIs)
     reg.register_by_name("sceCtrl_driver", "sceCtrlClearRapidFire", &kd_ok, true);
     reg.register_by_name("sceCtrl_driver", "sceCtrlGetIdleCancelThreshold", &kd_ok, true);
@@ -166,7 +189,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     // sceHprm_driver (1 APIs)
     reg.register_by_name("sceHprm_driver", "sceHprmReadLatch", &kd_ok, true);
     // sceIdStorage_driver (1 APIs)
-    reg.register_by_name("sceIdStorage_driver", "sceIdStorageLookup", &kd_ok, true);
     // sceImpose_driver (2 APIs)
     reg.register_by_name("sceImpose_driver", "sceImposeChanges", &kd_ok, true);
     reg.register_by_name("sceImpose_driver", "sceImposeGetParam", &kd_ok, true);

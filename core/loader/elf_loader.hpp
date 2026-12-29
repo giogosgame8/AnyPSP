@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -82,11 +83,23 @@ struct ExportEntry {
     bool is_variable = false;
 };
 
+/// A place in the program that holds the address of an imported variable, or half of it.
+struct VariableUse {
+    uint8_t type = 0; // R_MIPS_32, R_MIPS_HI16 or R_MIPS_LO16
+    uint32_t address = 0;
+};
+
+/// Moves the address in all these places by `distance`: before the first time, they hold an offset.
+void move_variable(std::span<const VariableUse> uses, uint32_t distance, const std::function<uint32_t(uint32_t)>& read,
+                   const std::function<void(uint32_t, uint32_t)>& write);
+
 struct ImportEntry {
     std::string library;
     uint32_t nid = 0;
     uint32_t stub_addr = 0;
     bool is_variable = false;
+    std::vector<VariableUse> uses = {};
+    uint32_t linked_to = 0; // the variable's address when link_variable() has put it in
 };
 
 struct LoadedElf {
@@ -114,6 +127,10 @@ struct LoadedElf {
     /// Relocates a PRX linked at address 0 to `base` and moves every address in this structure.
     /// Returns the number of relocations applied.
     size_t rebase(uint32_t base);
+    /// Puts the address of an imported variable everywhere it belongs.
+    void link_variable(ImportEntry& import, uint32_t address);
+    /// Address of an exported variable.
+    std::optional<uint32_t> find_variable(std::string_view library, uint32_t nid) const;
     /// Bytes of code and read-only data, writable data, and zeroed memory, as the PSP reports them.
     struct MemorySizes {
         uint32_t text = 0;

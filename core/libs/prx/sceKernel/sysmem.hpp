@@ -6,6 +6,7 @@ namespace anypsp::nid {
 class NidRegistry;
 }
 namespace anypsp {
+struct CpuContext;
 class GuestMemory;
 }
 
@@ -42,6 +43,8 @@ bool partition_exists(uint32_t partition);
 /// Result of a program naming a partition: 0 when it may use it, otherwise
 /// kErrIllegalPartition or `kernel_error`.
 uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error);
+/// Whether the call comes from a module in the kernel's memory, which may use every partition.
+bool called_from_kernel(const CpuContext* ctx);
 
 /// Frees everything and marks [kUserStart, image_end) as taken by the program.
 void reset(uint32_t image_end, const GuestMemory* memory = nullptr);

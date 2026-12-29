@@ -150,6 +150,13 @@ std::atomic<uint32_t> g_volume{100};
 
 } // namespace
 
+uint32_t button_named(std::string_view name) {
+    for (const ActionInfo& info : kActions) {
+        if (info.name == name) return info.button;
+    }
+    return 0;
+}
+
 std::string default_settings_text() {
     return R"(# Settings of AnyPSP. A line that is missing keeps its default; delete the file to get all of them back.
 

@@ -81,6 +81,11 @@ uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error) {
     return allowed ? 0u : kernel_error;
 }
 
+bool called_from_kernel(const CpuContext* ctx) {
+    const uint32_t stub = ctx->pc & 0x1FFFFFFFu;
+    return stub >= 0x08000000u && stub < kUserStart;
+}
+
 void reset(uint32_t image_end, const GuestMemory* memory) {
     partitions() = Partitions{};
     partitions().user.end = user_end(memory);
@@ -221,7 +226,7 @@ void alloc_partition_memory(CpuContext* ctx, bool kernel) {
             return;
         }
         const uint32_t error = check_user_partition(partition, kErrPartitionInUse);
-        if (error) {
+        if (error && !(find(partition) && called_from_kernel(ctx))) {
             ctx->r[2] = error;
             return;
         }

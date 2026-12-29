@@ -136,8 +136,9 @@ uint32_t own_address() {
 
 std::atomic<bool> g_allowed{false};
 
-std::string_view internet_variable() {
-    static const char* const value = std::getenv("ANYPSP_INTERNET");
+/// Read anew every time: a pointer from getenv() is no longer valid once the variable has changed.
+std::string internet_variable() {
+    const char* const value = std::getenv("ANYPSP_INTERNET");
     return value ? value : "";
 }
 
@@ -157,7 +158,7 @@ std::optional<HostConnection> connection_here() {
 } // namespace
 
 bool internet_allowed() {
-    const std::string_view value = internet_variable();
+    const std::string value = internet_variable();
     return value.empty() ? g_allowed.load(std::memory_order_relaxed) : value == "on" || value == "here";
 }
 bool internet_is_here() { return internet_variable() == "here"; }

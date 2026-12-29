@@ -1,0 +1,294 @@
+// What the PSP's own menu needs, with made-up files: none of the firmware is in here.
+#include "libs/nid/nid_registry.hpp"
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceKernel/load_exec.hpp"
+#include "libs/prx/sceKernel/start_list.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
+#include "loader/elf_loader.hpp"
+#include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
+#include "runtime/guest_memory.hpp"
+#include "runtime/host_settings.hpp"
+#include "unit/test_framework.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+void put_u32(std::vector<uint8_t>& out, size_t at, uint32_t value) {
+    if (out.size() < at + 4) out.resize(at + 4);
+    for (size_t i = 0; i < 4; ++i) out[at + i] = static_cast<uint8_t>(value >> (8 * i));
+}
+void put_text(std::vector<uint8_t>& out, size_t at, const std::string& text) {
+    if (out.size() < at + text.size() + 1) out.resize(at + text.size() + 1);
+    std::copy(text.begin(), text.end(), out.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+void start_list_tests() {
+    using anypsp::prx::read_start_list;
+    constexpr uint32_t kGameMode = 2, kProgram = 0x00040000;
+    const struct {
+        std::string name;
+        uint32_t flags;
+    } modules[] = {{"/kd/first.prx", 3}, {"/kd/game.prx", kGameMode}, {"/kd/last.prx", 1}, {"/menu.prx", 1 | kProgram}};
+    std::vector<uint8_t> file;
+    constexpr uint32_t kModules = 0x40, kNames = 0xC0;
+    put_u32(file, 0, 0x0F803001);
+    put_u32(file, 0x20, kModules);
+    put_u32(file, 0x24, 4);
+    put_u32(file, 0x30, kNames);
+    uint32_t name_at = 0, entry = kModules;
+    for (const auto& module : modules) {
+        put_u32(file, entry, name_at);
+        put_u32(file, entry + 8, module.flags);
+        put_text(file, kNames + name_at, module.name);
+        name_at += static_cast<uint32_t>(module.name.size()) + 1;
+        entry += 0x20;
+    }
+    EXPECT_TRUE(read_start_list(file, anypsp::prx::kMenuMode) == std::vector<std::string>({"/kd/first.prx", "/kd/last.prx"}));
+    EXPECT_TRUE(read_start_list(file, kGameMode) == std::vector<std::string>({"/kd/first.prx", "/kd/game.prx"}));
+    for (size_t size = 0; size < file.size(); ++size) read_start_list({file.data(), size}, 1); // reads nothing outside
+    file[0] ^= 1;
+    EXPECT_TRUE(read_start_list(file, 1).empty());
+}
+
+/// A module with code and data in two segments. It offers a function and a variable, and uses another variable.
+std::vector<uint8_t> made_up_module() {
+    constexpr uint32_t kText = 0x100, kTextSize = 0x200, kDataStart = 0x1000, kDataSize = 0x20, kRelocations = 0x320;
+    std::vector<uint8_t> file;
+    put_u32(file, 0, 0x464C457F);
+    put_u32(file, 4, 0x00010101);
+    put_u32(file, 16, 0x0008FFA0); // a PRX, MIPS
+    put_u32(file, 28, 52);         // program headers
+    put_u32(file, 40, 32 << 16 | 52);
+    put_u32(file, 44, 3);
+    const auto segment = [&](size_t index, std::initializer_list<uint32_t> words) {
+        size_t at = 52 + index * 32;
+        for (const uint32_t word : words) {
+            put_u32(file, at, word);
+            at += 4;
+        }
+    };
+    segment(0, {1, kText, 0, kText + 0x20, kTextSize, kTextSize, 5, 16}); // its physical address: the module info
+    segment(1, {1, kText + kTextSize, kDataStart, 0, kDataSize, kDataSize, 6, 16});
+    segment(2, {0x700000A0, kRelocations, 0, 0, 16, 0, 0, 16});
+    const auto put = [&](uint32_t address, uint32_t value) { put_u32(file, kText + address, value); };
+    put_text(file, kText + 0x24, "made_up");
+    put(0x44, 0x60); // offered: from, to
+    put(0x48, 0x70);
+    put(0x4C, 0x70); // used: from, to
+    put(0x50, 0x88);
+    put(0x60, 0xA0); // library, version, one variable and one function, table
+    put(0x68, 0x00010104);
+    put(0x6C, 0xC0);
+    put(0x70, 0xB0); // library, version, one variable, no functions
+    put(0x78, 0x00000106);
+    put(0x84, 0xE0);
+    put_text(file, kText + 0xA0, "libOffered");
+    put_text(file, kText + 0xB0, "libUsed");
+    put(0xC0, 0x11111111); // numbers, then addresses
+    put(0xC4, 0x22222222);
+    put(0xC8, 0x10);
+    put(0xCC, 0x14); // counts from the start of the second segment, as its relocation says
+    put(0xE0, 0xF0); // the places that use a variable, and its number
+    put(0xE4, 0x33333333);
+    put(0xF0, 5u << 26 | 0x120 >> 2); // an upper half, two lower ones, a whole address
+    put(0xF4, 6u << 26 | 0x124 >> 2);
+    put(0xF8, 6u << 26 | 0x128 >> 2);
+    put(0xFC, 2u << 26 | 0x12C >> 2);
+    put(0x120, 0x3C160000);
+    put(0x124, 0x8EC20000);
+    put(0x128, 0x8EC30004);
+    put_u32(file, kRelocations, 0xC8);
+    put_u32(file, kRelocations + 4, 2);
+    put_u32(file, kRelocations + 8, 0xCC);
+    put_u32(file, kRelocations + 12, 1 << 16 | 2);
+    return file;
+}
+
+void variable_tests() {
+    auto elf = anypsp::loader::load_elf_from_memory(made_up_module());
+    EXPECT_TRUE(elf.find_variable("libOffered", 0x22222222) == 0x1014u);
+    EXPECT_TRUE(!elf.find_variable("libOffered", 0x11111111)); // a function
+    elf.rebase(0x08804000);
+    EXPECT_TRUE(elf.find_variable("libOffered", 0x22222222) == 0x08805014u);
+    EXPECT_EQ(elf.imports.size(), size_t{1});
+    if (elf.imports.size() != 1) return;
+    auto& used = elf.imports[0];
+    EXPECT_TRUE(used.is_variable && used.library == "libUsed" && used.nid == 0x33333333 && used.uses.size() == 4);
+    const auto word = [&](uint32_t address) {
+        uint32_t value = 0;
+        EXPECT_TRUE(elf.read_u32(address, value));
+        return value;
+    };
+    for (const uint32_t address : {0x0891FFFCu, 0x08901234u, 0x0890F000u}) { // also moves on from the last one
+        elf.link_variable(used, address);
+        const auto low = [&](uint32_t at) { return static_cast<uint32_t>(int32_t{static_cast<int16_t>(word(at))}); };
+        EXPECT_EQ((word(0x08804120) << 16) + low(0x08804124), address);
+        EXPECT_EQ(word(0x08804120) >> 16, 0x3C16u);
+        EXPECT_EQ(word(0x0880412C), address);
+    }
+}
+
+struct Program {
+    anypsp::nid::NidRegistry nids;
+    anypsp::GuestMemory mem;
+    anypsp::CpuContext ctx;
+
+    Program() {
+        ctx.mem = &mem;
+        anypsp::prx::register_all_prx_modules(nids);
+    }
+    uint32_t call(const char* library, const std::string& name, std::initializer_list<uint32_t> arguments) {
+        return call(library, anypsp::nid::compute_nid(name), arguments);
+    }
+    uint32_t call(const char* library, uint32_t nid, std::initializer_list<uint32_t> arguments) {
+        std::copy(arguments.begin(), arguments.end(), ctx.r.begin() + 4);
+        const auto* entry = nids.lookup(library, nid);
+        EXPECT_TRUE(entry != nullptr);
+        if (!entry) return 0xDEADBEEF;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    }
+};
+
+void file_tests(Program& program, const fs::path& root) {
+    constexpr uint32_t kPath = 0x08900000, kBuffer = 0x08901000, kInvalid = 0x80010016, kNoFile = 0x80010002;
+    const auto io = [&](const char* name, std::initializer_list<uint32_t> arguments) {
+        return program.call("IoFileMgrForUser", name, arguments);
+    };
+    const auto put_path = [&](const std::string& path) { program.mem.write_block(kPath, path.c_str(), path.size() + 1); };
+    fs::create_directories(root / "flash0" / "vsh" / "etc");
+    fs::create_directories(root / "flash1");
+    fs::create_directories(root / "ms0");
+
+    put_path("flash1:/made");
+    const uint32_t file = io("sceIoOpen", {kPath, 0x0602, 0x1FF});
+    EXPECT_TRUE(file < 0x80000000u);
+    EXPECT_EQ(io("sceIoWrite", {file, 0, 0}), 0u); // nothing, from nowhere
+    program.mem.write_block(kBuffer, "text", 4);
+    EXPECT_EQ(io("sceIoWrite", {file, kBuffer, 4}), 4u);
+    EXPECT_EQ(io("sceIoIoctl", {file, 0x5001, 0, 0, 0, 0}), 0u); // writes it out
+    EXPECT_EQ(fs::file_size(root / "flash1" / "made"), 4u);
+    EXPECT_EQ(io("sceIoClose", {file}), 0u);
+    put_path("ms0:/made");
+    const uint32_t on_stick = io("sceIoOpen", {kPath, 0x0602, 0x1FF});
+    EXPECT_EQ(io("sceIoWrite", {on_stick, 0, 0}), kInvalid); // as a PSP does, from pspautotests
+    EXPECT_EQ(io("sceIoClose", {on_stick}), 0u);
+    put_path("flash1:");
+    EXPECT_EQ(io("sceIoDevctl", {kPath, 0x5802, 0, 0, 0, 0}), 0u);
+
+    put_path("ms0:/\xFF\xFE name"); // not text
+    EXPECT_EQ(io("sceIoGetstat", {kPath, kBuffer}), kNoFile);
+
+    put_path("umd0:");
+    EXPECT_EQ(io("sceIoDevctl", {kPath, 0x01E18030, kBuffer, 16, 0, 0}), 1u);
+    EXPECT_EQ(io("sceIoDevctl", {kPath, 0x01E18030, kBuffer, 4, 0, 0}), kInvalid);
+    put_path("fatms0:");
+    EXPECT_EQ(io("sceIoDevctl", {kPath, 0x02425856, kBuffer, 4, 0, 0}), 0u);
+    EXPECT_EQ(io("sceIoDevctl", {kPath, 0x02425856, 0, 0, 0, 0}), kInvalid);
+
+    // The menu asks which firmware this is and gets the readable version of the file, never a decrypted one.
+    constexpr uint32_t kIndex = 0x9DC14891, kSize = 0x08902000;
+    program.mem.write_block(kBuffer, "~PSP", 4);
+    EXPECT_EQ(program.call("sceResmgr", kIndex, {kBuffer, 0x100, kSize}), 0xFFFFFFFFu);
+    std::ofstream(root / "flash0" / "vsh" / "etc" / "version.txt", std::ios::binary) << "release:1.00:\n";
+    EXPECT_EQ(program.call("sceResmgr", kIndex, {kBuffer, 8, kSize}), 0xFFFFFFFFu); // no room
+    EXPECT_EQ(program.call("sceResmgr", kIndex, {kBuffer, 0x100, kSize}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kSize), 14u);
+    EXPECT_TRUE(program.mem.read_cstr(kBuffer, 13) == "release:1.00:");
+
+    EXPECT_TRUE(!anypsp::prx::vfs_has_disc());
+    fs::create_directories(root / "disc0");
+    std::ofstream(root / "disc0" / "UMD_DATA.BIN", std::ios::binary) << "TEST-00000|";
+    EXPECT_TRUE(anypsp::prx::vfs_has_disc());
+}
+
+void console_tests(Program& program) {
+    constexpr uint32_t kOut = 0x08900000, kEurope = 2, kNorthAmerica = 1, kFilm = 0x20;
+    EXPECT_EQ(program.call("SysMemForKernel", "sceKernelGetModel", {}), 1u);
+    EXPECT_EQ(program.call("sceChkreg_driver", "sceChkregGetPsCode", {kOut}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kOut), 0x00050001u);
+    EXPECT_EQ(program.mem.read_u32(kOut + 4), 3u);
+    EXPECT_EQ(program.call("sceChkreg_driver", "sceChkregCheckRegion", {0, kNorthAmerica}), 1u); // games run everywhere
+    EXPECT_EQ(program.call("sceChkreg_driver", "sceChkregCheckRegion", {kFilm, kEurope}), 1u);
+    EXPECT_EQ(program.call("sceChkreg_driver", "sceChkregCheckRegion", {kFilm, kNorthAmerica}), 0u);
+    EXPECT_EQ(program.call("sceIdStorage_driver", "sceIdStorageLookup", {0x7ABC, 0, kOut, 4}), 0x80000025u);
+
+    for (const bool present : {false, true}) {
+        anypsp::prx::set_disc_in_drive(present);
+        EXPECT_EQ(program.call("sceUmdUser", "sceUmdCheckMedium", {}), present ? 1u : 0u);
+        EXPECT_EQ(program.call("sceUmdUser", "sceUmdGetDriveStat", {}), present ? 0x12u : 1u);
+    }
+    EXPECT_EQ(anypsp::button_named("circle"), 0x2000u);
+    EXPECT_EQ(anypsp::button_named("none of them"), 0u);
+}
+
+void library_tests(Program& program, const fs::path& root) {
+    // The program brings its own code for a library.
+    const uint32_t nid = anypsp::nid::compute_nid("sceUmdCheckMedium");
+    program.nids.set_aside("sceUmdUser");
+    EXPECT_TRUE(program.nids.lookup("sceUmdUser", nid) == nullptr);
+    EXPECT_TRUE(program.nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid("sceIoOpen")) != nullptr);
+
+    anypsp::DispatchTable table;
+    EXPECT_TRUE(!table.do_without("libMissing", 1));
+    table.go_on_without_missing();
+    EXPECT_TRUE(table.do_without("libMissing", 1) && table.do_without("libMissing", 1));
+
+    // A program started after others: the menu to come back to, its note, and the frames that have passed.
+    std::vector<uint8_t> request;
+    put_u32(request, 0, 5);  // the program's checksum
+    put_u32(request, 8, 7);  // the menu's
+    put_u32(request, 16, 9); // sizes of the path and of the note
+    put_u32(request, 20, 3);
+    put_u32(request, 24, 600);
+    put_u32(request, 28, 0);
+    const std::string rest = "ms0:/GAMEabcxy";
+    const auto file = root / "request";
+    for (const bool complete : {false, true}) {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(request.data()), static_cast<std::streamsize>(request.size()));
+        if (complete) out << rest;
+        out.close();
+        try {
+            anypsp::prx::take_start_request(file.string().c_str());
+            EXPECT_TRUE(complete);
+        } catch (const std::runtime_error&) {
+            EXPECT_TRUE(!complete);
+        }
+    }
+    const auto& taken = anypsp::prx::start_request();
+    EXPECT_TRUE(taken && taken->checksum == 5 && taken->menu_checksum == 7 && taken->vblanks == 600);
+    EXPECT_TRUE(taken && taken->path == "ms0:/GAME" && taken->menu_arguments == std::vector<uint8_t>({'a', 'b', 'c'}));
+    EXPECT_TRUE(taken && taken->arguments == std::vector<uint8_t>({'x', 'y'}));
+}
+
+} // namespace
+
+void run_menu_tests() {
+    start_list_tests();
+    variable_tests();
+    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = fs::temp_directory_path() / ("anypsp-menu-test-" + std::to_string(suffix));
+    fs::create_directories(root);
+    anypsp::prx::set_vfs_root(root.string());
+    Program program;
+    file_tests(program, root);
+    console_tests(program);
+    library_tests(program, root);
+    anypsp::prx::set_vfs_root("");
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}

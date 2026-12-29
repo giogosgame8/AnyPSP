@@ -242,6 +242,20 @@ void sceIdStorageReadLeaf(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
+// sceIdStorageLookup(id, offset, buffer, size): a part of one leaf.
+void sceIdStorageLookup(CpuContext* ctx) {
+    constexpr uint32_t kErrNotFound = 0x80000025u, kErrBadSize = 0x80000104u;
+    const auto it = g_ids_leaves.find(static_cast<uint16_t>(ctx->r[4]));
+    const uint32_t offset = ctx->r[5], size = ctx->r[7];
+    if (it == g_ids_leaves.end()) {
+        ctx->r[2] = kErrNotFound;
+    } else if (offset > kLeafSize || size > kLeafSize - offset) {
+        ctx->r[2] = kErrBadSize;
+    } else {
+        ctx->mem->write_block(ctx->r[6], it->second.data() + offset, size);
+        ctx->r[2] = 0;
+    }
+}
 void sceIdStorageWriteLeaf(CpuContext* ctx) {
     const uint16_t key = static_cast<uint16_t>(ctx->r[4] & 0xFFFFu);
     auto& leaf = g_ids_leaves[key];
@@ -457,6 +471,7 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
 
     // sceIdStorage_driver (19/19)
     reg.register_handler("sceIdStorage_driver", 0x08A471A6u, "sceIdStorageCreateLeaf", &sceIdStorageCreateLeaf, true);
+    reg.register_by_name("sceIdStorage_driver", "sceIdStorageLookup", &sceIdStorageLookup, true);
     reg.register_handler("sceIdStorage_driver", 0x1FA4D135u, "sceIdStorageWriteLeaf", &sceIdStorageWriteLeaf, true);
     reg.register_handler("sceIdStorage_driver", 0x2C97AB36u, "sceIdStorageDeleteLeaf", &sceIdStorageDeleteLeaf, true);
     reg.register_handler("sceIdStorage_driver", 0x2CE0BE69u, "sceIdStorageEnd", &sceIdStorageEnd, true);

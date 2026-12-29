@@ -8271,7 +8271,6 @@ void reg_libdoc_chunk_17(nid::NidRegistry& reg) {
     reg.register_handler("sceDisplay_driver", 0x95A7E3E8u, "sceDisplay_driver_95A7E3E8", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0x95C84EAFu, "sceDisplay_driver_95C84EAF", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0x97348402u, "sceDisplay_driver_97348402", &libdoc_pending_stub, false);
-    reg.register_handler("sceDisplay_driver", 0x996881D2u, "sceDisplay_driver_996881D2", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0x9A8FC736u, "sceDisplay_driver_9A8FC736", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0x9B18DDDDu, "sceDisplay_driver_9B18DDDD", &libdoc_pending_stub, false);
     reg.register_handler("sceDisplay_driver", 0xA1BEF1F6u, "sceDisplay_driver_A1BEF1F6", &libdoc_pending_stub, false);
@@ -10307,7 +10306,6 @@ void reg_libdoc_chunk_22(nid::NidRegistry& reg) {
     reg.register_handler("sceHprm_driver", 0xD448E0BFu, "sceHprm_driver_D448E0BF", &libdoc_pending_stub, false);
     reg.register_handler("sceHprm_driver", 0xD691F551u, "sceHprm_driver_D691F551", &libdoc_pending_stub, false);
     reg.register_handler("sceHprm_driver", 0xDA01152Du, "sceHprm_driver_DA01152D", &libdoc_pending_stub, false);
-    reg.register_handler("sceHprm_driver", 0xDC895B2Bu, "sceHprm_driver_DC895B2B", &libdoc_pending_stub, false);
     reg.register_handler("sceHprm_driver", 0xDD32948Du, "sceHprm_driver_DD32948D", &libdoc_pending_stub, false);
     reg.register_handler("sceHprm_driver", 0xDE6A2179u, "sceHprm_driver_DE6A2179", &libdoc_pending_stub, false);
     reg.register_handler("sceHprm_driver", 0xDFC57C88u, "sceHprm_driver_DFC57C88", &libdoc_pending_stub, false);
@@ -15180,7 +15178,6 @@ void reg_libdoc_chunk_35(nid::NidRegistry& reg) {
     reg.register_handler("scePwm_driver", 0xAF8CA4F6u, "scePwm_driver_AF8CA4F6", &libdoc_pending_stub, false);
     reg.register_handler("scePwm_driver", 0xDF50307Fu, "scePwm_driver_DF50307F", &libdoc_pending_stub, false);
     reg.register_handler("sceResmgr", 0x8E6C62C8u, "sceResmgr_8E6C62C8", &libdoc_pending_stub, false);
-    reg.register_handler("sceResmgr", 0x9DC14891u, "sceResmgr_9DC14891", &libdoc_pending_stub, false);
     reg.register_handler("sceResmgr_driver", 0x8E6C62C8u, "sceResmgr_driver_8E6C62C8", &libdoc_pending_stub, false);
     reg.register_handler("sceResmgr_driver", 0x9DC14891u, "sceResmgr_driver_9DC14891", &libdoc_pending_stub, false);
     reg.register_handler("sceRtc", 0x30A88CBBu, "sceRtc_30A88CBB", &libdoc_pending_stub, false);

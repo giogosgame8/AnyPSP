@@ -6,6 +6,7 @@
 #include "runtime/interpreter.hpp"
 #include "libs/nid/nid_registry.hpp"
 
+#include <cstdio>
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
@@ -88,10 +89,19 @@ const uint32_t* DispatchTable::find_export(std::string_view library, uint32_t ni
     return it == exports_.end() ? nullptr : &it->second;
 }
 
+bool DispatchTable::do_without(const char* library, uint32_t nid) {
+    if (go_on_ && missing_.emplace(library, nid).second) std::fprintf(stderr, "[AnyPSP] Missing: %s_%08X\n", library, nid);
+    return go_on_;
+}
+
 void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
     if (ctx->dispatch_table) {
         if (const uint32_t* address = ctx->dispatch_table->find_export(library, nid)) {
-            dispatch(ctx, *address);
+            nid::trace_module_call(ctx, library, nid, &dispatch, *address);
+            return;
+        }
+        if (ctx->dispatch_table->do_without(library, nid)) {
+            ctx->r[2] = 0;
             return;
         }
     }

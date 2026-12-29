@@ -920,10 +920,6 @@ void vh_ge_edram_get_addr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 
 bool g_umd_medium_present = true;
 
-void vh_umd_check_medium(CpuContext* ctx) {
-    ctx->r[2] = g_umd_medium_present ? 1u : 0u;
-}
-
 void vh_umd_get_disc_info(CpuContext* ctx) {
     if (ctx->mem == nullptr || ctx->r[4] == 0) {
         ctx->r[2] = kErrInvalidArgument;
@@ -1177,7 +1173,6 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0xDCCD6185u, "sceIoGetUID", &vh_io_get_uid, true);
 
     // sceUmd - wave 4 (4 stateful handlers)
-    reg.register_handler("sceUmd", 0xA9B5B972u, "sceUmdCheckMedium", &vh_umd_check_medium, true);
     reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &vh_umd_get_disc_info, true);
     reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &vh_umd_replace_permit, true);
     reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &vh_umd_replace_prohibit, true);

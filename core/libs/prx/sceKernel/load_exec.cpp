@@ -1,5 +1,7 @@
 #include "libs/prx/sceKernel/load_exec.hpp"
 
+#include "libs/nid/nid_registry.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
@@ -43,16 +45,25 @@ constexpr uint32_t kErrIllegalContext = 0x80020064u, kErrIllegalAddress = 0x8002
 constexpr uint32_t kErrUnsupportedType = 0x80020148u;
 constexpr uint32_t kProgramBase = 0x08804000u;
 constexpr uint32_t kMostArguments = 0x1000u;
+constexpr const char* kMenu = "flash0:/vsh/module/vshmain.prx";
 
 std::string g_request_file; // where the next request goes, for the process that waits
 std::optional<StartRequest> g_request, g_next;
 
+/// The file of a request: this, the path, and the arguments of the menu and of the program.
+struct RequestHeader {
+    uint64_t checksum, menu_checksum;
+    uint32_t path_size, menu_size, vblanks, unused;
+};
+
 bool write_request(const std::string& file, const StartRequest& request) {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    const auto path_size = static_cast<uint32_t>(request.path.size());
-    out.write(reinterpret_cast<const char*>(&request.checksum), sizeof(request.checksum));
-    out.write(reinterpret_cast<const char*>(&path_size), sizeof(path_size));
-    out.write(request.path.data(), path_size);
+    const RequestHeader header{request.checksum, request.menu_checksum, static_cast<uint32_t>(request.path.size()),
+                               static_cast<uint32_t>(request.menu_arguments.size()),
+                               (g_request ? g_request->vblanks : 0u) + display_vblanks(), 0u};
+    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    out.write(request.path.data(), header.path_size);
+    out.write(reinterpret_cast<const char*>(request.menu_arguments.data()), header.menu_size);
     out.write(reinterpret_cast<const char*>(request.arguments.data()),
               static_cast<std::streamsize>(request.arguments.size()));
     out.close();
@@ -63,14 +74,17 @@ std::optional<StartRequest> read_request(const std::string& file) {
     std::ifstream in(file, std::ios::binary);
     const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     StartRequest request;
-    uint32_t path_size = 0;
-    constexpr size_t kHeader = sizeof(request.checksum) + sizeof(path_size);
-    if (data.size() < kHeader) return std::nullopt;
-    std::memcpy(&request.checksum, data.data(), sizeof(request.checksum));
-    std::memcpy(&path_size, data.data() + sizeof(request.checksum), sizeof(path_size));
-    if (path_size > data.size() - kHeader) return std::nullopt;
-    request.path = data.substr(kHeader, path_size);
-    request.arguments.assign(data.begin() + static_cast<std::ptrdiff_t>(kHeader + path_size), data.end());
+    RequestHeader header{};
+    if (data.size() < sizeof(header)) return std::nullopt;
+    std::memcpy(&header, data.data(), sizeof(header));
+    if (uint64_t{header.path_size} + header.menu_size > data.size() - sizeof(header)) return std::nullopt;
+    request.checksum = header.checksum;
+    request.menu_checksum = header.menu_checksum;
+    request.vblanks = header.vblanks;
+    request.path = data.substr(sizeof(header), header.path_size);
+    const auto menu = data.begin() + static_cast<std::ptrdiff_t>(sizeof(header) + header.path_size);
+    request.menu_arguments.assign(menu, menu + header.menu_size);
+    request.arguments.assign(menu + header.menu_size, data.end());
     return request;
 }
 
@@ -140,7 +154,12 @@ int run_programs(int argc, char** argv, int (*run)(int argc, char** argv)) {
         // Another process waits for this one and starts what comes next.
         if (std::strcmp(argv[i], kStartOption) == 0) {
             g_request_file = argv[i + 1];
-            return run(argc, argv);
+            const int status = run(argc, argv);
+            // The menu comes back after a program that it has started, unless the window was closed.
+            if (g_request && g_request->menu_checksum != 0 && !g_next && !display_window_closed()) {
+                write_request(g_request_file, {g_request->menu_checksum, kMenu, g_request->menu_arguments, 0, {}});
+            }
+            return status;
         }
     }
     std::error_code error;
@@ -180,7 +199,8 @@ const std::optional<StartRequest>& next_program() { return g_next; }
 bool start_request_is_for_other(uint64_t own_checksum) { return g_request && g_request->checksum != own_checksum; }
 
 void write_start_arguments(CpuContext* ctx, const char* own_path) {
-    std::vector<uint8_t> arguments(own_path, own_path + std::strlen(own_path) + 1u);
+    std::vector<uint8_t> arguments;
+    if (own_path) arguments.assign(own_path, own_path + std::strlen(own_path) + 1u);
     if (g_request) arguments = g_request->arguments;
     const auto size = static_cast<uint32_t>(arguments.size());
     const uint32_t room = std::max(0xC0u, (size + 63u) & ~63u), address = sysmem::user_end(ctx->mem) - room;
@@ -218,9 +238,11 @@ int32_t run_requested_program(CpuContext* ctx) {
         ctx->mem->write_block(segment.vaddr, segment.data.data(), segment.data.size());
     }
     for (const auto& import : elf.imports) {
-        if (!import.is_variable) program.imports.push_back({import.library, import.nid, import.stub_addr});
+        if (import.is_variable) program.variables.push_back({import.library, import.nid, 0u, import.uses});
+        else program.imports.push_back({import.library, import.nid, import.stub_addr});
     }
     for (const auto& entry : elf.exports) {
+        if (entry.is_variable) program.offered_variables.push_back({entry.library, entry.nid, entry.target_addr});
         if (entry.library == "root" || entry.is_variable || !ctx->dispatch_table) continue;
         ctx->dispatch_table->register_export(entry.library, entry.nid, entry.target_addr);
     }
@@ -228,6 +250,89 @@ int32_t run_requested_program(CpuContext* ctx) {
     ctx->pc = elf.entry_point;
     return run_guest_main(ctx, elf.entry_point, program);
 }
+
+namespace {
+
+/// The checksum of a program file. Sets $v0 and returns 0 when it cannot be started.
+uint64_t program_checksum(CpuContext* ctx, const std::string& path) {
+    std::vector<uint8_t> file;
+    if (const uint32_t error = vfs_read_file(path, file)) {
+        ctx->r[2] = error;
+        return 0;
+    }
+    try {
+        const auto program = loader::open_program(file);
+        if (loader::load_elf_from_memory(program.executable).segments.empty()) throw std::runtime_error("no segments");
+        return code_checksum(program.executable);
+    } catch (const std::runtime_error& error) {
+        std::fprintf(stderr, "[AnyPSP] Cannot start %s: %s\n", path.c_str(), error.what());
+        ctx->r[2] = kErrUnsupportedType;
+        return 0;
+    }
+}
+
+/// Reads arguments: their size and address. Returns false after setting $v0.
+bool read_arguments(CpuContext* ctx, uint32_t at, std::vector<uint8_t>& out) {
+    const uint32_t size = ctx->mem->read_u32(at), address = ctx->mem->read_u32(at + 4u);
+    if (size > kMostArguments || (size != 0 && (address == 0 || (address & 0x80000000u) != 0u))) {
+        ctx->r[2] = kErrIllegalAddress;
+        return false;
+    }
+    out.resize(size);
+    if (size != 0) ctx->mem->read_block(address, out.data(), size);
+    return true;
+}
+
+/// Ends this program for the other one. Does not return while a program runs.
+void start_next(CpuContext* ctx, StartRequest request) {
+    if (!g_request_file.empty() && !write_request(g_request_file, request)) {
+        throw std::runtime_error("Cannot write down which program to start");
+    }
+    g_next = std::move(request);
+    ctx->halted = true;
+    ctx->r[2] = 0;
+    guest_end_program();
+}
+
+// SceKernelLoadExecVSHParam, as uOFW's loadexec_kernel.h documents it: size, args, argp, key, vshmainArgs, vshmainArgp...
+constexpr uint32_t kArguments = 4u, kMenuArguments = 16u;
+
+/// Reads what the menu leaves for its next start. The menu only believes notes of 0x20 or 0x400 bytes
+/// that begin with their size and 0x20, and does not write these itself: the start does.
+bool read_menu_arguments(CpuContext* ctx, uint32_t params, std::vector<uint8_t>& out) {
+    if (!read_arguments(ctx, params + kMenuArguments, out)) return false;
+    const uint32_t start[2] = {static_cast<uint32_t>(out.size()), 0x20u};
+    if (out.size() >= sizeof(start)) std::memcpy(out.data(), start, sizeof(start));
+    return true;
+}
+
+// sceKernelExitVSHVSH(SceKernelLoadExecVSHParam*): the menu starts anew.
+void sceKernelExitVSHVSH(CpuContext* ctx) {
+    const uint32_t params = ctx->r[4];
+    StartRequest request;
+    request.path = kMenu;
+    if (params != 0 && !read_menu_arguments(ctx, params, request.arguments)) return;
+    request.checksum = program_checksum(ctx, request.path);
+    if (request.checksum != 0) start_next(ctx, std::move(request));
+}
+
+// sceKernelLoadExecVSHMs2(file, SceKernelLoadExecVSHParam*) and the others for discs and memory sticks
+void load_exec_from_menu(CpuContext* ctx) {
+    const uint32_t path = ctx->r[4], params = ctx->r[5];
+    if (path == 0 || params == 0) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    StartRequest request;
+    request.path = vfs_full_path(ctx->mem->read_cstr(path));
+    if (!read_arguments(ctx, params + kArguments, request.arguments)) return;
+    if (!read_menu_arguments(ctx, params, request.menu_arguments)) return;
+    request.menu_checksum = program_checksum(ctx, kMenu);
+    request.checksum = program_checksum(ctx, request.path);
+    if (request.checksum != 0) start_next(ctx, std::move(request));
+}
+
+} // namespace
 
 // sceKernelLoadExec(file, params). Does not return when it works.
 void sceKernelLoadExec(CpuContext* ctx) {
@@ -242,40 +347,39 @@ void sceKernelLoadExec(CpuContext* ctx) {
     }
     StartRequest request;
     request.path = ctx->mem->read_cstr(path);
-    std::vector<uint8_t> file;
-    if (const uint32_t error = vfs_read_file(request.path, file)) {
-        ctx->r[2] = error;
-        return;
+    if (g_request) {
+        request.menu_checksum = g_request->menu_checksum;
+        request.menu_arguments = g_request->menu_arguments;
     }
-    try {
-        const auto program = loader::open_program(file);
-        if (loader::load_elf_from_memory(program.executable).segments.empty()) throw std::runtime_error("no segments");
-        request.checksum = code_checksum(program.executable);
-    } catch (const std::runtime_error& error) {
-        std::fprintf(stderr, "[AnyPSP] Cannot start %s: %s\n", request.path.c_str(), error.what());
-        ctx->r[2] = kErrUnsupportedType;
-        return;
-    }
+    request.checksum = program_checksum(ctx, request.path);
+    if (request.checksum == 0) return;
     // SceKernelLoadExecParam: size, args, argp, key. Without it the program gets its own path.
     if (params != 0) {
-        const uint32_t size = ctx->mem->read_u32(params + 4u), address = ctx->mem->read_u32(params + 8u);
-        if (size > kMostArguments || (size != 0 && (address == 0 || (address & 0x80000000u) != 0u))) {
-            ctx->r[2] = kErrIllegalAddress;
-            return;
-        }
-        request.arguments.resize(size);
-        if (size != 0) ctx->mem->read_block(address, request.arguments.data(), size);
+        if (!read_arguments(ctx, params + kArguments, request.arguments)) return;
     } else {
         request.arguments.assign(request.path.c_str(), request.path.c_str() + request.path.size() + 1u);
     }
     request.path = vfs_full_path(request.path);
-    if (!g_request_file.empty() && !write_request(g_request_file, request)) {
-        throw std::runtime_error("Cannot write down which program to start");
-    }
-    g_next = std::move(request);
-    ctx->halted = true;
-    ctx->r[2] = 0;
-    guest_end_program();
+    start_next(ctx, std::move(request));
+}
+
+// The numbers of these functions in different versions of the firmware: see sceFirmwareNids.
+void register_menu_starts(nid::NidRegistry& reg) {
+    reg.register_variants("LoadExecForKernel", "sceKernelExitVSHVSH", &sceKernelExitVSHVSH,
+                          {0x08F7166Cu, 0x5154628Du, 0x5AA1A6D2u, 0x94A1C627u,
+                           0xAEFEF0F4u, 0xD1E9A3D9u});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHDisc", &load_exec_from_menu,
+                          {0x067753D8u, 0x3C750E80u, 0x45C6125Bu, 0x73BAD4F8u,
+                           0x8985FE04u, 0xD8320A28u});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs1", &load_exec_from_menu,
+                          {0x4FB44D27u, 0x7286CF0Bu, 0x783EA19Fu, 0x7C97AFDBu,
+                           0xF2BFD4ACu, 0xF2F73F8Fu});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs2", &load_exec_from_menu,
+                          {0x18910264u, 0x254F01CBu, 0x3D805DE6u, 0x6409EEE5u,
+                           0x88F9B473u, 0xD940C83Cu});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs3", &load_exec_from_menu,
+                          {0x2B073A4Fu, 0x2EBBA360u, 0x4B666644u, 0xBAEB4B89u,
+                           0xCC6A47D2u, 0xE09DAFDCu});
 }
 
 } // namespace anypsp::prx

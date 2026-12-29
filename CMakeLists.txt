@@ -59,6 +59,10 @@ add_library(anypsp_nid STATIC
     core/libs/nid/nid_registry.cpp
     core/libs/nid/call_trace.cpp
 )
+if(MSVC)
+    # One small function for each function of the PSP that can be logged.
+    set_source_files_properties(core/libs/nid/call_trace.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+endif()
 target_include_directories(anypsp_nid PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 
 add_library(anypsp_loader STATIC
@@ -127,6 +131,8 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceKernel/kernel_heap.cpp
     core/libs/prx/sceKernel/load_exec.cpp
     core/libs/prx/sceKernel/module_manager.cpp
+    core/libs/prx/sceKernel/start_list.cpp
+    core/libs/prx/sceVshDrivers/menu_drivers.cpp
     core/libs/prx/sceKernel/sysmem.cpp
     core/libs/prx/sceCcc/sce_ccc.cpp
     core/libs/prx/sceCustomFirmware/sce_custom_firmware.cpp
@@ -283,6 +289,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_sce_mp3.cpp
         tests/unit/test_fonts.cpp
         tests/unit/test_small_libraries.cpp
+        tests/unit/test_menu.cpp
         tests/unit/test_home_network.cpp
     tests/unit/test_local_network.cpp
         tests/unit/test_http.cpp

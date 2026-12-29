@@ -208,6 +208,10 @@ program. It works without a window, for example to compare what a program draws 
 ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
 ```
 
+Several pictures are separated by commas; the program ends after the last one. `ANYPSP_PRESS=300:start,400:cross` presses
+buttons at these vblanks, for a tenth of a second each, with the names that `anypsp.ini` uses. When a program starts another one,
+both go on counting.
+
 `ANYPSP_SHARPNESS=<1 to 8>` saves it as the graphics card draws it, with that many times the pixels, and `ANYPSP_LOOK=1,40,16,50,50,25`
 with it sets `smooth_edges`, `crispness`, `clear_textures`, `shaded_corners`,
 `shadows` and `glow`.
@@ -222,6 +226,23 @@ interpreter, which is slow, and AnyPSP prints a line like this:
 
 To make it fast, recompile and build that file like any other program, and copy the result under the printed name into a folder
 `programs` next to the first program.
+
+## The PSP's Own Menu
+
+The menu (XMB) is Sony's program and not part of AnyPSP. With the firmware of your own PSP, version 6.61 and already decrypted, it runs
+like any other program. AnyPSP contains no keys and cannot decrypt the files.
+
+```bash
+anypsp-recomp flash0/vsh/module/vshmain.prx --out ./menu
+```
+
+Build this like a game, and put copies of the firmware's folders next to the program, as `anypsp_root/flash0` and
+`anypsp_root/flash1`. The menu writes its settings to `flash1`, so never use your only copy. When `flash1/registry` has no files, the
+menu creates new settings.
+
+It is at an early stage. The menu starts, shows its columns and follows the buttons. Most of its entries have not been tried yet, and
+functions that AnyPSP does not have are named once in the console window and then do nothing. The menu shows a readable
+`flash0/vsh/etc/version.txt` as its version.
 
 ## Finding Out What a Program Still Needs
 ```bash

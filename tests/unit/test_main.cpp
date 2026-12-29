@@ -11,6 +11,7 @@ void run_music_common_tests();
 void run_sce_mp3_tests();
 void run_font_tests();
 void run_small_library_tests();
+void run_menu_tests();
 void run_home_network_tests();
 void run_local_network_tests();
 void run_cheat_tests();
@@ -65,6 +66,7 @@ static void run_all() {
     run_ge_tests();
     run_host_settings_tests();
     run_launcher_tests();
+    run_menu_tests(); // last: from then on, this program was started by another one
 }
 
 int main() {

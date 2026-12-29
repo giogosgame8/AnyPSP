@@ -1,5 +1,7 @@
 #pragma once
 
+#include "loader/elf_loader.hpp"
+
 #include <array>
 #include <cstdint>
 #include <string>
@@ -45,6 +47,19 @@ struct ProgramInfo {
         uint32_t nid = 0;
         uint32_t stub = 0;
     };
+    struct Variable {
+        std::string library;
+        uint32_t nid = 0;
+        uint32_t linked_to = 0; // by the recompiler
+        std::vector<loader::VariableUse> uses;
+    };
+    struct Offer {
+        std::string library;
+        uint32_t nid = 0;
+        uint32_t address = 0;
+    };
+    std::vector<Offer> offered_variables;
+    std::vector<Variable> variables; // that it takes from modules which start before it
     std::vector<Import> imports; // of a program that was not recompiled; others call directly
     uint32_t start_priority = 0x20; // of the thread that runs module_start
     uint32_t start_stack = 0x40000;

@@ -104,7 +104,7 @@ std::optional<anypsp::recompiler::RecompiledModule> open_code(std::span<const ui
 /// other code as `<address>_<checksum>.code`.
 std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string& folder,
                                                                const std::vector<uint32_t>& entries,
-                                                               const anypsp::loader::LoadedElf& program) {
+                                                               anypsp::loader::LoadedElf& program) {
     std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::directory_iterator(folder)) {
         const auto type = entry.path().extension();
@@ -112,8 +112,7 @@ std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string
     }
     std::sort(files.begin(), files.end());
     std::vector<anypsp::recompiler::RecompiledModule> modules;
-    const auto announce = [&] {
-        const auto& module = modules.back();
+    const auto announce = [](const anypsp::recompiler::RecompiledModule& module) {
         std::cout << "Module " << module.elf.module_info.name << " at 0x" << std::hex << module.address << std::dec << ": "
                   << module.cfg.functions.size() << " functions\n";
     };
@@ -123,7 +122,7 @@ std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string
         if (path.extension() == ".code") {
             if (auto code = open_code(file, program)) {
                 modules.push_back(std::move(*code));
-                announce();
+                announce(modules.back());
             }
             continue;
         }
@@ -138,11 +137,26 @@ std::vector<anypsp::recompiler::RecompiledModule> open_modules(const std::string
         module.elf.rebase(address);
         module.address = address;
         module.checksum = anypsp::code_checksum(file);
+    }
+    // The addresses of variables are part of the code, which only then is the same as at run time.
+    const auto link = [&](anypsp::loader::LoadedElf& user) {
+        for (auto& import : user.imports) {
+            if (!import.is_variable) continue;
+            for (const auto& module : modules) {
+                if (const auto at = module.elf.find_variable(import.library, import.nid)) user.link_variable(import, *at);
+            }
+            if (const auto at = program.find_variable(import.library, import.nid)) user.link_variable(import, *at);
+        }
+    };
+    link(program);
+    for (auto& module : modules) {
+        if (!module.is_module) continue;
+        link(module.elf);
         std::vector<uint32_t> inside;
         std::copy_if(entries.begin(), entries.end(), std::back_inserter(inside),
                      [&](uint32_t entry) { return module.elf.find_segment(entry) != nullptr; });
         module.cfg = anypsp::recompiler::analyze_cfg(module.elf, inside);
-        announce();
+        announce(module);
     }
     return modules;
 }
@@ -211,14 +225,15 @@ int main(int argc, char** argv) {
             return 1;
         }
 
+        auto modules = module_folder.empty() ? std::vector<anypsp::recompiler::RecompiledModule>()
+                                             : open_modules(module_folder, entries, elf);
         const auto cfg = anypsp::recompiler::analyze_cfg(elf, entries);
         const auto summary = anypsp::recompiler::emit_cpp_project(
             elf, cfg,
             {out_dir, emit_report, input_path, program.title,
              program.on_disc ? utf8(std::filesystem::absolute(input_path)) : std::string(),
              anypsp::code_checksum(program.executable),
-             module_folder.empty() ? std::vector<anypsp::recompiler::RecompiledModule>()
-                                   : open_modules(module_folder, entries, elf),
+             std::move(modules),
              large_memory || program.large_memory});
 
         std::cout << "Recompiled " << input_path << " -> " << out_dir << "\n"

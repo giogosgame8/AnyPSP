@@ -1,3 +1,5 @@
+#include "libs/prx/sceUmd/sce_umd.hpp"
+
 #include <string>
 
 #include "libs/prx/prx_registry.hpp"
@@ -10,13 +12,15 @@ namespace anypsp::prx {
 namespace {
 
 constexpr uint32_t kErrInvalidArgument = 0x80010016u;
+constexpr uint32_t PSP_UMD_NOT_PRESENT = 0x01u;
 constexpr uint32_t PSP_UMD_PRESENT = 0x02u;
 constexpr uint32_t PSP_UMD_READY = 0x10u;
 constexpr uint32_t PSP_UMD_READABLE = 0x20u;
 constexpr uint32_t kWaitableStates = 0x3Bu;
 constexpr const char* kFlagName = "SceMediaManUser";
 
-// There is always a disc in the drive. Its state is an event flag that programs wait on.
+bool g_disc_present = true;
+// The state of the drive is an event flag that programs wait on.
 uint32_t g_state = PSP_UMD_PRESENT | PSP_UMD_READY;
 uint32_t g_flag = 0;
 uint32_t g_callback = 0;
@@ -28,6 +32,7 @@ uint32_t state_flag() {
 }
 
 void change_state(CpuContext* ctx, uint32_t state, uint32_t reported) {
+    if (!g_disc_present) state = reported = PSP_UMD_NOT_PRESENT;
     g_state = state;
     notify_kernel_callback(g_callback, reported);
     change_kernel_flag(ctx, state_flag(), state);
@@ -41,7 +46,7 @@ bool read_name(CpuContext* ctx, uint32_t addr, std::string& name) {
     return true;
 }
 
-void sceUmdCheckMedium(CpuContext* ctx) { ctx->r[2] = 1; }
+void sceUmdCheckMedium(CpuContext* ctx) { ctx->r[2] = g_disc_present ? 1u : 0u; }
 
 void sceUmdActivate(CpuContext* ctx) {
     std::string name;
@@ -119,6 +124,11 @@ void sceUmdUnuseUMDInMsUsbWlan(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
+void set_disc_in_drive(bool present) {
+    g_disc_present = present;
+    g_state = present ? PSP_UMD_PRESENT | PSP_UMD_READY : PSP_UMD_NOT_PRESENT;
+}
+
 void register_sce_umd(nid::NidRegistry& reg) {
     reg.register_by_name("sceUmdUser", "sceUmdCheckMedium", &sceUmdCheckMedium, true);
     reg.register_by_name("sceUmdUser", "sceUmdActivate", &sceUmdActivate, true);
@@ -145,6 +155,8 @@ void register_sce_umd(nid::NidRegistry& reg) {
     reg.register_by_name("sceUmd", "sceUmdWaitDriveStatCB", &sceUmdWaitDriveStatCB, true);
     reg.register_by_name("sceUmd", "sceUmdWaitDriveStatWithTimer", &sceUmdWaitDriveStatWithTimer, true);
     reg.register_by_name("sceUmd", "sceUmdWaitDriveStat", &sceUmdWaitDriveStat, true);
+    reg.register_by_name("sceUmd", "sceUmdCheckMedium", &sceUmdCheckMedium, true);
+    reg.register_handler("sceUmd", 0xA9B5B972u, "sceUmdCheckMedium", &sceUmdCheckMedium, true);
     reg.register_by_name("sceUmd", "sceUmdActivate", &sceUmdActivate, true);
     reg.register_by_name("sceUmd", "sceUmdDeactivate", &sceUmdDeactivate, true);
     reg.register_by_name("sceUmd", "sceUmdGetDiscInfo", &sceUmdGetDiscInfo, true);

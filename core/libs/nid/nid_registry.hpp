@@ -57,12 +57,14 @@ public:
 
     const NidEntry* lookup(std::string_view library, uint32_t nid) const;
     const NidEntry* lookup_by_nid(uint32_t nid) const;
+    /// The program brings its own code for this library: lookup() no longer finds AnyPSP's functions.
+    void set_aside(std::string_view library);
     /// Whether any function of the library is registered.
     bool has_library(std::string_view library) const;
     const std::vector<NidEntry>& entries() const { return entries_; }
 
     /// From now on writes each call of an implemented function, with its result, into a file.
-    bool trace_calls(const char* path);
+    bool trace_calls(const char* path, bool append = false);
 
     void clear();
 
@@ -73,6 +75,10 @@ private:
     std::unordered_map<std::string, size_t> by_lib_nid_;
     std::unordered_map<uint32_t, size_t> by_nid_;
 };
+
+/// Runs `call`, a function of a module that the program has loaded, and writes it into the file of trace_calls().
+void trace_module_call(anypsp::CpuContext* ctx, const char* library, uint32_t nid, void (*call)(anypsp::CpuContext*, uint32_t),
+                       uint32_t address);
 
 /// Generates a clean C++20 stub snippet for an unimplemented NID.
 std::string generate_stub_source(std::string_view library, uint32_t nid,

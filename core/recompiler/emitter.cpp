@@ -461,7 +461,18 @@ std::string program_info(const loader::LoadedElf& elf) {
     for (const auto& segment : elf.segments) {
         out << "        program.segments.push_back({" << hex32(segment.vaddr) << ", " << hex32(segment.memsz) << "});\n";
     }
+    for (const auto& import : elf.imports) {
+        if (!import.is_variable) continue;
+        out << "        program.variables.push_back({\"" << escape_json(import.library) << "\", " << hex32(import.nid) << ", "
+            << hex32(import.linked_to) << ", {";
+        for (const auto& use : import.uses) out << "{" << int{use.type} << ", " << hex32(use.address) << "}, ";
+        out << "}});\n";
+    }
     for (const auto& entry : elf.exports) {
+        if (entry.is_variable && entry.library != "root") {
+            out << "        program.offered_variables.push_back({\"" << escape_json(entry.library) << "\", " << hex32(entry.nid) << ", "
+                << hex32(entry.target_addr) << "});\n";
+        }
         if (entry.library == "root" || entry.is_variable) continue;
         out << "        dispatch.register_export(\"" << escape_json(entry.library) << "\", " << hex32(entry.nid) << ", "
             << hex32(entry.target_addr) << ");\n";
@@ -877,7 +888,9 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    const anypsp::CodeRecorder recorder(keep_folder, mem, dispatch);\n\n";
 
     const char* const own_path =
-        options.disc_image.empty() ? "ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP" : "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
+        elf.module_info.name == "vsh_module" ? "nullptr" // the PSP's menu
+        : options.disc_image.empty()         ? "\"ms0:/PSP/GAME/HOMEBREW/EBOOT.PBP\""
+                                             : "\"disc0:/PSP_GAME/SYSDIR/EBOOT.BIN\"";
     main_cpp << "    anypsp::CpuContext ctx;\n"
              << "    try {\n"
              << "        ctx.mem = &mem;\n"
@@ -885,7 +898,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        ctx.dispatch_table = &dispatch;\n"
              << "        if (other) return anypsp::prx::run_requested_program(&ctx);\n"
              << (options.large_memory ? "        mem.use_large_memory();\n" : "")
-             << "        anypsp::prx::write_start_arguments(&ctx, \"" << own_path << "\");\n\n";
+             << "        anypsp::prx::write_start_arguments(&ctx, " << own_path << ");\n\n";
 
     // The program's data, eight bytes to a number, which compiles much faster than single bytes.
     static constexpr char kHex[] = "0123456789ABCDEF";

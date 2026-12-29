@@ -1,6 +1,7 @@
 #include <cstdlib>
 
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/load_exec.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 
 namespace anypsp::prx {
@@ -21,6 +22,7 @@ void register_sce_custom_firmware(nid::NidRegistry& reg);
 void register_sce_custom_firmware_names(nid::NidRegistry& reg);
 void register_sce_extra_exports(nid::NidRegistry& reg);
 void register_sce_firmware_nids(nid::NidRegistry& reg);
+void register_menu_drivers(nid::NidRegistry& reg);
 
 void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_kernel(reg);
@@ -108,7 +110,9 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_extra_exports(reg);
     // Must stay last: it copies handlers registered by everything above.
     register_sce_firmware_nids(reg);
-    if (const char* path = std::getenv("ANYPSP_TRACE_CALLS")) reg.trace_calls(path);
+    register_menu_starts(reg);
+    register_menu_drivers(reg);
+    if (const char* path = std::getenv("ANYPSP_TRACE_CALLS")) reg.trace_calls(path, start_request().has_value());
 }
 
 } // namespace anypsp::prx

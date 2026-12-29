@@ -89,6 +89,12 @@ const NidEntry* NidRegistry::lookup_by_nid(uint32_t nid) const {
     return nullptr;
 }
 
+void NidRegistry::set_aside(std::string_view library) {
+    for (const NidEntry& entry : entries_) {
+        if (entry.library == library) by_lib_nid_.erase(make_key(library, entry.nid));
+    }
+}
+
 bool NidRegistry::has_library(std::string_view library) const {
     return std::any_of(entries_.begin(), entries_.end(),
                        [library](const NidEntry& entry) { return entry.library == library; });

@@ -56,7 +56,6 @@ void register_sce_umd_nand(nid::NidRegistry& reg) {
     reg.register_handler("sceUmd", 0x319ED97Cu, "sceUmdUnRegisterActivateCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x3925CBD8u, "sceUmdSetAssignedFlag", &umd_set_assigned, true);
     reg.register_handler("sceUmd", 0x3D0DECD5u, "sceUmdGetUserEventFlagId", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x46EBB729u, "sceUmdCheckMedium", &wd_one, true);
     reg.register_handler("sceUmd", 0x4832ABF3u, "sceUmdRegisterReplaceCallBack", &umd_reg_cb, true);
     reg.register_handler("sceUmd", 0x4BA25F4Au, "sceUmdUnRegisterReplaceCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x4C952ACFu, "sceUmdSetSuspendResumeMode", &umd_set_suspend, true);

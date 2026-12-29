@@ -20,6 +20,10 @@ namespace anypsp::prx {
 /// Forgets all loaded modules and registers the running program as the first one.
 void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program);
 
+/// The PSP's own menu, which its users bring themselves, needs other modules before it starts. The start list of
+/// the firmware names them. Does nothing for other programs; throws std::runtime_error when files are missing.
+void start_menu_modules(CpuContext* ctx, const ProgramInfo& program);
+
 /// For loading functions with unknown arguments: gives an id that can be started and stopped.
 void load_module_stand_in(CpuContext* ctx);
 
@@ -35,6 +39,9 @@ void add_recompiled_module(uint64_t checksum, uint32_t address, void (*register_
 /// Saves every module that the program loads as `<address>_<checksum>.prx` in this folder, from which
 /// `anypsp-recomp --modules` makes native code.
 void keep_modules(const std::string& folder);
+
+/// The rights of the program: 1 from the memory stick, 2 over USB or WLAN, 3 an application, 4 the menu.
+void sceKernelGetUserLevel(CpuContext* ctx);
 
 void register_module_manager(nid::NidRegistry& reg);
 

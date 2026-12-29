@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 
 namespace anypsp::loader {
@@ -63,6 +64,11 @@ void parse_exports(LoadedElf& elf) {
     if (!elf.module_info.valid || elf.module_info.ent_end <= elf.module_info.ent_top) {
         return;
     }
+    // The addresses count from the start of a segment, which the relocation of each one names.
+    std::unordered_map<uint32_t, uint32_t> segment_starts;
+    for (const Relocation& relocation : elf.relocations) {
+        if (relocation.type == R_MIPS_32 && relocation.addend != 0) segment_starts[relocation.offset] = relocation.addend;
+    }
     uint32_t cur = elf.module_info.ent_top;
     while (cur + 16 <= elf.module_info.ent_end) {
         uint8_t hdr[16]{};
@@ -88,6 +94,9 @@ void parse_exports(LoadedElf& elf) {
             if (!elf.read_u32(table_ptr + i * 4, nid) ||
                 !elf.read_u32(table_ptr + (total + i) * 4, target)) {
                 break;
+            }
+            if (const auto start = segment_starts.find(table_ptr + (total + i) * 4); start != segment_starts.end()) {
+                target += start->second;
             }
             elf.exports.push_back(ExportEntry{
                 lib_name,
@@ -164,9 +173,12 @@ void parse_imports(LoadedElf& elf) {
             uint32_t var_table = 0;
             if (elf.read_u32(cur + 20, var_table)) {
                 for (uint32_t i = 0; i < var_count; ++i) {
-                    uint32_t nid = 0;
-                    if (elf.read_u32(var_table + i * 8, nid)) {
-                        elf.imports.push_back(ImportEntry{lib_name, nid, 0, true});
+                    // A list of the places, each a type and an address like in a jump, and then the NID.
+                    uint32_t list = 0, nid = 0, use = 0;
+                    if (!elf.read_u32(var_table + i * 8, list) || !elf.read_u32(var_table + i * 8 + 4, nid)) break;
+                    auto& import = elf.imports.emplace_back(ImportEntry{lib_name, nid, 0, true});
+                    for (; elf.read_u32(list, use) && use != 0; list += 4) {
+                        import.uses.push_back({static_cast<uint8_t>(use >> 26), (use & 0x03FFFFFFu) << 2});
                     }
                 }
             }
@@ -294,9 +306,49 @@ size_t LoadedElf::rebase(uint32_t base) {
     }
     for (auto& import : imports) {
         if (!import.is_variable) import.stub_addr += base;
+        for (auto& use : import.uses) use.address += base;
     }
     for (auto& exported : exports) exported.target_addr += base;
     return applied;
+}
+
+void move_variable(std::span<const VariableUse> uses, uint32_t distance, const std::function<uint32_t(uint32_t)>& read,
+                   const std::function<void(uint32_t, uint32_t)>& write) {
+    std::vector<uint32_t> upper; // wait for the lower half
+    for (const VariableUse& use : uses) {
+        const uint32_t word = read(use.address);
+        if (use.type == R_MIPS_32) {
+            write(use.address, word + distance);
+        } else if (use.type == R_MIPS_HI16) {
+            upper.push_back(use.address);
+        } else if (use.type == R_MIPS_LO16) {
+            const uint32_t low = static_cast<uint32_t>(int32_t{static_cast<int16_t>(word)});
+            for (const uint32_t at : upper) {
+                const uint32_t first = read(at);
+                write(at, (first & 0xFFFF0000u) | ((first << 16) + low + distance + 0x8000u) >> 16);
+            }
+            upper.clear();
+            write(use.address, (word & 0xFFFF0000u) | ((word + distance) & 0xFFFFu));
+        }
+    }
+}
+
+void LoadedElf::link_variable(ImportEntry& import, uint32_t address) {
+    move_variable(import.uses, address - import.linked_to,
+                  [&](uint32_t at) {
+                      uint32_t word = 0;
+                      read_u32(at, word);
+                      return word;
+                  },
+                  [&](uint32_t at, uint32_t word) { write_u32(at, word); });
+    import.linked_to = address;
+}
+
+std::optional<uint32_t> LoadedElf::find_variable(std::string_view library, uint32_t nid) const {
+    for (const ExportEntry& entry : exports) {
+        if (entry.is_variable && entry.nid == nid && entry.library == library && library != "root") return entry.target_addr;
+    }
+    return std::nullopt;
 }
 
 LoadedElf::MemorySizes LoadedElf::memory_sizes() const {

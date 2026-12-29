@@ -30,6 +30,8 @@ using HostKeys = std::bitset<kHostKeyCount>;
 
 /// Adds the directions into which the right stick is pushed: -1 to 1, with up and right positive.
 void add_right_stick(HostKeys& down, float x, float y);
+/// The bit in SceCtrlData of a button named as in the settings file, or 0.
+uint32_t button_named(std::string_view name);
 
 /// What the user can choose, from a text file with lines like "cross = Z, PadA".
 struct HostSettings {

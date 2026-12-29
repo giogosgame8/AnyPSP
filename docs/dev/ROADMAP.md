@@ -115,9 +115,17 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Ad hoc over the internet through a server, then together with PPSSPP (task 29).
 
 **6. The whole PSP system** (a goal of the project owner, after the blocks above)
-- [ ] The PSP's own menu (XMB) starts, shows its columns and can be used: the VSH track below. A recording of a real PSP shows 1,989
-  functions that the menu asks for; 663 of them have no behavior yet, and some of the others only give a simple answer.
-- [ ] What belongs to it: settings, photos, music, videos, saved data, starting a game from the menu and coming back to it.
+- [x] The PSP's own menu (XMB) starts, shows its columns and follows the buttons (2026-12-29), from a user's own decrypted firmware
+  6.61. The menu's program is recompiled; the modules that it loads, `paf.prx` among them, still run in the interpreter. AnyPSP starts
+  the modules that `pspbtcnf.bin` names, links the variables that modules share, and does the work of the drivers below.
+  Tried so far: moving through the columns, with the clock, the battery and the memory stick's free space.
+- [ ] The functions the menu asks for that have no behavior yet. A recording of a real PSP names 1,989, and 663 had none when it was
+  read. In a short run through the columns the menu called 6 that are missing: `sceUsb` 8BFC3DE8, `sceMePower_driver` 1862B784 and E9F69ACF,
+  and `sceMSAudio_driver` 543DBDD7, 19474552 and 59B4EE6D (copy protection, these stay missing). It goes on without them.
+- [ ] Recompile the menu's modules as well, for speed.
+- [ ] Find out whether the wave in the background is missing: only its colors are seen.
+- [ ] What belongs to it: settings, photos, music, videos, saved data, starting a game from the menu and coming back to it. The way
+  there and back is written, but was not tried with a game.
 - [ ] UMD videos and music.
 - Limits: the menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
   they have decrypted. Functions without public documentation are written from what a real PSP can be seen doing, or stay marked as
