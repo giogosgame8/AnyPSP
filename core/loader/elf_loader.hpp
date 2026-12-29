@@ -59,6 +59,7 @@ struct Relocation {
     uint8_t type = 0;
     uint32_t sym_info = 0;
     std::string section_name;
+    std::optional<int16_t> low = {}; // for R_MIPS_HI16, when the file names its lower half; otherwise the next R_MIPS_LO16
 };
 
 struct ModuleInfo {

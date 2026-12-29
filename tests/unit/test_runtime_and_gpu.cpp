@@ -12,6 +12,7 @@
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "loader/elf_loader.hpp"
+#include "loader/packed_relocations.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/dispatch.hpp"
@@ -1228,6 +1229,53 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(v, 0x3C040890u);
     EXPECT_TRUE(rel_elf.read_u32(0x0Cu, v));
     EXPECT_EQ(v, 0x24840020u);
+
+    // The packed form of the same list, and what is wrong with damaged ones
+    {
+        // Two bits choose the form, one the segment, three the kind, the rest is a distance.
+        const auto command = [](uint32_t form, uint32_t segment, uint32_t kind, int32_t distance) {
+            return static_cast<uint16_t>(form | segment << 2 | kind << 3 | static_cast<uint32_t>(distance) << 6);
+        };
+        std::vector<uint8_t> list = {0, 0, 2, 3, 4, 0x00, 0x09, 0x11, 8, 7, 4, 5, 6, 2, 3, 0};
+        const auto add = [&](uint16_t value) { list.insert(list.end(), {static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8)}); };
+        add(1u | 1u << 2 | 0x100u << 3); // the place 0x100 of the segment 1
+        add(command(2, 0, 5, 0x10));     // a whole address in it
+        add(command(2, 1, 1, -4));       // a call
+        add(command(3, 0, 2, 8));        // an upper half,
+        add(0xFFF0);                     // its lower one
+        add(command(2, 0, 3, 4));        // and the instruction with that
+        const auto read = anypsp::loader::read_packed_relocations(list, 2);
+        EXPECT_EQ(read.size(), size_t{4});
+        const struct {
+            uint32_t offset, target;
+            uint8_t type;
+            int16_t low;
+        } expected[] = {{0x110, 0, anypsp::loader::R_MIPS_32, 0}, {0x10C, 1, anypsp::loader::R_MIPS_26, 0},
+                        {0x114, 0, anypsp::loader::R_MIPS_HI16, -16}, {0x118, 0, anypsp::loader::R_MIPS_LO16, -16}};
+        for (size_t i = 0; i < read.size() && i < 4; ++i) {
+            EXPECT_TRUE(read[i].segment == 1 && read[i].offset == expected[i].offset && read[i].target == expected[i].target);
+            EXPECT_TRUE(read[i].type == expected[i].type && read[i].low == expected[i].low);
+        }
+        for (size_t size = 0; size < list.size(); ++size) {
+            try {
+                EXPECT_TRUE(anypsp::loader::read_packed_relocations(std::span(list).first(size), 2).size() < 4);
+            } catch (const std::runtime_error&) {
+            }
+        }
+        // An upper half that names its lower one does not wait for the next instruction.
+        anypsp::loader::LoadedElf named;
+        named.segments.push_back(seg);
+        named.write_u32(0x08u, 0x3C040001u);
+        named.relocations.push_back({0x08u, 0u, anypsp::loader::R_MIPS_HI16, 0, "", int16_t{-16}});
+        EXPECT_EQ(named.apply_relocations(0x08900000u), size_t{1});
+        EXPECT_TRUE(named.read_u32(0x08u, v) && v == 0x3C040891u);
+        named.write_u32(0x08u, 0x3C040001u);
+        named.apply_relocations(0x08908000u);
+        EXPECT_TRUE(named.read_u32(0x08u, v) && v == 0x3C040891u);
+        named.write_u32(0x08u, 0x3C040001u);
+        named.apply_relocations(0x08908010u);
+        EXPECT_TRUE(named.read_u32(0x08u, v) && v == 0x3C040892u);
+    }
 
     // GP follows its own relocation, which may count from the second segment.
     for (const uint32_t second : {0u, 0x5000u}) {

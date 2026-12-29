@@ -1,6 +1,7 @@
 #include "loader/elf_loader.hpp"
 
 #include "libs/nid/sha1.hpp"
+#include "loader/packed_relocations.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -103,6 +104,7 @@ void parse_exports(LoadedElf& elf) {
 
 constexpr uint32_t SHT_PRXRELOC = 0x700000A0u;
 constexpr uint32_t PT_PRXRELOC = 0x700000A0u;
+constexpr uint32_t PT_PRXRELOC_PACKED = 0x700000A1u;
 constexpr size_t kModuleInfoSize = 52;
 constexpr uint32_t SHF_ALLOC = 0x2u;
 constexpr uint16_t SHN_UNDEF = 0u;
@@ -242,7 +244,12 @@ size_t LoadedElf::apply_relocations(uint32_t reloc_base) {
             break;
         }
         case R_MIPS_HI16:
-            pending_hi16.push_back(rel.offset);
+            if (!rel.low) {
+                pending_hi16.push_back(rel.offset);
+            } else {
+                const uint32_t full = (word << 16) + static_cast<uint32_t>(int32_t{*rel.low}) + reloc_base + rel.addend;
+                if (write_u32(rel.offset, (word & 0xFFFF0000u) | (full + 0x8000u) >> 16)) ++applied;
+            }
             break;
         case R_MIPS_LO16: {
             const int32_t lo_s = static_cast<int16_t>(word & 0xFFFFu);
@@ -421,6 +428,8 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
 
     LoadedElf elf;
     std::vector<std::pair<uint32_t, uint32_t>> relocation_segments; // file offset, size
+    size_t packed_segment = 0;                                      // the place of one with a packed list, or 0
+    std::span<const uint8_t> packed_list;
     elf.type = read_le16(bytes.data() + 16);
     elf.machine = read_le16(bytes.data() + 18);
     if (elf.machine != EM_MIPS) {
@@ -465,6 +474,10 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
             elf.segments.push_back(std::move(seg));
         } else if (seg.type == PT_PRXRELOC) {
             relocation_segments.emplace_back(seg.offset, seg.filesz);
+        } else if (seg.type == PT_PRXRELOC_PACKED && i != 0) {
+            if (static_cast<size_t>(seg.offset) + seg.filesz > bytes.size()) throw std::runtime_error("The relocations extend past the end of the file");
+            packed_segment = i;
+            packed_list = {bytes.data() + seg.offset, seg.filesz};
         }
     }
 
@@ -576,6 +589,13 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
             for (uint32_t pos = 0; pos + 8 <= size; pos += 8) {
                 add_prx_relocation(read_le32(bytes.data() + offset + pos), read_le32(bytes.data() + offset + pos + 4), "");
             }
+        }
+    }
+
+    if (elf.relocations.empty() && packed_segment != 0) {
+        for (const PackedRelocation& packed : read_packed_relocations(packed_list, packed_segment)) {
+            add_prx_relocation(packed.offset, packed.target << 16 | packed.segment << 8 | packed.type, "");
+            if (packed.type == R_MIPS_HI16) elf.relocations.back().low = packed.low;
         }
     }
 
