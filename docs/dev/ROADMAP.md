@@ -132,7 +132,8 @@ no code was looked at. The order inside a block is the order to do them. Things 
   read. The menu goes on without those that it was seen calling: `sceUsb` 8BFC3DE8 and 89DE0DC5, `sceMePower_driver` 1862B784 and E9F69ACF,
   `sceImpose_driver` CE16DF6D, `sceDve_driver` ED631526 and 253B69B6, `sceNetAdhocDownload` C8402ACD, `SysMemForKernel` 807179E7, and
   `sceUtility_netparam_internal` 6B1BC62C. Those of `sceMSAudio_driver` and `sceMgr_driver` are copy protection and stay missing.
-- [ ] Find out whether the wave in the background is missing: only its colors are seen.
+- [x] The wave in the background (2026-12-29). It is a curved surface, and AnyPSP left out the wrong side of all such surfaces when a
+  program asks for one side only. This can also have hidden things in games.
 - [ ] The rest of the settings, playlists, and the internet browser.
 - [ ] UMD videos and music.
 - Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from

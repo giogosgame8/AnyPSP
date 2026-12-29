@@ -276,6 +276,27 @@ void test_curves_and_bounds(Fixture& f) {
         EXPECT_EQ(state.vaddr, kVertices + 16u * 16u); // the control points were used up
     }
 
+    // A surface is culled like the triangle of its first control point, the one in the next row, and the one beside
+    // the first. The front that the register for patches chooses only turns the normals around.
+    const auto drawn = [&](uint32_t draw, uint32_t cull, uint32_t patch_front) {
+        for (uint32_t y = 0; y < 16u; ++y)
+            for (uint32_t x = 0; x < 16u; ++x) f.mem.write_u32(kColor + (y * 512u + x) * 4u, 0u);
+        f.run(join({kTarget, kSmallView, identity_matrices(), vertices,
+                    {0x36000404u, 0x37000000u, 0x1D000001u, 0x9B000000u | cull, 0x38000000u | patch_front, draw, 0x1D000000u, kFinish, kEnd}}), f.ge);
+        uint32_t seen = 0;
+        for (uint32_t y = 0; y < 16u; ++y)
+            for (uint32_t x = 0; x < 16u; ++x) seen |= f.mem.read_u32(kColor + (y * 512u + x) * 4u);
+        return seen != 0u;
+    };
+    const Vertex triangle[3] = {patch[0], patch[12], patch[3]};
+    f.mem.write_block(kVertices, triangle, sizeof(triangle));
+    const std::array<bool, 2> visible = {drawn(0x04030003u, 0u, 0u), drawn(0x04030003u, 1u, 0u)};
+    EXPECT_TRUE(visible[0] != visible[1]);
+    f.mem.write_block(kVertices, patch.data(), patch.size() * sizeof(Vertex));
+    for (const uint32_t curve : {0x05000404u, 0x060F0404u})
+        for (const uint32_t cull : {0u, 1u})
+            for (const uint32_t front : {0u, 1u}) EXPECT_EQ(drawn(curve, cull, front), visible[cull]);
+
     // BJUMP skips a drawing whose bounding box is out of the picture.
     for (const float x : {0.0f, -3.0f}) {
         const float box[2][3] = {{x, 0.0f, 0.0f}, {x, 0.5f, 0.0f}};

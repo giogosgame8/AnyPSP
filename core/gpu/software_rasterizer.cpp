@@ -1138,8 +1138,8 @@ void SoftwareGeBackend::on_curve(bool spline, uint32_t data, uint32_t vaddr, uin
         for (uint32_t y = 0; y + 1u < height; ++y) {
             std::vector<GeVertex> strip;
             for (uint32_t x = 0; x < width; ++x) {
+                strip.push_back(grid[static_cast<size_t>(y) * width + x]); // the order decides which side is culled
                 strip.push_back(grid[static_cast<size_t>(y + 1u) * width + x]);
-                strip.push_back(grid[static_cast<size_t>(y) * width + x]);
             }
             draw_vertices(4u, strip);
         }
