@@ -345,6 +345,7 @@ void ps_main(Corner i) {
         if (outside(e0, b, c) || outside(e1, c, a) || outside(e2, a, b)) return;
         precise float wa = e0 * h.inv_area, wb = e1 * h.inv_area, wc = e2 * h.inv_area;
         for (k = 0; k < 12u; ++k) f[k] = h.v[k] * wa + h.v[14u + k] * wb + h.v[28u + k] * wc;
+        f[7] = h.v[7] + (h.v[21] - h.v[7]) * wb + (h.v[35] - h.v[7]) * wc; // a flat shape keeps its depth
     } else if (h.kind == 3u) {
         float2 a = float2(h.v[12], h.v[13]), b = float2(h.v[26], h.v[27]);
         bool rotated = (a.x < b.x) != (a.y < b.y);

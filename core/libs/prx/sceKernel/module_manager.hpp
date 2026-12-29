@@ -3,7 +3,9 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace anypsp {
 class DispatchTable;
@@ -20,6 +22,11 @@ void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program);
 
 /// For loading functions with unknown arguments: gives an id that can be started and stopped.
 void load_module_stand_in(CpuContext* ctx);
+
+/// Whether the program has loaded a module whose name starts like this, also one that AnyPSP stands in for.
+bool module_loaded(std::string_view name);
+/// The version of the library that such a module holds, 0x0105 for 1.5, when the program brought it along.
+std::optional<uint16_t> loaded_module_version(std::string_view name);
 
 /// Native code for a module of the program, made from the file with this code_checksum() for this
 /// address. It is used when the module is loaded there; anywhere else the interpreter runs it.

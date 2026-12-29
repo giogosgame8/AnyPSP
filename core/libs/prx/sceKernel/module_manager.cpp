@@ -133,9 +133,10 @@ void link_import(CpuContext* ctx, const std::string& library, uint32_t nid, uint
 
 /// Firmware modules are encrypted, and AnyPSP provides their libraries itself. Loading one only
 /// gives an id, so that programs which insist on loading them go on.
-uint32_t add_stand_in(std::string name) {
+uint32_t add_stand_in(std::string name, uint16_t version = 0) {
     const uint32_t id = g_next_module++;
     g_modules[id].info.name = std::move(name);
+    g_modules[id].info.version = version;
     return id;
 }
 
@@ -249,7 +250,7 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) 
     }
     if (file.size() >= kEncryptedHeader && std::memcmp(file.data(), "~PSP", 4) == 0) {
         const char* name = reinterpret_cast<const char*>(file.data()) + 0x0A;
-        return add_stand_in(std::string(name, strnlen(name, 28)));
+        return add_stand_in(std::string(name, strnlen(name, 28)), static_cast<uint16_t>(file[8] | (file[9] << 8)));
     }
     loader::LoadedElf elf;
     try {
@@ -258,7 +259,7 @@ uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, bool high) 
         return kErrUnsupportedType;
     }
     if (elf.segments.empty() || elf.segments[0].vaddr >= 0x08000000u) return kErrUnsupportedType;
-    if (provided_module(ctx, elf)) return add_stand_in(elf.module_info.name);
+    if (provided_module(ctx, elf)) return add_stand_in(elf.module_info.name, elf.module_info.version);
     // Reading takes a while, in which other threads run. The memory is filled at the end.
     guest_delay_us(ctx, 3000 + file.size() / 16);
     return place_module(ctx, file, elf, high);
@@ -354,10 +355,13 @@ uint32_t run_module_function(CpuContext* ctx, const Module& module, bool start, 
     ThreadOptions thread;
     const auto& exported = start ? module.start_thread : module.stop_thread;
     if (const uint32_t error = read_thread_options(ctx, exported, options, thread)) return error;
-    return run_guest_thread_and_wait(ctx,
+    const uint32_t outcome = run_guest_thread_and_wait(ctx,
                                      {start ? "SceModmgrStart" : "SceModmgrStop", function, thread.priority,
                                       thread.stack_size, thread.attributes, module.info.gp},
                                      arg_size, args, result);
+    // Modules of translations and cheats change the program without telling the caches.
+    if (start && ctx->dispatch_table) ctx->dispatch_table->check_code(*ctx->mem);
+    return outcome;
 }
 
 void remove_module(CpuContext* ctx, uint32_t id) {
@@ -580,6 +584,18 @@ void add_recompiled_module(uint64_t checksum, uint32_t address, void (*register_
 }
 
 void keep_modules(const std::string& folder) { g_keep_folder = folder; }
+
+bool module_loaded(std::string_view name) {
+    return std::any_of(g_modules.begin(), g_modules.end(),
+                       [&](const auto& entry) { return entry.second.info.name.starts_with(name); });
+}
+
+std::optional<uint16_t> loaded_module_version(std::string_view name) {
+    for (const auto& [id, module] : g_modules) {
+        if (module.info.version != 0u && module.info.name.starts_with(name)) return module.info.version;
+    }
+    return std::nullopt;
+}
 
 void load_module_stand_in(CpuContext* ctx) { ctx->r[2] = add_stand_in("unknown"); }
 

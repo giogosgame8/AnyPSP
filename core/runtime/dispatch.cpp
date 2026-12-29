@@ -2,6 +2,7 @@
 #include "runtime/code_recorder.hpp"
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/guest_stacks.hpp"
 #include "runtime/interpreter.hpp"
 #include "libs/nid/nid_registry.hpp"
 
@@ -98,6 +99,7 @@ void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
 namespace {
 constexpr int32_t kPollInterval = 256;
 PollHandler g_poll_handler = nullptr;
+GuestStacksFinder g_stacks_finder = nullptr;
 
 [[noreturn]] void report_missing_code(CpuContext* ctx, uint32_t guest_addr) {
     std::ostringstream oss;
@@ -110,6 +112,7 @@ PollHandler g_poll_handler = nullptr;
 } // namespace
 
 void set_poll_handler(PollHandler handler) { g_poll_handler = handler; }
+void set_guest_stacks_finder(GuestStacksFinder finder) { g_stacks_finder = finder; }
 
 void run_poll_handler(CpuContext* ctx) {
     ctx->poll_budget = kPollInterval;
@@ -145,11 +148,25 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr) {
 
 void guest_longjmp(CpuContext* ctx, uint32_t pc) {
     ctx->pc = pc;
+    if (GuestStacks* stacks = g_stacks_finder ? g_stacks_finder(ctx) : nullptr) stacks->jump(ctx, pc);
     throw GuestLongjmp(pc, ctx->r[29]);
 }
 
-bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::initializer_list<uint32_t> targets) {
+bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::span<const uint32_t> targets) {
     return jump.sp < entry_sp && std::find(targets.begin(), targets.end(), jump.pc) != targets.end();
+}
+
+namespace {
+GuestStacks* stacks_of(const CpuContext* ctx) { return g_stacks_finder ? g_stacks_finder(ctx) : nullptr; }
+} // namespace
+
+LongjmpFrame::LongjmpFrame(CpuContext* ctx, std::initializer_list<uint32_t> targets)
+    : ctx_(ctx), entry_sp_(ctx->r[29]), targets_(targets) {
+    if (GuestStacks* stacks = stacks_of(ctx_)) stacks->enter(*this);
+}
+
+LongjmpFrame::~LongjmpFrame() {
+    if (GuestStacks* stacks = stacks_of(ctx_)) stacks->leave(*this);
 }
 
 void run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {

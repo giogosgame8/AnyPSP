@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <utility>
 
@@ -25,6 +26,7 @@ struct Trace {
     std::unique_ptr<std::FILE, FileCloser> file;
     std::vector<std::pair<std::string, NidHandler>> calls;
     uint64_t lines = 0;
+    uint32_t watched = 0, last_value = 0; // an address, and what was there
 };
 
 Trace& trace() {
@@ -44,11 +46,21 @@ std::string text_at(const CpuContext& ctx, uint32_t address) {
     return text;
 }
 
+/// Tells when the watched word has changed, so that one can see what overwrote it.
+void check_watched(Trace& t, const CpuContext& ctx, const char* when) {
+    if (t.watched == 0u || !ctx.mem) return;
+    const uint32_t value = ctx.mem->read_u32(t.watched);
+    if (value == t.last_value) return;
+    std::fprintf(t.file.get(), "\n*** %08X changed from %X to %X %s", t.watched, t.last_value, value, when);
+    t.last_value = value;
+}
+
 void traced_call(size_t index, CpuContext* ctx) {
     Trace& t = trace();
     const auto& [name, handler] = t.calls[index];
     std::FILE* const file = t.file.get();
     if (!file) return handler(ctx);
+    check_watched(t, *ctx, "before this call:");
     const uint32_t caller = ctx->r[31];
     const uint64_t line = ++t.lines;
     std::fprintf(file, "\n%08X %s(", caller, name.c_str());
@@ -64,6 +76,7 @@ void traced_call(size_t index, CpuContext* ctx) {
     // Other threads and callbacks may have made calls before this one returned.
     if (line != t.lines) std::fprintf(file, "\n%08X %s", caller, name.c_str());
     std::fprintf(file, " = %X", ctx->r[2]);
+    check_watched(t, *ctx, "in this call");
     std::fflush(file);
 }
 
@@ -82,6 +95,9 @@ bool NidRegistry::trace_calls(const char* path) {
     t.file.reset(path ? std::fopen(path, "w") : nullptr);
     if (!t.file) return false;
     t.calls.clear();
+    if (const char* address = std::getenv("ANYPSP_WATCH")) {
+        t.watched = static_cast<uint32_t>(std::strtoul(address, nullptr, 16)) & ~3u;
+    }
     for (NidEntry& entry : entries_) {
         if (!entry.handler || !entry.implemented || t.calls.size() == kMaxTraced) continue;
         t.calls.emplace_back(entry.name, entry.handler);

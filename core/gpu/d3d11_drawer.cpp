@@ -436,6 +436,7 @@ bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture,
         info.from_pixels = 1;
     } else {
         upload_changes(vram);
+        m_memory_changed = true; // the program goes on, and may write without telling
     }
     info.left = static_cast<float>(place.x);
     info.top = static_cast<float>(place.y);
@@ -473,6 +474,7 @@ bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture,
 bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) {
     if (!is_inside(picture)) return false;
     upload_changes(vram);
+    m_memory_changed = true; // as in show_picture()
     const size_t size = size_t{picture.width} * picture.height * m_scale * m_scale;
     if (size > m_picture_room) {
         D3D11_BUFFER_DESC desc{};

@@ -345,7 +345,15 @@ void module_main(CpuContext* ctx) {
     EXPECT_EQ(manager("sceKernelStopModule", {library, 0u, 0u, 0u, 0u}), 0x80020134u);
     EXPECT_EQ(manager("sceKernelStartModule", {library, 0u, 0u, 0u, 0u}), library);
     const uint32_t user = load("ms0:/user.prx");
+    // A module may change the code of the program when it starts. That is noticed afterwards.
+    constexpr uint32_t program_code = kScratch + 0x800u;
+    static bool changed = false;
+    mem.write_u32(program_code, 0x03E00008u);
+    ctx->dispatch_table->register_code(program_code, 4u, anypsp::code_checksum({mem.host_ptr(program_code, 4), 4}), &low_thread, &changed);
+    mem.write_u32(program_code, 0u);
+    EXPECT_TRUE(!changed);
     EXPECT_EQ(manager("sceKernelStartModule", {user, 8u, args, 0u, 0u}), user);
+    EXPECT_TRUE(changed);
     EXPECT_EQ(mem.read_u32(result), 42u);
 
     mem.write_u32(info, 0x60u);
@@ -423,6 +431,61 @@ void module_tests() {
     EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 5);
     anypsp::prx::set_vfs_root(previous);
     std::filesystem::remove_all(root);
+}
+
+constexpr uint32_t kTaskCode = 0x08A10000u, kTaskStack = 0x08A40000u;
+constexpr uint32_t kRootReturns = 0x08A20108u, kTaskReturns = 0x08A10108u; // where their setjmp returns
+std::string g_task_log;
+
+/// Like a recompiled function with a setjmp: switches to the other stack `times` times.
+void switch_stacks(CpuContext* ctx, char name, uint32_t returns, uint32_t times, void (*go)(CpuContext*, bool first)) {
+    const anypsp::LongjmpFrame frame(ctx, {returns});
+    const int local = name; // on the native stack
+    for (volatile uint32_t round = 0;;) {
+        try {
+            g_task_log += static_cast<char>(local);
+            if (round == times) return;
+            go(ctx, round == 0u);
+        } catch (const anypsp::GuestLongjmp& jump) {
+            if (!frame.catches(jump)) throw;
+            round = round + 1u;
+        }
+    }
+}
+
+void task_main(CpuContext* ctx) {
+    switch_stacks(ctx, 'b', kTaskReturns, 2u, [](CpuContext* c, bool) {
+        c->r[29] = 0x09FFFE00u;
+        anypsp::guest_longjmp(c, kRootReturns);
+    });
+    // Ends the program from the stack of the task.
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {7u});
+}
+
+void stacks_main(CpuContext* ctx) {
+    constexpr uint32_t kJal = 0x0C000000u;
+    ctx->mem->write_u32(kRootReturns - 8u, kJal);
+    ctx->mem->write_u32(kTaskReturns - 8u, kJal);
+    switch_stacks(ctx, 'a', kRootReturns, 9u, [](CpuContext* c, bool first) {
+        c->r[29] = first ? kTaskStack : kTaskStack - 0x40u;
+        anypsp::guest_longjmp(c, first ? kTaskCode : kTaskReturns);
+    });
+}
+
+/// A program that switches between tasks of its own inside of one thread.
+void own_stack_tests() {
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &stacks_main);
+    table.register_function(kTaskCode, &task_main);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = g_nids;
+    ctx.dispatch_table = &table;
+    ctx.r[29] = 0x09FFFF00u;
+    g_task_log.clear();
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08B00000u}), 7);
+    EXPECT_EQ(g_task_log, std::string("ababab"));
 }
 
 uint32_t g_sdk_version = 0, g_list = 0;
@@ -874,8 +937,8 @@ void longjmp_tests() {
         EXPECT_EQ(ctx.r[29], 0x08997000u);
         EXPECT_EQ(mem.read_u32(buffer + 0x2Cu), base + 0x14u);
     }
-    EXPECT_TRUE(anypsp::is_longjmp_target({base + 0x14u, 100u}, 116u, {base + 0x14u}));
-    EXPECT_TRUE(!anypsp::is_longjmp_target({base + 0x14u, 100u}, 100u, {base + 0x14u})); // a later call of it
+    EXPECT_TRUE(anypsp::is_longjmp_target({base + 0x14u, 100u}, 116u, std::array{base + 0x14u}));
+    EXPECT_TRUE(!anypsp::is_longjmp_target({base + 0x14u, 100u}, 100u, std::array{base + 0x14u})); // a later call of it
 
     anypsp::loader::LoadedElf elf;
     anypsp::loader::Segment segment;
@@ -894,7 +957,7 @@ void longjmp_tests() {
     const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
     EXPECT_TRUE(source.find("case 0x08990014u: goto L_08990014;") != std::string::npos);
-    EXPECT_TRUE(source.find("anypsp::is_longjmp_target(jump, entry_sp, {0x08990014u})") != std::string::npos);
+    EXPECT_TRUE(source.find("anypsp::LongjmpFrame frame(ctx, {0x08990014u})") != std::string::npos);
     EXPECT_TRUE(source.find("anypsp::guest_longjmp(ctx, _tgt);") != std::string::npos);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
@@ -1083,6 +1146,7 @@ void run_guest_runtime_tests() {
     anypsp::prx::register_all_prx_modules(nids);
     g_nids = &nids;
     ge_signal_tests();
+    own_stack_tests();
     memory_size_tests();
     start_thread_tests();
     sysclib_tests();

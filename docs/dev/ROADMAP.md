@@ -7,12 +7,12 @@
 
 ## Next up (2026-12-29)
 
-Two commercial games run up to their first stage or race (task 24), and the graphics card draws (task 14). Games now show what is
-missing better than lists of functions do.
+All 20 commercial games whose program can be read without keys have been started (task 24): 19 run, 1 stops early. "Run" means
+their menus or first scenes; nobody has played one from start to end. The graphics card draws (task 14).
 
-1. **Try the other readable games** (task 24). 18 of the 20 discs whose program can be read without keys have not been started yet.
-   First a short look at each, one at a time: does it start, how far does it get, what stops it. Then fix what stops the most games.
-   This also tests drawing on the graphics card with more than one game.
+1. **Avatar: The Last Airbender** is the only one that stops early: 36 bytes in the middle of a table of functions in its `BOOT.BIN`
+   make no sense, so that file is probably damaged. A PSP would not notice, because it runs the encrypted `EBOOT.BIN`. It needs a
+   copy that its owner has decrypted. Then play further into the others.
 2. **Finish the first two games.** Ridge Racer 2: a whole race with its result, and its sound. PaRappa: the other videos, a whole stage, saving.
 3. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
@@ -332,6 +332,27 @@ the tests above say; all three have been dealt with.
     | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures, a video, lyrics, music and voices. Recompiles in under a second, builds in 45 seconds. Not checked yet: the other videos, scoring, saving |
     | Ridge Racer 2 (Europe) | Logos, mini-game, menus, a video with subtitles, driver profile, saving and loading, over a minute of the first race at full speed. Recompiles in 2 seconds, builds in 134 seconds. Not checked yet: sound, the end of a race |
 
+    | Avatar: The Last Airbender | Loads files, sound and saves, then stops before its first picture (see "Next up") |
+    | Family Guy | Opening videos, title |
+    | Initial D Street Stage (fan translation) | Save notice, logos, opening scene, title |
+    | LEGO Batman | Logos, title, opening scene |
+    | LEGO Indiana Jones | Title, opening scene |
+    | LEGO Star Wars II | Choice of language, title, main menu |
+    | LocoRoco (Europe) | Title, new game, first talk in the game |
+    | Lucky Star (fan translation) | Video with subtitles, title |
+    | Midnight Club 3 | Logo, opening video, title |
+    | Need for Speed: Most Wanted 5-1-0 | Autosave question, video, title, entering a name |
+    | Neon Genesis Evangelion: Girlfriend of Steel | Title, main menu |
+    | Neon Genesis Evangelion 2 (fan translation) | Logos, title, main menu |
+    | Silent Hill Origins | Logos, title, main menu |
+    | Spider-Man 3 (Europe) | Logos, loading, start screen |
+    | Test Drive Unlimited | Its start screens and warnings |
+    | The Simpsons Game | Logos, title, choice of a profile |
+    | Tony Hawk's Underground 2 Remix | Logos, menus, a new story, the first 3D skate park |
+    | WRC (Europe) | Choice of language, logos, profile menu |
+
+    Each of these 18 got about half a minute with sent key presses and without sound (2026-12-29).
+
     Of 45 disc images looked at, 20 have a program that can be read without keys. The others need a copy of `EBOOT.BIN` that
     their owner has decrypted.
     It showed one gap, closed: modules on a disc with a `~SCE` header around the encrypted file were refused, so music, text and
@@ -344,6 +365,13 @@ the tests above say; all three have been dealt with.
     accepted as it was, which sent the game back to its title. And races ran at half speed: the drawing code took the depth buffer
     for larger than it is, so it seemed to overlap the picture and one thread had to draw most of it. The race clock ran
     at about half of real time before, and now moves 10.0 seconds in 10.1.
+
+    The other 18 games showed these faults, all closed: functions that run on into the next one; the size of the first stack, which
+    programs declare; device names in capitals and with a longer number (`DISC0:`, `umd0000:`); the GP register when it counts from
+    the second segment (8 games); `sceMpeg` structures that were larger than games expect, or than their version of the library has;
+    layers at the same depth that covered each other only in some pixels (dots all over a picture); programs that switch between
+    tasks of their own inside of one thread; modules that change the program when they start; and pictures that a program copies
+    into video memory itself, which the window did not show (black videos). Hardly any fault was a missing function: the 10 games with a full list of calls use 230 functions, 221 of them real, and the other 9 only have to report success.
 
     The homebrew programs showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
     deep calls, and video data that a program copies into the decoder itself.

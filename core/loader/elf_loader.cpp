@@ -275,12 +275,20 @@ size_t LoadedElf::rebase(uint32_t base) {
         if (section.flags & SHF_ALLOC) section.addr += base;
     }
     if (entry_point != kNoEntryPoint) entry_point += base;
-    if (module_info.valid) module_info.gp_value += base;
+    for (auto& relocation : relocations) relocation.offset += base;
+    if (module_info.valid) {
+        // GP often counts from the second segment, which only its own relocation knows.
+        const uint32_t place = module_info.address + 32u;
+        const bool relocated = module_info.address != 0u && std::ranges::any_of(relocations, [&](const auto& relocation) {
+            return relocation.type == R_MIPS_32 && relocation.offset == place + base;
+        });
+        if (!relocated || !read_u32(place + base, module_info.gp_value)) module_info.gp_value += base;
+        if (module_info.address != 0u) module_info.address += base;
+    }
     for (auto& import : imports) {
         if (!import.is_variable) import.stub_addr += base;
     }
     for (auto& exported : exports) exported.target_addr += base;
-    for (auto& relocation : relocations) relocation.offset += base;
     return applied;
 }
 
@@ -527,6 +535,7 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
             if (s.name == ".rodata.sceModuleInfo" &&
                 static_cast<size_t>(s.offset) + s.size <= bytes.size()) {
                 parse_module_info_from_bytes(elf, bytes.data() + s.offset, s.size);
+                elf.module_info.address = s.addr;
             }
             // A linked ELF keeps SHT_REL tables for its debug sections too. Their
             // offsets are section-relative, so applying them would corrupt code.
@@ -557,6 +566,8 @@ LoadedElf load_elf_from_memory(std::span<const uint8_t> bytes) {
         const size_t offset = elf.segments[0].paddr & 0x7FFFFFFFu;
         if (offset != 0 && offset + kModuleInfoSize <= bytes.size()) {
             parse_module_info_from_bytes(elf, bytes.data() + offset, kModuleInfoSize);
+            const auto& first = elf.segments[0];
+            if (offset >= first.offset) elf.module_info.address = first.vaddr + static_cast<uint32_t>(offset - first.offset);
         }
     }
     if (elf.relocations.empty()) {

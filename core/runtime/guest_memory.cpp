@@ -1,9 +1,20 @@
 #include "runtime/guest_memory.hpp"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <cstring>
 #include <iomanip>
+#include <span>
 #include <sstream>
+#include <string>
 #include <utility>
 
 namespace anypsp {
@@ -35,6 +46,32 @@ void GuestMemory::use_large_memory() {
     ram_.resize(ram_size_);
 }
 
+namespace {
+
+/// With ANYPSP_TRACE_CALLS: which places in the program led to an error, as offsets that the
+/// linker's map file explains. The error itself only knows the last call into AnyPSP. The memory
+/// goes to a file next to the calls.
+void describe_error([[maybe_unused]] std::span<const uint8_t> ram) {
+#ifdef _WIN32
+    if (std::getenv("ANYPSP_TRACE_CALLS") == nullptr) return;
+    void* frames[40] = {};
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const unsigned count = CaptureStackBackTrace(1, 40, frames, nullptr);
+    std::fprintf(stderr, "[AnyPSP] Places in the program:");
+    for (unsigned i = 0; i < count; ++i) {
+        std::fprintf(stderr, " %llX", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) - base));
+    }
+    std::fputc('\n', stderr);
+    const std::string path = std::string(std::getenv("ANYPSP_TRACE_CALLS")) + ".memory";
+    if (std::FILE* const file = std::fopen(path.c_str(), "wb")) {
+        std::fwrite(ram.data(), 1, ram.size(), file);
+        std::fclose(file);
+    }
+#endif
+}
+
+} // namespace
+
 uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
     if (finish_video_ && mask_addr(addr) - VRAM_BASE < 4u * VRAM_SIZE) finish_video_memory();
     return find(addr, size);
@@ -57,6 +94,7 @@ uint8_t* GuestMemory::find(uint32_t addr, size_t size) const {
     if (m >= SCRATCHPAD_BASE && m + size <= static_cast<uint64_t>(SCRATCHPAD_BASE) + SCRATCHPAD_SIZE) {
         return scratchpad_.data() + static_cast<size_t>(m - SCRATCHPAD_BASE);
     }
+    describe_error({ram_.data(), ram_size_});
     std::ostringstream oss;
     oss << "Bad guest memory access at 0x" << std::hex << std::uppercase << std::setw(8)
         << std::setfill('0') << addr << " (size=" << std::dec << size << ")";

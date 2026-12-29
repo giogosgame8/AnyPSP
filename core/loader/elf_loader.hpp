@@ -66,6 +66,7 @@ struct ModuleInfo {
     uint16_t attributes = 0;
     uint16_t version = 0;
     std::string name;
+    uint32_t address = 0; // of this record in memory, 0 when unknown
     uint32_t gp_value = 0;
     uint32_t ent_top = 0;
     uint32_t ent_end = 0;

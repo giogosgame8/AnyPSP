@@ -291,6 +291,8 @@ void run_ge(CpuContext* ctx) {
     if (!can_wait) tracked.flush();
     else if (g_default_sw_backend.is_waiting()) {
         ctx->mem->set_video_memory_pending([] { g_default_sw_backend.flush(); });
+    } else {
+        g_default_sw_backend.flush(); // only tells the card that programs may write now
     }
     // The GE fills about this many pixels in the time that one vertex takes.
     constexpr uint32_t kPixelsPerVertex = 32;

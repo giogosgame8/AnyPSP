@@ -128,7 +128,8 @@ anypsp-recomp input.elf --out ./recomp_out --entries run.json
 
 When a program stops or waits forever, `ANYPSP_TRACE_CALLS=<file>` writes down each function that it calls: from where, the first
 six arguments, text that they point to, and the result. The last lines show what it did before it stopped. This makes the program
-slower.
+slower. `ANYPSP_WATCH=<address>` also tells between which calls the four bytes at an address change. After an invalid memory access
+the program's memory is in `<file>.memory` (Windows). `ANYPSP_TRACE_GFX=commands` prints each graphics command.
 
 ### Programs that load more code
 

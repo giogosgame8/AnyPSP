@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -101,7 +102,25 @@ struct GuestLongjmp : std::runtime_error {
 
 /// Whether a jump ends in the running call of a function that was entered with `entry_sp` and
 /// has the return addresses `targets` of setjmp. Calls that came later have smaller ones.
-bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::initializer_list<uint32_t> targets);
+bool is_longjmp_target(const GuestLongjmp& jump, uint32_t entry_sp, std::span<const uint32_t> targets);
+
+/// A running call of a function with the return addresses `targets` of setjmp. Tasks that share a
+/// thread find the native stack that they have to go back to by it.
+class LongjmpFrame {
+public:
+    LongjmpFrame(CpuContext* ctx, std::initializer_list<uint32_t> targets);
+    ~LongjmpFrame();
+    LongjmpFrame(const LongjmpFrame&) = delete;
+    LongjmpFrame& operator=(const LongjmpFrame&) = delete;
+
+    bool catches(const GuestLongjmp& jump) const { return is_longjmp_target(jump, entry_sp_, targets_); }
+    uint32_t entry_sp() const { return entry_sp_; }
+
+private:
+    CpuContext* ctx_;
+    uint32_t entry_sp_;
+    std::vector<uint32_t> targets_;
+};
 
 /// Calls an imported function that AnyPSP does not provide itself: that of a loaded guest
 /// module, or, when nothing offers the library, nothing at all with the error the PSP returns.

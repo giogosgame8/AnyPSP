@@ -2,6 +2,7 @@
 #include "libs/prx/guest_call.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceAtrac/atrac_codec.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceMpeg/video_output.hpp"
@@ -231,7 +232,9 @@ void sceMpegRingbufferConstruct(CpuContext* ctx) {
     ring.set(Ring::DataEnd, data + packets * kPacketSize);
     ring.set(Ring::Semaphore, 0);
     ring.set(Ring::Mpeg, 0);
-    ring.set(Ring::Gp, ctx->r[28]);
+    // Older versions of the library lack this field, and games keep their own data in its place.
+    constexpr uint16_t kFirstWithGp = 0x0105;
+    if (loaded_module_version("sceMpeg").value_or(kFirstWithGp) >= kFirstWithGp) ring.set(Ring::Gp, ctx->r[28]);
     ctx->r[2] = 0;
 }
 void sceMpegRingbufferDestruct(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -597,8 +600,10 @@ void sceMpegAvcDecodeFlush(CpuContext* ctx) {
 void sceMpegAvcDecodeDetail(CpuContext* ctx) {
     Mpeg* const mpeg = find_mpeg(ctx);
     if (!mpeg) return;
-    const uint32_t out = ctx->r[5];
-    if (!valid(ctx, out, 52)) {
+    // The library that games bring along writes nine words, and some keep other data right behind them.
+    // The one of the system menu writes thirteen.
+    const uint32_t out = ctx->r[5], size = module_loaded("mpeg_vsh") ? 52u : 36u;
+    if (!valid(ctx, out, size)) {
         ctx->r[2] = kMpegInvalidValue;
         return;
     }
@@ -611,7 +616,7 @@ void sceMpegAvcDecodeDetail(CpuContext* ctx) {
     ctx->mem->write_u32(out + 4, picture.key_frame ? 1u : 0u);
     ctx->mem->write_u32(out + 8, static_cast<uint32_t>(picture.width));
     ctx->mem->write_u32(out + 12, static_cast<uint32_t>(picture.height));
-    for (uint32_t i = 16; i < 52; i += 4) ctx->mem->write_u32(out + i, 0); // no borders
+    for (uint32_t i = 16; i < size; i += 4) ctx->mem->write_u32(out + i, 0); // no borders
     ctx->mem->write_u32(out + 32, 1); // a picture came out
     ctx->r[2] = 0;
 }

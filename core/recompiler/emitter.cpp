@@ -734,14 +734,14 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
         cpp << "}\n\n";
         if (!resume_points.empty()) {
             cpp << "void " << fn.name << "(anypsp::CpuContext* ctx) {\n"
-                << "    const uint32_t entry_sp = ctx->r[29];\n"
+                << "    const anypsp::LongjmpFrame frame(ctx, {";
+            for (size_t i = 0; i < resume_points.size(); ++i) cpp << (i != 0 ? ", " : "") << hex32(resume_points[i]);
+            cpp << "});\n"
                 << "    for (uint32_t resume = 0;;) {\n"
                 << "        try {\n"
                 << "            return " << fn.name << "_from(ctx, resume);\n"
                 << "        } catch (const anypsp::GuestLongjmp& jump) {\n"
-                << "            if (!anypsp::is_longjmp_target(jump, entry_sp, {";
-            for (size_t i = 0; i < resume_points.size(); ++i) cpp << (i != 0 ? ", " : "") << hex32(resume_points[i]);
-            cpp << "})) throw;\n"
+                << "            if (!frame.catches(jump)) throw;\n"
                 << "            resume = jump.pc;\n"
                 << "        }\n"
                 << "    }\n"

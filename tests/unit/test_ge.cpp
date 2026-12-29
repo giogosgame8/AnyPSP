@@ -2,6 +2,7 @@
 // that need more than a rectangle. The values were compared with recordings of a PSP.
 #include "bench/ge_scenes.hpp"
 #include "gpu/ge_parser.hpp"
+#include "gpu/shape_drawer.hpp"
 #include "gpu/software_rasterizer.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
@@ -9,6 +10,7 @@
 #include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <initializer_list>
 #include <iostream>
@@ -372,9 +374,56 @@ void test_waiting_shapes(Fixture& f) {
     f.ge_call("sceGeBreak", {1, 0});
 }
 
+/// Layers at the same depth cover each other completely, even when they are cut into triangles differently.
+void test_equal_depth(Fixture& f) {
+    f.ge_call("sceGeBreak", {1, 0});
+    const uint32_t through = (7u << 2) | (2u << 7) | (1u << 23);
+    constexpr uint32_t kDepth = 51111u; // not a number that a float divides well
+    constexpr uint32_t kRed = 0xFF0000FFu, kGreen = 0xFF00FF00u;
+    const auto corner = [](uint32_t color, uint32_t x, uint32_t y) { return std::vector<uint32_t>{color, x | (y << 16), kDepth}; };
+    f.write(kVertices, join({corner(kRed, 0, 0), corner(kRed, 470, 0), corner(kRed, 0, 270),
+                             corner(kGreen, 0, 0), corner(kGreen, 333, 0), corner(kGreen, 0, 191)}));
+    const uint32_t triangle = 0x04030003u;
+    f.write(kList, {0x9C000000u | (kColor & 0xFFFFFFu), 0x9D040200u, 0x9E110000u, 0x9F040200u, 0xD2000003u, 0xD4000000u,
+                    0xD5000000u | (271u << 10) | 479u, 0xDE000001u, 0x23000001u, 0xE7000000u, 0x12000000u | through,
+                    0x10080000u, 0x01000000u | (kVertices & 0xFFFFFFu), triangle, 0xDE000005u, triangle,
+                    0x23000000u, kFinish, kEnd});
+    f.ge_call("sceGeListEnQueue", {kList, 0, 0xFFFFFFFFu, 0});
+    uint32_t red = 0, green = 0;
+    for (uint32_t y = 0; y < 90u; ++y) {
+        for (uint32_t x = 0; x < 160u; ++x) {
+            const uint32_t color = f.mem.read_u32(kColor + (y * 512u + x) * 4u) & 0xFFFFFFu;
+            red += color == 0x0000FFu ? 1u : 0u;
+            green += color == 0x00FF00u ? 1u : 0u;
+        }
+    }
+    EXPECT_EQ(red, 0u);
+    EXPECT_EQ(green, 160u * 90u);
+    f.ge_call("sceGeBreak", {1, 0});
+}
+
+/// Programs also copy pictures over what the card has, for example those of a video, at any time after
+/// the last one was shown.
+void test_copied_pictures() {
+    std::string problem;
+    const auto drawer = anypsp::gpu::make_shape_drawer(problem);
+    if (!drawer) return; // no graphics card here
+    std::vector<uint8_t> vram(anypsp::gpu::ShapeDrawer::kVramSize);
+    if (drawer->set_quality(1, false, vram.data()) != 1u) return;
+    std::vector<uint32_t> shown;
+    for (const uint8_t value : {0x20, 0x90, 0x50}) {
+        std::fill(vram.begin(), vram.begin() + 0x4000, value);
+        EXPECT_TRUE(drawer->read_picture({0, 256, 3, 64, 8}, vram.data(), shown));
+        EXPECT_EQ(shown.size(), 64u * 8u);
+        EXPECT_EQ(shown.front() & 0xFFFFFFu, value * 0x010101u);
+        EXPECT_EQ(shown.back() & 0xFFFFFFu, value * 0x010101u);
+    }
+}
+
 } // namespace
 
 void run_ge_tests() {
+    test_copied_pictures();
     test_threads();
     Fixture f;
     test_calls(f);
@@ -384,4 +433,5 @@ void run_ge_tests() {
     test_curves_and_bounds(f);
     test_pixels(f);
     test_waiting_shapes(f);
+    test_equal_depth(f);
 }

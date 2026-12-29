@@ -299,6 +299,7 @@ void PixelWriter::draw_line(const Shape& shape, int32_t first, int32_t last) {
         const auto x = static_cast<int32_t>(std::floor(a.x * n + b.x * t));
         Values f;
         for (size_t k = 0; k < f.size(); ++k) f[k] = va[k] * n + vb[k] * t;
+        f[kZ] = a.z + (b.z - a.z) * t;
         draw_fragment(shape, x, y, f, color_of(f));
     }
 }
@@ -391,6 +392,9 @@ void PixelWriter::draw_triangle(const Shape& shape, int32_t first, int32_t last)
             const float wa = e0.at(x, r0) * inv_area, wb = e1.at(x, r1) * inv_area, wc = e2.at(x, r2) * inv_area;
             Values f;
             for (size_t k = 0; k < f.size(); ++k) f[k] = va[k] * wa + vb[k] * wb + vc[k] * wc;
+            // The three shares do not add up to exactly 1. Layers that games stack at the same depth would
+            // cover each other only in some pixels, so a flat shape has to keep its depth everywhere.
+            f[kZ] = a.z + (b.z - a.z) * wb + (c.z - a.z) * wc;
             draw_fragment(shape, x, y, f, color_of(f));
         }
     }

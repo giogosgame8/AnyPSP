@@ -102,6 +102,12 @@ void disc_tests(anypsp::GuestMemory& mem, Call call, PutPath put_path, const std
     EXPECT_EQ(call("sceIoRead", fd, buf, 0x100u), 0x10u);
     EXPECT_EQ(mem.read_u8(buf + 1), 7u);
     EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
+    for (const char* same : {"umd0000:", "UMD0:"}) {
+        put_path(same);
+        fd = call("sceIoOpen", path, 1u, 0u);
+        EXPECT_TRUE(fd < 0x80000000u);
+        call("sceIoClose", fd, 0u, 0u);
+    }
     put_path("umd0:");
     fd = call("sceIoOpen", path, 1u, 0u);
     EXPECT_EQ(call("sceIoLseek32", fd, 0u, 2u), 22u);

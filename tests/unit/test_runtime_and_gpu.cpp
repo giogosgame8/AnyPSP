@@ -1208,6 +1208,22 @@ void run_runtime_and_gpu_tests() {
     EXPECT_TRUE(rel_elf.read_u32(0x0Cu, v));
     EXPECT_EQ(v, 0x24840020u);
 
+    // GP follows its own relocation, which may count from the second segment.
+    for (const uint32_t second : {0u, 0x5000u}) {
+        anypsp::loader::LoadedElf with_gp;
+        anypsp::loader::Segment first;
+        first.memsz = 0x100u;
+        first.data.assign(0x100u, 0);
+        with_gp.segments.push_back(first);
+        with_gp.module_info.valid = true;
+        with_gp.module_info.address = 0x40u;
+        with_gp.module_info.gp_value = 0x7FF0u;
+        with_gp.write_u32(0x60u, 0x7FF0u);
+        with_gp.relocations.push_back({0x60u, second, anypsp::loader::R_MIPS_32, 0, ".rel.data"});
+        with_gp.rebase(0x08804000u);
+        EXPECT_EQ(with_gp.module_info.gp_value, 0x0880BFF0u + second);
+    }
+
     // New PRX modules: scePower, sceGe Edram, sceKernel mutex
     const auto* pwr_cpu = nids.lookup("scePower", anypsp::nid::compute_nid("scePowerGetCpuClockFrequency"));
     EXPECT_TRUE(pwr_cpu != nullptr);

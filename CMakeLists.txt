@@ -101,6 +101,7 @@ add_library(anypsp_runtime STATIC
     core/runtime/run_report.cpp
     core/runtime/vfpu.cpp
     core/runtime/fiber.cpp
+    core/runtime/guest_stacks.cpp
     core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
     core/runtime/scheduler.cpp

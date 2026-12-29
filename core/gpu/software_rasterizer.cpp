@@ -402,7 +402,21 @@ bool SoftwareGeBackend::fetch(uint32_t addr, void* dst, size_t size) {
 
 float SoftwareGeBackend::reg_float(uint32_t index) const { return ge_f24_to_f32(regs_[index]); }
 
+namespace {
+
+/// ANYPSP_TRACE_GFX=commands also prints every command of the display lists.
+bool trace_commands() {
+    static const bool wanted = [] {
+        const char* value = std::getenv("ANYPSP_TRACE_GFX");
+        return value && std::string_view(value) == "commands";
+    }();
+    return wanted;
+}
+
+} // namespace
+
 void SoftwareGeBackend::on_command(const GeCommand& cmd) {
+    if (trace_commands()) std::fprintf(stderr, "[TRACE_GFX]     %02X %06X\n", cmd.opcode, cmd.data);
     if (std::exchange(regs_[cmd.opcode], cmd.data) != cmd.data) state_changed_ = true;
     const auto matrix = [&](auto& m, uint32_t& index, bool transform = true) {
         if (index < m.size()) m[index++] = ge_f24_to_f32(cmd.data);

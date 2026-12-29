@@ -12,6 +12,7 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/fiber.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/guest_stacks.hpp"
 #include "runtime/host_sleep.hpp"
 
 #include <algorithm>
@@ -357,6 +358,7 @@ struct GuestTask {
     CpuContext* ctx = nullptr;
     std::unique_ptr<CpuContext> owned_ctx;
     std::unique_ptr<Fiber> fiber;
+    GuestStacks stacks{fiber};
     bool done = false;
     uint64_t ready_order = 0;
 
@@ -904,6 +906,7 @@ void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32
     c.r[29] = sp;
     c.r[31] = 0u;
     c.pc = t.entry;
+    task->stacks.set_top(sp);
     task->ready_order = ++g_ready_counter;
     const int32_t uid = t.uid;
     const uint32_t entry = t.entry;
@@ -3919,6 +3922,11 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     auto root = std::make_unique<GuestTask>();
     root->ctx = ctx;
     root->fiber = Fiber::adopt_current();
+    root->stacks.set_top(ctx->r[29]);
+    set_guest_stacks_finder([](const CpuContext* running) -> GuestStacks* {
+        GuestTask* const task = guest_task(g_current_thread);
+        return task && task->ctx == running ? &task->stacks : nullptr;
+    });
     GuestTask& root_task = *root;
     guest_tasks().clear();
     guest_tasks()[g_root_thread] = std::move(root);
