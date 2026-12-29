@@ -119,7 +119,9 @@ no code was looked at. The order inside a block is the order to do them. Things 
   6.61. AnyPSP starts the modules that `pspbtcnf.bin` names, links the variables that modules share, and does the work of the
   drivers below.
 - [x] In the launcher (2026-12-29): a folder with the decrypted firmware shows an entry "PSP menu", which is built and started like a
-  game. Tested with made-up files and with the same steps by hand, not yet by clicking through the launcher.
+  game. Tried with the launcher's own functions and a real firmware: about 40 seconds to build. Not tried by clicking.
+- [x] The PSP's Initial Setup on the first start (2026-12-29): language, time zone, clock and nickname. When the program is closed in
+  the middle of it, the next start skips it. Nobody has checked whether a PSP does the same.
 - [x] The menu's modules are recompiled as well (2026-12-29), after "Build again" for those that the first run has seen. 1,500 pictures
   of the menu took 11 seconds before and take 6 now (drawn by the CPU). For this, the menu's random shift of its modules in memory is
   always the same amount in AnyPSP.

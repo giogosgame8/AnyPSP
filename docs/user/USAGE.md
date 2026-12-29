@@ -230,7 +230,8 @@ To make it fast, recompile and build that file like any other program, and copy 
 ## The PSP's Own Menu
 
 The menu (XMB) is Sony's program and not part of AnyPSP. With the firmware of your own PSP, version 6.61 and already decrypted, it runs
-like any other program. AnyPSP contains no keys and cannot decrypt the files.
+like any other program. AnyPSP contains no keys and cannot decrypt the files. The first start asks for language, time zone, clock and
+nickname, like a new PSP.
 
 In the launcher, add the folder that has the firmware's folders `flash0` and `flash1` (or `F0` and `F1`) in it. An entry *PSP menu*
 appears, which is built and started like a game, with copies of these files. After the first run, *Build again* makes the menu
