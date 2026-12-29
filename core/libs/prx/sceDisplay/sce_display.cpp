@@ -1,3 +1,4 @@
+#include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
@@ -465,7 +466,10 @@ uint64_t vblank_end_after(uint64_t time_us) {
 const DisplayState& get_display_state() { return g_display; }
 int32_t get_display_brightness() { return g_brightness_level; }
 void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(percent, 0, 100); }
-void set_display_window(NativeWindow* window) { g_window = window; }
+void set_display_window(NativeWindow* window) {
+    g_window = window;
+    set_audio_output_enabled(window != nullptr); // whoever watches also wants to hear it
+}
 bool has_display_window() { return g_window && g_window->is_open(); }
 std::string take_window_text() { return g_window ? g_window->take_text() : std::string(); }
 void set_display_dump_config(const char* ppm_path, uint32_t after_vblanks, uint32_t max_vblanks) {

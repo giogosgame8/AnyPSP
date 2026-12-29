@@ -10,7 +10,7 @@
 The first commercial game reaches its first stage (task 24), so games now show what is missing better than lists of functions do.
 
 1. **Try more games** (task 24): one at a time, from discs that contributors own. Note where each one stops, fix the cause, go on.
-   First finish PaRappa: check its sound and videos, play the whole stage, save and load.
+   First finish PaRappa: check its videos, play the whole stage, save and load.
 2. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
 3. **Draw with the graphics card** (task 14), for sharper pictures and for games that are too heavy for the CPU.
@@ -291,12 +291,15 @@ the tests above say; all three have been dealt with.
 
     | Game | Seen so far |
     |------|-------------|
-    | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures and lyrics. Recompiles in under a second, builds in 45 seconds. Not checked yet: sound, videos, scoring, saving |
+    | PaRappa the Rapper (Europe) | Logos, title screen, first stage with 3D figures, lyrics, music and voices. Recompiles in under a second, builds in 45 seconds. Not checked yet: videos, scoring, saving |
 
     Of 45 disc images looked at, 20 have a program that can be read without keys. The others need a copy of `EBOOT.BIN` that
     their owner has decrypted.
     It showed one gap, closed: modules on a disc with a `~SCE` header around the encrypted file were refused, so music, text and
     video never started. Decrypted copies of firmware modules on a disc now also make way for AnyPSP's own libraries.
+
+    It also showed that programs in a window were silent: everything up to the mixed sound worked and was tested, but nobody
+    switched the speakers on. The window does it now.
 
     The homebrew programs showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
     deep calls, and video data that a program copies into the decoder itself.

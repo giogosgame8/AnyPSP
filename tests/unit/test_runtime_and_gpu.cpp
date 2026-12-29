@@ -8,6 +8,7 @@
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "runtime/win32_window.hpp"
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "loader/elf_loader.hpp"
@@ -1674,6 +1675,16 @@ void run_runtime_and_gpu_tests() {
         EXPECT_TRUE(!is_audio_output_enabled());
         ast = get_audio_state();
         EXPECT_TRUE(!ast.output_enabled && !ast.device_active);
+#ifndef _WIN32
+        // A program with a window can be heard. (On Windows this would open a real one.)
+        {
+            anypsp::NativeWindow window;
+            set_display_window(&window);
+            EXPECT_TRUE(is_audio_output_enabled());
+            set_display_window(nullptr);
+            EXPECT_TRUE(!is_audio_output_enabled());
+        }
+#endif
 
         set_audio_pcm_observer(nullptr);
         reset_audio_output();
