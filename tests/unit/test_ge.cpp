@@ -747,7 +747,7 @@ public:
     void memory_changed() override {}
     uint32_t set_quality(uint32_t, bool, uint8_t*) override { return 1; }
     void set_look(const Look&) override {}
-    bool read_picture(const Picture&, const uint8_t*, std::vector<uint32_t>&) override { return false; }
+    bool read_picture(const Picture&, const uint8_t*, std::vector<uint32_t>&, uint32_t*) override { return false; }
     bool show_picture(const WindowPlace&, const Picture&, const uint32_t*, const uint8_t*) override { return false; }
 
 private:

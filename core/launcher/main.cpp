@@ -70,7 +70,8 @@ const std::vector<Choice>& choices() {
 const std::vector<const wchar_t*>& key_labels() {
     static const std::vector<const wchar_t*> all = {
         L"Up", L"Down", L"Left", L"Right", L"Cross", L"Circle", L"Square", L"Triangle", L"L", L"R", L"Start", L"Select", L"Home",
-        L"Stick up", L"Stick down", L"Stick left", L"Stick right", L"Full screen", L"Pause", L"Sound off", L"Quieter", L"Louder"};
+        L"Stick up", L"Stick down", L"Stick left", L"Stick right", L"Full screen", L"Pause", L"Sound off", L"Quieter", L"Louder",
+        L"Save a picture", L"Faster", L"Slower"};
     return all;
 }
 
@@ -535,12 +536,21 @@ private:
         target_->PopAxisAlignedClip();
     }
 
+    /// Moves a list of which `room` rows fit just so far that the chosen row is in it. Returns the row after the last one.
+    static size_t scroll_list(size_t& first, size_t chosen, size_t count, float room) {
+        const size_t rows = std::min(count, static_cast<size_t>(std::max(room, 1.0f)));
+        first = std::min({first, chosen <= 1 ? 0 : chosen, count - rows}); // a heading comes before the row 1
+        if (chosen >= first + rows) first = chosen + 1 - rows;
+        return first + rows;
+    }
+
     void draw_keys(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
         float y = area.top + 8;
         text(L"Keys and buttons", D2D1::RectF(area.left + 24, y, area.right, y + kRow), heading_font_.Get(), 0xFFFFFF);
         y += kRow;
-        for (size_t i = 0; i < key_settings().size(); ++i, y += kKeyRow) {
+        const size_t end = scroll_list(first_key_, key_row_, key_settings().size(), (area.bottom - y - 70) / kKeyRow);
+        for (size_t i = first_key_; i < end; ++i, y += kKeyRow) {
             const auto place = D2D1::RectF(area.left + 12, y, area.right - 12, y + kKeyRow - 1);
             if (i == key_row_) fill(place, 0x27364D, 1.0f, 6.0f);
             const bool waits = waiting_ && i == key_row_;
@@ -558,7 +568,8 @@ private:
         if (show_keys_) return draw_keys(area);
         fill(area, 0x0E131C, 0.92f);
         float y = area.top + 4;
-        for (size_t i = 0; i < choices().size(); ++i, y += kRow) {
+        const size_t end = scroll_list(first_row_, row_, choices().size(), (area.bottom - y - 84) / kRow); // two groups need 8 more
+        for (size_t i = first_row_; i < end; ++i, y += kRow) {
             const Choice& choice = choices()[i];
             if (choice.name == kGroup) {
                 y += 8;
@@ -687,7 +698,7 @@ private:
         }
         case WM_GETMINMAXINFO: {
             const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
-            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(890 * scale)};
+            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(480 * scale)};
             return 0;
         }
         case WM_KEYDOWN: key(w); return 0;
@@ -697,6 +708,7 @@ private:
             return 0;
         }
         case WM_MOUSEWHEEL:
+            if (show_settings_ && !waiting_) return move(0, GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0;
             scroll_ -= static_cast<float>(GET_WHEEL_DELTA_WPARAM(w)) * 0.7f;
             InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
@@ -740,6 +752,7 @@ private:
     std::string settings_; ///< the text of the selected game's file
     size_t selected_ = 0, row_ = 1;
     size_t key_row_ = 4;
+    size_t first_row_ = 0, first_key_ = 0; ///< the first ones that are shown
     bool show_settings_ = false, reveal_ = true;
     bool show_keys_ = false; ///< in place of the other settings
     bool waiting_ = false;   ///< for a key

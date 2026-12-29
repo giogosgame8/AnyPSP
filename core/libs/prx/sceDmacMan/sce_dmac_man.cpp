@@ -3,10 +3,10 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -326,8 +326,7 @@ void sceKernelUtilsSha1BlockResult(CpuContext* ctx) {
 
 void k_sceKernelLibcGettimeofday(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
-        const auto now = std::chrono::system_clock::now().time_since_epoch();
-        const auto usec = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+        const uint64_t usec = host_date_us();
         ctx->mem->write_u32(ctx->r[4] + 0, static_cast<uint32_t>(usec / 1000000));
         ctx->mem->write_u32(ctx->r[4] + 4, static_cast<uint32_t>(usec % 1000000));
     }
@@ -336,9 +335,7 @@ void k_sceKernelLibcGettimeofday(CpuContext* ctx) {
 
 void sceKernelRtcGetTick(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
-        const auto now = std::chrono::system_clock::now().time_since_epoch();
-        const uint64_t usec = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+        const uint64_t usec = host_date_us();
         const uint64_t psp_epoch_offset = 62135596800000000ull; // 0001-01-01 -> 1970-01-01
         const uint64_t tick = psp_epoch_offset + usec;
         ctx->mem->write_u32(ctx->r[4] + 0, static_cast<uint32_t>(tick & 0xFFFFFFFFu));

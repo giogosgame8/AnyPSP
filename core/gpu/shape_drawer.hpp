@@ -63,7 +63,7 @@ public:
     /// For everything that is drawn, shown or read as a picture from now on.
     virtual void set_look(const Look& look) = 0;
     /// Reads a picture with all the places, as RGBA, scale * width pixels in a row, or enlarged as the look says.
-    virtual bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) = 0;
+    virtual bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out, uint32_t* width = nullptr) = 0;
     /// Shows a picture in a window without a detour through the CPU: the one in video memory, or
     /// `pixels` as RGBA in its size.
     virtual bool show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) = 0;

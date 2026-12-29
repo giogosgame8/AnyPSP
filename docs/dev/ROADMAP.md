@@ -82,7 +82,8 @@ no code was looked at. The order inside a block is the order to do them. Things 
   the SDL part of task 14 and a Vulkan version of the drawing. That would also be the way to the Steam Deck.
 
 **3. Playing is more comfortable**
-- [ ] Screenshots with a key, speeding up, and slowing down.
+- [x] Screenshots with a key (`F12`), speeding up (`F4`) and slowing down (`F3`). The sound keeps up by getting higher or deeper; keeping
+  its pitch would need a better method.
 - [ ] Right stick for the camera (as buttons first, really analog only with work for a game), rumble, tilting the gamepad.
 - [ ] Less delay between a button and the picture: measure it first.
 - [ ] Cheats in the CWCheat format, which players already have files for. Codes that change data can work. Codes that change the program

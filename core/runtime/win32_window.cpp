@@ -38,6 +38,9 @@ struct NativeWindow::Impl {
     bool shown_by_card = false;
     WINDOWPLACEMENT placement{};
     uint32_t volume = 100, volume_before_mute = 100;
+    bool wants_screenshot = false;
+    std::string note;
+    ULONGLONG note_end = 0;
     HostKeys down;            // keys held now
     HostKeys pressed;         // since the last look, maybe released already
     HostKeys pad_before;
@@ -51,8 +54,16 @@ struct NativeWindow::Impl {
     void show_state() {
         std::string text = title;
         if (paused) text += " (paused)";
+        if (const uint32_t speed = host_clock_speed(); speed != 100) text += " - speed " + std::to_string(speed) + "%";
         if (volume != 100) text += " - volume " + std::to_string(volume) + "%";
+        if (!note.empty()) text += " - " + note;
         SetWindowTextA(hwnd, text.c_str());
+    }
+
+    /// Changes to a speed, or back to the normal one.
+    void toggle_speed(uint32_t percent) {
+        host_clock_set_speed(host_clock_speed() == percent ? 100u : percent);
+        show_state();
     }
 
     void set_volume(uint32_t percent) {
@@ -98,6 +109,9 @@ struct NativeWindow::Impl {
             paused = !paused;
             show_state();
         }
+        if (is_key_of(HostAction::Screenshot, key)) wants_screenshot = true;
+        if (is_key_of(HostAction::Fast, key)) toggle_speed(settings.fast_speed);
+        if (is_key_of(HostAction::Slow, key)) toggle_speed(settings.slow_speed);
         if (is_key_of(HostAction::VolumeUp, key)) set_volume(std::min(volume + 10u, 100u));
         if (is_key_of(HostAction::VolumeDown, key)) set_volume(volume - std::min(volume, 10u));
         if (is_key_of(HostAction::Mute, key)) {
@@ -311,6 +325,10 @@ bool NativeWindow::pump_events() {
     if (!impl_->open) return false;
     impl_->handle_messages();
     input_ = impl_->read_input();
+    if (!impl_->note.empty() && GetTickCount64() > impl_->note_end) {
+        impl_->note.clear();
+        impl_->show_state();
+    }
     while (impl_->open && impl_->stopped()) {
         host_clock_stop();
         MsgWaitForMultipleObjects(0, nullptr, FALSE, 30, QS_ALLINPUT);
@@ -319,6 +337,14 @@ bool NativeWindow::pump_events() {
     }
     host_clock_resume();
     return impl_->open;
+}
+
+bool NativeWindow::take_screenshot_request() { return std::exchange(impl_->wants_screenshot, false); }
+
+void NativeWindow::show_note(const std::string& text) {
+    impl_->note = text;
+    impl_->note_end = GetTickCount64() + 3000;
+    impl_->show_state();
 }
 
 std::string NativeWindow::take_text() {
@@ -358,6 +384,8 @@ uint32_t NativeWindow::picture_scale() const { return 1; }
 NativeWindow::Place NativeWindow::place_of(uint32_t, uint32_t) const { return {}; }
 void NativeWindow::shown_by_card() {}
 bool NativeWindow::pump_events() { return false; }
+bool NativeWindow::take_screenshot_request() { return false; }
+void NativeWindow::show_note(const std::string&) {}
 std::string NativeWindow::take_text() { return {}; }
 void NativeWindow::present_rgba(const uint32_t*, uint32_t, uint32_t) {}
 

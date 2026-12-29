@@ -40,6 +40,9 @@ constexpr ActionInfo kActions[] = {
     {HostAction::VolumeUp, "volume_up", 0},
     {HostAction::VolumeDown, "volume_down", 0},
     {HostAction::Mute, "toggle_mute", 0},
+    {HostAction::Screenshot, "screenshot", 0},
+    {HostAction::Fast, "toggle_fast", 0},
+    {HostAction::Slow, "toggle_slow", 0},
 };
 static_assert(std::size(kActions) == kHostActionCount);
 
@@ -113,6 +116,8 @@ bool parse_keys(std::string_view text, std::vector<uint16_t>& out) {
 
 bool apply(HostSettings& settings, std::string_view name, std::string_view value) {
     if (name == "volume") return parse_number(value, 0, 100, settings.volume);
+    if (name == "fast_speed") return parse_number(value, 100, 400, settings.fast_speed);
+    if (name == "slow_speed") return parse_number(value, 10, 100, settings.slow_speed);
     if (name == "window_size") return parse_number(value, 1, 16, settings.window_size);
     if (name == "dead_zone") return parse_number(value, 0, 90, settings.dead_zone);
     if (name == "full_screen") return parse_yes_no(value, settings.full_screen);
@@ -193,6 +198,11 @@ toggle_pause = F9, Pause
 toggle_mute = F6
 volume_down = F7
 volume_up = F8
+screenshot = F12           # into the folder "pictures" beside this file
+toggle_fast = F4           # once more: normal again
+toggle_slow = F3
+fast_speed = 200           # percent, 100 to 400. The sound gets higher, and slower computers may not reach it
+slow_speed = 50            # percent, 10 to 100
 )";
 }
 

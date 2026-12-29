@@ -4,8 +4,19 @@
 
 namespace anypsp {
 
-/// Microseconds of the host's monotonic clock, without the time that it was stopped.
+/// Microseconds of the host's monotonic clock, without the time that it was stopped. All time in the guest comes from
+/// here, so it runs faster and slower together with everything else.
 uint64_t host_now_us();
+
+/// How fast the clock runs, in percent of the real one.
+void host_clock_set_speed(uint32_t percent);
+uint32_t host_clock_speed();
+
+/// How many microseconds the clock is ahead of a real one because of its speed, or behind (negative).
+int64_t host_clock_ahead_us();
+
+/// Microseconds since 1970 by the computer's date, and that much ahead: programs measure time with the date, too.
+uint64_t host_date_us();
 
 /// Stops the clock, and with it all time in the guest, while the program is paused.
 void host_clock_stop();

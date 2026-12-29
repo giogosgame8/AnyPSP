@@ -1,4 +1,5 @@
 // The user's settings, what keys and gamepads do, and the clock that stops while a program is paused.
+#include "libs/prx/sceAudio/audio_mixer.hpp"
 #include "runtime/dualsense.hpp"
 #include "runtime/host_settings.hpp"
 #include "runtime/host_sleep.hpp"
@@ -129,6 +130,54 @@ void test_clock() {
     EXPECT_TRUE(anypsp::host_now_us() > start + 5'000'000u);
 }
 
+void test_speed() {
+    using namespace anypsp;
+    using Real = std::chrono::steady_clock;
+    // Real microseconds until the clock has moved on by `passes`, and how far the date has moved on.
+    const auto measure = [](uint32_t speed, uint64_t passes, uint64_t& date) {
+        host_clock_set_speed(speed);
+        const uint64_t start = host_now_us(), first_date = host_date_us();
+        const auto real = Real::now();
+        host_sleep_until_us(start + passes);
+        date = host_date_us() - first_date;
+        return std::chrono::duration_cast<std::chrono::microseconds>(Real::now() - real).count();
+    };
+    const uint64_t before = host_now_us();
+    uint64_t date = 0;
+    const auto fast = measure(400, 200'000, date);
+    EXPECT_TRUE(fast >= 49'900 && fast < 150'000);
+    EXPECT_TRUE(date >= 199'000u);
+    const auto slow = measure(50, 20'000, date);
+    EXPECT_TRUE(slow >= 39'900);
+    EXPECT_TRUE(date >= 19'900u);
+    // Changing the speed itself does not move the clock.
+    host_clock_stop();
+    const uint64_t stopped = host_now_us();
+    const int64_t ahead = host_clock_ahead_us();
+    host_clock_set_speed(100);
+    EXPECT_EQ(host_now_us(), stopped);
+    EXPECT_EQ(host_clock_ahead_us(), ahead);
+    host_clock_resume();
+    EXPECT_TRUE(host_now_us() >= stopped && stopped >= before + 220'000u);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT_EQ(host_clock_ahead_us(), ahead);
+    host_clock_set_speed(0);
+    EXPECT_EQ(host_clock_speed(), 1u);
+    host_clock_set_speed(100);
+}
+
+void test_stretched_sound() {
+    const std::vector<int16_t> from = {0, 0, 100, -100, 200, -200, 300, -300};
+    std::vector<int16_t> longer(16), shorter(4);
+    anypsp::prx::stretch_sound(from, longer.data(), 8);
+    EXPECT_TRUE(longer == std::vector<int16_t>({0, 0, 50, -50, 100, -100, 150, -150, 200, -200, 250, -250, 300, -300, 300, -300}));
+    anypsp::prx::stretch_sound(from, shorter.data(), 2);
+    EXPECT_TRUE(shorter == std::vector<int16_t>({0, 0, 200, -200}));
+    const std::vector<int16_t> loud = {32767, -32768, -32768, 32767};
+    anypsp::prx::stretch_sound(loud, longer.data(), 8); // no overflow
+    EXPECT_TRUE(longer[0] == 32767 && longer[4] == 0 && longer[8] == -32768);
+}
+
 } // namespace
 
 void test_dualsense() {
@@ -203,4 +252,6 @@ void run_host_settings_tests() {
     test_parsing();
     test_input();
     test_clock();
+    test_speed();
+    test_stretched_sound();
 }

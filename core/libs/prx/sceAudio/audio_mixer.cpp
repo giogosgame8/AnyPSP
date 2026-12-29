@@ -414,11 +414,36 @@ std::vector<int16_t> AudioMixer::resample(const std::vector<int16_t>& input, int
 
 void AudioMixer::queue_sound(Queue& queue, const int16_t* pcm, size_t frames, size_t limit) {
     // The two clocks differ a little. Without a limit the sound would get later and later.
-    if (queue.frames() + frames > limit) return;
+    if (queue.frames() + frames > limit * std::max(host_clock_speed(), 100u) / 100u) return;
     queue.pcm.insert(queue.pcm.end(), pcm, pcm + frames * 2u);
 }
 
+void stretch_sound(const std::vector<int16_t>& from, int16_t* to, uint32_t frames) {
+    const auto have = static_cast<uint32_t>(from.size() / 2u);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const uint64_t place = (uint64_t{i} << 16u) * have / frames; // 16 bits behind the point
+        const auto at = static_cast<uint32_t>(place >> 16u), next = std::min(at + 1u, have - 1u);
+        const auto part = static_cast<int32_t>(place & 0xFFFFu) >> 1u;
+        for (uint32_t side = 0; side < 2u; ++side) {
+            const int32_t a = from[size_t{at} * 2u + side], b = from[size_t{next} * 2u + side];
+            to[size_t{i} * 2u + side] = static_cast<int16_t>(a + (b - a) * part / 0x8000);
+        }
+    }
+}
+
 uint32_t AudioMixer::fill_device(int16_t* pcm, uint32_t frames) {
+    const uint32_t speed = host_clock_speed();
+    if (speed == 100u) return take_sound(pcm, frames, speed);
+    std::vector<int16_t> played(size_t{std::max(frames * speed / 100u, 1u)} * 2u);
+    const uint32_t taken = take_sound(played.data(), static_cast<uint32_t>(played.size() / 2u), speed);
+    if (taken == 0u) return 0;
+    played.resize(size_t{taken} * 2u);
+    const uint32_t filled = std::clamp(taken * 100u / speed, 1u, frames);
+    stretch_sound(played, pcm, filled);
+    return filled;
+}
+
+uint32_t AudioMixer::take_sound(int16_t* pcm, uint32_t frames, uint32_t speed) {
     Lock lock(mutex_);
     advance();
     uint32_t filled = 0;
@@ -427,7 +452,7 @@ uint32_t AudioMixer::fill_device(int16_t* pcm, uint32_t frames) {
         const uint32_t ready = queue->frames();
         const bool more = queue == &channel_queue_ ? running_ : !stream_.ends.empty();
         if (ready == 0u) queue->started = false;
-        else if (ready >= kQueueStart || !more) queue->started = true;
+        else if (ready >= kQueueStart * speed / 100u || !more) queue->started = true;
         if (!queue->started) continue;
         const uint32_t count = std::min(frames, ready);
         for (uint32_t i = 0; i < count * 2u; ++i) sum[i] += queue->pcm[i];

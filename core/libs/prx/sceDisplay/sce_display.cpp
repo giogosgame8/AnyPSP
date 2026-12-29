@@ -1,6 +1,7 @@
 #include "libs/prx/sceAudio/sce_audio.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "gpu/shape_drawer.hpp"
+#include "gpu/texture_files.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
@@ -13,9 +14,12 @@
 #include "runtime/win32_window.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
+#include <future>
 #include <initializer_list>
 #include <string>
 #include <utility>
@@ -235,6 +239,41 @@ void save_requested_frame(CpuContext* ctx) {
     std::exit(0);
 }
 
+/// Saves the picture in the window, without its black borders, when the user has asked for it.
+void save_screenshot(CpuContext* ctx, bool shown_by_card) {
+    static std::future<bool> saving; // it takes longer than a frame
+    if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        g_window->show_note(saving.get() ? "picture saved" : "the picture cannot be saved");
+    }
+    if (!g_window->take_screenshot_request() || saving.valid()) return;
+    gpu::TextureImage image;
+    gpu::ShapeDrawer::Picture picture;
+    if (shown_by_card && find_picture(picture) && !dialog_shown()) {
+        uint32_t scale = g_window->picture_scale();
+        const uint8_t* vram = nullptr;
+        gpu::ShapeDrawer* drawer = finished_drawer(scale, g_window->settings().smooth_colors, vram);
+        if (drawer && drawer->read_picture(picture, vram, image.rgba, &image.width)) {
+            image.height = static_cast<uint32_t>(image.rgba.size() / image.width);
+        }
+    }
+    if (image.rgba.empty()) {
+        read_frame(ctx);
+        image = {g_present_width, g_present_height, g_present_buf};
+    }
+    for (uint32_t& pixel : image.rgba) pixel |= 0xFF000000u;
+    char name[40];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(name, sizeof(name), "%Y-%m-%d %H.%M.%S", std::localtime(&now));
+    const auto folder = std::filesystem::path(g_window->settings().folder) / "pictures";
+    saving = std::async(std::launch::async, [folder, file = std::string(name), image = std::move(image)] {
+        std::error_code error;
+        std::filesystem::create_directories(folder, error);
+        auto path = folder / (file + ".png");
+        for (int copy = 2; std::filesystem::exists(path, error); ++copy) path = folder / (file + " " + std::to_string(copy) + ".png");
+        return gpu::write_png(path, image);
+    });
+}
+
 /// Lets the graphics card show the picture, with as many pixels as the window has room for.
 bool show_with_card(CpuContext* ctx) {
     gpu::ShapeDrawer::Picture picture;
@@ -272,10 +311,12 @@ void present_current_frame(CpuContext* ctx) {
         return;
     if (g_display_enabled && g_foreground && !g_hold_mode) {
         try {
-            if (!show_with_card(ctx)) {
+            const bool card = show_with_card(ctx);
+            if (!card) {
                 read_frame(ctx);
                 g_window->present_rgba(g_present_buf.data(), g_present_width, g_present_height);
             }
+            save_screenshot(ctx, card);
         } catch (const MemoryAccessError&) {
             // The address may lie beyond the memory of this model.
         }

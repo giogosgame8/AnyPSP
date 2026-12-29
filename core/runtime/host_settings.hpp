@@ -13,7 +13,7 @@ namespace anypsp {
 enum class HostAction : uint8_t {
     Up, Right, Down, Left, Cross, Circle, Square, Triangle, L, R, Start, Select, Home,
     StickUp, StickRight, StickDown, StickLeft,
-    FullScreen, Pause, VolumeUp, VolumeDown, Mute,
+    FullScreen, Pause, VolumeUp, VolumeDown, Mute, Screenshot, Fast, Slow,
     Count
 };
 constexpr size_t kHostActionCount = static_cast<size_t>(HostAction::Count);
@@ -31,6 +31,8 @@ using HostKeys = std::bitset<kHostKeyCount>;
 struct HostSettings {
     std::array<std::vector<uint16_t>, kHostActionCount> keys;
     uint32_t volume = 100;           ///< of this program, in percent
+    uint32_t fast_speed = 200;       ///< of the game while it is sped up, in percent
+    uint32_t slow_speed = 50;        ///< while it is slowed down
     uint32_t window_size = 2;        ///< times the size of the PSP's screen
     bool full_screen = false;
     bool whole_pixels = false;       ///< every pixel of the PSP gets the same size

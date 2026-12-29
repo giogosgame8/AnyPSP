@@ -198,10 +198,7 @@ void tm_put_name(CpuContext* ctx, uint32_t base, uint32_t off, const std::string
 
 uint64_t tm_now_us() { return host_now_us(); }
 
-uint64_t tm_sys_us() {
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count());
-}
+uint64_t tm_sys_us() { return host_date_us(); }
 
 uint64_t tm_read_clock(CpuContext* ctx, uint32_t addr) {
     if (!tm_readable(ctx, addr, 8)) return 0;
@@ -2490,8 +2487,7 @@ void sceKernelDeleteLwMutex(CpuContext* ctx) {
 // ---------------------------------------------------------------------------
 void sceKernelLibcGettimeofday(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
-        const auto now = std::chrono::system_clock::now().time_since_epoch();
-        const auto usec = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+        const uint64_t usec = host_date_us();
         ctx->mem->write_u32(ctx->r[4] + 0, static_cast<uint32_t>(usec / 1000000));
         ctx->mem->write_u32(ctx->r[4] + 4, static_cast<uint32_t>(usec % 1000000));
     }
@@ -2941,9 +2937,7 @@ void sceKernelReferMsgPipeStatus(CpuContext* ctx) {
 }
 
 void sceKernelLibcTime(CpuContext* ctx) {
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    const uint32_t secs = static_cast<uint32_t>(
-        std::chrono::duration_cast<std::chrono::seconds>(now).count());
+    const auto secs = static_cast<uint32_t>(host_date_us() / 1000000u);
     if (ctx->mem && ctx->r[4] != 0) {
         ctx->mem->write_u32(ctx->r[4], secs);
     }

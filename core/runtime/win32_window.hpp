@@ -23,6 +23,10 @@ public:
     /// Handles what happened to the window. While the program is paused this does not return, and the
     /// guest's clock stands still. False when the window was closed.
     bool pump_events();
+    /// Whether the user has asked for a picture of the game since the last call.
+    bool take_screenshot_request();
+    /// Shows a short message for a moment.
+    void show_note(const std::string& text);
     /// Characters typed since the last call.
     std::string take_text();
     void present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height);

@@ -1,6 +1,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -149,9 +150,7 @@ void sceRtcGetTickResolution(CpuContext* ctx) {
 }
 
 uint64_t current_tick() {
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    const auto unix_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count());
-    return static_cast<uint64_t>(kUnixEpochDays) * 86400ULL * kTicksPerSec + unix_us;
+    return static_cast<uint64_t>(kUnixEpochDays) * 86400ULL * kTicksPerSec + host_date_us();
 }
 
 void sceRtcGetCurrentTick(CpuContext* ctx) {
@@ -163,9 +162,7 @@ void sceRtcGetCurrentTick(CpuContext* ctx) {
 
 void sceRtcGetCurrentClock(CpuContext* ctx) {
     if (!rtc_range(ctx->mem, ctx->r[4], 16)) { ctx->r[2] = 0x80251001u; return; }
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
-    const uint64_t tick = static_cast<uint64_t>(kUnixEpochDays) * 86400 * kTicksPerSec + us;
+    const uint64_t tick = current_tick();
     const int64_t zone_minutes = static_cast<int32_t>(ctx->r[5]);
     write_dt(ctx->mem, ctx->r[4], date_of(tick + static_cast<uint64_t>(zone_minutes) * 60 * kTicksPerSec));
     ctx->r[2] = 0;
@@ -173,8 +170,8 @@ void sceRtcGetCurrentClock(CpuContext* ctx) {
 
 void sceRtcGetCurrentClockLocalTime(CpuContext* ctx) {
     if (ctx->mem && ctx->r[4] != 0) {
-        const auto now = std::chrono::system_clock::now();
-        const auto t = std::chrono::system_clock::to_time_t(now);
+        const uint64_t now = host_date_us();
+        const auto t = static_cast<std::time_t>(now / 1000000u);
         std::tm local{};
 #ifdef _WIN32
         localtime_s(&local, &t);
@@ -188,8 +185,7 @@ void sceRtcGetCurrentClockLocalTime(CpuContext* ctx) {
             static_cast<uint16_t>(local.tm_hour),
             static_cast<uint16_t>(local.tm_min),
             static_cast<uint16_t>(local.tm_sec),
-            static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
-                now.time_since_epoch()).count() % 1000000)
+            static_cast<uint32_t>(now % 1000000u)
         };
         write_dt(ctx->mem, ctx->r[4], dt);
     }
@@ -632,9 +628,8 @@ void sceRtcParseRFC3339(CpuContext* ctx) {
 void sceRtcGetCurrentNetworkTick(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
 const auto rtc_start = std::chrono::steady_clock::now();
 void sceRtcGetAccumulativeTime(CpuContext* ctx) {
-    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now() - rtc_start).count();
-    const uint64_t ticks = static_cast<uint64_t>(elapsed);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - rtc_start).count();
+    const auto ticks = static_cast<uint64_t>(elapsed + host_clock_ahead_us());
     ctx->r[2] = static_cast<uint32_t>(ticks);
     ctx->r[3] = static_cast<uint32_t>(ticks >> 32);
 }

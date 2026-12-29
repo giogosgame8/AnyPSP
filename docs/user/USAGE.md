@@ -105,6 +105,10 @@ Options of the generated program:
 | `F11`, `Alt+Enter` or a double click | Full screen without borders, and back |
 | `F9` or `Pause` | Pause. Time in the program stands still |
 | `F7` / `F8` / `F6` | Quieter / louder / sound off and on |
+| `F12` | Saves the picture as a PNG file in the folder `pictures` beside `anypsp.ini`, with the pixels that the graphics card drew |
+| `F4` / `F3` | Twice as fast / half as fast, and normal again. `fast_speed` and `slow_speed` set other values |
+
+All time in the program changes together with the speed: the game, its sound (which gets higher or deeper), and its clock.
 
 The first start with a window writes `anypsp.ini` into the root folder. All keys and gamepad buttons can be changed there (or in the launcher), as well
 as the volume, the size of the window, full screen, whether the picture is only enlarged by whole numbers, the dead zone of the

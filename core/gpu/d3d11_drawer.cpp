@@ -145,7 +145,7 @@ public:
     uint32_t set_quality(uint32_t scale, bool smooth, uint8_t* vram) override;
     void set_look(const Look& look) override { m_look = look; }
     bool show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) override;
-    bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) override;
+    bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out, uint32_t* width) override;
 
 private:
     void upload_changes(const uint8_t* vram);
@@ -623,7 +623,7 @@ bool D3d11Drawer::make_picture(CardPicture& info, size_t& at) {
     return true;
 }
 
-bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) {
+bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out, uint32_t* width) {
     if (!is_inside(picture)) return false;
     upload_changes(vram);
     m_memory_changed = true; // as in show_picture()
@@ -638,6 +638,7 @@ bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std:
     if (FAILED(m_context->Map(m_picture_out.Get(), 0, D3D11_MAP_READ, 0, &data))) return false;
     const auto* pixels = static_cast<const uint32_t*>(data.pData);
     out.assign(pixels, pixels + size);
+    if (width) *width = info.width;
     m_context->Unmap(m_picture_out.Get(), 0);
     return true;
 }

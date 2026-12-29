@@ -95,6 +95,7 @@ private:
     std::vector<int16_t> resample(const std::vector<int16_t>& input, int32_t volume) const;
     void open_device(Lock& lock);
     uint32_t fill_device(int16_t* pcm, uint32_t frames);
+    uint32_t take_sound(int16_t* pcm, uint32_t frames, uint32_t speed);
     void queue_sound(Queue& queue, const int16_t* pcm, size_t frames, size_t limit);
     void notify(Lock& lock, const std::vector<int16_t>& pcm);
 
@@ -114,5 +115,8 @@ private:
     Queue channel_queue_, stream_queue_;
     HostAudio device_; ///< last, so that its thread ends first
 };
+
+/// Makes sound longer or shorter, and with that deeper or higher, by drawing lines between the samples (stereo).
+void stretch_sound(const std::vector<int16_t>& from, int16_t* to, uint32_t frames);
 
 } // namespace anypsp::prx
