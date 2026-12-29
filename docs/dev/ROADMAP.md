@@ -5,29 +5,49 @@
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
 
-## Where we are (2026-12-29)
+## What is next (2026-12-29)
 
-Block 6 below, the whole PSP system, is what is being worked on. The PSP's own menu runs, with photos, music, videos, saved data,
-settings, the internet browser, and games that start from it. Next, in this order:
+The plan in one list, in this order. Steps 1 and 2 come first because everything after them only makes something nicer that already
+works. The details are in the sections below.
 
-1. The rest of the menu: changing every setting, playlists, UMD videos and music, functions without behavior.
-2. Playing the first commercial games further than their first scenes, and checking their pictures and sound.
-3. What is left in tasks 27, 28, 30 and 31, when a game or the menu asks for it.
-4. Last: the download and the video (block 8).
+**Works today:** 19 of the 20 commercial games whose program can be read without keys reach their menus or first scenes, and a whole
+race of Ridge Racer 2 was played. The graphics card draws, there is a launcher, and the PSP's own menu runs. Nobody has played a game
+from start to end ([state of each game](../user/GAMES.md)).
 
-## Next up (2026-12-29)
+- [ ] **1. Finish the PSP's own menu** (being worked on, block 6)
+  - [ ] Change every setting and see that it has its effect and is still there after a restart
+  - [ ] Playlists
+  - [ ] UMD videos and music
+  - [ ] The functions that the menu asks for and that do nothing yet
+- [ ] **2. Games from start to end** (block 1, the most important one)
+  - [ ] Play all 19 further than their first scenes, and write down for each one where it stops
+  - [ ] Fix what stops them, in general and never for a single game. Missing functions (tasks 27, 28, 30, 31) are done when a game asks
+    for them
+  - [ ] Compare pictures and sound with recordings of a real PSP. Wrong pictures seldom come from missing functions; the causes are
+    in the graphics or font code, or in damaged files. Known: the text of DDLC-LOVE is wider than its box
+  - [ ] The two games that stop: PaRappa in its first lesson, and Avatar before its first picture. Both files seem to be damaged
+  - [ ] An encrypted game with the program that its owner has decrypted
+- [ ] **3. Everyday use** (blocks 2 and 3)
+  - [ ] The launcher with a gamepad only
+  - [ ] Measure the delay between a button and the picture, then make it shorter
+- [ ] **4. Better than on a PSP** (block 4, and "NVIDIA, AMD and ray tracing")
+  - [ ] Texture packs that load in the background
+  - [ ] 60 pictures a second for games made for 30, and wider screens
+  - [ ] DLSS, reflections, ray tracing: only what works without changing every single game
+- [ ] **5. Playing over the internet** (block 5)
+- [ ] **6. Linux and Steam Deck**: window, sound, gamepads, and drawing with Vulkan (task 14)
+- [ ] **7. Last: the download** (block 8)
+  - [ ] Building games without Visual Studio, or else nobody can use a download
+  - [ ] The release, together with a short video
 
-All 20 commercial games whose program can be read without keys have been started (task 24): 19 run, 1 stops early. "Run" means
-their menus or first scenes; nobody has played one from start to end. The graphics card draws (task 14).
+**Needs the project owner**, because a program cannot check it or a file is missing:
 
-1. **Avatar: The Last Airbender** is the only one that stops early: 36 bytes in the middle of a table of functions in its `BOOT.BIN`
-   make no sense, so that file is probably damaged. A PSP would not notice, because it runs the encrypted `EBOOT.BIN`. It needs a
-   copy that its owner has decrypted. Then play further into the others.
-2. **Finish the first two games.** Ridge Racer 2: a whole race with its result, and its sound. PaRappa: the other videos, a whole stage, saving.
-3. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
-   Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
-4. **Try ad hoc multiplayer with more games** (Ridge Racer 2 works, task 29), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
-   moves up.
+- PaRappa: compare the disc image with the one on the memory card, or make it again from the disc.
+- Avatar, and any encrypted game: a program decrypted on their own PSP.
+- Listening to the sound of games, and playing with a real DualSense, also the right stick as buttons.
+- Multiplayer with two real computers in one home network.
+
+## Wishes and features
 
 Later, when more games run (wishes of the project owner):
 
@@ -77,7 +97,7 @@ Compared with the feature lists of [PPSSPP](https://github.com/hrydgard/ppsspp),
 no code was looked at. The order inside a block is the order to do them. Things that make games work come before things that make them nicer.
 
 **1. Games work from start to end** (most important)
-- [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa ("Next up" 1 to 3).
+- [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa (step 2 of "What is next").
 - [x] A list of games with what works, kept for everyone to read: [GAMES.md](../user/GAMES.md).
 - [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the tests that still differ from a PSP.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
