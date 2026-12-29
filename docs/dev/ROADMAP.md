@@ -39,14 +39,77 @@ Later, when more games run (wishes of the project owner):
       game when its 3D scene is complete, before speed and lives are drawn over it. Seen at one place of Ridge Racer 2; games that
       draw in another order may show it in wrong places or not at all. With everything at the maximum and 4 times the size a race
       there keeps 60 pictures a second, and the slowest picture took 28 ms instead of 24.
-    - [ ] Shadows, reflections, glow, then ray tracing and path tracing.
+    - [ ] Shadows (next), reflections, glow, then ray tracing and path tracing. Some games do tell where a light is: Ridge Racer 2 sets
+      one light with a fixed direction, like a sun, for a part of what it draws in a race; the rest is drawn without lights.
   - Motion and screen: screens wider than 16:9, which the PSP already has, and 60 pictures a second for games made for 30. Mostly work for every single game.
   - [x] Textures: packs that replace them ([how](../user/USAGE.md#texture-packs)). Packs come from their makers, never with AnyPSP.
     Tried at a race start of Ridge Racer 2 with a test pattern for 144 textures of twice the size. Not tried with a real pack, and not
     with the packs of emulators, which name their files differently. A picture is read when a game first uses it, so large packs may
     make a game stop for a moment.
-  - DLSS needs the motion of everything in the picture, and its license has to be checked against GPL v2 first.
+  - DLSS, frame generation and ray tracing: see "NVIDIA, AMD and ray tracing" below.
 - **Playing over the internet.**
+
+## What is left, and what would be nice (researched 2026-12-29)
+
+Compared with the feature lists of [PPSSPP](https://github.com/hrydgard/ppsspp), [Zelda 64: Recompiled](https://github.com/Zelda64Recomp/Zelda64Recomp),
+[N64: Recompiled](https://github.com/N64Recomp/N64Recomp) and [RT64](https://github.com/rt64/rt64), and with what AnyPSP has. Ideas only,
+no code was looked at. The order inside a block is the order to do them. Things that make games work come before things that make them nicer.
+
+**1. Games work from start to end** (most important)
+- [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa ("Next up" 1 to 3).
+- [ ] A list of games with what works (plays through, playable, starts, stops where), kept for everyone to read.
+- [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the 97 tests that fail and 7 that crash.
+- [ ] A game that needs a missing function should say which one in its window and in a report file that players can send. Reports exist
+  (`docs/dev/DIAGNOSTICS.md`), but not in the window.
+- [ ] Encrypted games: 25 of the 45 discs looked at. AnyPSP will not get keys. What can be done: explain clearly in the launcher that
+  the owner has to decrypt the program, and take that file beside the disc image.
+
+**2. Anyone can use it**
+- [ ] **A download.** There is no release on GitHub yet; today everybody has to build AnyPSP first.
+- [ ] **No Visual Studio needed.** Building a game needs a C++ compiler and CMake. Look for a small one that may be shipped or fetched.
+- [ ] Front page of the project: say what works today and show the measured results; it still describes the first steps.
+- [ ] Launcher: homebrew (`EBOOT.PBP`), keys and gamepad buttons in the window, one setting for all games, use with a gamepad only,
+  copying saves from and to a memory card.
+- [ ] Linux: programs build and run there, but the window, sound, gamepads and the graphics card drawing only exist for Windows. Needs
+  the SDL part of task 14 and a Vulkan version of the drawing. That would also be the way to the Steam Deck.
+
+**3. Playing is more comfortable**
+- [ ] Screenshots with a key, speeding up, and slowing down.
+- [ ] Right stick for the camera (as buttons first, really analog only with work for a game), rumble, tilting the gamepad.
+- [ ] Less delay between a button and the picture: measure it first.
+- [ ] Cheats in the CWCheat format, which players already have files for. Codes that change data can work. Codes that change the program
+  cannot work directly, because the program is already translated.
+- [ ] Save states. Hard here: a running game also lives on the stacks of native code, which cannot simply be written to a file. The
+  saves of the games themselves work.
+- [ ] Achievements (RetroAchievements). Needs the internet and the rules of that service.
+
+**4. Games look and run better than on a PSP**
+- [ ] The rest of the graphics page above: shadows, reflections, glow, wider screens.
+- [ ] 60 pictures a second for games made for 30. RT64 draws pictures in between by matching the objects of two pictures, so the game itself
+  keeps its speed. That is more general than changing every game, and gives the motion that other techniques need.
+- [ ] Mods: replacing functions of a game with own code, as N64: Recompiled does. This is a strength of a recompiler, and the base for
+  changes to single games, which stay outside of the engine.
+- [ ] Texture packs: read pictures in the background, and more file formats.
+
+**5. Playing together**
+- [ ] Ad hoc on one network, then over the internet through a server, then together with PPSSPP (task 29).
+
+**6. Later or maybe**
+- The PSP's own menu with the user's own firmware (VSH track), UMD videos and music, videos of the game, other languages, macOS and Android.
+
+### NVIDIA, AMD and ray tracing
+
+| Technology | Can AnyPSP have it? |
+|------------|---------------------|
+| NVIDIA Image Scaling | Yes: MIT license, any graphics card. AnyPSP has its own code for the same purpose, so only if it looks better |
+| AMD FSR 1 | AnyPSP has its own code after the same published idea |
+| AMD FSR 2 and newer | Needs the motion of the picture. The current kit is for Direct3D 12 and Vulkan; its license has to be read in full first |
+| NVIDIA DLSS, frame generation | **Not in AnyPSP itself.** The [license](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) (4e) forbids uses that would put it under an open source license, and AnyPSP is GPL v2. It also needs motion |
+| NVIDIA Reflex | Not checked. The aim, less delay, is in block 3 |
+| Ray tracing on the card's own units | Yes, but only with Direct3D 12 or Vulkan; AnyPSP draws with Direct3D 11. A Vulkan version would serve Linux as well |
+| Path tracing | After ray tracing. Even RT64 lists it as planned. Many games paint light into textures, so it needs work for each game |
+
+So the motion of objects and a Vulkan version are the two steps that open most of the rest.
 
 ## Tasks (plan of 2026-12-28)
 
