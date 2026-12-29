@@ -270,8 +270,10 @@ the tests above say; all three have been dealt with.
     | Geometry Dash (homebrew remake) | First level at 60 frames per second |
     | DDLC-LOVE | Menus and the start of the story. Text is a little too wide for its box |
     | Minecraft: Story Mode demake | Videos (its own PMP player), menu, first episode |
-    | Shottrik | Language menu is right and reacts to keys |
-    | Bloxorz, iDaft, The noose | Draw a picture |
+    | Shottrik | Menus and the start of the story |
+    | Bloxorz | First stage, the block moves as it should |
+    | The noose (ONScripter) | Menu and the start of the story |
+    | iDaft | Its only screen; the sounds were not checked |
 
     They showed three gaps, all closed: `MEMSIZE` in `PARAM.SFO` (the 52 MB of a PSP-2000), native stacks that were too small for
     deep calls, and video data that a program copies into the decoder itself.
