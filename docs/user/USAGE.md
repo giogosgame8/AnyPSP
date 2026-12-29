@@ -257,7 +257,8 @@ whether to quit the game, and the menu comes back.
 What works: the columns, choosing a color in the theme settings, photos, music, videos, the list of saved games, and starting a game and
 leaving it. What does not: homebrew is shown but refused by the menu, so start it from the launcher; files with copy protection; UMD
 videos and music; formatting the memory stick, which would delete the files in your folder. All settings can be opened, but not each
-one was changed, and the internet browser has not been tried. Functions that AnyPSP does not have are named once in the
+one was changed. The internet browser works for pages on the memory stick (`file:/page.html`) and, when you allow the internet (see
+"Internet"), for web sites, with `https` on Windows only. Many sites of today are too much for a browser of 2005. Functions that AnyPSP does not have are named once in the
 console window and then do nothing. The menu shows a readable `flash0/vsh/etc/version.txt` as its version.
 
 ## Finding Out What a Program Still Needs

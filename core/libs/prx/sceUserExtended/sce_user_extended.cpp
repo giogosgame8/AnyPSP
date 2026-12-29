@@ -49,9 +49,7 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceMp4", "sceMp4TrackSampleBufPut", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4TrackSampleBufQueryMemSize", &ux_zero, true);
     reg.register_by_name("sceMp4", "sceMp4UnregistTrack", &ux_ok, true);
-    // sceNetApctl_lib (5 APIs)
-    reg.register_by_name("sceNetApctl_lib", "sceNetApctlAddInternalHandler", &ux_ok, true);
-    reg.register_by_name("sceNetApctl_lib", "sceNetApctlDelInternalHandler", &ux_ok, true);
+    // sceNetApctl_lib (3 APIs)
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlGetBSSDescEntry", &ux_ok, true);
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlGetBSSDescIDList", &ux_ok, true);
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlScan", &ux_ok, true);

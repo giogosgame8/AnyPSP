@@ -7,6 +7,7 @@
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_internet.hpp"
+#include "runtime/secure_client.hpp"
 #include "unit/test_framework.hpp"
 
 #include <atomic>
@@ -112,14 +113,15 @@ private:
             if (end == request.npos) return false;
             return length == request.npos || request.size() - end - 4 >= std::stoul(request.substr(length + 16));
         };
-        while (!m_stop && !complete()) {
+        const auto encrypted = [&] { return request.starts_with("\x16\x03"); };
+        while (!m_stop && !complete() && !encrypted()) {
             std::vector<uint8_t> data;
             const auto status = client.receive(4096, data);
             if (status == HostSocket::Status::Wait) pause();
             else if (status != HostSocket::Status::Ok || data.empty()) return;
             request.append(data.begin(), data.end());
         }
-        const std::string answer = m_answer(request);
+        const std::string answer = encrypted() ? "HTTP/1.1 400 What?\r\n\r\n" : m_answer(request);
         size_t done = 0;
         while (!m_stop && done < answer.size()) {
             size_t sent = 0;
@@ -262,7 +264,7 @@ void check_calls() {
     request = psp.request("http://10.0.0.4:1/", 0);
     EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431063u);
     EXPECT_EQ(psp.value("sceHttpGetNetworkErrno", request), 111u);
-    request = psp.request("https://10.0.0.3/", 0);
+    request = psp.request("https://10.0.0.3:" + std::to_string(server.port()) + "/", 0);
     EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431075u);
     request = psp.request("http://example.com/", 2);
     EXPECT_EQ(psp.call("sceHttpSetProxy", {request, 1, 1, psp.text("10.0.0.3"), server.port()}), 0u);
@@ -271,6 +273,64 @@ void check_calls() {
 
     EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("gopher://a/"), 0}), 0x80431061u);
     EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("http://a:x/"), 0}), 0x80433060u);
+}
+
+/// The computer's encryption. That it works with real servers, and refuses wrong certificates, was tried by hand.
+void check_encryption() {
+    using State = SecureClient::State;
+    const auto client = SecureClient::create("psp.example");
+    if (!client) return; // not on this system
+    std::vector<uint8_t> hello, plain, answer;
+    client->begin(hello);
+    EXPECT_TRUE(client->state() == State::Greeting);
+    const std::string text(hello.begin(), hello.end());
+    EXPECT_TRUE(text.starts_with("\x16\x03") && text.find("psp.example") != text.npos);
+    EXPECT_TRUE(!client->encrypt(hello, answer) && answer.empty()); // too early
+    const std::string alert{"\x15\x03\x03\x00\x02\x02\x28", 7}; // "handshake failure", in two pieces
+    client->receive(bytes(alert.substr(0, 3)), plain, answer);
+    EXPECT_TRUE(client->state() == State::Greeting);
+    client->receive(bytes(alert.substr(3)), plain, answer);
+    EXPECT_TRUE(client->state() == State::Failed && plain.empty());
+}
+
+/// What the PSP's menu asks about connections, beyond what games do.
+void check_menu_calls() {
+    anypsp::GuestMemory mem;
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    anypsp::CpuContext ctx{};
+    ctx.mem = &mem;
+    ctx.nids = &nids;
+    constexpr uint32_t kOut = 0x08a00000u, kHandler = 0x08800000u;
+    const auto call = [&](const char* library, uint32_t nid, uint32_t a, uint32_t b = 0, uint32_t c = 0) {
+        const auto* entry = nids.lookup(library, nid);
+        EXPECT_TRUE(entry && entry->handler);
+        if (!entry || !entry->handler) return 0xffffffffu;
+        ctx.r[4] = a; ctx.r[5] = b; ctx.r[6] = c;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    const auto control = [&](const char* name, uint32_t a, uint32_t b = 0) {
+        return call("sceNetApctl", anypsp::nid::compute_nid(name), a, b);
+    };
+    // The settings that were used last, and their name.
+    EXPECT_EQ(call("sceUtility", anypsp::nid::compute_nid("sceUtilityGetNetParamLatestID"), kOut), 0u);
+    EXPECT_EQ(mem.read_u32(kOut), 1u);
+    EXPECT_EQ(call("sceUtility_netparam_internal", 0x67C2105Bu, 1, 0, kOut), 0u); // sceUtilityGetNetParamInt
+    EXPECT_EQ(mem.read_cstr(kOut), std::string("AnyPSP"));
+    EXPECT_EQ(call("sceUtility_netparam_internal", 0x67C2105Bu, 2, 0, kOut), 0x80110601u);
+    // Its handlers do not take the places of the program's two.
+    EXPECT_EQ(control("sceNetApctlInit", 0x1000, 0x20), 0u);
+    EXPECT_EQ(control("sceNetApctlAddHandler", kHandler), 0u);
+    EXPECT_EQ(control("sceNetApctlAddHandler", kHandler), 1u);
+    EXPECT_TRUE(control("sceNetApctlAddHandler", kHandler) >= 0x80000000u);
+    EXPECT_EQ(control("sceNetApctlAddInternalHandler", kHandler), 0u);
+    EXPECT_EQ(control("sceNetApctlAddInternal03Handler", kHandler), 0u);
+    EXPECT_EQ(control("sceNetApctlDelInternalHandler", 0), 0u);
+    EXPECT_TRUE(control("sceNetApctlDelInternalHandler", 0) >= 0x80000000u);
+    EXPECT_EQ(control("sceNetApctlDelHandler", 0), 0u);
+    EXPECT_EQ(control("sceNetApctlDelInternal03Handler", 0), 0u);
+    control("sceNetApctlTerm", 0);
 }
 
 void set_internet_variable(const char* value) {
@@ -287,7 +347,9 @@ void set_internet_variable(const char* value) {
 void run_http_tests() {
     check_urls();
     check_responses();
+    check_encryption();
     set_internet_variable("here");
     check_calls();
+    check_menu_calls();
     set_internet_variable("");
 }

@@ -527,11 +527,16 @@ void sceUtilityGetNetParam(CpuContext* ctx) {
     if (code <= 1u) ctx->mem->write_block(to, "AnyPSP", 7);
     else ctx->mem->write_u32(to, 0);
 }
+/// The settings that were used last: a PSP offers them first.
+void sceUtilityGetNetParamLatestID(CpuContext* ctx) {
+    if (ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], inet::profile_exists(1) ? 1u : 0u);
+    ctx->r[2] = 0;
+}
 
 // Shared stubs for the remaining niche utility dialogs (Netplay, Auth,
 // AutoConnect, DNAS, Install, PS3Scan, Psn, RssReader/RssSubscriber,
-// SavedataErr, StoreCheckout) and
-// GetNetParamLatestID. Verdict: these are documented safe stubs, not real
+// SavedataErr, StoreCheckout).
+// Verdict: these are documented safe stubs, not real
 // implementations - they return OK (Init/Update/Shutdown) or FINISHED
 // (GetStatus) without maintaining per-dialog state.
 void util_ok(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -562,6 +567,12 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilitySetSystemParamString", &sceUtilitySetSystemParamString, true);
     reg.register_by_name("sceUtility", "sceUtilityCheckNetParam", &sceUtilityCheckNetParam, true);
     reg.register_by_name("sceUtility", "sceUtilityGetNetParam", &sceUtilityGetNetParam, true);
+    // The one for the PSP's menu. Its dialog for connections expects the same of it.
+    reg.register_handler("sceUtility_netparam_internal", 0x67C2105Bu, "sceUtilityGetNetParamInt", &sceUtilityGetNetParam, true);
+    // There is only one to remember, and no power switch to lock while a dialog is open.
+    reg.register_handler("sceUtility_netparam_internal", 0x6D77B975u, "sceUtilitySetNetParamLatestID", &sceUtilityCheckNetParam, true);
+    reg.register_handler("sceUtility_private", 0x031D0944u, "sceUtilityDialogPowerLock", &util_ok, true);
+    reg.register_handler("sceUtility_private", 0xB9D9C78Fu, "sceUtilityDialogPowerUnlock", &util_ok, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogInitStart", &msg_initstart, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogUpdate", &msg_update, true);
     reg.register_by_name("sceUtility", "sceUtilityMsgDialogGetStatus", &msg_getstatus, true);
@@ -610,7 +621,7 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityGamedataInstallGetStatus", &datainstall_getstatus, true);
     reg.register_by_name("sceUtility", "sceUtilityGamedataInstallShutdownStart", &datainstall_shutdownstart, true);
     reg.register_by_name("sceUtility", "sceUtilityGamedataInstallAbort", &datainstall_abort, true);
-    reg.register_by_name("sceUtility", "sceUtilityGetNetParamLatestID", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityGetNetParamLatestID", &sceUtilityGetNetParamLatestID, true);
     reg.register_by_name("sceUtility", "sceUtilityInstallInitStart", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityInstallUpdate", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityInstallGetStatus", &util_finished, false);

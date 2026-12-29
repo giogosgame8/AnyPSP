@@ -85,12 +85,6 @@ void sceNetGetMallocStat(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-// Only for the kernel's own libraries.
-void sceNetApctlAddInternal03Handler(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceNetApctlAddInternalHandler(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceNetApctlDelInternal03Handler(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetApctlDelInternalHandler(CpuContext* ctx) { ctx->r[2] = 0; }
-
 } // namespace
 
 bool inet::net_initialized() { return g_initialized; }
@@ -107,10 +101,6 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNet", "sceNetEtherStrton", &sceNetEtherStrton, true);
     reg.register_by_name("sceNet", "sceNetGetLocalEtherAddr", &sceNetGetLocalEtherAddr, true);
     reg.register_by_name("sceNet", "sceNetGetMallocStat", &sceNetGetMallocStat, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlAddInternal03Handler", &sceNetApctlAddInternal03Handler, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlAddInternalHandler", &sceNetApctlAddInternalHandler, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlDelInternal03Handler", &sceNetApctlDelInternal03Handler, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlDelInternalHandler", &sceNetApctlDelInternalHandler, true);
 }
 
 } // namespace anypsp::prx

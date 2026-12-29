@@ -118,12 +118,13 @@ add_library(anypsp_runtime STATIC
     core/runtime/host_sleep.cpp
     core/runtime/local_network.cpp
     core/runtime/scheduler.cpp
+    core/runtime/secure_client.cpp
     core/runtime/win32_window.cpp
 )
 target_include_directories(anypsp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
 if(WIN32)
-    target_link_libraries(anypsp_runtime PUBLIC ws2_32 iphlpapi) # local_network.cpp, host_internet.cpp
+    target_link_libraries(anypsp_runtime PUBLIC ws2_32 iphlpapi secur32) # local_network.cpp, host_internet.cpp, secure_client.cpp
 endif()
 
 add_library(anypsp_prx STATIC

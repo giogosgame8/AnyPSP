@@ -5,6 +5,7 @@
 #include "libs/prx/sceNetInet/inet_stack.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/secure_client.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -25,7 +26,10 @@
 // the arguments in PSPSDK's psphttp.h. The other error numbers are those that the public headers of
 // the PS Vita give for its own HTTP library: the four that are recorded here are the same there.
 //
-// Left out: https (no certificates), cookies, passwords, and storing pages.
+// For https the computer does the encryption and checks the certificates, not the PSP's own list: that has expired, and the
+// servers of today do not speak its versions any more. Only on Windows so far, and not through a proxy.
+//
+// Left out: cookies, passwords, and storing pages.
 
 namespace anypsp::prx {
 namespace {
@@ -66,6 +70,7 @@ struct HttpObject {
     uint64_t length = 0, sent = 0; // of the content
     bool started = false, aborted = false;
     int32_t socket = 0;
+    std::unique_ptr<SecureClient> secure; // for https
     std::optional<http::Response> response;
     int32_t network_error = 0;
     uint32_t psp_error = 0;
@@ -112,6 +117,7 @@ std::string text_at(CpuContext* ctx, uint32_t at) { return at != 0 ? ctx->mem->r
 void close_socket(CpuContext* ctx, HttpObject& request) {
     if (request.socket > 0) inet::close_stream(ctx, request.socket);
     request.socket = 0;
+    request.secure.reset();
 }
 
 void give_up(CpuContext* ctx, HttpObject& request) {
@@ -135,23 +141,71 @@ http::Headers headers_to_send(const HttpObject& request, const http::Url& url) {
     std::erase_if(result, [&, index = size_t{0}](const http::Header& h) mutable {
         return index++ >= request.headers.size() && http::contains(request.headers, h.name);
     });
-    const bool elsewhere = url.host != request.url.host;
+    const bool elsewhere = url.host != request.url.host || url.scheme != request.url.scheme || url.port != request.url.port;
     if (elsewhere)
         std::erase_if(result, [](const http::Header& h) { return http::same_name(h.name, "Authorization") || http::same_name(h.name, "Cookie"); });
     const auto add = [&](const char* name, const std::string& value) {
         if (!value.empty() && !http::contains(result, name)) result.push_back({name, value});
     };
-    add("Host", url.port == 80 ? url.host : url.host + ":" + std::to_string(url.port));
+    add("Host", url.port == (url.scheme == "https" ? 443 : 80) ? url.host : url.host + ":" + std::to_string(url.port));
     add("User-Agent", request.settings.agent);
     if (request.method == kPost) add("Content-Length", std::to_string(request.length));
     add("Connection", "close"); // every request has its own connection
     return result;
 }
 
+uint32_t send_raw(CpuContext* ctx, HttpObject& request, const std::vector<uint8_t>& data) {
+    if (data.empty()) return 0;
+    const int32_t result = inet::send_stream(ctx, request.socket, data, request.settings.send_timeout);
+    return result < 0 || request.aborted ? network_result(request, result) : 0u;
+}
+uint32_t send(CpuContext* ctx, HttpObject& request, const std::vector<uint8_t>& data) {
+    if (!request.secure) return send_raw(ctx, request, data);
+    std::vector<uint8_t> encrypted;
+    return request.secure->encrypt(data, encrypted) ? send_raw(ctx, request, encrypted) : kSslError;
+}
+
+/// Waits for data. Without any, the server has ended the connection.
+uint32_t receive(CpuContext* ctx, HttpObject& request, std::vector<uint8_t>& data) {
+    using State = SecureClient::State;
+    for (;;) {
+        std::vector<uint8_t> arrived, answer;
+        const int32_t result = inet::receive_stream(ctx, request.socket, 0x4000, request.settings.receive_timeout, arrived);
+        if (result < 0 || request.aborted) return network_result(request, result);
+        if (!request.secure || arrived.empty()) {
+            data = std::move(arrived);
+            return 0;
+        }
+        const bool greeting = request.secure->state() == State::Greeting;
+        request.secure->receive(arrived, data, answer);
+        const State state = request.secure->state();
+        if (const uint32_t error = send_raw(ctx, request, answer); error != 0 && state != State::Failed) return error;
+        if (state == State::Failed) return kSslError;
+        if (!data.empty() || state == State::Closed || (greeting && state == State::Ready)) return 0;
+    }
+}
+
+/// Agrees with the server on how to encrypt, and checks who it is.
+uint32_t begin_secure(CpuContext* ctx, HttpObject& request) {
+    using State = SecureClient::State;
+    std::vector<uint8_t> hello, data;
+    request.secure->begin(hello);
+    if (const uint32_t error = send_raw(ctx, request, hello)) return error;
+    while (request.secure->state() == State::Greeting) {
+        if (const uint32_t error = receive(ctx, request, data)) return error;
+        // Either the server has left, or it talks before it was asked.
+        if (request.secure->state() == State::Greeting || !data.empty()) return kSslError;
+    }
+    return request.secure->state() == State::Ready ? 0u : kSslError;
+}
+
 /// Connects and sends everything before the content.
 uint32_t begin(CpuContext* ctx, HttpObject& request, const http::Url& url) {
-    if (url.scheme != "http") return kSslError;
     const Settings& settings = request.settings;
+    if (url.scheme != "http") {
+        if (!settings.proxy) request.secure = SecureClient::create(url.host);
+        if (!request.secure) return kSslError;
+    }
     const std::string& host = settings.proxy ? settings.proxy_host : url.host;
     uint32_t ip = 0;
     if (const auto address = inet::parse_dotted_address(host.c_str())) {
@@ -166,17 +220,17 @@ uint32_t begin(CpuContext* ctx, HttpObject& request, const http::Url& url) {
     if (request.socket < 0) return network_result(request, std::exchange(request.socket, 0));
     int32_t result = inet::connect_stream(ctx, request.socket, ip, settings.proxy ? settings.proxy_port : url.port, settings.connect_timeout);
     if (result < 0 || request.aborted) return network_result(request, result);
+    if (request.secure)
+        if (const uint32_t error = begin_secure(ctx, request)) return error;
     const std::string text = http::request_text(kMethods[request.method], settings.proxy ? http::to_text(url) : url.path,
                                                 settings.version_1_1, headers_to_send(request, url));
-    result = inet::send_stream(ctx, request.socket, {reinterpret_cast<const uint8_t*>(text.data()), text.size()}, settings.send_timeout);
-    return result < 0 || request.aborted ? network_result(request, result) : 0u;
+    return send(ctx, request, {text.begin(), text.end()});
 }
 
 /// Waits for more of the response.
 uint32_t receive_more(CpuContext* ctx, HttpObject& request) {
     std::vector<uint8_t> data;
-    const int32_t result = inet::receive_stream(ctx, request.socket, 0x4000, request.settings.receive_timeout, data);
-    if (result < 0 || request.aborted) return network_result(request, result);
+    if (const uint32_t error = receive(ctx, request, data)) return error;
     if (data.empty()) request.response->end();
     else request.response->receive(data);
     if (request.response->bad()) return kBadResponse;
@@ -203,8 +257,8 @@ uint32_t exchange(CpuContext* ctx, HttpObject& request, uint32_t data, uint32_t 
         const auto part = static_cast<uint32_t>(std::min<uint64_t>(data != 0 ? size : 0u, request.length - request.sent));
         std::vector<uint8_t> content(part);
         if (part != 0) ctx->mem->read_block(data, content.data(), part);
-        const int32_t result = part != 0 ? inet::send_stream(ctx, request.socket, content, request.settings.send_timeout) : 0;
-        if (result < 0 || request.aborted) return network_result(request, result);
+        if (const uint32_t error = send(ctx, request, content)) return error;
+        if (request.aborted) return kAborted;
         request.sent += part;
         if (request.sent < request.length) return 0;
     }

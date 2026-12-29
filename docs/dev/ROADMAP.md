@@ -139,7 +139,13 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [x] The Settings column (2026-12-29): every entry except System Update was opened and shows its values, also the battery and system
   information. USB Connection waits for a cable, which AnyPSP does not have. Formatting the memory stick is refused on purpose, because it is a
   normal folder with the user's files.
-- [ ] Changing each of the settings and seeing its effect, playlists, and the internet browser.
+- [x] The internet browser (2026-12-29): the firmware's own, with its keyboard, cursor, links and JavaScript. It opened a page from the
+  memory stick (`file:/a.html`), and over the menu's own connection dialog the first website, http://info.cern.ch, and followed a link there.
+  Not tried: Flash, downloads, bookmarks.
+- [x] `https` (2026-12-29, on Windows): `sceHttp` leaves the encryption and the check of the certificates to the computer, because the PSP's
+  own list has expired and today's servers do not speak its versions any more. The browser opened https://lua.org. Sites with an expired,
+  self-signed, wrong or untrusted certificate were refused. A PSP lets the user go on anyway after a warning; that is missing, and so is Linux.
+- [ ] Changing each of the settings and seeing its effect, and playlists.
 - [ ] UMD videos and music.
 - Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from
   AnyPSP's launcher. The menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
@@ -588,7 +594,7 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     `sceHttp` really asks web servers since 2026-12-29: pages, forms, redirects, pages in chunks, a proxy, and time limits. Tried with a
     server of our own and once with example.com, not yet with a game. No PSP recording shows an answered request, so this follows the
     rules of HTTP and the public headers.
-    Left: `https` (gives the error for a failed secure connection), cookies, passwords and stored pages in `sceHttp`, `sceSsl`; `sceNp*` (30)
+    Left: `https` on Linux (gives the error for a failed secure connection), cookies, passwords and stored pages in `sceHttp`, `sceSsl`; `sceNp*` (30)
     answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
     Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls

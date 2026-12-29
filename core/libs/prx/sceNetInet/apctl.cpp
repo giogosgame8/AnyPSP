@@ -51,7 +51,11 @@ struct AccessPoint {
     uint32_t security = 0;
 };
 
+/// Whose handler it is: the program's, or one of the two kinds for the PSP's own menu and dialogs. All get the same events;
+/// how many of the latter fit, and who is told first, is not documented.
+enum class Kind { Program, Internal, Internal03 };
 struct Handler {
+    Kind kind = Kind::Program;
     uint32_t id = 0, function = 0, argument = 0, gp = 0;
 };
 
@@ -244,24 +248,26 @@ void sceNetApctlDisconnect(CpuContext* ctx) {
     plan(ctx, Job::Disconnect);
 }
 
+template <Kind kind>
 void sceNetApctlAddHandler(CpuContext* ctx) {
     if (!ready(ctx)) return;
     ctx->r[2] = kTooManyHandlers; // also for NULL
     if (arg(ctx, 0) == 0) return;
     auto& handlers = g_control.handlers;
     for (uint32_t id = 0; id < kHandlers; ++id) {
-        if (std::any_of(handlers.begin(), handlers.end(), [&](const Handler& h) { return h.id == id; })) continue;
-        handlers.push_back({id, arg(ctx, 0), arg(ctx, 1), ctx->r[28]});
+        if (std::any_of(handlers.begin(), handlers.end(), [&](const Handler& h) { return h.kind == kind && h.id == id; })) continue;
+        handlers.push_back({kind, id, arg(ctx, 0), arg(ctx, 1), ctx->r[28]});
         ctx->r[2] = id;
         return;
     }
 }
 
+template <Kind kind>
 void sceNetApctlDelHandler(CpuContext* ctx) {
     if (!ready(ctx)) return;
     const uint32_t id = arg(ctx, 0);
     if (id >= kHandlers) { ctx->r[2] = kBadId; return; }
-    ctx->r[2] = std::erase_if(g_control.handlers, [&](const Handler& h) { return h.id == id; }) != 0 ? 0u : kNoSuchId;
+    ctx->r[2] = std::erase_if(g_control.handlers, [&](const Handler& h) { return h.kind == kind && h.id == id; }) != 0 ? 0u : kNoSuchId;
 }
 
 // ---- Information
@@ -404,8 +410,14 @@ void register_apctl(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetApctl", "sceNetApctlGetInfo", &sceNetApctlGetInfo, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlConnect", &sceNetApctlConnect, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlDisconnect", &sceNetApctlDisconnect, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlAddHandler", &sceNetApctlAddHandler, true);
-    reg.register_by_name("sceNetApctl", "sceNetApctlDelHandler", &sceNetApctlDelHandler, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlAddHandler", &sceNetApctlAddHandler<Kind::Program>, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlDelHandler", &sceNetApctlDelHandler<Kind::Program>, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlAddInternalHandler", &sceNetApctlAddHandler<Kind::Internal>, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlDelInternalHandler", &sceNetApctlDelHandler<Kind::Internal>, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlAddInternal03Handler", &sceNetApctlAddHandler<Kind::Internal03>, true);
+    reg.register_by_name("sceNetApctl", "sceNetApctlDelInternal03Handler", &sceNetApctlDelHandler<Kind::Internal03>, true);
+    reg.register_by_name("sceNetApctl_lib", "sceNetApctlAddInternalHandler", &sceNetApctlAddHandler<Kind::Internal>, true);
+    reg.register_by_name("sceNetApctl_lib", "sceNetApctlDelInternalHandler", &sceNetApctlDelHandler<Kind::Internal>, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlScanUser", &sceNetApctlScanUser, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescIDListUser", &sceNetApctlGetBSSDescIDListUser, true);
     reg.register_by_name("sceNetApctl", "sceNetApctlGetBSSDescEntryUser", &sceNetApctlGetBSSDescEntryUser, true);
