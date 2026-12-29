@@ -511,7 +511,7 @@
  "threads/threads/threads": "PASS",
  "threads/tls/allocate": "PASS",
  "threads/tls/create": "PASS",
- "threads/tls/delete": "FAIL",
+ "threads/tls/delete": "PASS",
  "threads/tls/free": "PASS",
  "threads/tls/get": "PASS",
  "threads/tls/kernel/partition": "PASS",

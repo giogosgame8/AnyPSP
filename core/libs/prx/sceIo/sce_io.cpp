@@ -673,7 +673,9 @@ void sceIoClose(CpuContext* ctx) {
         g_files.erase(fd);
         delete_kernel_flag(ctx, flag);
     } else {
+        const bool waits = file && (file->kind == OpenFile::Kind::Host || file->kind == OpenFile::Kind::Disc);
         g_files.erase(fd);
+        if (waits) device_wait(ctx);
     }
     ctx->r[2] = 0;
 }

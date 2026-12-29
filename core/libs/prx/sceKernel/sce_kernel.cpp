@@ -34,6 +34,8 @@
 #include <vector>
 
 namespace anypsp::prx {
+
+void guest_poll(CpuContext* ctx);
 namespace {
 
 // ---------------------------------------------------------------------------
@@ -604,6 +606,7 @@ void switch_guest_thread(int32_t uid) {
         const auto info = g_threads.find(uid);
         if (info != g_threads.end() && !to.done) info->second.status = TM_THREAD_RUNNING;
         g_current_thread = uid;
+        host_sleep_until_us(tm_now_us() + 8u); // as measured on a PSP
         Fiber::switch_to(*from.fiber, *to.fiber);
         dead_tasks().clear(); // safe: this fiber is not one of them
     } else if (const auto info = g_threads.find(uid); info != g_threads.end()) {
@@ -811,6 +814,7 @@ void release_thread_objects(int32_t uid);
 void run_guest_thread(int32_t uid, uint32_t entry) {
     CpuContext* ctx = guest_task(uid)->ctx;
     try {
+        host_sleep_until_us(tm_now_us() + 10u); // the way into a new thread, as measured
         anypsp::dispatch(ctx, entry);
         // Returning from the entry point is the same as sceKernelExitThread(v0).
         if (auto it = g_threads.find(uid); it != g_threads.end()) {
@@ -833,6 +837,7 @@ void run_guest_thread(int32_t uid, uint32_t entry) {
         it->second.wait_type = TM_WAIT_NONE;
         it->second.suspended = false;
     }
+    host_sleep_until_us(tm_now_us() + 15u); // and the way out of it
     release_thread_objects(uid);
     auto node = guest_tasks().extract(uid);
     GuestTask& self = *node.mapped();
@@ -931,6 +936,7 @@ struct SemaState {
     int32_t init_count = 0;
     int32_t count = 0;
     int32_t max_count = 1;
+    bool signaled = false; // the threads that wait may look at the count
 };
 
 struct EventFlagState {
@@ -1266,6 +1272,19 @@ uint32_t allocate_stack(CpuContext* ctx, uint32_t& size, uint32_t attr) {
     return address;
 }
 
+/// The kernel works for the calling thread this long, as measured on a PSP. Interrupts and better
+/// threads get their turn in between, and their time does not count.
+void kernel_work(CpuContext* ctx, uint64_t usec) {
+    if (!g_guest_running) return;
+    constexpr uint64_t kSlice = 50;
+    while (usec != 0u) {
+        const uint64_t slice = std::min(usec, kSlice);
+        host_sleep_until_us(tm_now_us() + slice);
+        usec -= slice;
+        guest_poll(ctx);
+    }
+}
+
 void sceKernelCreateThread(CpuContext* ctx) {
     if (in_interrupt(ctx)) return;
     ensure_tm();
@@ -1301,6 +1320,8 @@ void sceKernelCreateThread(CpuContext* ctx) {
     if (g_guest_running) fill_stack(ctx, t);
     g_threads[t.uid] = t;
     ctx->r[2] = static_cast<uint32_t>(t.uid);
+    if (g_guest_running && !interrupts_blocked()) g_dispatch_disabled = 0; // this resumes dispatching
+    kernel_work(ctx, 180u + t.stack_size / 235u); // most of it fills the stack
 }
 
 /// Finds a thread by id, or sets the error for an unknown one. An id of zero gives
@@ -1335,7 +1356,9 @@ void sceKernelStartThread(CpuContext* ctx) {
         return;
     }
     if (g_guest_running) {
+        const uint64_t begin = tm_now_us();
         guest_start_thread(ctx, *t, argp ? arglen : 0u, argp);
+        host_sleep_until_us(begin + 15u);
         ctx->r[2] = TM_OK;
         if (interrupts_blocked()) {
             g_reschedule = true;
@@ -1406,6 +1429,7 @@ void sceKernelDeleteThread(CpuContext* ctx) {
     }
     delete_thread(ctx, *t);
     ctx->r[2] = TM_OK;
+    kernel_work(ctx, 60u);
 }
 
 void terminate_thread(ThreadState& t) {
@@ -1430,6 +1454,7 @@ void sceKernelTerminateThread(CpuContext* ctx) {
         return;
     }
     terminate_thread(*t);
+    host_sleep_until_us(tm_now_us() + 15u);
     complete_waits();
     g_reschedule = false;
     ctx->r[2] = TM_OK;
@@ -1931,8 +1956,11 @@ void wait_sema_try(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_ILLEGAL_COUNT;
         return;
     }
-    // A new waiter goes behind the threads that already wait.
-    const bool first = g_completing_waits || count_waiters(TM_WAIT_SEMA, static_cast<int32_t>(ctx->r[4])) == 0;
+    // A new waiter goes behind the threads that already wait. Even when the count is enough for it,
+    // it waits for its turn, or for a signal, which wakes every thread that can go on.
+    const auto id = static_cast<int32_t>(ctx->r[4]);
+    const bool first = g_completing_waits ? sema->signaled || !has_waiters_ahead(TM_WAIT_SEMA, id)
+                                          : count_waiters(TM_WAIT_SEMA, id) == 0;
     if (first && sema->count >= need) {
         sema->count -= need;
         ctx->r[2] = TM_OK;
@@ -1976,6 +2004,9 @@ void sceKernelSignalSema(CpuContext* ctx) {
         return;
     }
     sema->count = static_cast<int32_t>(next);
+    sema->signaled = true;
+    complete_waits();
+    sema->signaled = false;
     ctx->r[2] = TM_OK;
     guest_wake();
 }
@@ -3846,8 +3877,6 @@ void tm_exit_game(CpuContext* ctx) {
     guest_exit();
 }
 
-void guest_poll(CpuContext* ctx);
-
 int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {
     if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
     constexpr uint32_t kKernelModule = 0x1000u;
@@ -3950,7 +3979,7 @@ bool guest_wait_vblanks(CpuContext* ctx, uint32_t count, bool callbacks) {
     const uint32_t result = ctx->r[2];
     if (result == TM_OK) {
         guest_last_vblank() = get_display_state().vblank_count;
-        host_sleep_until_us(tm_now_us() + 13u); // the switch to a waiting thread, as measured
+        host_sleep_until_us(tm_now_us() + 12u); // measured together with the switch of threads
     }
     ctx->r = args;
     ctx->r[2] = result;

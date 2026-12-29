@@ -18,7 +18,7 @@ recorded on real hardware.
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
 | `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
-| `threads` | 165 | 10 | 135 | 144 | 21 | 0 | 0 |
+| `threads` | 165 | 10 | 135 | 148 | 17 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
 | `display` | 13 | | | 10 | 3 | 0 | 0 |
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
@@ -29,7 +29,7 @@ recorded on real hardware.
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |
 | `font` | 23 | | | 19 | 4 | 0 | 0 |
-| **Total** | **603** | | | **499** | **97** | **7** | **0** |
+| **Total** | **603** | | | **503** | **93** | **7** | **0** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -249,8 +249,11 @@ the tests above say; all three have been dealt with.
     `programs` next to the first program, it runs; otherwise the interpreter does, which is slow. A program can start itself again
     or return to the first one. `modules/loadexec` passes and the integration test covers both ways. Not tried with a real
     collection; the window is closed and opened again in between.
-23. [ ] **Time as on the PSP.** Kernel calls and disc reads take no time. Some games wait for loading threads in an order that depends
-    on it. Charge the measured costs (`threads/costs`, `callcosts`) and an optional disc speed.
+23. [x] **Time as on the PSP.** (done 2026-12-29) File calls already took time (50 us and 10 MB/s; a real disc is slower). Now creating,
+    starting, ending and deleting a thread and switching between threads take what recordings of a PSP show, and better threads run
+    while one is created. Threads of equal priority therefore take turns in the PSP's order (`threads/scheduling`). Creating a thread
+    resumes dispatching, and a thread that waits for a semaphore stays behind those before it. Left for when a game needs it: a
+    choice of the real disc's speed, and the time that single system calls take.
 24. [ ] **Test programs beyond pspautotests.** Done 2026-12-29: the integration test also recompiles a program of its own that draws,
     and compares points of the picture on Windows and Linux. A CI job on Linux compares recordings (`cpu`, `gpu`, `font`, `jpeg`,
     `video` and small groups) with `tests/fixtures/pspautotests_results.json` and fails when a test no longer passes. Linux passes
@@ -320,7 +323,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 
 ### Remaining differences in groups that mostly pass
 - `cpu`: 19 of 56 (last bits of VFPU functions, branches in delay slots, the data cache).
-- `gpu`: 16 of 116; `threads`: 21 of 165, mostly the time calls take (task 23); `io`, `misc` and others: 13 of 39.
+- `gpu`: 16 of 116; `threads`: 17 of 165, mostly the time single calls take; `io`, `misc` and others: 13 of 39.
   Look at them when a game shows the same symptom.
 - VSH menu work (see the VSH track below). The largest gray areas have almost no public documentation, so raising the
   NID count is not a goal in itself.
@@ -329,7 +332,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 1. *A game starts:* 15, 16, 17, 18
 2. *A game can be played:* 13 (videos), 26, 19, 14 (graphics card), 20
 3. *It runs fast enough:* 21 with 4 (done)
-4. *More games:* 24, 25 (done), 27, 22 (done), 23
+4. *More games:* 24, 25 (done), 27, 22 (done), 23 (done)
 5. *Online and extras:* 29, 30, 28, 31
 
 Each task ends with the tables here updated and a push to `main`.

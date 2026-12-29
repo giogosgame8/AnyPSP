@@ -380,7 +380,8 @@ uint32_t AudioMixer::stream_output(CpuContext* ctx, int32_t volume, uint32_t add
 
     const uint64_t begin = now_ns();
     const bool idle = stream_.ends.empty();
-    const uint64_t first_end = idle ? begin : stream_.ends.front();
+    // The first sound comes a little after the call has begun to start the hardware.
+    const uint64_t first_end = idle ? begin + 50'000u : stream_.ends.front();
     const uint64_t end = first_end + uint64_t{samples} * 1'000'000'000u / stream_.rate;
     stream_.ends.push_back(end);
     stream_.quiet = end + kQuietNanoseconds;

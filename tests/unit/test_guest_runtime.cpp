@@ -12,6 +12,7 @@
 #include "runtime/dispatch.hpp"
 #include "runtime/fpu.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 #include "runtime/interpreter.hpp"
 #include "unit/test_framework.hpp"
 
@@ -53,7 +54,7 @@ uint32_t kernel(CpuContext* ctx, const char* name, std::vector<uint32_t> args = 
 
 constexpr uint32_t kRoot = 0x08900000u, kMain = 0x08900100u, kHigh = 0x08900200u, kLow = 0x08900300u,
                    kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u,
-                   kLocker = 0x08900800u;
+                   kLocker = 0x08900800u, kGreedy = 0x08900900u;
 constexpr uint32_t kNameAddr = 0x08910000u, kScratch = 0x08911000u;
 uint32_t g_sema = 0, g_callback = 0, g_callback_sum = 0, g_alarms = 0;
 
@@ -94,6 +95,11 @@ void locker_thread(CpuContext* ctx) {
     EXPECT_EQ(ctx->mem->read_u32(kScratch), 0x08400000u);
     g_order += "v";
     ctx->r[2] = call(ctx, "scePower", "scePowerVolatileMemUnlock", {0u});
+}
+uint32_t g_queue = 0;
+void greedy_thread(CpuContext* ctx) {
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitSema", {g_queue, 2u, 0u}), 0u);
+    ctx->r[2] = 9u;
 }
 void on_alarm(CpuContext* ctx) {
     ++g_alarms;
@@ -147,9 +153,26 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {locker, 0u}), 0u);
     EXPECT_TRUE(g_order.find('v') != std::string::npos);
 
-    // Reading the controller again waits for the next sample.
+    // Reading the controller again waits for the next sample. On a busy computer more could pass.
+    anypsp::host_clock_only_waits();
     EXPECT_EQ(call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u}), 64u);
     EXPECT_EQ(call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u}), 1u);
+
+    // Creating a thread takes the time of a PSP, in which better threads run.
+    const uint64_t before = anypsp::host_now_us();
+    const uint32_t big = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kExits, 0x10u, 0x40000u, 0u, 0u});
+    EXPECT_EQ(anypsp::host_now_us() - before, 180u + 0x40000u / 235u);
+    EXPECT_EQ(kernel(ctx, "sceKernelDeleteThread", {big}), 0u);
+
+    // A thread that waits for less than the count still stays behind one that waits for more.
+    const uint32_t queue = kernel(ctx, "sceKernelCreateSema", {kNameAddr, 0u, 1u, 2u, 0u});
+    g_queue = queue;
+    const uint32_t greedy = start(ctx, kGreedy, 0x10u);
+    mem.write_u32(kScratch, 300u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitSema", {queue, 1u, kScratch}), 0x800201a8u);
+    EXPECT_EQ(kernel(ctx, "sceKernelSignalSema", {queue, 1u}), 0u);
+    EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {greedy, 0u}), 9u);
+    anypsp::host_clock_resume();
 
     EXPECT_TRUE(kernel(ctx, "sceKernelSetAlarm", {100u, kAlarm, 0u}) < 0x80000000u);
     ctx->r[16] = 0xabcdu;
@@ -182,6 +205,7 @@ void guest_thread_tests() {
     table.register_function(kSleeper, &callback_thread);
     table.register_function(kAlarm, &on_alarm);
     table.register_function(kLocker, &locker_thread);
+    table.register_function(kGreedy, &greedy_thread);
     CpuContext ctx;
     ctx.mem = &mem;
     ctx.nids = &nids;
