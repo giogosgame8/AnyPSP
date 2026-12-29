@@ -85,6 +85,33 @@ void run_program_file_tests() {
     EXPECT_TRUE(is_encrypted(make_disc(game, {{"BOOT.BIN", std::string(30, '\0')}, {"EBOOT.BIN", kEncrypted}})));
     EXPECT_TRUE(!error(make_disc(game, {})).empty());
 
+    // A program beside the image, which its owner has decrypted, takes the place of an encrypted one only.
+    const auto beside = [&](const char* type, const std::string& content) {
+        auto file = path;
+        std::ofstream(file.replace_extension(type), std::ios::binary | std::ios::trunc) << content;
+        return file;
+    };
+    using anypsp::loader::lacks_decrypted_program;
+    const std::string encrypted = make_disc(game, {{"EBOOT.BIN", kEncrypted}});
+    EXPECT_TRUE(is_encrypted(encrypted));
+    EXPECT_TRUE(lacks_decrypted_program(path));
+    const auto wrong = beside(".elf", kEncrypted);
+    EXPECT_TRUE(is_encrypted(encrypted));
+    EXPECT_TRUE(lacks_decrypted_program(path));
+    const auto right = beside(".bin", kProgram);
+    check(encrypted, "A title", true);
+    EXPECT_TRUE(!lacks_decrypted_program(path));
+    EXPECT_EQ(anypsp::loader::decrypted_program(path), right);
+    const auto own = open(make_disc(game, {{"EBOOT.BIN", kProgram + " of the disc"}}));
+    EXPECT_EQ(own.executable.size(), kProgram.size() + 12u);
+    fs::remove(wrong);
+    fs::remove(right);
+    EXPECT_TRUE(!lacks_decrypted_program(path));
+    open(make_disc(game, {{"BOOT.BIN", kProgram}, {"EBOOT.BIN", kEncrypted}}));
+    EXPECT_TRUE(!lacks_decrypted_program(path));
+    error("no disc");
+    EXPECT_TRUE(!lacks_decrypted_program(path));
+
     // Homebrew can ask for more memory. What a disc says about it does not count.
     const auto large = [&](const std::string& content) {
         std::ofstream(path, std::ios::binary | std::ios::trunc) << content;

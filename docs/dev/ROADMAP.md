@@ -48,7 +48,9 @@ Later, when more games run (wishes of the project owner):
     - [x] Glow (`glow`): bright places light up what is next to them. Seen at a race start of Ridge Racer 2 only. It took the graphics
       card 0.04 ms of the 16.7 ms per picture at twice the size.
     - [ ] Reflections. Games do not tell which surfaces are shiny. The only sign is that some are drawn with a picture of their
-      surroundings, so that is where to begin.
+      surroundings. Counted in Ridge Racer 2 (2026-12-29): the cars in its menus are, but at a race start such surfaces cover
+      next to nothing, and the road is drawn like everything else. So this needs a list of shiny textures for each game, which could be a part of a
+      texture pack. Not begun; games that do not run yet come first.
     - [ ] Ray tracing and path tracing.
   - Motion and screen: screens wider than 16:9, which the PSP already has, and 60 pictures a second for games made for 30. Mostly work for every single game.
   - [x] Textures: packs that replace them ([how](../user/USAGE.md#texture-packs)). Packs come from their makers, never with AnyPSP.
@@ -71,8 +73,10 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write
   the reason to their console.
-- [ ] Encrypted games: 25 of the 45 discs looked at. AnyPSP will not get keys. What can be done: explain clearly in the launcher that
-  the owner has to decrypt the program, and take that file beside the disc image.
+- [x] Encrypted games: 25 of the 45 discs looked at. AnyPSP will not get keys. The launcher explains it for each such game, and takes
+  a program that the owner has decrypted from beside the disc image. Tried with a made-up disc, not with a real game yet.
+- [ ] Encrypted modules (PRX files) on such discs: they are skipped now. Those that hold a game's own code would have to be taken from
+  the owner's decrypted copies, too.
 
 **2. Easier to use**
 - [x] Front page of the project: says what works today and shows the measured results.

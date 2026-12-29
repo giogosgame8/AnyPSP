@@ -264,7 +264,7 @@ private:
     }
 
     void build() {
-        if (games_.empty() || game_ || job_.running() || games_[selected_].built_elsewhere) return;
+        if (games_.empty() || game_ || job_.running() || games_[selected_].built_elsewhere || games_[selected_].encrypted) return;
         message_.clear();
         build_start_ = GetTickCount64();
         job_.start(games_[selected_], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)),
@@ -608,7 +608,10 @@ private:
     void draw_bar(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
         const Game& game = games_[selected_];
+        const std::wstring needed = L"The program on this disc is encrypted, and AnyPSP has no keys. It needs a decrypted copy, made from your own game, "
+                                    L"beside the disc image: " + game.file.stem().wstring() + L".elf";
         std::wstring state = game_        ? L"Running"
+                             : game.encrypted && !built() ? needed
                              : outdated() ? L"Ready to play. It was built with an older AnyPSP: \u201CBuild again\u201D gives it what is new."
                              : built()    ? L"Ready to play"
                                           : L"Not built yet. The first start builds the game, which takes some minutes.";
@@ -621,12 +624,12 @@ private:
             if (job_.file() != game.file) state = L"Another game is being built: " + state;
         }
         const float right = area.right - kLeft;
-        const bool again = built() && !game.built_elsewhere;
+        const bool again = built() && !game.built_elsewhere && !game.encrypted;
         const float buttons = right - (again ? 460.0f : 320.0f);
         text(wide(game.title), D2D1::RectF(kLeft, area.top + 16, buttons - 16, area.top + 56), title_font_.Get(), 0xFFFFFF);
         text(state, D2D1::RectF(kLeft, area.top + 58, buttons - 16, area.bottom - 4), state_font_.Get(), 0xB8C0CC);
         const float top = area.top + 30, bottom = area.top + 78;
-        const bool busy = game_ || job_.running();
+        const bool busy = game_ || job_.running() || (game.encrypted && !built());
         button(built() ? L"Play" : L"Build", D2D1::RectF(right - 160, top, right, bottom), busy ? 0x3A4558 : 0x2F7DF6, [this] { play(); });
         button(L"Settings", D2D1::RectF(right - 310, top, right - 174, bottom), 0x27364D, [this] { toggle_settings(); });
         if (again) button(L"Build again", D2D1::RectF(right - 460, top, right - 324, bottom), 0x27364D, [this] { build(); });

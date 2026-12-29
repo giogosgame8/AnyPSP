@@ -3,8 +3,11 @@
 ## The Launcher (Windows)
 
 `anypsp-launcher` shows your games in one window, with the pictures and titles from their discs. Choose *Add a folder* and pick
-the folder with the images (`.iso` or `.cso`) of your own games; it also looks into the folders directly in it. The program on a
-disc must not be encrypted.
+the folder with the images (`.iso` or `.cso`) of your own games; it also looks into the folders directly in it.
+
+The program on most discs is encrypted. AnyPSP has no keys and cannot decrypt it, and the launcher says so for each game that
+this concerns. Such a game needs a decrypted copy of its program (`EBOOT.BIN`) that you made from your own game. Put it beside the
+disc image, with the same name and the ending `.elf`, `.prx` or `.bin`: `My Game.iso` and `My Game.elf`. Then press `F5`.
 
 Homebrew is found, too: every folder in yours that has an `EBOOT.PBP`, and with a whole memory stick those in its `PSP/GAME`. Building
 such a game copies the files of its folder, because it may change them; *Build again* also takes over files that are newer in your
@@ -60,13 +63,13 @@ The input can be:
 |-------|--------------|
 | `.elf`, `.prx` | The file itself |
 | `EBOOT.PBP` | The program inside. Copy the other files of its folder to `ms0/PSP/GAME/HOMEBREW` in the root folder |
-| `.iso`, `.cso` | `EBOOT.BIN`, or `BOOT.BIN` when the first is encrypted. The generated program uses the image as its disc |
+| `.iso`, `.cso` | `EBOOT.BIN`, or `BOOT.BIN` when the first is encrypted, or a [decrypted file beside the image](#the-launcher-windows). The generated program uses the image as its disc |
 
 Homebrew whose `PARAM.SFO` has `MEMSIZE` gets the memory of a PSP-2000 (52 MB for programs instead of 24 MB). For an `.elf` or
 `.prx` file, which has no such file, `--large-memory` does the same.
 
 AnyPSP cannot decrypt anything and has no keys. When a program is encrypted, `anypsp-recomp` says so; use a decrypted
-copy that you made from your own game.
+copy that you made from your own game. Other encrypted modules on a disc are skipped, so a game that keeps its own code in them will not work.
 
 Build and run the generated project:
 

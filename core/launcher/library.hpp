@@ -20,6 +20,7 @@ struct Game {
     std::filesystem::path root;      ///< its root folder with saves and settings
     bool homebrew = false;           ///< has no disc, but files of its own beside the EBOOT.PBP
     bool built_elsewhere = false;    ///< the program was found beside the disc
+    bool encrypted = false;          ///< cannot be built: the disc only has an encrypted program, and there is no other one beside it
 
     std::filesystem::path folder() const { return program.parent_path(); }
     /// What the user calls it: the name of the image, or of homebrew's folder.

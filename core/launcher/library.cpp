@@ -89,6 +89,7 @@ std::optional<Game> read_game(const fs::path& path) {
             about = read_file(disc, "PSP_GAME/PARAM.SFO");
             game.icon = read_file(disc, "PSP_GAME/ICON0.PNG");
             game.background = read_file(disc, "PSP_GAME/PIC1.PNG");
+            game.encrypted = loader::lacks_decrypted_program(path);
         }
         const auto param = loader::ParamSfo::parse(about);
         if (!param && !game.homebrew) return std::nullopt;

@@ -3,6 +3,7 @@
 #include "loader/disc_image.hpp"
 #include "loader/param_sfo.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
@@ -23,7 +24,8 @@ constexpr std::string_view kCompressedDisc{"CISO", 4};
 constexpr std::string_view kEncrypted{"~PSP", 4};
 constexpr std::string_view kEncryptedWrapper{"~SCE", 4};
 constexpr const char* kEncryptedMessage =
-    "The program is encrypted. AnyPSP cannot decrypt it: use a decrypted copy that you made from your own game.";
+    "The program is encrypted, and AnyPSP has no keys. Put a decrypted copy that you made from your own game beside the disc "
+    "image, with the same name and the ending .elf.";
 
 bool starts_with(std::span<const uint8_t> data, std::string_view magic) {
     return data.size() >= magic.size() && std::memcmp(data.data(), magic.data(), magic.size()) == 0;
@@ -68,27 +70,73 @@ ProgramFile open_pbp(std::span<const uint8_t> file) {
     return {{program.begin(), program.end()}, title_of(part(kParam)), false, values && values->number("MEMSIZE") != 0};
 }
 
-/// The PSP starts EBOOT.BIN. BOOT.BIN is the same program without encryption, but most discs
-/// have only zeros there.
+std::vector<uint8_t> read_all(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// A file of a disc, or no more than `largest` bytes of it. Empty when it is not there.
+std::vector<uint8_t> read_from(DiscImage& disc, const char* name, size_t largest = SIZE_MAX) {
+    const auto entry = disc.find(name);
+    if (!entry || entry->is_directory) return {};
+    std::vector<uint8_t> data(std::min<size_t>(entry->size, largest));
+    data.resize(disc.read(uint64_t{entry->sector} * DiscImage::kSectorSize, data.data(), data.size()));
+    return data;
+}
+
+/// Which file of a disc is its program. The PSP starts EBOOT.BIN. BOOT.BIN is the same program without encryption, but
+/// most discs have only zeros there.
+struct DiscProgram {
+    const char* name = nullptr;
+    bool encrypted = false; ///< there is one, but it is encrypted
+};
+DiscProgram find_disc_program(DiscImage& disc) {
+    DiscProgram found;
+    for (const char* name : {"PSP_GAME/SYSDIR/EBOOT.BIN", "PSP_GAME/SYSDIR/BOOT.BIN"}) {
+        const auto start = read_from(disc, name, 4);
+        if (starts_with(start, kElf)) return {name, false};
+        found.encrypted = found.encrypted || is_encrypted(start);
+    }
+    return found;
+}
+
 ProgramFile open_disc(const std::filesystem::path& path) {
     DiscImage disc(path);
-    const auto read = [&](const char* name) -> std::vector<uint8_t> {
-        const auto entry = disc.find(name);
-        if (!entry || entry->is_directory) return {};
-        std::vector<uint8_t> data(entry->size);
-        data.resize(disc.read(uint64_t{entry->sector} * DiscImage::kSectorSize, data.data(), data.size()));
-        return data;
-    };
-    bool encrypted = false;
-    for (const char* name : {"PSP_GAME/SYSDIR/EBOOT.BIN", "PSP_GAME/SYSDIR/BOOT.BIN"}) {
-        auto program = read(name);
-        if (starts_with(program, kElf)) return {std::move(program), title_of(read("PSP_GAME/PARAM.SFO")), true};
-        encrypted = encrypted || is_encrypted(program);
+    const DiscProgram found = find_disc_program(disc);
+    if (!found.name && !found.encrypted) throw std::runtime_error("The disc holds no PSP program");
+    std::vector<uint8_t> program;
+    if (found.name) {
+        program = read_from(disc, found.name);
+    } else {
+        const auto beside = decrypted_program(path);
+        if (beside.empty()) throw std::runtime_error(kEncryptedMessage);
+        program = read_all(beside);
     }
-    throw std::runtime_error(encrypted ? kEncryptedMessage : "The disc holds no PSP program");
+    return {std::move(program), title_of(read_from(disc, "PSP_GAME/PARAM.SFO")), true};
 }
 
 } // namespace
+
+std::filesystem::path decrypted_program(const std::filesystem::path& image) {
+    for (const char* type : {".elf", ".prx", ".bin"}) {
+        auto path = image;
+        path.replace_extension(type);
+        std::array<uint8_t, 4> start{};
+        std::ifstream in(path, std::ios::binary);
+        if (in.read(reinterpret_cast<char*>(start.data()), start.size()) && starts_with(start, kElf)) return path;
+    }
+    return {};
+}
+
+bool lacks_decrypted_program(const std::filesystem::path& image) {
+    try {
+        DiscImage disc(image);
+        const DiscProgram found = find_disc_program(disc);
+        return !found.name && found.encrypted && decrypted_program(image).empty();
+    } catch (const std::runtime_error&) {
+        return false; // damaged, which is something else
+    }
+}
 
 ProgramFile open_program(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -102,10 +150,7 @@ ProgramFile open_program(const std::filesystem::path& path) {
         (start.size() > kVolume && starts_with(std::span<const uint8_t>(start).subspan(kVolume), "CD001"))) {
         return open_disc(path);
     }
-    in.clear();
-    in.seekg(0);
-    const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return open_program(std::span<const uint8_t>(file));
+    return open_program(std::span<const uint8_t>(read_all(path)));
 }
 
 ProgramFile open_program(std::span<const uint8_t> file) {

@@ -17,12 +17,20 @@ struct ProgramFile {
     bool large_memory = false;       ///< homebrew that asks for the memory of a PSP-2000
 };
 
-/// Reads an ELF or PRX file, an EBOOT.PBP, or an ISO or CSO image of a disc. Throws
-/// std::runtime_error when there is no program in it that is not encrypted: AnyPSP has no keys.
+/// Reads an ELF or PRX file, an EBOOT.PBP, or an ISO or CSO image of a disc. When a disc only has an encrypted program, one that
+/// its owner has decrypted is taken from beside the image, see decrypted_program(). Throws std::runtime_error when there is
+/// no program that is not encrypted: AnyPSP has no keys.
 ProgramFile open_program(const std::filesystem::path& path);
 
 /// The same for an ELF, PRX or PBP file in memory.
 ProgramFile open_program(std::span<const uint8_t> file);
+
+/// The file beside the image of a disc, with the same name and the ending .elf, .prx or .bin, that holds a program which is not
+/// encrypted. Empty when there is none.
+std::filesystem::path decrypted_program(const std::filesystem::path& image);
+
+/// Whether open_program() would fail because the program of a disc is encrypted. Reads only the start of files.
+bool lacks_decrypted_program(const std::filesystem::path& image);
 
 /// The files in a PBP that say what it is, by their place in it.
 enum class PbpPart : size_t { Param = 0, Icon = 1, Background = 4 };
