@@ -4106,7 +4106,7 @@ void exit_guest_program(CpuContext* ctx, uint32_t exit_status) {
 }
 
 void start_kernel_thread(CpuContext* ctx, const char* name, void (*function)(CpuContext*), uint32_t argument,
-                         int32_t priority) {
+                         int32_t priority, uint32_t stack_size) {
     ensure_tm();
     // Host functions get addresses in the kernel's memory, where no program has code.
     constexpr uint32_t kFirstEntry = 0x88000000u;
@@ -4116,13 +4116,14 @@ void start_kernel_thread(CpuContext* ctx, const char* name, void (*function)(Cpu
     if (known == functions.end()) functions.push_back(function);
     if (!ctx->dispatch_table->lookup(entry)) ctx->dispatch_table->register_function(entry, function);
 
-    constexpr uint32_t kKernelPartition = 1, kStackSize = 0x800;
+    constexpr uint32_t kKernelPartition = 1;
+    stack_size = (stack_size + 0xffu) & ~0xffu;
     ThreadState created;
     created.name = name;
     created.entry = entry;
     created.init_priority = created.priority = priority;
-    created.stack_size = kStackSize;
-    created.stack_addr = sysmem::allocate(kKernelPartition, sysmem::Placement::High, kStackSize);
+    created.stack_size = stack_size;
+    created.stack_addr = sysmem::allocate(kKernelPartition, sysmem::Placement::High, stack_size);
     if (created.stack_addr == 0) throw std::runtime_error("no memory for a kernel thread");
     const int32_t uid = created.uid = next_uid();
     ThreadState& thread = g_threads[uid] = std::move(created);

@@ -54,8 +54,7 @@ void sceUtilityGetSystemParamInt(CpuContext* ctx) {
 
 void sceUtilityGetSystemParamString(CpuContext* ctx) {
     if (ctx->r[4] != kNickname) { ctx->r[2] = kErrNoSuchParam; return; }
-    const auto it = g_sys_param_str.find(kNickname);
-    const std::string name = it != g_sys_param_str.end() ? it->second : "AnyPSP";
+    const std::string name = system_nickname();
     if (static_cast<int32_t>(ctx->r[6]) <= static_cast<int32_t>(name.size())) {
         ctx->r[2] = kErrStringTooLong;
         return;
@@ -500,6 +499,11 @@ void util_finished(CpuContext* ctx) { ctx->r[2] = 3; }
 
 void set_osk_text(const std::string& text) { g_osk_text = text; }
 void set_confirm_deletes(bool confirm) { g_confirm_deletes = confirm; }
+
+std::string system_nickname() {
+    const auto it = g_sys_param_str.find(kNickname);
+    return it != g_sys_param_str.end() ? it->second : "AnyPSP";
+}
 
 void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityGetSystemParamInt", &sceUtilityGetSystemParamInt, true);

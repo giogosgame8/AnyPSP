@@ -1,5 +1,6 @@
 #include "libs/prx/scePeripheral/sce_peripheral.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "libs/prx/scePower/sce_power.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -89,15 +90,12 @@ void scePowerGetWlanActivity(CpuContext* ctx) {
 }
 
 // sceWlanDrv
-void sceWlanGetSwitchState(CpuContext* ctx) { ctx->r[2] = 0; } // WLAN switch off
+void sceWlanGetSwitchState(CpuContext* ctx) { ctx->r[2] = adhoc::switched_on() ? 1u : 0u; }
 void sceWlanDevIsPowerOn(CpuContext* ctx) {
     ctx->r[2] = g_wlan_active;
 }
 void sceWlanGetEtherAddr(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        const uint8_t mac[6] = {0x02, 0x00, 0x00, 0x41, 0x50, 0x50}; // locally administered
-        ctx->mem->write_block(ctx->r[4], mac, sizeof(mac));
-    }
+    if (ctx->mem && ctx->r[4] != 0) adhoc::write_mac(*ctx->mem, ctx->r[4], adhoc::local_mac());
     ctx->r[2] = 0;
 }
 

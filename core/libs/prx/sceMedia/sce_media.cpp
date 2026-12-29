@@ -139,9 +139,6 @@ void sceImposeChanges(CpuContext* ctx) {
     g_impose_changes = 0;
 }
 
-void sceNetAdhocInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-
 } // namespace
 
 void register_sce_impose_state(nid::NidRegistry& reg) {
@@ -360,8 +357,6 @@ void register_sce_media(nid::NidRegistry& reg) {
     reg.register_by_name("sceImpose", "sceImposeHomeButton", &sceImposeHomeButton, true);
 
     // Higher-level networking (clean offline HLE; sceHttp/sceSsl live in sce_http.cpp)
-    reg.register_by_name("sceNetAdhoc", "sceNetAdhocInit", &sceNetAdhocInit, true);
-    reg.register_by_name("sceNetAdhoc", "sceNetAdhocTerm", &sceNetAdhocTerm, true);
 }
 
 } // namespace anypsp::prx

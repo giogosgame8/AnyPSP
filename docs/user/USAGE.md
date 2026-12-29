@@ -151,6 +151,14 @@ then draws a similar keyboard.
 Saves are in `ms0/PSP/SAVEDATA` in the root folder. They are not encrypted, so they cannot be
 exchanged with a real PSP or with other emulators.
 
+## Multiplayer
+Programs that run on the same computer find each other over ad hoc, like PSPs in the same room: up to 8 at a time. Start each
+player's program, then make a group in one and join it in the others, as on a PSP. There is nothing to set up. Other computers cannot
+join yet. It has been checked with recordings of two PSPs, not yet with a commercial game.
+
+`ANYPSP_ADHOC=off` switches the wireless switch off for a program. `ANYPSP_ADHOC=<port>` makes it use that UDP port and the 7 after
+it (normally 27312 to 27319), so that only programs with the same number see each other. They listen on this computer only.
+
 ## Saving a Picture
 Set `ANYPSP_SAVE_FRAME=<vblank>:<file>` to write the picture shown at that vblank (60 per second) as a BMP file and end the
 program. It works without a window, for example to compare what a program draws before and after a change:

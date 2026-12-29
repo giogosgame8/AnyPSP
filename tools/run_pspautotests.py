@@ -21,6 +21,7 @@ import concurrent.futures
 import difflib
 import functools
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -32,6 +33,7 @@ from pathlib import Path
 
 SUITE_URL = "https://github.com/hrydgard/pspautotests.git"
 SUITE_COMMIT = "59f23c0"
+NETWORKS = itertools.count()  # every test gets one of its own
 CACHE_LIMIT = 6 << 30  # bytes of object files; all tests together need about 4 GB
 # Compilers must not make the computer unusable. Tests themselves run at normal priority.
 LOW_PRIORITY = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
@@ -276,19 +278,39 @@ def shrink_cache(folder: Path) -> None:
             remove(Path(path))
 
 
-def run_test(name: str, args: argparse.Namespace) -> str:
+def partner_of(name: str) -> str | None:
+    """Tests for two consoles are two programs, which run at the same time."""
+    for own, other in (("_host", "_client"), ("_client", "_host")):
+        if "/pair/" in name and name.endswith(own):
+            return name.removesuffix(own) + other
+    return None
+
+
+def group_partners(names: list[str]) -> list[list[str]]:
+    groups = [[n, partner_of(n)] if partner_of(n) in names else [n] for n in names]
+    return [g for g in groups if g[0] == min(g)]
+
+
+def run_together(names: list[str], args: argparse.Namespace) -> dict[str, str]:
+    # Each uses 8 ports. The process number keeps two runs at the same time apart.
+    port = 20000 + (os.getpid() * 97 + next(NETWORKS)) % 2500 * 8
+    env = dict(os.environ, ANYPSP_ADHOC=str(port))
+    with concurrent.futures.ThreadPoolExecutor(len(names)) as pool:
+        return dict(zip(names, pool.map(lambda n: run_test(n, args, env), names)))
+
+
+def run_test(name: str, args: argparse.Namespace, env: dict[str, str]) -> str:
     work = args.work / name.replace("/", "_")
     run_dir = work / "run"
     source = args.suite / "tests" / name
     app = work / ("app.exe" if args.msvc else "app")
     output = work / "output.txt"
     remove(output)  # programs append to it, also when a test runs again
-    env = dict(os.environ, ANYPSP_TEST_OUTPUT=str(output))
     code = None
     with open(work / "stdout.txt", "wb") as out, open(work / "stderr.txt", "wb") as err:
         try:
-            code = subprocess.run([str(app), "--confirm-deletes"], cwd=run_dir, stdout=out, stderr=err, env=env,
-                                  timeout=args.timeout).returncode
+            code = subprocess.run([str(app), "--confirm-deletes"], cwd=run_dir, stdout=out, stderr=err,
+                                  env=dict(env, ANYPSP_TEST_OUTPUT=str(output)), timeout=args.timeout).returncode
         except subprocess.TimeoutExpired:
             pass
     if not args.keep and not args.repeat:
@@ -362,19 +384,21 @@ def main() -> int:
     shrink_cache(args.cache)
     built = [n for n in names if n not in results]
     with concurrent.futures.ThreadPoolExecutor(args.run_jobs) as pool:
-        futures = {pool.submit(run_test, n, args): n for n in built}
+        futures = [pool.submit(run_together, group, args) for group in group_partners(built)]
         for future in concurrent.futures.as_completed(futures):
-            results[futures[future]] = future.result()
-            print(f"{results[futures[future]]:8} {futures[future]}", flush=True)
+            for name, status in future.result().items():
+                results[name] = status
+                print(f"{status:8} {name}", flush=True)
 
     before = json.loads(args.baseline.read_text()) if args.baseline else {}
-    for name in sorted(built):
-        if before.get(name) == "PASS" and results[name] != "PASS":
-            for _ in range(args.repeat):
-                results[name] = run_test(name, args)
-                print(f"{results[name]:8} {name} (again)", flush=True)
-                if results[name] == "PASS":
-                    break
+    lost_pass = lambda group: any(before.get(n) == "PASS" and results[n] != "PASS" for n in group)
+    for group in group_partners(sorted(built)):
+        for _ in range(args.repeat):
+            if not lost_pass(group):
+                break
+            for name, status in run_together(group, args).items():
+                results[name] = status
+                print(f"{status:8} {name} (again)", flush=True)
     if args.repeat and not args.keep:
         for name in built:
             remove_programs(name, args)

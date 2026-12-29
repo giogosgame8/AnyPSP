@@ -1,0 +1,55 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace anypsp {
+
+/// Connects the programs that run on this computer at the same time, as the radio connects
+/// consoles in one room. Only this computer's own loopback address is used, so nothing gets to
+/// or from any other computer. Messages usually arrive in order, but can be lost.
+class LocalNetwork {
+public:
+    static constexpr uint32_t kStations = 8;
+
+    /// Takes the first free place of those that use the UDP ports from `first_port` on, or
+    /// returns nothing when all are taken or there is no network.
+    static std::unique_ptr<LocalNetwork> join(uint16_t first_port);
+    ~LocalNetwork();
+    LocalNetwork(const LocalNetwork&) = delete;
+    LocalNetwork& operator=(const LocalNetwork&) = delete;
+
+    /// This program's place, below kStations.
+    uint32_t station() const { return m_station; }
+
+    void send(uint32_t station, std::span<const uint8_t> message);
+    void send_to_others(std::span<const uint8_t> message);
+
+    struct Message {
+        uint32_t station = 0;
+        std::vector<uint8_t> data;
+    };
+    /// The next message that has arrived. Never waits.
+    std::optional<Message> receive();
+
+private:
+    LocalNetwork() = default;
+    void send_datagram(uint32_t station, std::span<const uint8_t> data);
+
+    struct Partial {
+        uint32_t id = 0;
+        uint32_t next = 0; // number of the part that comes next
+        std::vector<uint8_t> data;
+    };
+    uintptr_t m_socket = 0;
+    uint16_t m_first_port = 0;
+    uint32_t m_station = 0;
+    uint32_t m_next_id = 0;
+    Partial m_partial[kStations];
+    std::vector<uint8_t> m_buffer;
+};
+
+} // namespace anypsp

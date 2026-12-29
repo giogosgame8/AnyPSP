@@ -630,7 +630,6 @@ void reg_wave_h_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("sceNet", 0xDB88F458u, "sceNetBpfClose", &wh_ok, true);
     reg.register_handler("sceNet", 0xE1F4696Fu, "sceNetBpfIoctl", &wh_ok, true);
     reg.register_handler("sceNetAdhoc", 0x67346A2Au, "sceNetAdhocPdpRecvWithRfInfo", &wh_ok, true);
-    reg.register_handler("sceNetAdhocMatching", 0xE8454C65u, "sceNetAdhocMatchingStartInternal", &wh_ok, true);
     reg.register_handler("sceNetAdhoc_lib", 0x67346A2Au, "sceNetAdhocPdpRecvWithRfInfo", &wh_ok, true);
     reg.register_handler("sceNetAdhoc_lib", 0xAF6DFB15u, "sceNetAdhocGameModeUpdateReplicaInternal", &wh_ok, true);
     reg.register_handler("sceNetAdhocctl_lib", 0x1572422Cu, "sceNetAdhocctlRequestSuspend", &wh_ok, true);

@@ -16,7 +16,7 @@ their menus or first scenes; nobody has played one from start to end. The graphi
 2. **Finish the first two games.** Ridge Racer 2: a whole race with its result, and its sound. PaRappa: the other videos, a whole stage, saving.
 3. **Check the pictures** (task 24): compare with a real PSP or with recordings. Known: the text of DDLC-LOVE is wider than its box.
    Wrong pictures seldom come from missing functions; the causes are in the graphics or font code, or in damaged files.
-4. **Finish ad hoc multiplayer** (task 29, being written), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
+4. **Try ad hoc multiplayer with real games** (task 29 works in the recordings), then the rest of 27, 30, 28 and 31. When a game asks for one of them, it
    moves up.
 
 Later, when more games run (wishes of the project owner):
@@ -95,7 +95,8 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Texture packs: read pictures in the background, and more file formats.
 
 **5. Playing together**
-- [ ] Ad hoc on one network, then over the internet through a server, then together with PPSSPP (task 29).
+- [x] Ad hoc between programs on one computer (2026-12-29, task 29).
+- [ ] Ad hoc between computers of one network, then over the internet through a server, then together with PPSSPP (task 29).
 
 **6. The whole PSP system** (a goal of the project owner, after the blocks above)
 - [ ] The PSP's own menu (XMB) starts, shows its columns and can be used: the VSH track below. A recording of a real PSP shows 1,989
@@ -152,7 +153,8 @@ recorded on real hardware.
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |
 | `font` | 23 | | | 19 | 4 | 0 | 0 |
-| **Total** | **603** | | | **499** | **97** | **7** | **0** |
+| `net` | 126 | | | 78 | 42 | 0 | 6 |
+| **Total** | **729** | | | **577** | **139** | **7** | **6** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -161,14 +163,14 @@ Visual Studio, and pass `--build build-msvc`):
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 python3 tools/run_pspautotests.py --cxx clang++ cpu/ threads/ sysmem/ intr/ io/ rtc/ ctrl/ display/ \
     string/ dmac/ hash/ ccc/ misc/ power/ umd/ \
-    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ audio/ video/ jpeg/ font/ --timeout 120
+    utility/dialog/ utility/msgdialog/ utility/savedata/ utility/systemparam/ gpu/ audio/ video/ jpeg/ font/ net/ --timeout 150
 ```
 
 Compiled tests are kept, so later runs mostly only link and run. Some `display` and `threads` tests measure
 microseconds and can fail when the computer is busy. It was during tasks 8 to 11: `ctrl/vblank`, `intr/vblank`,
 `display/isstate`, `display/multiphase`, `display/waitcontext`, `threads/callbacks/recursion` and `threads/msgpipe/receive`
 passed in some runs and failed in others, and are counted as passes. Each test leaves its `diff.txt` in `build/pspautotests-run/<test>/`. The totals leave out
-`net` and `me`, whose features are later tasks; `modules` is described in task 8. Many failures are timing or error-code
+`me`, whose features are a later task; `modules` is described in task 8. Many failures are timing or error-code
 details; the tasks below are ordered by what stops programs from running, not by number of tests.
 
 ### Milestone A - Correct CPU (do first)
@@ -526,10 +528,12 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     `sceJpegMJpegCscWithColorOption`, `sceJpegDecompressAllImage`, and calls of `sceMpeg` that programs with their own video format use
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.
 28. [ ] **Custom firmware calls (about 50).** `SystemCtrl*`, `KUBridge`, `ArkCtrl`, `semaphore`: only homebrew and plugins use them.
-29. [ ] **Ad hoc multiplayer (about 85).** Being written (2026-12-29): sockets, groups and game mode between programs on one computer;
-    not built or tested yet. `sceNetAdhoc` (25), `sceNetAdhocctl` (20), `sceNetAdhocMatching` (16), `sceNetAdhocDiscover` (6),
-    `sceNet` and the `_lib` copies. Games of one local network first, then the public ad hoc server protocol, so that AnyPSP can play
-    with PPSSPP. The 126 `net` tests cover much of it.
+29. [ ] **Ad hoc multiplayer (about 85).** Works between up to 8 programs on one computer since 2026-12-29: `sceNetAdhoc` (sockets and
+    game mode), `sceNetAdhocctl`, `sceNetAdhocMatching`, `sceNetAdhocDiscover`. 72 of the 95 `net/adhoc` recordings, made with one PSP or
+    with two, give the same output. Of the other 23, most print how long the radio or the processor takes, 3 need the internet part
+    (task 30), and `gamemodescan` depends on when a scan starts. The recordings show at most two consoles, so what three or more see of
+    each other follows from the rules for two. No commercial game has been tried. Left: that, several computers, then the public ad hoc
+    server protocol, so that AnyPSP can play with PPSSPP.
 30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29. Left: `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
     it; `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
@@ -544,7 +548,6 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 
 | Group | Tests | Pass | Fail | Other |
 |-------|------:|-----:|-----:|------:|
-| `net` | 126 | 0 | 74 | 52 |
 | `me` | 6 | 0 | 0 | 6 |
 | `hle` | 1 | 1 | 0 | 0 |
 | `loader` | 1 | 1 | 0 | 0 |

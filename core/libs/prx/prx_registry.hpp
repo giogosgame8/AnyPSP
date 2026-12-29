@@ -16,6 +16,7 @@ void register_sce_umd(nid::NidRegistry& reg);
 void register_sce_usb(nid::NidRegistry& reg);
 void register_sce_utility(nid::NidRegistry& reg);
 void register_sce_net(nid::NidRegistry& reg);
+void register_sce_net_adhoc(nid::NidRegistry& reg);
 void register_sce_reg(nid::NidRegistry& reg);
 void register_sce_sas(nid::NidRegistry& reg);
 void register_sce_font(nid::NidRegistry& reg);

@@ -108,11 +108,15 @@ add_library(anypsp_runtime STATIC
     core/runtime/host_gamepad.cpp
     core/runtime/host_settings.cpp
     core/runtime/host_sleep.cpp
+    core/runtime/local_network.cpp
     core/runtime/scheduler.cpp
     core/runtime/win32_window.cpp
 )
 target_include_directories(anypsp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(anypsp_runtime PUBLIC anypsp_mips anypsp_nid anypsp_gpu)
+if(WIN32)
+    target_link_libraries(anypsp_runtime PUBLIC ws2_32) # local_network.cpp
+endif()
 
 add_library(anypsp_prx STATIC
     core/libs/prx/prx_registry.cpp
@@ -146,6 +150,11 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp
     core/libs/prx/sceNet/sce_net.cpp
+    core/libs/prx/sceNetAdhoc/adhoc_control.cpp
+    core/libs/prx/sceNetAdhoc/adhoc_game_data.cpp
+    core/libs/prx/sceNetAdhoc/adhoc_matching.cpp
+    core/libs/prx/sceNetAdhoc/adhoc_network.cpp
+    core/libs/prx/sceNetAdhoc/adhoc_sockets.cpp
     core/libs/prx/sceReg/sce_reg.cpp
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/font_styles.cpp
@@ -265,6 +274,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_sce_mp3.cpp
         tests/unit/test_fonts.cpp
         tests/unit/test_small_libraries.cpp
+        tests/unit/test_local_network.cpp
         tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
         tests/unit/test_sound_decoders.cpp

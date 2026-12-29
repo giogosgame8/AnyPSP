@@ -16,13 +16,15 @@
 
 - **Games:** of 20 commercial games that were tried, 19 start. A whole race of Ridge Racer 2 runs at 60 pictures a second. The others
   were mostly seen in their menus or first scenes, and none has been played from start to end: [list of games](docs/user/GAMES.md).
-- **Compared with a real PSP:** 499 of the 603 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
+- **Compared with a real PSP:** 577 of the 729 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
   the output that was recorded on one ([results by group](docs/dev/ROADMAP.md#tasks-plan-of-2026-12-28)).
 - **On Windows:** a launcher that builds and starts games, drawing on the graphics card at up to 8 times the sharpness, sound, videos,
   saves, the on-screen keyboard and gamepads.
 - **Optional:** smoother edges, better enlarging, clearer textures, shaded corners, shadows and texture packs. Without a choice, games
   look as on a PSP, only sharper.
-- **Missing:** multiplayer, the PSP's own menu, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
+- **Multiplayer:** ad hoc play between programs on one computer, checked with recordings of two PSPs. Not tried with a commercial
+  game yet ([how to](docs/user/USAGE.md#multiplayer)).
+- **Missing:** multiplayer between computers, the PSP's own menu, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
   and its games needs a C++ compiler. [What comes next](docs/dev/ROADMAP.md).
 
 ---

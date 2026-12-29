@@ -36,6 +36,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_usb(reg);
     register_sce_utility(reg);
     register_sce_net(reg);
+    register_sce_net_adhoc(reg);
     register_sce_reg(reg);
     register_sce_sas(reg);
     register_sce_font(reg);

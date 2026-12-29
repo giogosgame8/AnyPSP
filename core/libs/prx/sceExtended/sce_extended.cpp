@@ -41,38 +41,6 @@ void sceG729EncodeExit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceG729EncodeInitResource(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceG729EncodeTermResource(CpuContext* ctx) { ctx->r[2] = 0; }
 
-// sceNetAdhocctl
-void sceNetAdhocctlInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlConnect(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlDisconnect(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlGetState(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], 0); // disconnected
-    ctx->r[2] = 0;
-}
-void sceNetAdhocctlScan(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlCreate(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlJoin(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlGetPeerList(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlGetPeerInfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlAddHandler(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceNetAdhocctlDelHandler(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlGetAdhocId(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocctlGetNameByAddr(CpuContext* ctx) { ctx->r[2] = 0x80410B07u; }
-
-// sceNetAdhocMatching
-void sceNetAdhocMatchingInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingCreate(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceNetAdhocMatchingStart(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingStop(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingDelete(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingSetHelloOpt(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingGetHelloOpt(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingGetMembers(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingSelectTarget(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetAdhocMatchingCancelTarget(CpuContext* ctx) { ctx->r[2] = 0; }
-
 } // namespace
 
 void register_sce_extended(nid::NidRegistry& reg) {
@@ -108,35 +76,6 @@ void register_sce_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceG729", "sceG729EncodeExit", &sceG729EncodeExit, true);
     reg.register_by_name("sceG729", "sceG729EncodeInitResource", &sceG729EncodeInitResource, true);
     reg.register_by_name("sceG729", "sceG729EncodeTermResource", &sceG729EncodeTermResource, true);
-
-    // sceNetAdhocctl
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlInit", &sceNetAdhocctlInit, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlTerm", &sceNetAdhocctlTerm, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlConnect", &sceNetAdhocctlConnect, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlDisconnect", &sceNetAdhocctlDisconnect, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetState", &sceNetAdhocctlGetState, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlScan", &sceNetAdhocctlScan, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreate", &sceNetAdhocctlCreate, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlJoin", &sceNetAdhocctlJoin, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetPeerList", &sceNetAdhocctlGetPeerList, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetPeerInfo", &sceNetAdhocctlGetPeerInfo, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlAddHandler", &sceNetAdhocctlAddHandler, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlDelHandler", &sceNetAdhocctlDelHandler, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetAdhocId", &sceNetAdhocctlGetAdhocId, true);
-    reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlGetNameByAddr", &sceNetAdhocctlGetNameByAddr, true);
-
-    // sceNetAdhocMatching
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingInit", &sceNetAdhocMatchingInit, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingTerm", &sceNetAdhocMatchingTerm, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCreate", &sceNetAdhocMatchingCreate, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingStart", &sceNetAdhocMatchingStart, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingStop", &sceNetAdhocMatchingStop, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingDelete", &sceNetAdhocMatchingDelete, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSetHelloOpt", &sceNetAdhocMatchingSetHelloOpt, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetHelloOpt", &sceNetAdhocMatchingGetHelloOpt, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingGetMembers", &sceNetAdhocMatchingGetMembers, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingSelectTarget", &sceNetAdhocMatchingSelectTarget, true);
-    reg.register_by_name("sceNetAdhocMatching", "sceNetAdhocMatchingCancelTarget", &sceNetAdhocMatchingCancelTarget, true);
 }
 
 } // namespace anypsp::prx

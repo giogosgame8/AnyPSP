@@ -78,7 +78,7 @@ void exit_guest_program(CpuContext* ctx, uint32_t exit_status);
 /// Starts a kernel thread that runs a host function with `argument` in $a0 and deletes itself.
 /// A thread with a better priority than the caller's runs at once.
 void start_kernel_thread(CpuContext* ctx, const char* name, void (*function)(CpuContext*), uint32_t argument,
-                         int32_t priority);
+                         int32_t priority, uint32_t stack_size = 0x800);
 void exit_kernel_thread(CpuContext* ctx);
 int32_t current_thread_priority();
 
