@@ -1,3 +1,4 @@
+#include "libs/prx/sceMpeg/video_output.hpp"
 #include "audio/music_visualizer.hpp"
 #include "gpu/ge_parser.hpp"
 #include "gpu/software_rasterizer.hpp"
@@ -336,6 +337,21 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = handle; ctx.r[5] = stream; invoke("sceMpegUnRegistStream"); EXPECT_EQ(ctx.r[2], 0u);
         ctx.r[4] = handle; ctx.r[5] = 1; ctx.r[6] = out;
         invoke("sceMpegInitAu"); EXPECT_EQ(mem.read_u32(out + 16), 1u); EXPECT_EQ(mem.read_u32(out), 0u);
+        // Data that a program copies into the decoder's own memory itself, in two pieces.
+        const auto* copy = nids.lookup("sceMpegbase", anypsp::nid::compute_nid("sceMpegBasePESpacketCopy"));
+        EXPECT_TRUE(copy && copy->handler);
+        if (copy && copy->handler) {
+            const uint32_t copies[] = {data, 0x4A000u, out + 0x50u, 4u, data + 8, 0x4A004u, 0u, 4u};
+            for (uint32_t i = 0; i < 8; ++i) mem.write_u32(out + 0x40u + i * 4, copies[i]);
+            for (uint32_t i = 0; i < 12; ++i) mem.write_u8(data + i, static_cast<uint8_t>(i + 1));
+            ctx.r[4] = out + 0x40u; copy->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+            const auto packet = anypsp::prx::take_decoder_packet(8);
+            EXPECT_EQ(packet.size(), 8u);
+            if (packet.size() == 8) { EXPECT_EQ(packet[0], 1u); EXPECT_EQ(packet[3], 4u); EXPECT_EQ(packet[4], 9u); }
+            EXPECT_TRUE(anypsp::prx::take_decoder_packet(8).empty()); // only once
+            mem.write_u32(out + 0x44u, 0x1FFFFEu); // over the end of that memory
+            ctx.r[4] = out + 0x40u; copy->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x806101FEu);
+        }
         ctx.r[4] = handle; invoke("sceMpegDelete"); EXPECT_EQ(ctx.r[2], 0u); EXPECT_EQ(mem.read_u32(handle), 0u);
         ctx.r[4] = ring; invoke("sceMpegRingbufferDestruct"); EXPECT_EQ(ctx.r[2], 0u);
         ctx.dispatch_table = old_dispatch;

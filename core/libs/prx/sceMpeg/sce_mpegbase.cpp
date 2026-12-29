@@ -8,6 +8,8 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
@@ -239,7 +241,13 @@ void sceMpegBaseYCrCbCopyVme(CpuContext* ctx) {
     copy_planes(ctx, std::array<uint32_t, 6>{luma, luma, chroma, chroma, chroma, chroma}, 0b001101u, 0b110010u);
 }
 
-/// A list of copies: source, target, next entry, size.
+/// Memory of the video decoder's own processor, at address 0 for it.
+constexpr uint32_t kDecoderMemorySize = 0x200000u;
+std::vector<uint8_t> g_decoder_memory;
+bool g_decoder_packet = false; // copied since the last one was taken
+
+/// A list of copies: source, target, next entry, size. Programs with a video format of their own
+/// put their data into the decoder's memory with it.
 void sceMpegBasePESpacketCopy(CpuContext* ctx) {
     uint32_t entry = ctx->r[4];
     ctx->r[2] = kMpegInvalidValue;
@@ -249,8 +257,17 @@ void sceMpegBasePESpacketCopy(CpuContext* ctx) {
         const uint32_t from = ctx->mem->read_u32(entry), to = ctx->mem->read_u32(entry + 4);
         const uint32_t size = ctx->mem->read_u32(entry + 12) & 0xFFFu;
         if (size != 0) {
-            if (!guest_range_valid(ctx->mem, from, size) || !guest_range_valid(ctx->mem, to, size)) return;
-            std::memmove(ctx->mem->host_ptr(to, size), ctx->mem->host_ptr(from, size), size);
+            if (!guest_range_valid(ctx->mem, from, size)) return;
+            const uint8_t* const source = ctx->mem->host_ptr(from, size);
+            if (to < kDecoderMemorySize && size <= kDecoderMemorySize - to) {
+                g_decoder_memory.resize(kDecoderMemorySize);
+                std::memcpy(g_decoder_memory.data() + to, source, size);
+                g_decoder_packet = true;
+            } else if (guest_range_valid(ctx->mem, to, size)) {
+                std::memmove(ctx->mem->host_ptr(to, size), source, size);
+            } else {
+                return;
+            }
         }
         entry = ctx->mem->read_u32(entry + 8);
     }
@@ -258,6 +275,15 @@ void sceMpegBasePESpacketCopy(CpuContext* ctx) {
 }
 
 } // namespace
+
+std::span<const uint8_t> take_decoder_packet(uint32_t size) {
+    // The first of the two buffers for encoded data, where homebrew players for PMP videos put
+    // theirs. The address of the second one is not known.
+    constexpr uint32_t kFirstBuffer = 0x4A000u;
+    if (!g_decoder_packet || size > kDecoderMemorySize - kFirstBuffer) return {};
+    g_decoder_packet = false;
+    return std::span(g_decoder_memory).subspan(kFirstBuffer, size);
+}
 
 std::array<uint32_t, 8> write_decoder_planes(GuestMemory& memory, uint32_t address, uint32_t size,
                                              const media::Picture& picture) {

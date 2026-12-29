@@ -528,6 +528,10 @@ void sceMpegAvcDecodeMode(CpuContext* ctx) {
 bool decode_avc(Mpeg& mpeg, const Au& au) {
     const uint32_t buffer = au.get(Au::Buffer);
     if (au.get(Au::DataSize) == 0 || buffer == 0 || buffer > mpeg.avc_data.size()) return false;
+    if (buffer == 1) {
+        const auto packet = take_decoder_packet(au.get(Au::DataSize));
+        if (!packet.empty()) mpeg.avc_data[0].assign(packet.begin(), packet.end());
+    }
     const bool good = mpeg.decoder.decode(mpeg.avc_data[buffer - 1], mpeg.pictures);
     if (good) au.set(Au::DataSize, 0);
     return good;

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 
 namespace anypsp::prx {
 
@@ -34,5 +35,9 @@ std::array<uint32_t, 8> write_decoder_planes(GuestMemory& memory, uint32_t addre
 
 /// Pixel format that sceMpegBaseCscAvc and its like use.
 uint32_t& mpegbase_pixel_format();
+
+/// The data that a program copied into the decoder's first buffer itself, `size` bytes, or nothing
+/// when it has not since the last call.
+std::span<const uint8_t> take_decoder_packet(uint32_t size);
 
 } // namespace anypsp::prx
