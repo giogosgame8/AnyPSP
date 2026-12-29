@@ -5,6 +5,16 @@
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
 
+## Where we are (2026-12-29)
+
+Block 6 below, the whole PSP system, is what is being worked on. The PSP's own menu runs, with photos, music, videos, saved data,
+settings, the internet browser, and games that start from it. Next, in this order:
+
+1. The rest of the menu: changing every setting, playlists, UMD videos and music, functions without behavior.
+2. Playing the first commercial games further than their first scenes, and checking their pictures and sound.
+3. What is left in tasks 27, 28, 30 and 31, when a game or the menu asks for it.
+4. Last: the download and the video (block 8).
+
 ## Next up (2026-12-29)
 
 All 20 commercial games whose program can be read without keys have been started (task 24): 19 run, 1 stops early. "Run" means
@@ -145,7 +155,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [x] `https` (2026-12-29, on Windows): `sceHttp` leaves the encryption and the check of the certificates to the computer, because the PSP's
   own list has expired and today's servers do not speak its versions any more. The browser opened https://lua.org. Sites with an expired,
   self-signed, wrong or untrusted certificate were refused. A PSP lets the user go on anyway after a warning; that is missing, and so is Linux.
-- [ ] Changing each of the settings and seeing its effect, and playlists.
+- [ ] Changing each of the settings and seeing its effect. Done: the theme and its color. Then playlists.
 - [ ] UMD videos and music.
 - Limits: homebrew is listed in the Game column but does not start there, because the menu checks Sony's signature. It starts from
   AnyPSP's launcher. The menu itself is Sony's program. It is never part of AnyPSP; users bring the firmware of their own PSP, in a form that
