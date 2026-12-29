@@ -27,7 +27,7 @@ using namespace anypsp::launcher;
 constexpr UINT kBuildFinished = WM_APP + 1;
 constexpr UINT_PTR kPadTimer = 1, kProgressTimer = 2;
 constexpr float kTile = 216.0f, kTileHeight = 120.0f, kTileStep = 240.0f, kRowStep = 172.0f;
-constexpr float kTop = 84.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 380.0f;
+constexpr float kTop = 84.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 400.0f, kRow = 34.0f;
 
 struct Choice {
     const char* name;  ///< in the settings file
@@ -35,16 +35,26 @@ struct Choice {
     std::vector<std::pair<const char*, const wchar_t*>> values;
 };
 
+constexpr char kPreset[] = "preset"; // not a setting, but sets several
+constexpr char kGroup[] = "";        // only a heading
+
 const std::vector<Choice>& choices() {
     static const std::vector<Choice> all = {
+        {kGroup, L"Graphics", {}},
+        {kPreset, L"Preset", {}},
+        {"sharpness", L"Sharpness", {{"auto", L"Automatic"}, {"1", L"As on a PSP"}, {"2", L"2x"}, {"3", L"3x"}, {"4", L"4x"}, {"6", L"6x"}, {"8", L"8x"}}},
+        {"smooth_edges", L"Smooth edges", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"better_enlarging", L"Better enlarging", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"crispness", L"Crispness", {{"0", L"Off"}, {"20", L"20 %"}, {"40", L"40 %"}, {"60", L"60 %"}, {"80", L"80 %"}, {"100", L"100 %"}}},
+        {"clear_textures", L"Clear textures", {{"1", L"Off"}, {"2", L"2x"}, {"4", L"4x"}, {"8", L"8x"}, {"16", L"16x"}}},
+        {"smooth_colors", L"Smooth colors", {{"no", L"Off"}, {"yes", L"On"}}},
+        {"use_graphics_card", L"Draw with the graphics card", {{"no", L"Off"}, {"yes", L"On"}}},
+        {kGroup, L"Window and sound", {}},
         {"full_screen", L"Full screen", {{"no", L"Off"}, {"yes", L"On"}}},
         {"window_size", L"Window size", {{"1", L"1x"}, {"2", L"2x"}, {"3", L"3x"}, {"4", L"4x"}}},
-        {"sharpness", L"Sharpness", {{"auto", L"Automatic"}, {"1", L"As on a PSP"}, {"2", L"2x"}, {"3", L"3x"}, {"4", L"4x"}, {"6", L"6x"}, {"8", L"8x"}}},
-        {"smooth_colors", L"Smooth colors", {{"no", L"Off"}, {"yes", L"On"}}},
         {"whole_pixels", L"Whole pixels only", {{"no", L"Off"}, {"yes", L"On"}}},
         {"volume", L"Volume", {{"0", L"0 %"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
         {"pause_in_background", L"Pause in the background", {{"no", L"Off"}, {"yes", L"On"}}},
-        {"use_graphics_card", L"Draw with the graphics card", {{"no", L"Off"}, {"yes", L"On"}}},
     };
     return all;
 }
@@ -89,6 +99,7 @@ public:
         title_font_ = font(26.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         font_ = font(15.0f, DWRITE_FONT_WEIGHT_NORMAL);
         small_font_ = font(13.0f, DWRITE_FONT_WEIGHT_NORMAL);
+        heading_font_ = font(17.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         state_font_ = font(14.0f, DWRITE_FONT_WEIGHT_NORMAL);
         state_font_->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         state_font_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
@@ -102,7 +113,7 @@ public:
         RegisterClassExW(&type);
         const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
         hwnd_ = CreateWindowExW(0, type.lpszClassName, L"AnyPSP", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                static_cast<int>(1060 * scale), static_cast<int>(720 * scale), nullptr, nullptr, instance, this);
+                                static_cast<int>(1100 * scale), static_cast<int>(870 * scale), nullptr, nullptr, instance, this);
         if (!hwnd_) return false;
         search();
         ShowWindow(hwnd_, SW_SHOWDEFAULT);
@@ -246,17 +257,27 @@ private:
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
+    /// Of the selected game, also when its file is older than the setting.
+    std::string value_of(const Choice& choice) const {
+        const std::string now = setting(settings_, choice.name);
+        return now.empty() ? setting(anypsp::default_settings_text(), choice.name) : now;
+    }
+
     void change(size_t index, int step) {
         if (games_.empty() || index >= choices().size()) return;
         const Choice& choice = choices()[index];
-        const std::string now = setting(settings_, choice.name);
-        const auto count = static_cast<int>(choice.values.size());
-        int place = 0;
-        for (int i = 0; i < count; ++i) {
-            if (now == choice.values[static_cast<size_t>(i)].first) place = i;
+        if (choice.name == kGroup) return;
+        const auto next = [&](size_t place, size_t count) {
+            if (place >= count) return step > 0 ? size_t{0} : count - 1;
+            return (place + count + static_cast<size_t>(step)) % count;
+        };
+        if (choice.name == kPreset) {
+            settings_ = with_preset(settings_, presets()[next(preset_of(settings_), presets().size())]);
+        } else {
+            const std::string now = value_of(choice);
+            const auto place = std::find_if(choice.values.begin(), choice.values.end(), [&](const auto& value) { return now == value.first; });
+            settings_ = with_setting(settings_, choice.name, choice.values[next(static_cast<size_t>(place - choice.values.begin()), choice.values.size())].first);
         }
-        place = (place + step + count) % count;
-        settings_ = with_setting(settings_, choice.name, choice.values[static_cast<size_t>(place)].first);
         std::error_code ignored;
         const fs::path& root = games_[selected_].root;
         fs::create_directories(root, ignored);
@@ -276,7 +297,8 @@ private:
     void move(int x, int y) {
         if (show_settings_) {
             const auto count = static_cast<int>(choices().size());
-            if (y != 0) row_ = static_cast<size_t>((static_cast<int>(row_) + y + count) % count);
+            do row_ = static_cast<size_t>((static_cast<int>(row_) + y + count) % count);
+            while (y != 0 && choices()[row_].name == kGroup);
             if (x != 0) change(row_, x);
             InvalidateRect(hwnd_, nullptr, FALSE);
             return;
@@ -407,20 +429,28 @@ private:
 
     void draw_settings(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
-        text(L"Settings", D2D1::RectF(area.left + 24, area.top + 12, area.right, area.top + 52), title_font_.Get(), 0xFFFFFF);
-        float y = area.top + 64;
-        for (size_t i = 0; i < choices().size(); ++i, y += 42) {
+        float y = area.top + 4;
+        for (size_t i = 0; i < choices().size(); ++i, y += kRow) {
             const Choice& choice = choices()[i];
-            if (i == row_) fill(D2D1::RectF(area.left + 12, y, area.right - 12, y + 38), 0x27364D, 1.0f, 6.0f);
-            const std::string now = setting(settings_, choice.name);
+            if (choice.name == kGroup) {
+                y += 8;
+                text(choice.label, D2D1::RectF(area.left + 24, y, area.right, y + kRow), heading_font_.Get(), 0xFFFFFF);
+                continue;
+            }
+            if (i == row_) fill(D2D1::RectF(area.left + 12, y, area.right - 12, y + kRow - 2), 0x27364D, 1.0f, 6.0f);
+            const std::string now = value_of(choice);
             std::wstring shown = wide(now);
+            if (choice.name == kPreset) {
+                const size_t preset = preset_of(settings_);
+                shown = preset < presets().size() ? wide(presets()[preset].name) : L"Your own";
+            }
             for (const auto& [value, label] : choice.values) {
                 if (now == value) shown = label;
             }
-            text(choice.label, D2D1::RectF(area.left + 24, y, area.right - 150, y + 38), font_.Get(), 0xD5DBE4);
-            text(L"\u2039  " + shown + L"  \u203A", D2D1::RectF(area.right - 150, y, area.right - 24, y + 38), font_.Get(), 0x7DB3FF,
+            text(choice.label, D2D1::RectF(area.left + 24, y, area.right - 150, y + kRow - 2), font_.Get(), 0xD5DBE4);
+            text(L"\u2039  " + shown + L"  \u203A", D2D1::RectF(area.right - 150, y, area.right - 24, y + kRow - 2), font_.Get(), 0x7DB3FF,
                  DWRITE_TEXT_ALIGNMENT_TRAILING);
-            buttons_.push_back({D2D1::RectF(area.left + 12, y, area.right - 12, y + 38), [this, i] {
+            buttons_.push_back({D2D1::RectF(area.left + 12, y, area.right - 12, y + kRow - 2), [this, i] {
                 row_ = i;
                 change(i, 1);
             }});
@@ -428,7 +458,7 @@ private:
         text(L"Only for this game. Keys can be changed in its anypsp.ini.", D2D1::RectF(area.left + 24, y + 6, area.right - 12, y + 30),
              small_font_.Get(), 0x8A94A3);
         const fs::path root = games_[selected_].root;
-        button(L"Open the game's folder", D2D1::RectF(area.left + 24, y + 40, area.right - 24, y + 76), 0x27364D, [this, root] {
+        button(L"Open the game's folder", D2D1::RectF(area.left + 24, y + 36, area.right - 24, y + 68), 0x27364D, [this, root] {
             std::error_code ignored;
             fs::create_directories(root, ignored);
             ShellExecuteW(hwnd_, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -525,7 +555,7 @@ private:
         }
         case WM_GETMINMAXINFO: {
             const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
-            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(680 * scale)};
+            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(860 * scale)};
             return 0;
         }
         case WM_KEYDOWN: key(w); return 0;
@@ -567,7 +597,7 @@ private:
     ComPtr<IWICImagingFactory> pictures_;
     ComPtr<ID2D1HwndRenderTarget> target_;
     ComPtr<ID2D1SolidColorBrush> brush_;
-    ComPtr<IDWriteTextFormat> title_font_, font_, small_font_, state_font_;
+    ComPtr<IDWriteTextFormat> title_font_, font_, small_font_, state_font_, heading_font_;
     ComPtr<ID2D1Bitmap> background_;
     std::vector<ComPtr<ID2D1Bitmap>> covers_;
     HWND hwnd_ = nullptr;
@@ -576,7 +606,7 @@ private:
     std::vector<fs::path> folders_;
     std::vector<Game> games_;
     std::string settings_; ///< the text of the selected game's file
-    size_t selected_ = 0, row_ = 0;
+    size_t selected_ = 0, row_ = 1;
     bool show_settings_ = false, reveal_ = true;
     float scroll_ = 0.0f;
     std::wstring message_;

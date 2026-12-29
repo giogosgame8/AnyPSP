@@ -2,6 +2,7 @@
 
 #include "loader/disc_image.hpp"
 #include "loader/param_sfo.hpp"
+#include "runtime/host_settings.hpp"
 
 #include <algorithm>
 #include <set>
@@ -145,6 +146,37 @@ std::string with_setting(std::string text, std::string_view name, std::string_vi
         written.resize(std::max(before, written.size() + 1), ' ');
     }
     return text.replace(place->first, before, written);
+}
+
+const std::vector<Preset>& presets() {
+    const auto preset = [](const char* name, const char* sharpness, const char* smooth_colors, const char* smooth_edges,
+                           const char* better_enlarging, const char* crispness, const char* clear_textures) {
+        return Preset{name, {{"sharpness", sharpness}, {"smooth_colors", smooth_colors}, {"smooth_edges", smooth_edges},
+                             {"better_enlarging", better_enlarging}, {"crispness", crispness}, {"clear_textures", clear_textures}}};
+    };
+    static const std::vector<Preset> all = {
+        preset("As on a PSP", "1", "no", "no", "no", "0", "1"),
+        preset("Sharp", "auto", "yes", "no", "no", "0", "1"), // what a new settings file has
+        preset("Enhanced", "auto", "yes", "yes", "yes", "20", "8"),
+        preset("Maximum", "4", "yes", "yes", "yes", "40", "16"),
+    };
+    return all;
+}
+
+size_t preset_of(std::string_view text) {
+    const std::string usual = default_settings_text();
+    const auto fits = [&](const Preset& preset) {
+        return std::all_of(preset.settings.begin(), preset.settings.end(), [&](const auto& wanted) {
+            const std::string now = setting(text, wanted.first);
+            return lower(now.empty() ? setting(usual, wanted.first) : now) == wanted.second;
+        });
+    };
+    return static_cast<size_t>(std::find_if(presets().begin(), presets().end(), fits) - presets().begin());
+}
+
+std::string with_preset(std::string text, const Preset& preset) {
+    for (const auto& [name, value] : preset.settings) text = with_setting(std::move(text), name, value);
+    return text;
 }
 
 std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler, const fs::path& source) {

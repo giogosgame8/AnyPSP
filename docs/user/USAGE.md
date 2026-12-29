@@ -109,6 +109,16 @@ With the graphics card, games are drawn with more pixels than a PSP has. `sharpn
 Flat pictures such as menus and videos keep the pixels they were made with. `smooth_colors = yes` leaves out the dots that games
 draw because the PSP has few colors, and that flicker on a PC screen.
 
+These can make games look better than on a PSP. They need the graphics card and are off until you choose them:
+
+- `smooth_edges = yes`: slanted lines without steps. Small writing gets a little softer.
+- `clear_textures = 2` to `16`: roads and walls stay clear in the distance.
+- `better_enlarging = yes`: follows the lines of the picture when the window has more pixels than it.
+- `crispness = 1` to `100`: more contrast between neighboring pixels.
+
+In the launcher's settings, a preset sets them together with the sharpness: As on a PSP, Sharp (what a new game has), Enhanced and
+Maximum. A game that was built with an older AnyPSP needs `Build again` for them.
+
 Xbox controllers and others that Windows offers through XInput work, and so does the DualSense of the PlayStation 5, by USB or
 Bluetooth: its buttons are the ones of the PSP, with Options as Start and Create as Select. Others need a program that translates them.
 
@@ -132,6 +142,9 @@ program. It works without a window, for example to compare what a program draws 
 ```bash
 ANYPSP_SAVE_FRAME=120:frame.bmp ./my_program
 ```
+
+`ANYPSP_SHARPNESS=<1 to 8>` saves it as the graphics card draws it, with that many times the pixels, and `ANYPSP_LOOK=1,40,16` with
+it sets `smooth_edges`, `crispness` and `clear_textures`.
 
 ## Programs That Start Other Programs
 Collections and some demos start a second program from their own files. That works, but the second program runs in the

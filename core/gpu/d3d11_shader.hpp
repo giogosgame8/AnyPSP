@@ -52,7 +52,7 @@ struct State {
     float mip_columns[8], mip_rows[8];
     uint r[REGISTERS];
 };
-cbuffer Batch : register(b0) { uint first_shape; float view_width, view_height; uint scale; };
+cbuffer Batch : register(b0) { uint first_shape; float view_width, view_height; uint scale; uint most_looks; uint3 unused; };
 StructuredBuffer<Shape> shapes : register(t0);
 StructuredBuffer<State> states : register(t1);
 Buffer<uint> texels : register(t2);
@@ -151,6 +151,42 @@ uint texture_color(State s, float u, float v, int level) {
     return rgba;
 }
 
+/// Textures that go into the distance: many of their texels share a pixel, in one direction more than in the other.
+/// A PSP takes one place or a level that is blurred in both directions. This looks at several places in the longer direction.
+uint clear_texture(State s, Shape h, float2 at, float inv_q, int level) {
+    float2 a = float2(h.v[12], h.v[13]), b = float2(h.v[26], h.v[27]), c = float2(h.v[40], h.v[41]);
+    float3 in_x = float3(c.y - b.y, a.y - c.y, b.y - a.y) * h.inv_area, in_y = float3(b.x - c.x, c.x - a.x, a.x - b.x) * h.inv_area;
+    float3 u = float3(h.v[4], h.v[18], h.v[32]), v = float3(h.v[5], h.v[19], h.v[33]), q = float3(h.v[6], h.v[20], h.v[34]);
+    float2 right = (float2(dot(u, in_x), dot(v, in_x)) - at * dot(q, in_x)) * inv_q / (float)scale;
+    float2 down = (float2(dot(u, in_y), dot(v, in_y)) - at * dot(q, in_y)) * inv_q / (float)scale;
+    float2 size = float2(s.mip_columns[0], s.mip_rows[0]);
+    float longer = length(right * size), shorter = length(down * size);
+    float2 way = right;
+    if (shorter > longer) {
+        float other = longer;
+        longer = shorter;
+        shorter = other;
+        way = down;
+    }
+    bool levels = (h.flags & 2u) != 0u && (s.rC6 & 4u) != 0u;
+    float wanted = levels ? longer / max(shorter, 1.0) : longer;
+    if (!(wanted > 1.0)) return texture_color(s, at.x, at.y, level);
+    uint looks = (uint)ceil(min(wanted, (float)most_looks));
+    if (levels) level = mip_level(s, longer / (float)looks);
+    uint4 sum = 0u;
+    for (uint i = 0; i < looks; ++i) {
+        float2 place = at + way * (((float)i + 0.5) / (float)looks - 0.5);
+        uint c4 = texture_color(s, place.x, place.y, level);
+        sum += uint4(channel(c4, 0), channel(c4, 8), channel(c4, 16), channel(c4, 24));
+    }
+    sum = (sum + looks / 2u) / looks;
+    return sum.x | (sum.y << 8) | (sum.z << 16) | (sum.w << 24);
+}
+
+)";
+
+/// The rest of kShapeShader: compilers have a limit for the length of a text.
+inline constexpr char kShapePixels[] = R"(
 uint load_color(uint format, uint at) {
     at += g_copy;
     uint raw = vram[at];
@@ -372,6 +408,8 @@ void ps_main(Corner i) {
         uint texel;
         [branch] if (f[6] <= 0.0 && !s.through && (s.rC0 & 3u) == 1u) {
             texel = texels[s.mip_at[0] + s.mip_width[0] * s.mip_height[0] - 1u]; // behind the projector
+        } else if (most_looks > 1u && h.kind == 2u && !s.through && (s.rC6 & 1u) != 0u) { // not where the game wants hard texels
+            texel = clear_texture(s, h, float2(u, v), inv_q, level);
         } else {
             texel = texture_color(s, u, v, level);
         }
@@ -442,10 +480,11 @@ void cs_main(uint3 at : SV_DispatchThreadID) {
 }
 )";
 
-/// Puts the copies of a picture together, for a file (cs_main) or for a window (vs_main, ps_main).
+/// Puts the copies of a picture together, for a file or another step (cs_main) or for a window (vs_main, ps_main).
+/// cs_edges, cs_enlarge and cs_crisp then make a better one of it.
 inline constexpr char kPictureShader[] = R"(
 cbuffer Picture : register(b0) {
-    uint start, stride, format, width, height, scale, from_pixels, unused;
+    uint start, stride, format, width, height, scale, from_pixels, crispness;
     float left, top, across, down; // its place in the window
 };
 Buffer<uint> vram : register(t0);
@@ -487,6 +526,105 @@ float4 ps_main(float4 pos : SV_Position) : SV_Target {
 void cs_main(uint3 spot : SV_DispatchThreadID) {
     if (spot.x >= width * scale || spot.y >= height * scale) return;
     picture[spot.y * width * scale + spot.x] = color_at(spot.xy) | 0xFF000000u;
+}
+
+float3 seen(int2 at) {
+    at = clamp(at, 0, int2(width, height) - 1);
+    uint c = pixels[at.y * width + at.x];
+    return float3(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u) / 255.0;
+}
+float light(int2 at) { return dot(seen(at), float3(0.299, 0.587, 0.114)); }
+void put(uint3 spot, float3 color) {
+    uint3 c = (uint3)(saturate(color) * 255.0 + 0.5);
+    picture[spot.y * width + spot.x] = c.x | (c.y << 8) | (c.z << 16) | 0xFF000000u;
+}
+
+/// Slanted lines are drawn as steps. This follows a step to both of its ends, and mixes a pixel with the one across the
+/// line, more the nearer it is to an end. That is the idea of FXAA, which Timothy Lottes published.
+[numthreads(8, 8, 1)]
+void cs_edges(uint3 spot : SV_DispatchThreadID) {
+    if (spot.x >= width || spot.y >= height) return;
+    int2 at = int2(spot.xy);
+    float m = light(at), n = light(at + int2(0, -1)), s = light(at + int2(0, 1)), w = light(at + int2(-1, 0)), e = light(at + int2(1, 0));
+    float most = max(m, max(max(n, s), max(w, e))), least = min(m, min(min(n, s), min(w, e)));
+    if (most - least < max(0.04, most * 0.125)) {
+        put(spot, seen(at));
+        return;
+    }
+    float nw = light(at + int2(-1, -1)), ne = light(at + int2(1, -1)), sw = light(at + int2(-1, 1)), se = light(at + int2(1, 1));
+    bool flat_line = abs(n + s - 2.0 * m) * 2.0 + abs(ne + se - 2.0 * e) + abs(nw + sw - 2.0 * w) >=
+                     abs(w + e - 2.0 * m) * 2.0 + abs(nw + ne - 2.0 * n) + abs(sw + se - 2.0 * s);
+    float before = flat_line ? n : w, after = flat_line ? s : e;
+    bool first = abs(before - m) >= abs(after - m);
+    int2 along = flat_line ? int2(1, 0) : int2(0, 1), across = along.yx * (first ? -1 : 1);
+    float other = first ? before : after, middle = (m + other) * 0.5, limit = abs(other - m) * 0.25;
+    float2 end = 0.0, away = 24.0;
+    for (uint side = 0; side < 2u; ++side) {
+        for (int i = 1; i <= 24; ++i) {
+            int2 next = at + along * (side ? i : -i);
+            end[side] = (light(next) + light(next + across)) * 0.5 - middle;
+            if (abs(end[side]) >= limit) {
+                away[side] = (float)i;
+                break;
+            }
+        }
+    }
+    float nearest = min(away.x, away.y), at_end = away.x < away.y ? end.x : end.y;
+    float part = (m < middle) != (at_end < 0.0) ? 0.5 - nearest / (away.x + away.y) : 0.0;
+    put(spot, lerp(seen(at), seen(at + across), max(part, 0.0)));
+}
+
+/// Makes the picture `across` x `down` pixels large. Around each new pixel this finds out in which direction the lines go, and
+/// takes more from the pixels along a line than from those across it. That is the idea of AMD's FidelityFX Super Resolution 1.
+[numthreads(8, 8, 1)]
+void cs_enlarge(uint3 spot : SV_DispatchThreadID) {
+    if (spot.x >= (uint)across || spot.y >= (uint)down) return;
+    float2 middle = (float2(spot.xy) + 0.5) * float2(width, height) / float2(across, down) - 0.5;
+    int2 first = (int2)floor(middle);
+    float2 part = middle - floor(middle);
+    float xx = 0.0, yy = 0.0, xy = 0.0;
+    float3 least = 1.0, most = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        int2 inside = int2(i & 1, i >> 1), at = first + inside;
+        float near = (inside.x ? part.x : 1.0 - part.x) * (inside.y ? part.y : 1.0 - part.y);
+        float2 change = float2(light(at + int2(1, 0)) - light(at - int2(1, 0)), light(at + int2(0, 1)) - light(at - int2(0, 1)));
+        xx += near * change.x * change.x;
+        yy += near * change.y * change.y;
+        xy += near * change.x * change.y;
+        least = min(least, seen(at));
+        most = max(most, seen(at));
+    }
+    float2 difference = float2(xx - yy, 2.0 * xy);
+    float clear = length(difference) / max(xx + yy, 0.0001); // 1: only one direction, 0: none
+    float angle = clear > 0.0 ? 0.5 * atan2(difference.y, difference.x) : 0.0;
+    float2 over = float2(cos(angle), sin(angle));
+    float3 sum = 0.0;
+    float weights = 0.0;
+    for (int y = -1; y <= 2; ++y) {
+        for (int x = -1; x <= 2; ++x) {
+            float2 away = float2(x, y) - part;
+            float r = min(length(float2(dot(away, over), dot(away, float2(-over.y, over.x)) * lerp(1.0, 0.6, clear))), 2.0);
+            // Catmull-Rom's curve
+            float weight = r < 1.0 ? (1.5 * r - 2.5) * r * r + 1.0 : ((-0.5 * r + 2.5) * r - 4.0) * r + 2.0;
+            sum += seen(first + int2(x, y)) * weight;
+            weights += weight;
+        }
+    }
+    uint3 c = (uint3)(clamp(sum / weights, least, most) * 255.0 + 0.5);
+    picture[spot.y * (uint)across + spot.x] = c.x | (c.y << 8) | (c.z << 16) | 0xFF000000u;
+}
+
+/// More contrast between neighbors, less where there is much already, so that no light borders appear. That is the idea of
+/// Contrast Adaptive Sharpening, which AMD published.
+[numthreads(8, 8, 1)]
+void cs_crisp(uint3 spot : SV_DispatchThreadID) {
+    if (spot.x >= width || spot.y >= height) return;
+    int2 at = int2(spot.xy);
+    float3 m = seen(at), n = seen(at + int2(0, -1)), s = seen(at + int2(0, 1)), w = seen(at + int2(-1, 0)), e = seen(at + int2(1, 0));
+    float3 least = min(m, min(min(n, s), min(w, e))), most = max(m, max(max(n, s), max(w, e)));
+    float3 room = sqrt(saturate(min(least, 1.0 - most) / max(most, 1.0 / 255.0)));
+    float3 weight = -room * lerp(0.0, 0.2, (float)crispness / 100.0);
+    put(spot, clamp((m + (n + s + w + e) * weight) / (1.0 + 4.0 * weight), least, most));
 }
 )";
 

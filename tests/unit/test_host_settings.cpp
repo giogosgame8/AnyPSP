@@ -44,6 +44,10 @@ void test_parsing() {
     EXPECT_EQ(parse("sharpness = 3", 0).sharpness, 3u);
     EXPECT_EQ(parse("sharpness = 3\nsharpness = Auto", 0).sharpness, 0u);
     EXPECT_EQ(parse("sharpness = 9", 1).sharpness, 0u);
+    // Without a choice, a game looks as on a PSP.
+    EXPECT_TRUE(!defaults.smooth_edges && !defaults.better_enlarging && defaults.crispness == 0u && defaults.clear_textures == 1u);
+    const HostSettings better = parse("smooth_edges = yes\nbetter_enlarging = yes\ncrispness = 40\nclear_textures = 16", 0);
+    EXPECT_TRUE(better.smooth_edges && better.better_enlarging && better.crispness == 40u && better.clear_textures == 16u);
     // Every button but Home has a key, and no key does two things.
     HostKeys used;
     for (size_t action = 0; action < anypsp::kHostActionCount; ++action) {

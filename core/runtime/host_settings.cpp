@@ -118,6 +118,10 @@ bool apply(HostSettings& settings, std::string_view name, std::string_view value
     if (name == "pause_in_background") return parse_yes_no(value, settings.pause_in_background);
     if (name == "use_graphics_card") return parse_yes_no(value, settings.use_graphics_card);
     if (name == "smooth_colors") return parse_yes_no(value, settings.smooth_colors);
+    if (name == "smooth_edges") return parse_yes_no(value, settings.smooth_edges);
+    if (name == "better_enlarging") return parse_yes_no(value, settings.better_enlarging);
+    if (name == "crispness") return parse_number(value, 0, 100, settings.crispness);
+    if (name == "clear_textures") return parse_number(value, 1, 16, settings.clear_textures);
     if (name == "sharpness" && value == "auto") return settings.sharpness = 0, true;
     if (name == "sharpness") return parse_number(value, 1, 8, settings.sharpness);
     for (const ActionInfo& info : kActions) {
@@ -142,6 +146,10 @@ pause_in_background = no   # stop while another window is active
 use_graphics_card = yes    # no: the CPU draws
 sharpness = auto           # 1: as on a PSP, 2 to 8: more pixels, auto: what the window shows, up to 4
 smooth_colors = yes        # no: colors with dots, as games draw them. This and sharpness need the graphics card
+smooth_edges = no          # yes: slanted lines without steps
+better_enlarging = no      # yes: follows the lines when the window has more pixels than the picture
+crispness = 0              # 0 to 100: more contrast between neighboring pixels
+clear_textures = 1         # 1: as on a PSP, up to 16: textures such as roads stay clear in the distance
 
 # The PSP's buttons. Each can have several keys, separated by commas.
 # Keys: A to Z, 0 to 9, F1 to F24, Up, Down, Left, Right, Enter, Space, Tab, Backspace, Escape, Shift, Ctrl,

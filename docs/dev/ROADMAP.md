@@ -25,10 +25,14 @@ Later, when more games run (wishes of the project owner):
   and keeps settings for each one ([how to use it](../user/USAGE.md#the-launcher-windows)). Tried with PaRappa: built from its disc,
   played, and built again with the code that the first run found. It reads the DualSense, which was not tried with a real one.
   Still missing: homebrew (`EBOOT.PBP`), and changing keys in the window.
-- **A graphics page in the launcher**: every feature has its own switch, for all games or for one, and presets set them together
-  (original, enhanced, maximum). Without a choice games look as on a PSP, only sharper. The features:
-  - Picture: better enlarging (NVIDIA Image Scaling, AMD FSR), smoother edges, clearer textures in the distance. These need only
-    the picture or the texture settings, so they can work for most games.
+- **A graphics page in the launcher**: every feature has its own switch for each game, and presets set them together (As on a PSP,
+  Sharp, Enhanced, Maximum). Without a choice games look as on a PSP, only sharper. Still missing: a choice for all games at once.
+  The features:
+  - [x] Picture: better enlarging, smoother edges, more crispness, clearer textures in the distance. They work for all games. The code
+    is AnyPSP's own, after the published ideas of AMD's FSR 1 and CAS and of FXAA; it is not those libraries, and not NVIDIA Image
+    Scaling. Seen in a race of Ridge Racer 2 at 2 and 4 times the size. Smooth edges, crispness and clear textures together took no
+    time that could be measured there (GeForce RTX 4070, 4 times: at most 24 ms for a picture with and without them); better
+    enlarging was not timed. The new things need the graphics card, the CPU draws without them.
   - Lighting: shadows, reflections, darker corners, glow, then ray tracing and path tracing. They need the depth and the shapes of a
     scene. Games do not tell where their lights are, and many paint light into their textures, so the best ones need work for
     every game.

@@ -141,14 +141,30 @@ bool find_picture(gpu::ShapeDrawer::Picture& picture) {
     return picture.start < VRAM_SIZE && picture.format <= 3u;
 }
 
+/// The values of smooth_edges (0 or 1), crispness and clear_textures for saved pictures, like "1,40,16".
+gpu::ShapeDrawer::Look look_of_saved_frames() {
+    unsigned edges = 0, crispness = 0, textures = 1;
+    if (const char* const request = std::getenv("ANYPSP_LOOK")) std::sscanf(request, "%u,%u,%u", &edges, &crispness, &textures);
+    return {edges != 0u, crispness, textures, 0, 0};
+}
+
+/// The graphics card, set to draw as ANYPSP_SHARPNESS and ANYPSP_LOOK say. nullptr without them.
+gpu::ShapeDrawer* prepare_sharp_frame(uint32_t& scale, const uint8_t*& vram) {
+    static const char* const request = std::getenv("ANYPSP_SHARPNESS");
+    if (!request) return nullptr;
+    scale = static_cast<uint32_t>(std::atoi(request));
+    gpu::ShapeDrawer* drawer = finished_drawer(scale, true, vram);
+    if (drawer) drawer->set_look(look_of_saved_frames());
+    return drawer;
+}
+
 /// Reads the picture with more pixels than a PSP shows, for save_requested_frame().
 bool read_sharp_frame() {
-    static const char* const request = std::getenv("ANYPSP_SHARPNESS");
     gpu::ShapeDrawer::Picture picture;
-    if (!request || !find_picture(picture) || dialog_shown()) return false;
-    auto scale = static_cast<uint32_t>(std::atoi(request));
+    if (!find_picture(picture) || dialog_shown()) return false;
+    uint32_t scale = 1;
     const uint8_t* vram = nullptr;
-    gpu::ShapeDrawer* drawer = finished_drawer(scale, true, vram);
+    gpu::ShapeDrawer* drawer = prepare_sharp_frame(scale, vram);
     if (!drawer || !drawer->read_picture(picture, vram, g_present_buf)) return false;
     g_present_width = picture.width * scale;
     g_present_height = picture.height * scale;
@@ -181,7 +197,15 @@ void save_requested_frame(CpuContext* ctx) {
     if (!request || !ctx || !ctx->mem) return;
     char* path = nullptr;
     const unsigned long vblank = std::strtoul(request, &path, 10);
-    if (*path != ':' || g_display.vblank_count < vblank) return;
+    if (*path != ':') return;
+    if (g_display.vblank_count < vblank) {
+        if (g_display.vblank_count + 10u >= vblank) {
+            uint32_t scale = 1;
+            const uint8_t* vram = nullptr;
+            prepare_sharp_frame(scale, vram);
+        }
+        return;
+    }
     try {
         if (!read_sharp_frame()) read_frame(ctx);
     } catch (const MemoryAccessError&) {
@@ -213,7 +237,7 @@ bool show_with_card(CpuContext* ctx) {
     const bool in_video_memory = find_picture(picture);
     uint32_t scale = g_window->picture_scale();
     const uint8_t* vram = nullptr;
-    gpu::ShapeDrawer* drawer = finished_drawer(scale, g_window->smooth_colors(), vram);
+    gpu::ShapeDrawer* drawer = finished_drawer(scale, g_window->settings().smooth_colors, vram);
     if (!drawer) return false;
     const uint32_t* pixels = nullptr;
     if (!in_video_memory || dialog_shown()) {
@@ -222,6 +246,13 @@ bool show_with_card(CpuContext* ctx) {
     }
     const uint32_t times = g_window->picture_scale() == scale ? scale : 1u;
     const NativeWindow::Place at = g_window->place_of(picture.width * times, picture.height * times);
+    const HostSettings& wanted = g_window->settings();
+    gpu::ShapeDrawer::Look look{wanted.smooth_edges, wanted.crispness, wanted.clear_textures, 0, 0};
+    if (wanted.better_enlarging) {
+        look.enlarged_width = static_cast<uint32_t>(std::max(0, at.width));
+        look.enlarged_height = static_cast<uint32_t>(std::max(0, at.height));
+    }
+    drawer->set_look(look);
     if (!drawer->show_picture({at.window, at.window_width, at.window_height, at.x, at.y, at.width, at.height}, picture, pixels,
                               vram)) {
         return false;
@@ -521,7 +552,7 @@ void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(p
 void set_display_window(NativeWindow* window) {
     g_window = window;
     set_audio_output_enabled(window != nullptr); // whoever watches also wants to hear it
-    draw_with_graphics_card(window && window->use_graphics_card());
+    draw_with_graphics_card(window && window->settings().use_graphics_card);
 }
 bool has_display_window() { return g_window && g_window->is_open(); }
 uint32_t buttons_beside_text() { return g_window ? g_window->input().buttons_beside_text : get_ctrl_buttons(); }

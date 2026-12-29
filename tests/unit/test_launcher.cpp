@@ -74,6 +74,20 @@ void test_changes_settings() {
     EXPECT_EQ(with_setting("# volume = 1\nx = 1", "volume", "70"), std::string("# volume = 1\nx = 1\nvolume = 70\n"));
 }
 
+void test_presets() {
+    const std::string text = anypsp::default_settings_text();
+    EXPECT_EQ(presets()[preset_of(text)].name, std::string("Sharp")); // without a choice
+    EXPECT_EQ(preset_of("volume = 5\n"), preset_of(text));              // an old file, which lacks the newer settings
+    for (size_t i = 0; i < presets().size(); ++i) {
+        const std::string changed = with_preset(text, presets()[i]);
+        EXPECT_EQ(preset_of(changed), i);
+        std::vector<std::string> problems;
+        anypsp::parse_settings(changed, problems);
+        EXPECT_TRUE(problems.empty());
+        EXPECT_EQ(preset_of(with_setting(changed, "crispness", "77")), presets().size());
+    }
+}
+
 void test_builds_and_starts(const fs::path& top) {
     Game game;
     game.disc = top / "a game.iso";
@@ -134,6 +148,7 @@ void run_launcher_tests() {
                          ("anypsp-launcher-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     test_finds_games(top);
     test_changes_settings();
+    test_presets();
     test_builds_and_starts(top);
     test_knows_code_from_data();
     std::error_code ignored;

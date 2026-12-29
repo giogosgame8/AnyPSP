@@ -26,9 +26,8 @@ public:
     /// Characters typed since the last call.
     std::string take_text();
     void present_rgba(const uint32_t* rgba_pixels, uint32_t width, uint32_t height);
-    /// What draws, as the user chose.
-    bool use_graphics_card() const { return use_graphics_card_; }
-    bool smooth_colors() const { return smooth_colors_; }
+    /// What the user chose.
+    const HostSettings& settings() const { return settings_; }
     /// The system's handle of the window with its size, and where in it a picture of this size goes.
     struct Place {
         void* window = nullptr;
@@ -47,7 +46,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     HostInput input_;
-    bool use_graphics_card_ = true, smooth_colors_ = true;
+    HostSettings settings_;
 };
 
 } // namespace anypsp

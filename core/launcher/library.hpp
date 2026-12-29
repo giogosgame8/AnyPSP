@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace anypsp::launcher {
@@ -35,6 +36,17 @@ std::string setting(std::string_view text, std::string_view name);
 
 /// Sets one value and leaves everything else, also the comments, as it is.
 std::string with_setting(std::string text, std::string_view name, std::string_view value);
+
+/// Settings for the picture that go together.
+struct Preset {
+    std::string name; ///< for the user
+    std::vector<std::pair<std::string, std::string>> settings;
+};
+const std::vector<Preset>& presets();
+
+/// The place in presets() of the one that a settings file has all values of, or their number when it has a mixture.
+size_t preset_of(std::string_view text);
+std::string with_preset(std::string text, const Preset& preset);
 
 /// A step of building a game.
 struct BuildStep {

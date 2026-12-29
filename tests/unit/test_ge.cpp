@@ -11,6 +11,7 @@
 #include "unit/test_framework.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <initializer_list>
 #include <iostream>
@@ -412,13 +413,124 @@ void test_copied_pictures() {
     std::vector<uint8_t> vram(anypsp::gpu::ShapeDrawer::kVramSize);
     if (drawer->set_quality(1, false, vram.data()) != 1u) return;
     std::vector<uint32_t> shown;
-    for (const uint8_t value : {0x20, 0x90, 0x50}) {
+    for (const uint8_t value : std::array<uint8_t, 3>{0x20, 0x90, 0x50}) {
         std::fill(vram.begin(), vram.begin() + 0x4000, value);
         EXPECT_TRUE(drawer->read_picture({0, 256, 3, 64, 8}, vram.data(), shown));
         EXPECT_EQ(shown.size(), 64u * 8u);
         EXPECT_EQ(shown.front() & 0xFFFFFFu, value * 0x010101u);
         EXPECT_EQ(shown.back() & 0xFFFFFFu, value * 0x010101u);
     }
+}
+
+/// What the user can choose to look better than on a PSP.
+void test_looks() {
+    std::string problem;
+    const auto drawer = anypsp::gpu::make_shape_drawer(problem);
+    if (!drawer) {
+        std::cout << "Without the graphics card: " << problem << "\n";
+        return;
+    }
+    constexpr uint32_t kWidth = 64, kHeight = 32;
+    std::vector<uint8_t> vram(anypsp::gpu::ShapeDrawer::kVramSize);
+    if (drawer->set_quality(1, false, vram.data()) != 1u) return;
+    const auto show = [&](const auto& light, bool edges, uint32_t crispness) {
+        for (uint32_t y = 0; y < kHeight; ++y) {
+            for (uint32_t x = 0; x < kWidth; ++x) std::fill_n(vram.begin() + (y * kWidth + x) * 4u, 4, static_cast<uint8_t>(light(x, y)));
+        }
+        std::vector<uint32_t> out;
+        drawer->set_look({edges, crispness, 1, 0, 0});
+        EXPECT_TRUE(drawer->read_picture({0, kWidth * 4u, 3, kWidth, kHeight}, vram.data(), out));
+        std::vector<int> red(kWidth * kHeight);
+        for (size_t i = 0; i < std::min(out.size(), red.size()); ++i) red[i] = static_cast<int>(out[i] & 255u);
+        return red;
+    };
+    const auto at = [](const std::vector<int>& picture, uint32_t x, uint32_t y) { return picture[y * kWidth + x]; };
+
+    // A line that goes down one pixel every eight becomes a slope: it gets lighter toward the end of a step.
+    const auto stairs = [](uint32_t x, uint32_t y) { return y * 8u < x ? 200u : 0u; };
+    EXPECT_EQ(at(show(stairs, false, 0), 33, 4), 200);
+    const auto smooth = show(stairs, true, 0);
+    EXPECT_TRUE(at(smooth, 33, 4) < 140 && at(smooth, 33, 4) > 90);
+    EXPECT_TRUE(at(smooth, 33, 4) < at(smooth, 34, 4) && at(smooth, 34, 4) < at(smooth, 36, 4));
+    EXPECT_TRUE(at(smooth, 32, 4) > 60 && at(smooth, 32, 4) < 110);
+    // Nothing else changes, also not a straight border.
+    EXPECT_EQ(at(smooth, 33, 1), 200);
+    EXPECT_EQ(at(smooth, 33, 20), 0);
+    const auto wall = [](uint32_t x, uint32_t) { return x < 20u ? 0u : 200u; };
+    EXPECT_TRUE(show(wall, true, 0) == show(wall, false, 0));
+
+    // Crisp: a soft border gets steeper, but not lighter or darker than it was.
+    const auto soft = [](uint32_t x, uint32_t) { return x < 20u ? 100u : (x == 20u ? 108u : (x == 21u ? 130u : (x == 22u ? 152u : 160u))); };
+    const auto before = show(soft, false, 0), crisp = show(soft, false, 100);
+    EXPECT_TRUE(at(crisp, 20, 9) < at(before, 20, 9) && at(crisp, 22, 9) > at(before, 22, 9));
+    EXPECT_EQ(*std::min_element(crisp.begin(), crisp.end()), 100);
+    EXPECT_EQ(*std::max_element(crisp.begin(), crisp.end()), 160);
+    EXPECT_EQ(at(crisp, 5, 9), 100);
+
+    // Enlarged by 4: a slope of one to one has its middle where it belongs, with few pixels between dark and light.
+    show([](uint32_t x, uint32_t y) { return x > y ? 200u : 0u; }, false, 0);
+    std::vector<uint32_t> large;
+    drawer->set_look({false, 0, 1, kWidth * 4u, kHeight * 4u});
+    EXPECT_TRUE(drawer->read_picture({0, kWidth * 4u, 3, kWidth, kHeight}, vram.data(), large));
+    EXPECT_EQ(large.size(), size_t{kWidth} * kHeight * 16u);
+    if (large.size() != size_t{kWidth} * kHeight * 16u) return;
+    uint32_t between = 0;
+    for (uint32_t y = 40; y < 80; ++y) {
+        uint32_t first = 0;
+        for (uint32_t x = 0; x < kWidth * 4u; ++x) {
+            const uint32_t red = large[y * kWidth * 4u + x] & 255u;
+            if (red >= 100u && first == 0u) first = x;
+            if (red > 20u && red < 180u) ++between;
+        }
+        EXPECT_TRUE(first >= y + 1u && first <= y + 3u); // the line is half a pixel right of the diagonal
+    }
+    EXPECT_TRUE(between < 40u * 5u);
+    // Not made smaller.
+    drawer->set_look({false, 0, 1, kWidth / 2u, kHeight / 2u});
+    EXPECT_TRUE(drawer->read_picture({0, kWidth * 4u, 3, kWidth, kHeight}, vram.data(), large));
+    EXPECT_EQ(large.size(), size_t{kWidth} * kHeight);
+}
+
+/// Eight texels of a texture share a pixel. A PSP looks at one place, clear_textures at all of them.
+void test_clear_textures() {
+    std::string problem;
+    auto drawer = anypsp::gpu::make_shape_drawer(problem);
+    if (!drawer) return; // test_looks() says why
+    auto* const card = drawer.get();
+    Fixture f;
+    f.ge.set_drawer(std::move(drawer));
+    std::vector<uint32_t> texels(64u * 64u, 0xFF000000u);
+    for (size_t i = 0; i < texels.size(); ++i) {
+        if (i % 8u == 1u || i % 8u == 2u) texels[i] = 0xFFFFFFFFu;
+    }
+    f.write(anypsp_test::kTextures, texels);
+    // Texture coordinates, then the place: eight pixels of the picture show the whole width of the texture.
+    const auto corner = [](float u, float v, float x, float y) {
+        return std::vector<uint32_t>{std::bit_cast<uint32_t>(u), std::bit_cast<uint32_t>(v), std::bit_cast<uint32_t>(x),
+                                     std::bit_cast<uint32_t>(y), std::bit_cast<uint32_t>(0.5f)};
+    };
+    f.write(kVertices, join({corner(0, 0, 0, 0), corner(2, 0, 16, 0), corner(0, 2, 0, 128)}));
+    std::vector<uint32_t> list = {0x9C000000u | (kColor & 0xFFFFFFu), 0x9D040200u, 0xD2000003u, 0xD4000000u,
+                                  0xD5000000u | (271u << 10) | 479u, 0x1E000001u, 0xA0000000u | (anypsp_test::kTextures & 0xFFFFFFu),
+                                  0xA8000000u | ((anypsp_test::kTextures >> 8) & 0xF0000u) | 64u, 0xB8000606u, 0xC2000000u, 0xC3000003u,
+                                  0xC7000000u, 0xC9000003u, 0xCB000000u, 0x4C000000u, 0x4D000000u};
+    const auto add = [&](uint32_t command, std::initializer_list<float> values) {
+        for (const float value : values) list.push_back(float_command(command, value));
+    };
+    for (const uint32_t part : {0x42u, 0x43u, 0x44u, 0x48u, 0x49u}) add(part, {1.0f}); // sizes of the view and the texture
+    for (const uint32_t part : {0x45u, 0x46u, 0x47u, 0x4Au, 0x4Bu}) add(part, {0.0f});
+    list = join({list, identity_matrices()});
+    const auto red_at = [&](uint32_t looks, uint32_t filter) {
+        card->set_look({false, 0, looks, 0, 0});
+        f.run(join({list, {0xC6000000u | filter, 0x12000000u | 3u | (3u << 7), 0x10080000u, 0x01000000u | (kVertices & 0xFFFFFFu),
+                           0x04030003u, kFinish, kEnd}}), f.ge);
+        f.ge.flush();
+        return f.mem.read_u32(kColor + (20u * 512u + 5u) * 4u) & 255u;
+    };
+    EXPECT_EQ(red_at(1, 0x101u), 0u);
+    const uint32_t clear = red_at(16, 0x101u);
+    EXPECT_TRUE(clear > 50u && clear < 78u); // two of eight are white
+    EXPECT_EQ(red_at(16, 0x000u), red_at(1, 0x000u)); // the program wants single texels
 }
 
 /// A card on which nothing is ever really drawn. It counts how often the CPU has to wait for it.
@@ -444,6 +556,7 @@ public:
     bool has_news() const override { return std::find(m_news.begin(), m_news.end(), true) != m_news.end(); }
     void memory_changed() override {}
     uint32_t set_quality(uint32_t, bool, uint8_t*) override { return 1; }
+    void set_look(const Look&) override {}
     bool read_picture(const Picture&, const uint8_t*, std::vector<uint32_t>&) override { return false; }
     bool show_picture(const WindowPlace&, const Picture&, const uint32_t*, const uint8_t*) override { return false; }
 
@@ -474,6 +587,8 @@ void test_copy_waits_once() {
 
 void run_ge_tests() {
     test_copied_pictures();
+    test_looks();
+    test_clear_textures();
     test_copy_waits_once();
     test_threads();
     Fixture f;

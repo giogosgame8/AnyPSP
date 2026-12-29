@@ -27,6 +27,15 @@ public:
         uint32_t start = 0, stride = 0, format = 3, width = 0, height = 0;
     };
 
+    /// What the user wants to look better than on a PSP. Only clear_textures changes what is drawn, the others what is shown.
+    struct Look {
+        bool smooth_edges = false;   ///< mixes the pixels at the steps of slanted lines
+        uint32_t crispness = 0;      ///< in percent: more contrast between neighbors
+        uint32_t clear_textures = 1; ///< most looks for a pixel at textures that go into the distance, up to 16
+        uint32_t enlarged_width = 0, enlarged_height = 0; ///< smaller pictures get this size, by looking for lines in them
+        bool operator==(const Look&) const = default;
+    };
+
     virtual ~ShapeDrawer() = default;
 
     /// Draws shapes that share one target in guest memory. The parts of `vram` that others have
@@ -47,7 +56,9 @@ public:
     /// With `smooth` the card also remembers colors that 16 bits are too few for. Returns the scale that
     /// there is memory for, or 0.
     virtual uint32_t set_quality(uint32_t scale, bool smooth, uint8_t* vram) = 0;
-    /// Reads a picture with all the places, as RGBA, scale * width pixels in a row.
+    /// For everything that is drawn, shown or read as a picture from now on.
+    virtual void set_look(const Look& look) = 0;
+    /// Reads a picture with all the places, as RGBA, scale * width pixels in a row, or enlarged as the look says.
     virtual bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) = 0;
     /// Shows a picture in a window without a detour through the CPU: the one in video memory, or
     /// `pixels` as RGBA in its size.

@@ -64,6 +64,8 @@ struct Batch {
     uint32_t first_shape = 0;
     float view_width = 0, view_height = 0;
     uint32_t scale = 1;
+    uint32_t most_looks = 1;
+    std::array<uint32_t, 3> unused{};
 };
 struct Piece {
     static constexpr uint32_t kSize = 64;
@@ -72,13 +74,14 @@ struct Piece {
 };
 struct CardPicture {
     uint32_t start = 0, stride = 0, format = 0, width = 0, height = 0, scale = 0; // in words
-    uint32_t from_pixels = 0, unused = 0;
+    uint32_t from_pixels = 0, crispness = 0;
     float left = 0, top = 0, across = 1, down = 1;
 };
 
 constexpr uint32_t kBlock = 4096, kBlocks = ShapeDrawer::kVramSize / kBlock;
 constexpr uint32_t kTexels = 32u << 20;
 constexpr uint32_t kViewSize = 1024; // no target is larger
+constexpr uint32_t kMostEnlarged = 8192;
 
 std::array<float, 14> values_of(const ScreenVertex& v) {
     return {v.color[0], v.color[1], v.color[2], v.color[3], v.u, v.v, v.q, v.z,
@@ -127,6 +130,7 @@ public:
     bool has_news() const override { return m_news.any(); }
     void memory_changed() override { m_memory_changed = true; }
     uint32_t set_quality(uint32_t scale, bool smooth, uint8_t* vram) override;
+    void set_look(const Look& look) override { m_look = look; }
     bool show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) override;
     bool read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) override;
 
@@ -149,13 +153,18 @@ private:
     std::array<ComPtr<ID3D11PixelShader>, 2> m_pixel_shader, m_show_shader;
     std::array<ComPtr<ID3D11ComputeShader>, 2> m_picture_shader;
     ComPtr<ID3D11VertexShader> m_whole_window;
-    ComPtr<ID3D11ComputeShader> m_upload_shader;
+    ComPtr<ID3D11ComputeShader> m_upload_shader, m_edges_shader, m_enlarge_shader, m_crisp_shader;
+    Look m_look;
     ComPtr<IDXGISwapChain1> m_screen;
     void* m_window = nullptr;
     int32_t m_window_width = 0, m_window_height = 0;
     ComPtr<ID3D11RasterizerState> m_no_culling;
-    ComPtr<ID3D11Buffer> m_vram, m_vram_out, m_texels, m_batch, m_picture_info, m_picture, m_picture_out;
-    ComPtr<ID3D11UnorderedAccessView> m_vram_view, m_picture_view;
+    ComPtr<ID3D11Buffer> m_vram, m_vram_out, m_texels, m_batch, m_picture_info, m_picture_out;
+    std::array<ComPtr<ID3D11Buffer>, 2> m_picture; // a step reads one and writes the other
+    ComPtr<ID3D11UnorderedAccessView> m_vram_view;
+    std::array<ComPtr<ID3D11UnorderedAccessView>, 2> m_picture_view;
+    std::array<ComPtr<ID3D11ShaderResourceView>, 2> m_picture_reader;
+    bool make_picture(CardPicture& info, size_t& at);
     size_t m_picture_room = 0;
     uint32_t m_scale = 1, m_wanted_scale = 1;
     bool m_smooth = false;
@@ -225,7 +234,7 @@ bool D3d11Drawer::start(std::string& problem) {
     macros.push_back({nullptr, nullptr});
     macros.push_back({nullptr, nullptr});
     const std::string textures = std::string(kSmoothColors) + kTextureShader;
-    const std::string shapes = std::string(kSmoothColors) + kShapeShader, pictures = std::string(kSmoothColors) + kPictureShader;
+    const std::string shapes = std::string(kSmoothColors) + kShapeShader + kShapePixels, pictures = std::string(kSmoothColors) + kPictureShader;
     const auto compile = [&](std::string_view source, const char* entry, const char* target, ComPtr<ID3DBlob>& code) {
         ComPtr<ID3DBlob> messages;
         if (SUCCEEDED(D3DCompile(source.data(), source.size(), "drawer", macros.data(), nullptr, entry, target,
@@ -235,9 +244,10 @@ bool D3d11Drawer::start(std::string& problem) {
         problem = messages ? static_cast<const char*>(messages->GetBufferPointer()) : "the shader does not compile";
         return false;
     };
-    ComPtr<ID3DBlob> vertex_code, upload_code, window_code;
+    ComPtr<ID3DBlob> vertex_code, upload_code, window_code, edges_code, enlarge_code, crisp_code;
     if (!compile(shapes, "vs_main", "vs_5_0", vertex_code) || !compile(kUploadShader, "cs_main", "cs_5_0", upload_code) ||
-        !compile(pictures, "vs_main", "vs_5_0", window_code)) {
+        !compile(pictures, "vs_main", "vs_5_0", window_code) || !compile(pictures, "cs_edges", "cs_5_0", edges_code) ||
+        !compile(pictures, "cs_enlarge", "cs_5_0", enlarge_code) || !compile(pictures, "cs_crisp", "cs_5_0", crisp_code)) {
         return false;
     }
     if (fails(m_device->CreateVertexShader(vertex_code->GetBufferPointer(), vertex_code->GetBufferSize(), nullptr,
@@ -245,7 +255,13 @@ bool D3d11Drawer::start(std::string& problem) {
         fails(m_device->CreateVertexShader(window_code->GetBufferPointer(), window_code->GetBufferSize(), nullptr,
                                            &m_whole_window), "vertex shader") ||
         fails(m_device->CreateComputeShader(upload_code->GetBufferPointer(), upload_code->GetBufferSize(), nullptr,
-                                            &m_upload_shader), "upload shader")) {
+                                            &m_upload_shader), "upload shader") ||
+        fails(m_device->CreateComputeShader(edges_code->GetBufferPointer(), edges_code->GetBufferSize(), nullptr,
+                                            &m_edges_shader), "picture shader") ||
+        fails(m_device->CreateComputeShader(enlarge_code->GetBufferPointer(), enlarge_code->GetBufferSize(), nullptr,
+                                            &m_enlarge_shader), "picture shader") ||
+        fails(m_device->CreateComputeShader(crisp_code->GetBufferPointer(), crisp_code->GetBufferSize(), nullptr,
+                                            &m_crisp_shader), "picture shader")) {
         return false;
     }
     for (size_t smooth = 0; smooth < 2u; ++smooth) {
@@ -438,6 +454,12 @@ bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture,
         upload_changes(vram);
         m_memory_changed = true; // the program goes on, and may write without telling
     }
+    ID3D11ShaderResourceView* shown = m_pixel_buffer.view();
+    if (m_look.smooth_edges || m_look.crispness != 0u || m_look.enlarged_width != 0u) {
+        size_t made = 0;
+        if (!make_picture(info, made)) return false;
+        shown = m_picture_reader[made].Get();
+    }
     info.left = static_cast<float>(place.x);
     info.top = static_cast<float>(place.y);
     info.across = static_cast<float>(place.width);
@@ -456,7 +478,7 @@ bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture,
     m_context->CSSetUnorderedAccessViews(0, 2, none, nullptr);
     m_context->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
     const D3D11_VIEWPORT view{info.left, info.top, info.across, info.down, 0, 1};
-    ID3D11ShaderResourceView* const sources[3] = {m_vram_reader.Get(), m_full_colors_reader.Get(), m_pixel_buffer.view()};
+    ID3D11ShaderResourceView* const sources[3] = {m_vram_reader.Get(), m_full_colors_reader.Get(), shown};
     m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_context->VSSetShader(m_whole_window.Get(), nullptr, 0);
     m_context->PSSetShader(m_show_shader[m_smooth].Get(), nullptr, 0);
@@ -471,15 +493,17 @@ bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture,
     return SUCCEEDED(m_screen->Present(0, 0));
 }
 
-bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) {
-    if (!is_inside(picture)) return false;
-    upload_changes(vram);
-    m_memory_changed = true; // as in show_picture()
-    const size_t size = size_t{picture.width} * picture.height * m_scale * m_scale;
+/// Puts a picture together in m_picture[at] and gives it the look that the user wants. `info` then describes the result.
+bool D3d11Drawer::make_picture(CardPicture& info, size_t& at) {
+    if (info.from_pixels != 0u) info.scale = 1;
+    uint32_t width = info.width * info.scale, height = info.height * info.scale;
+    const uint32_t new_width = std::min(m_look.enlarged_width, kMostEnlarged), new_height = std::min(m_look.enlarged_height, kMostEnlarged);
+    const bool enlarge = new_width >= width && new_height >= height && (new_width > width || new_height > height);
+    const size_t size = enlarge ? size_t{new_width} * new_height : size_t{width} * height;
     if (size > m_picture_room) {
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = static_cast<uint32_t>(size * 4u);
-        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
         desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
         desc.StructureByteStride = 4;
         D3D11_BUFFER_DESC copy{};
@@ -487,26 +511,65 @@ bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std:
         copy.Usage = D3D11_USAGE_STAGING;
         copy.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         m_picture_room = 0;
-        if (FAILED(m_device->CreateBuffer(&desc, nullptr, m_picture.ReleaseAndGetAddressOf())) ||
-            FAILED(m_device->CreateBuffer(&copy, nullptr, m_picture_out.ReleaseAndGetAddressOf())) ||
-            FAILED(m_device->CreateUnorderedAccessView(m_picture.Get(), nullptr, m_picture_view.ReleaseAndGetAddressOf()))) {
-            return false;
+        for (size_t i = 0; i < m_picture.size(); ++i) {
+            if (FAILED(m_device->CreateBuffer(&desc, nullptr, m_picture[i].ReleaseAndGetAddressOf())) ||
+                FAILED(m_device->CreateUnorderedAccessView(m_picture[i].Get(), nullptr, m_picture_view[i].ReleaseAndGetAddressOf())) ||
+                FAILED(m_device->CreateShaderResourceView(m_picture[i].Get(), nullptr, m_picture_reader[i].ReleaseAndGetAddressOf()))) {
+                return false;
+            }
         }
+        if (FAILED(m_device->CreateBuffer(&copy, nullptr, m_picture_out.ReleaseAndGetAddressOf()))) return false;
         m_picture_room = size;
     }
-    const CardPicture info = info_of(picture);
-    m_context->UpdateSubresource(m_picture_info.Get(), 0, nullptr, &info, 0, 0);
-    ID3D11ShaderResourceView* const sources[2] = {m_vram_reader.Get(), m_full_colors_reader.Get()};
+    const auto run = [&](ID3D11ComputeShader* step, ID3D11ShaderResourceView* pixels, size_t to) {
+        m_context->UpdateSubresource(m_picture_info.Get(), 0, nullptr, &info, 0, 0);
+        ID3D11ShaderResourceView* const sources[3] = {m_vram_reader.Get(), m_full_colors_reader.Get(), pixels};
+        // What is read must not be bound for writing, and the other way around.
+        ID3D11UnorderedAccessView* const targets[2] = {m_picture_view[to].Get(), nullptr};
+        m_context->CSSetShader(step, nullptr, 0);
+        m_context->CSSetUnorderedAccessViews(0, 2, targets, nullptr);
+        m_context->CSSetShaderResources(0, 3, sources);
+        m_context->Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+        ID3D11ShaderResourceView* const nothing[3]{};
+        ID3D11UnorderedAccessView* const none[2]{};
+        m_context->CSSetShaderResources(0, 3, nothing);
+        m_context->CSSetUnorderedAccessViews(0, 2, none, nullptr);
+    };
     m_context->OMSetRenderTargets(0, nullptr, nullptr);
-    m_context->CSSetShader(m_picture_shader[m_smooth].Get(), nullptr, 0);
     m_context->CSSetConstantBuffers(0, 1, m_picture_info.GetAddressOf());
-    m_context->CSSetUnorderedAccessViews(0, 1, m_picture_view.GetAddressOf(), nullptr);
-    m_context->CSSetShaderResources(0, 2, sources);
-    m_context->Dispatch((picture.width * m_scale + 7u) / 8u, (picture.height * m_scale + 7u) / 8u, 1);
-    ID3D11ShaderResourceView* const nothing[2]{};
-    m_context->CSSetShaderResources(0, 2, nothing);
+    at = 0;
+    run(m_picture_shader[m_smooth].Get(), m_pixel_buffer.view(), at);
+    info.from_pixels = 1;
+    info.width = width;
+    info.height = height;
+    info.scale = 1;
+    info.crispness = std::min(m_look.crispness, 100u);
+    const auto improve = [&](ID3D11ComputeShader* step) {
+        run(step, m_picture_reader[at].Get(), at ^ 1u);
+        at ^= 1u;
+    };
+    if (m_look.smooth_edges) improve(m_edges_shader.Get());
+    if (enlarge) {
+        info.across = static_cast<float>(width = new_width);
+        info.down = static_cast<float>(height = new_height);
+        improve(m_enlarge_shader.Get());
+        info.width = width;
+        info.height = height;
+    }
+    if (m_look.crispness != 0u) improve(m_crisp_shader.Get());
+    return true;
+}
+
+bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out) {
+    if (!is_inside(picture)) return false;
+    upload_changes(vram);
+    m_memory_changed = true; // as in show_picture()
+    CardPicture info = info_of(picture);
+    size_t made = 0;
+    if (!make_picture(info, made)) return false;
+    const size_t size = size_t{info.width} * info.height;
     const D3D11_BOX box{0, 0, 0, static_cast<uint32_t>(size * 4u), 1, 1};
-    m_context->CopySubresourceRegion(m_picture_out.Get(), 0, 0, 0, 0, m_picture.Get(), 0, &box);
+    m_context->CopySubresourceRegion(m_picture_out.Get(), 0, 0, 0, 0, m_picture[made].Get(), 0, &box);
     D3D11_MAPPED_SUBRESOURCE data{};
     if (FAILED(m_context->Map(m_picture_out.Get(), 0, D3D11_MAP_READ, 0, &data))) return false;
     const auto* pixels = static_cast<const uint32_t*>(data.pData);
@@ -750,7 +813,7 @@ bool D3d11Drawer::draw_lists() {
         !m_state_buffer.fill(m_device.Get(), m_context.Get(), m_states)) {
         return false;
     }
-    const Batch batch{0, static_cast<float>(kViewSize), static_cast<float>(kViewSize), m_scale};
+    const Batch batch{0, static_cast<float>(kViewSize), static_cast<float>(kViewSize), m_scale, std::clamp(m_look.clear_textures, 1u, 16u)};
     m_context->UpdateSubresource(m_batch.Get(), 0, nullptr, &batch, 0, 0);
     const auto side = static_cast<float>(kViewSize * m_scale);
     const D3D11_VIEWPORT view{0, 0, side, side, 0, 1};
