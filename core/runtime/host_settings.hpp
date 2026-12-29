@@ -41,6 +41,7 @@ struct HostSettings {
     bool smooth_edges = false;       ///< of the picture that is shown
     uint32_t crispness = 0;          ///< of the picture that is shown, in percent
     bool better_enlarging = false;   ///< when the window has more pixels than the picture
+    uint32_t shaded_corners = 0;     ///< in 3D scenes, in percent
     uint32_t clear_textures = 1;     ///< looks at a texture for each pixel in the distance
     uint32_t dead_zone = 20;         ///< of the stick, in percent
 

@@ -121,6 +121,7 @@ bool apply(HostSettings& settings, std::string_view name, std::string_view value
     if (name == "smooth_edges") return parse_yes_no(value, settings.smooth_edges);
     if (name == "better_enlarging") return parse_yes_no(value, settings.better_enlarging);
     if (name == "crispness") return parse_number(value, 0, 100, settings.crispness);
+    if (name == "shaded_corners") return parse_number(value, 0, 100, settings.shaded_corners);
     if (name == "clear_textures") return parse_number(value, 1, 16, settings.clear_textures);
     if (name == "sharpness" && value == "auto") return settings.sharpness = 0, true;
     if (name == "sharpness") return parse_number(value, 1, 8, settings.sharpness);
@@ -149,6 +150,7 @@ smooth_colors = yes        # no: colors with dots, as games draw them. This and 
 smooth_edges = no          # yes: slanted lines without steps
 better_enlarging = no      # yes: follows the lines when the window has more pixels than the picture
 crispness = 0              # 0 to 100: more contrast between neighboring pixels
+shaded_corners = 0         # 0 to 100: 3D scenes get darker where things meet
 clear_textures = 1         # 1: as on a PSP, up to 16: textures such as roads stay clear in the distance
 
 # The PSP's buttons. Each can have several keys, separated by commas.

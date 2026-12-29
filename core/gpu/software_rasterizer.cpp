@@ -1422,6 +1422,10 @@ void SoftwareGeBackend::begin_draw(bool through) {
     state->textured = texture_enabled_ && texture_valid_;
     state->mips = mips_;
     state->mip_count = mip_count_;
+    if (const auto& p = proj_mtx_; !through && p[11] == -1.0f && p[3] == 0.0f && p[7] == 0.0f && p[15] == 0.0f) {
+        state->eye = {std::fabs(vp_x_scale_ * p[0]), std::fabs(vp_y_scale_ * p[5]), vp_x_pos_ - offset_x_, vp_y_pos_ - offset_y_,
+                      vp_z_pos_ - vp_z_scale_ * p[10], vp_z_scale_ * p[14]};
+    }
     state->prepare();
     states_.push_back(std::move(state));
     state_changed_ = false;

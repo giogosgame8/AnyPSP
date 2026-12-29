@@ -47,6 +47,7 @@ const std::vector<Choice>& choices() {
         {"better_enlarging", L"Better enlarging", {{"no", L"Off"}, {"yes", L"On"}}},
         {"crispness", L"Crispness", {{"0", L"Off"}, {"20", L"20 %"}, {"40", L"40 %"}, {"60", L"60 %"}, {"80", L"80 %"}, {"100", L"100 %"}}},
         {"clear_textures", L"Clear textures", {{"1", L"Off"}, {"2", L"2x"}, {"4", L"4x"}, {"8", L"8x"}, {"16", L"16x"}}},
+        {"shaded_corners", L"Shaded corners", {{"0", L"Off"}, {"25", L"25 %"}, {"50", L"50 %"}, {"75", L"75 %"}, {"100", L"100 %"}}},
         {"smooth_colors", L"Smooth colors", {{"no", L"Off"}, {"yes", L"On"}}},
         {"use_graphics_card", L"Draw with the graphics card", {{"no", L"Off"}, {"yes", L"On"}}},
         {kGroup, L"Window and sound", {}},
@@ -113,7 +114,7 @@ public:
         RegisterClassExW(&type);
         const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
         hwnd_ = CreateWindowExW(0, type.lpszClassName, L"AnyPSP", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                static_cast<int>(1100 * scale), static_cast<int>(870 * scale), nullptr, nullptr, instance, this);
+                                static_cast<int>(1100 * scale), static_cast<int>(900 * scale), nullptr, nullptr, instance, this);
         if (!hwnd_) return false;
         search();
         ShowWindow(hwnd_, SW_SHOWDEFAULT);
@@ -555,7 +556,7 @@ private:
         }
         case WM_GETMINMAXINFO: {
             const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
-            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(860 * scale)};
+            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {static_cast<LONG>(820 * scale), static_cast<LONG>(890 * scale)};
             return 0;
         }
         case WM_KEYDOWN: key(w); return 0;

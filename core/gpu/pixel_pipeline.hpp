@@ -44,6 +44,14 @@ struct Target {
 
 using HostMemory = std::function<uint8_t*(uint32_t, size_t)>;
 
+/// How a program looks at its 3D scene. A place that is `d` away from the eye is at
+/// center + focal * (right, down) / d on the screen, with the depth depth_far + depth_part / d.
+struct Eye {
+    float focal_x = 0, focal_y = 0, center_x = 0, center_y = 0;
+    float depth_far = 0, depth_part = 0; ///< depth_part 0: not known
+    bool operator==(const Eye&) const = default;
+};
+
 /// Everything that does not change inside one draw.
 struct DrawState {
     std::array<uint32_t, 256> regs{}; // last 24-bit payload of every GE command
@@ -57,6 +65,7 @@ struct DrawState {
     bool blend = false;
     bool z_test = false;
     bool textured = false;
+    Eye eye;
     std::array<std::shared_ptr<const MipLevel>, 8> mips;
     uint32_t mip_count = 0;
 

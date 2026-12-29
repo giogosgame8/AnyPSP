@@ -442,6 +442,91 @@ void ps_main(Corner i) {
 }
 )";
 
+/// Comes after kShapeShader. Makes a 3D scene darker where things meet, before the program writes and paints over it. From the
+/// depth of each place cs_shade() works out where it is and which way its surface looks, and then how much of what is around it
+/// stands in front of that surface. cs_apply() takes the mean of the neighbors on the same surface. That is the idea of ambient
+/// occlusion in screen space; the light of a real scene also depends on what the picture does not show.
+inline constexpr char kShadingShader[] = R"(
+cbuffer Shading : register(b1) {
+    float2 focal, center;
+    float depth_far, depth_part, strength, unused_part;
+    uint2 corner, size; // in places
+};
+RWStructuredBuffer<float> shades : register(u2);
+
+static const float kReach = 14.0; // pixels of the PSP
+
+/// Right, down and away from the eye, all 0 where nothing was drawn.
+float3 place_of(State s, int2 spot) {
+    spot = clamp(spot, (int2)corner, (int2)(corner + size) - 1);
+    uint2 at = (uint2)spot / scale, inside = (uint2)spot % scale;
+    uint raw = vram[(inside.y * scale + inside.x) * 0x100000u + depth_place(s, at.x, at.y)];
+    float away = depth_part / ((float)raw + 0.5 - depth_far);
+    if (raw == 0u || raw == 65535u || !(away > 0.0)) return 0.0;
+    return float3(((float2(spot) + 0.5) / (float)scale - center) / focal * away, away);
+}
+
+[numthreads(8, 8, 1)]
+void cs_shade(uint3 spot : SV_DispatchThreadID) {
+    if (any(spot.xy >= size)) return;
+    State s = states[0];
+    int2 at = (int2)(corner + spot.xy);
+    float3 here = place_of(s, at);
+    float shade = 1.0;
+    if (here.z > 0.0) {
+        int next = (int)scale;
+        float3 left = place_of(s, at - int2(next, 0)), right = place_of(s, at + int2(next, 0));
+        float3 up = place_of(s, at - int2(0, next)), down = place_of(s, at + int2(0, next));
+        float3 over = abs(right.z - here.z) < abs(here.z - left.z) ? right - here : here - left;
+        float3 along = abs(down.z - here.z) < abs(here.z - up.z) ? down - here : here - up;
+        float3 normal = cross(over, along);
+        normal *= (dot(normal, here) > 0.0 ? -1.0 : 1.0) / max(length(normal), 1.0e-20);
+        // Far away one step of the depth is larger than a pixel, and surfaces look like stairs.
+        // `tilt` is how much steeper than it is that can make a surface look.
+        float step = here.z * here.z / abs(depth_part), tilt = step * focal.x / here.z, sure = saturate(1.3 - 2.0 * tilt);
+        float reach = kReach / focal.x * here.z, sum = 0.0;
+        const uint kLooks = 16u;
+        float turn = (float)((spot.x & 3u) * 4u + (spot.y & 3u)) * 0.3927;
+        for (uint i = 0; i < kLooks; ++i) {
+            float angle = turn + (float)i * 2.39996, far = sqrt(((float)i + 0.5) / (float)kLooks) * kReach * (float)scale;
+            float3 other = place_of(s, at + (int2)round(float2(cos(angle), sin(angle)) * far));
+            if (other.z <= 0.0) continue;
+            float3 way = other - here;
+            float apart = length(way);
+            sum += max(0.0, (dot(way, normal) - 2.0 * step) / max(apart, 1.0e-20) - 0.05 - tilt) * saturate(2.0 - apart / reach);
+        }
+        shade = 1.0 - saturate(5.0 * sum / (float)kLooks) * sure;
+    }
+    shades[spot.y * size.x + spot.x] = shade;
+}
+
+[numthreads(8, 8, 1)]
+void cs_apply(uint3 spot : SV_DispatchThreadID) {
+    if (any(spot.xy >= size)) return;
+    State s = states[0];
+    int2 spot_at = (int2)(corner + spot.xy);
+    float here = place_of(s, spot_at).z;
+    if (here <= 0.0) return;
+    float sum = 0.0, count = 0.0;
+    for (int y = -2; y < 2; ++y) {
+        for (int x = -2; x < 2; ++x) {
+            int2 near = clamp((int2)spot.xy + int2(x, y), 0, (int2)size - 1);
+            if (abs(place_of(s, (int2)corner + near).z - here) > here * 0.05) continue;
+            sum += shades[near.y * (int)size.x + near.x];
+            count += 1.0;
+        }
+    }
+    float shade = lerp(1.0, count > 0.0 ? sum / count : 1.0, strength);
+    if (shade > 0.995) return;
+    uint2 at = (uint2)spot_at / scale, inside = (uint2)spot_at % scale;
+    g_copy = (inside.y * scale + inside.x) * 0x100000u;
+    uint place = (s.color_base + at.y * s.color_stride + at.x * (s.format == 3u ? 4u : 2u)) >> 1;
+    uint before = load_color(s.format, place), c = before & 0xFF000000u;
+    for (uint sh = 0; sh < 24u; sh += 8u) c |= (uint)((float)channel(before, sh) * shade + 0.5) << sh;
+    store_color(s.format, place, c, c);
+}
+)";
+
 /// Copies what programs wrote into all copies of video memory, 64 bytes at a time.
 inline constexpr char kUploadShader[] = R"(
 struct Piece { uint start; uint words[16]; };

@@ -150,15 +150,17 @@ std::string with_setting(std::string text, std::string_view name, std::string_vi
 
 const std::vector<Preset>& presets() {
     const auto preset = [](const char* name, const char* sharpness, const char* smooth_colors, const char* smooth_edges,
-                           const char* better_enlarging, const char* crispness, const char* clear_textures) {
+                           const char* better_enlarging, const char* crispness, const char* clear_textures,
+                           const char* shaded_corners) {
         return Preset{name, {{"sharpness", sharpness}, {"smooth_colors", smooth_colors}, {"smooth_edges", smooth_edges},
-                             {"better_enlarging", better_enlarging}, {"crispness", crispness}, {"clear_textures", clear_textures}}};
+                             {"better_enlarging", better_enlarging}, {"crispness", crispness}, {"clear_textures", clear_textures},
+                             {"shaded_corners", shaded_corners}}};
     };
     static const std::vector<Preset> all = {
-        preset("As on a PSP", "1", "no", "no", "no", "0", "1"),
-        preset("Sharp", "auto", "yes", "no", "no", "0", "1"), // what a new settings file has
-        preset("Enhanced", "auto", "yes", "yes", "yes", "20", "8"),
-        preset("Maximum", "4", "yes", "yes", "yes", "40", "16"),
+        preset("As on a PSP", "1", "no", "no", "no", "0", "1", "0"),
+        preset("Sharp", "auto", "yes", "no", "no", "0", "1", "0"), // what a new settings file has
+        preset("Enhanced", "auto", "yes", "yes", "yes", "20", "8", "50"),
+        preset("Maximum", "4", "yes", "yes", "yes", "40", "16", "100"),
     };
     return all;
 }

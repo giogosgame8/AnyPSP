@@ -438,7 +438,7 @@ void test_looks() {
             for (uint32_t x = 0; x < kWidth; ++x) std::fill_n(vram.begin() + (y * kWidth + x) * 4u, 4, static_cast<uint8_t>(light(x, y)));
         }
         std::vector<uint32_t> out;
-        drawer->set_look({edges, crispness, 1, 0, 0});
+        drawer->set_look({edges, crispness, 1, 0, 0, 0});
         EXPECT_TRUE(drawer->read_picture({0, kWidth * 4u, 3, kWidth, kHeight}, vram.data(), out));
         std::vector<int> red(kWidth * kHeight);
         for (size_t i = 0; i < std::min(out.size(), red.size()); ++i) red[i] = static_cast<int>(out[i] & 255u);
@@ -470,7 +470,7 @@ void test_looks() {
     // Enlarged by 4: a slope of one to one has its middle where it belongs, with few pixels between dark and light.
     show([](uint32_t x, uint32_t y) { return x > y ? 200u : 0u; }, false, 0);
     std::vector<uint32_t> large;
-    drawer->set_look({false, 0, 1, kWidth * 4u, kHeight * 4u});
+    drawer->set_look({false, 0, 1, 0, kWidth * 4u, kHeight * 4u});
     EXPECT_TRUE(drawer->read_picture({0, kWidth * 4u, 3, kWidth, kHeight}, vram.data(), large));
     EXPECT_EQ(large.size(), size_t{kWidth} * kHeight * 16u);
     if (large.size() != size_t{kWidth} * kHeight * 16u) return;
@@ -486,7 +486,7 @@ void test_looks() {
     }
     EXPECT_TRUE(between < 40u * 5u);
     // Not made smaller.
-    drawer->set_look({false, 0, 1, kWidth / 2u, kHeight / 2u});
+    drawer->set_look({false, 0, 1, 0, kWidth / 2u, kHeight / 2u});
     EXPECT_TRUE(drawer->read_picture({0, kWidth * 4u, 3, kWidth, kHeight}, vram.data(), large));
     EXPECT_EQ(large.size(), size_t{kWidth} * kHeight);
 }
@@ -521,7 +521,7 @@ void test_clear_textures() {
     for (const uint32_t part : {0x45u, 0x46u, 0x47u, 0x4Au, 0x4Bu}) add(part, {0.0f});
     list = join({list, identity_matrices()});
     const auto red_at = [&](uint32_t looks, uint32_t filter) {
-        card->set_look({false, 0, looks, 0, 0});
+        card->set_look({false, 0, looks, 0, 0, 0});
         f.run(join({list, {0xC6000000u | filter, 0x12000000u | 3u | (3u << 7), 0x10080000u, 0x01000000u | (kVertices & 0xFFFFFFu),
                            0x04030003u, kFinish, kEnd}}), f.ge);
         f.ge.flush();
@@ -531,6 +531,66 @@ void test_clear_textures() {
     const uint32_t clear = red_at(16, 0x101u);
     EXPECT_TRUE(clear > 50u && clear < 78u); // two of eight are white
     EXPECT_EQ(red_at(16, 0x000u), red_at(1, 0x000u)); // the program wants single texels
+}
+
+/// A white floor that ends at a white wall: only the corner between them gets darker, and nothing that comes on top.
+void test_shaded_corners() {
+    std::string problem;
+    auto drawer = anypsp::gpu::make_shape_drawer(problem);
+    if (!drawer) return; // test_looks() says why
+    auto* const card = drawer.get();
+    Fixture f;
+    f.ge.set_drawer(std::move(drawer));
+    const auto corner = [](float x, float y, float z) {
+        return std::vector<uint32_t>{0xFFFFFFFFu, std::bit_cast<uint32_t>(x), std::bit_cast<uint32_t>(y), std::bit_cast<uint32_t>(z)};
+    };
+    f.write(kVertices, join({corner(-9, -1, -2), corner(9, -1, -2), corner(-9, -1, -8), corner(9, -1, -2), corner(9, -1, -8), corner(-9, -1, -8),
+                             corner(-9, -1, -8), corner(9, -1, -8), corner(-9, 9, -8), corner(9, -1, -8), corner(9, 9, -8), corner(-9, 9, -8)}));
+    constexpr uint32_t kFlat = kVertices + 0x1000u;
+    // Two rectangles on the screen, black for the whole picture and gray for something on top: color, x, y, z of 16 bits.
+    f.write(kFlat, {0xFF000000u, 0u, 0u, 0xFF000000u, 480u | (272u << 16), 0u,
+                    0xFF808080u, 200u | (150u << 16), 0u, 0xFF808080u, 210u | (160u << 16), 0u});
+    const float near = 1.0f, far = 100.0f;
+    std::vector<uint32_t> matrices = identity_matrices();
+    matrices.push_back(0x3E000000u);
+    for (const float value : {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, -(far + near) / (far - near), -1.0f,
+                              0.0f, 0.0f, -2.0f * far * near / (far - near), 0.0f}) {
+        matrices.push_back(float_command(0x3F, value));
+    }
+    const std::vector<uint32_t> view = {float_command(0x42, 240.0f), float_command(0x43, -136.0f), float_command(0x44, -32767.0f),
+                                        float_command(0x45, 2048.0f), float_command(0x46, 2048.0f), float_command(0x47, 32767.0f),
+                                        0x4C000000u | (1808u << 4), 0x4D000000u | (1912u << 4), 0x1C000001u};
+    const uint32_t flat = 0x12000000u | (7u << 2) | (2u << 7) | (1u << 23), solid = 0x12000000u | (7u << 2) | (3u << 7);
+    const auto list = join({kTarget, view, matrices,
+                            {flat, 0x10080000u, 0x01000000u | (kFlat & 0xFFFFFFu), 0xD3000701u, 0x04060002u, 0xD3000000u,
+                             solid, 0x01000000u | (kVertices & 0xFFFFFFu), 0x23000001u, 0xDE000007u, 0xE7000000u, 0x0403000Cu,
+                             flat, 0x01000000u | ((kFlat + 24u) & 0xFFFFFFu), 0x23000000u, 0x04060002u, kFinish, kEnd}});
+    for (const uint32_t strength : {0u, 100u}) {
+        card->set_look({false, 0, 1, strength, 0, 0});
+        f.run(list, f.ge);
+        f.ge.flush();
+        const auto red = [&](uint32_t x, uint32_t y) { return f.mem.read_u32(kColor + (y * 512u + x) * 4u) & 255u; };
+        // The corner is at row 136 + 136 / 8.
+        EXPECT_EQ(red(300, 190), 255u);
+        EXPECT_EQ(red(300, 60), 255u);
+        EXPECT_EQ(red(205, 155), 0x80u);
+        for (const uint32_t y : {151u, 154u}) {
+            if (strength == 0u) EXPECT_EQ(red(300, y), 255u);
+            else EXPECT_TRUE(red(300, y) < (y == 151u ? 215u : 240u) && red(300, y) > 100u);
+        }
+    }
+    // Far away the depth has few steps. A slanted wall must not get stripes from them.
+    f.write(kVertices, join({corner(-60, -60, -40), corner(60, -60, -160), corner(-60, 60, -40), corner(60, -60, -160), corner(60, 60, -160),
+                             corner(-60, 60, -40)}));
+    auto wall = list;
+    std::replace(wall.begin(), wall.end(), 0x0403000Cu, 0x04030006u);
+    f.run(wall, f.ge);
+    f.ge.flush();
+    uint32_t darker = 0;
+    for (uint32_t y = 100; y < 140; ++y) {
+        for (uint32_t x = 60; x < 300; ++x) darker += (f.mem.read_u32(kColor + (y * 512u + x) * 4u) & 255u) < 254u ? 1u : 0u;
+    }
+    EXPECT_EQ(darker, 0u);
 }
 
 /// A card on which nothing is ever really drawn. It counts how often the CPU has to wait for it.
@@ -589,6 +649,7 @@ void run_ge_tests() {
     test_copied_pictures();
     test_looks();
     test_clear_textures();
+    test_shaded_corners();
     test_copy_waits_once();
     test_threads();
     Fixture f;

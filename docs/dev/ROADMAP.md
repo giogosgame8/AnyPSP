@@ -32,11 +32,15 @@ Later, when more games run (wishes of the project owner):
     is AnyPSP's own, after the published ideas of AMD's FSR 1 and CAS and of FXAA; it is not those libraries, and not NVIDIA Image
     Scaling. Seen in a race of Ridge Racer 2 at 2 and 4 times the size. Smooth edges, crispness and clear textures together took no
     time that could be measured there (GeForce RTX 4070, 4 times: at most 24 ms for a picture with and without them); better
-    enlarging was not timed. The new things need the graphics card, the CPU draws without them.
-  - Lighting: shadows, reflections, darker corners, glow, then ray tracing and path tracing. They need the depth and the shapes of a
-    scene. Games do not tell where their lights are, and many paint light into their textures, so the best ones need work for
-    every game.
-  - Motion and screen: wide screens, 60 pictures a second for games made for 30. Mostly work for every single game.
+    enlarging was only timed with everything else, see below. The new things need the graphics card, the CPU draws without them.
+  - Lighting. It needs the depth and the shapes of a scene. Games do not tell where their lights are, and many paint light into
+    their textures, so the best ones need work for every game.
+    - [x] Darker corners (`shaded_corners`, ambient occlusion in screen space): worked out from the depth and the projection of the
+      game when its 3D scene is complete, before speed and lives are drawn over it. Seen at one place of Ridge Racer 2; games that
+      draw in another order may show it in wrong places or not at all. With everything at the maximum and 4 times the size a race
+      there keeps 60 pictures a second, and the slowest picture took 28 ms instead of 24.
+    - [ ] Shadows, reflections, glow, then ray tracing and path tracing.
+  - Motion and screen: screens wider than 16:9, which the PSP already has, and 60 pictures a second for games made for 30. Mostly work for every single game.
   - Textures: packs that replace them. Packs come from their makers, never with AnyPSP.
   - DLSS needs the motion of everything in the picture, and its license has to be checked against GPL v2 first.
 - **Playing over the internet.**
