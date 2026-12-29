@@ -83,7 +83,7 @@ void test_finds_menu(const fs::path& top) {
     const fs::path built = top / "built_menu", program = fs::path("vsh") / "module" / "vshmain.prx";
     write(top / "firmware" / "dump" / "F0" / program, "\x7F""ELF and so on");
     write(top / "firmware" / "dump" / "F1" / "registry" / "system.dreg", "settings");
-    write(top / "firmware" / "older" / "flash0" / program, "~PSP");
+    write(top / "firmware" / "a_locked_one" / "flash0" / program, "~PSP");
     auto found = find_games(top / "firmware", built);
     EXPECT_EQ(found.size(), size_t{1});
     if (found.size() != 1) return;
@@ -100,8 +100,12 @@ void test_finds_menu(const fs::path& top) {
     copy_files(found[0]);
     EXPECT_EQ(fs::file_size(settings), 7u); // what the menu has saved stays
 
-    found = find_games(top / "firmware" / "older", built);
+    found = find_games(top / "firmware" / "a_locked_one", built);
     EXPECT_TRUE(found.size() == 1 && found[0].menu && found[0].encrypted);
+    const auto other = find_games(top / "firmware", built); // of another folder of the user
+    found.insert(found.end(), other.begin(), other.end());
+    keep_one_menu(found);
+    EXPECT_TRUE(found.size() == 1 && !found[0].encrypted);
 }
 
 void test_finds_homebrew(const fs::path& top) {

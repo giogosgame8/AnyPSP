@@ -174,6 +174,7 @@ private:
             auto found = find_games(folder, data_ / "built");
             std::move(found.begin(), found.end(), std::back_inserter(games_));
         }
+        keep_one_menu(games_);
         covers_.clear();
         background_.Reset();
         selected_ = 0;

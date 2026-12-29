@@ -39,6 +39,9 @@ std::optional<Game> read_game(const std::filesystem::path& file);
 /// `F1`, gives the PSP's menu.
 std::vector<Game> find_games(const std::filesystem::path& folder, const std::filesystem::path& built);
 
+/// Several folders can have firmware. Leaves one menu, if possible one that can be built.
+void keep_one_menu(std::vector<Game>& games);
+
 /// One value of a settings file (see default_settings_text()), or nothing.
 std::string setting(std::string_view text, std::string_view name);
 

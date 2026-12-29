@@ -130,7 +130,6 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     std::vector<Game> games;
     std::set<std::string> used;
     std::set<fs::path> used_folders;
-    bool found_menu = false; // one is enough
     const auto search = [&](const fs::path& where, std::vector<fs::path>* folders) {
         std::vector<fs::path> files, programs;
         list(where, files, folders);
@@ -161,8 +160,7 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
             game->root = built / own / "anypsp_root";
             games.push_back(std::move(*game));
         }
-        if (auto menu = found_menu ? std::nullopt : read_menu(where)) {
-            found_menu = true;
+        if (auto menu = read_menu(where)) {
             menu->program = built / "psp-menu" / "game.exe";
             menu->root = built / "psp-menu" / "anypsp_root";
             games.push_back(std::move(*menu));
@@ -181,8 +179,17 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     list(folder / "PSP" / "GAME", ignored_files, &folders);
     std::sort(folders.begin(), folders.end());
     for (const auto& inner : folders) search(inner, nullptr);
+    keep_one_menu(games);
     std::stable_sort(games.begin(), games.end(), [](const Game& a, const Game& b) { return lower(a.title) < lower(b.title); });
     return games;
+}
+
+void keep_one_menu(std::vector<Game>& games) {
+    const auto usable = std::find_if(games.begin(), games.end(), [](const Game& game) { return game.menu && !game.encrypted; });
+    const auto kept = usable != games.end() ? usable : std::find_if(games.begin(), games.end(), [](const Game& game) { return game.menu; });
+    if (kept == games.end()) return;
+    const std::filesystem::path file = kept->file;
+    std::erase_if(games, [&](const Game& game) { return game.menu && game.file != file; });
 }
 
 std::string setting(std::string_view text, std::string_view name) {
