@@ -277,16 +277,9 @@ void register_sce_net_wave_e(nid::NidRegistry& reg) {
     reg.register_handler("sceNetAdhocTransInt", 0xCD9F1D46u, "sceNetAdhocTransferCreateChild", &net_ok, true);
     reg.register_handler("sceNetAdhocTransInt", 0xD438691Du, "sceNetAdhocTransferRecvChild", &net_offline, true);
     reg.register_handler("sceNetAdhocTransInt", 0xE3707672u, "sceNetAdhocTransferDeleteParent", &net_ok, true);
-    // sceNetInet (10 named APIs)
-    reg.register_handler("sceNetInet", 0x39B0C7D3u, "sceNetInetGetUdpcbstat", &net_ok, true);
-    reg.register_handler("sceNetInet", 0x805502DDu, "sceNetInetCloseWithRST", &net_ok, true);
-    reg.register_handler("sceNetInet", 0x80A21ABDu, "sceNetInetSocketAbort", &net_ok, true);
-    reg.register_handler("sceNetInet", 0xB3888AD4u, "sceNetInetGetTcpcbstat", &net_ok, true);
-    reg.register_handler("sceNetInet", 0xEECE61D2u, "sceNetInetRecvmsg", &net_offline, true);
-    reg.register_handler("sceNetInet", 0xFAABB1DDu, "sceNetInetPoll", &net_ok, true);
+    // sceNetInet (3 named APIs; the others are in sceNetInet/)
     reg.register_handler("sceNetInet", 0x1D023504u, "sceNetInetGetArpInfo", &net_ok, true);
     reg.register_handler("sceNetInet", 0x2D5868C0u, "sceNetInetDelArp", &net_ok, true);
-    reg.register_handler("sceNetInet", 0x8CA3A97Eu, "sceNetInetGetPspError", &net_ok, true);
     reg.register_handler("sceNetInet", 0xCCC18C45u, "sceNetInetAddArp", &net_ok, true);
     // sceHttp (26 named APIs)
     reg.register_handler("sceHttp", 0x06488A1Cu, "sceHttpSetCookieSendCallback", &net_offline, true);

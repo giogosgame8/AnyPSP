@@ -155,6 +155,8 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceNetAdhoc/adhoc_matching.cpp
     core/libs/prx/sceNetAdhoc/adhoc_network.cpp
     core/libs/prx/sceNetAdhoc/adhoc_sockets.cpp
+    core/libs/prx/sceNetInet/inet_stack.cpp
+    core/libs/prx/sceNetInet/sce_net_inet.cpp
     core/libs/prx/sceReg/sce_reg.cpp
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/font_styles.cpp
@@ -275,6 +277,7 @@ if(ANYPSP_BUILD_TESTS)
         tests/unit/test_fonts.cpp
         tests/unit/test_small_libraries.cpp
         tests/unit/test_local_network.cpp
+        tests/unit/test_inet_stack.cpp
         tests/unit/test_media.cpp
         tests/unit/test_program_file.cpp
         tests/unit/test_sound_decoders.cpp

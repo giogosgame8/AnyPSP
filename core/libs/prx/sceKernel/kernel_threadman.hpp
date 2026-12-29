@@ -81,6 +81,10 @@ void start_kernel_thread(CpuContext* ctx, const char* name, void (*function)(Cpu
                          int32_t priority, uint32_t stack_size = 0x800);
 void exit_kernel_thread(CpuContext* ctx);
 int32_t current_thread_priority();
+uint32_t current_thread_id();
+bool thread_exists(uint32_t id);
+/// Bytes between the stack pointer and the end of the current thread's stack.
+uint32_t current_thread_stack_left(CpuContext* ctx);
 
 /// Event flags for the kernel's own use. Waiting ends when any of `bits` is set; it returns 0 or
 /// an error. A `timeout_us` of 0 means no timeout.

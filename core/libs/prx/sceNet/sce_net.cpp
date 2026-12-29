@@ -1,5 +1,6 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
+#include "libs/prx/sceNetInet/inet.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -51,30 +52,6 @@ void sceNetGetLocalEtherAddr(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void sceNetInetInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetTerm(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetGetErrno(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetClose(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetRecv(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetSend(CpuContext* ctx) { ctx->r[2] = ctx->r[6]; }
-void sceNetInetSetsockopt(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetGetsockopt(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetSocket(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceNetInetConnect(CpuContext* ctx) { ctx->r[2] = 0xFFFFFFFFu; } // offline
-void sceNetInetBind(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetListen(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetAccept(CpuContext* ctx) { ctx->r[2] = 0xFFFFFFFFu; }
-void sceNetInetSelect(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetGetsockname(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetGetpeername(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetSendto(CpuContext* ctx) { ctx->r[2] = ctx->r[6]; }
-void sceNetInetRecvfrom(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetInetAton(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetShutdown(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetSendmsg(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetInetAddr(CpuContext* ctx) { ctx->r[2] = 0xFFFFFFFFu; }
-void sceNetInetInetNtop(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceNetInetInetPton(CpuContext* ctx) { ctx->r[2] = 0; }
 
 void sceNetResolverInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceNetResolverTerm(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -130,6 +107,7 @@ void sceNetResolverWaitAsync(CpuContext* ctx) { ctx->r[2] = 0; }
 } // namespace
 
 void register_sce_net(nid::NidRegistry& reg) {
+    inet::register_inet(reg);
     reg.register_by_name("sceNet", "sceNetInit", &sceNetInit, true);
     reg.register_by_name("sceNet", "sceNetTerm", &sceNetTerm, true);
     reg.register_by_name("sceNet", "sceNetFreeThreadinfo", &sceNetFreeThreadinfo, true);
@@ -137,30 +115,6 @@ void register_sce_net(nid::NidRegistry& reg) {
     reg.register_by_name("sceNet", "sceNetEtherNtostr", &sceNetEtherNtostr, true);
     reg.register_by_name("sceNet", "sceNetEtherStrton", &sceNetEtherStrton, true);
     reg.register_by_name("sceNet", "sceNetGetLocalEtherAddr", &sceNetGetLocalEtherAddr, true);
-    reg.register_by_name("sceNetInet", "sceNetInetInit", &sceNetInetInit, true);
-    reg.register_by_name("sceNetInet", "sceNetInetTerm", &sceNetInetTerm, true);
-    reg.register_by_name("sceNetInet", "sceNetInetGetErrno", &sceNetInetGetErrno, true);
-    reg.register_by_name("sceNetInet", "sceNetInetClose", &sceNetInetClose, true);
-    reg.register_by_name("sceNetInet", "sceNetInetRecv", &sceNetInetRecv, true);
-    reg.register_by_name("sceNetInet", "sceNetInetSend", &sceNetInetSend, true);
-    reg.register_by_name("sceNetInet", "sceNetInetSetsockopt", &sceNetInetSetsockopt, true);
-    reg.register_by_name("sceNetInet", "sceNetInetGetsockopt", &sceNetInetGetsockopt, true);
-    reg.register_by_name("sceNetInet", "sceNetInetSocket", &sceNetInetSocket, true);
-    reg.register_by_name("sceNetInet", "sceNetInetConnect", &sceNetInetConnect, true);
-    reg.register_by_name("sceNetInet", "sceNetInetBind", &sceNetInetBind, true);
-    reg.register_by_name("sceNetInet", "sceNetInetListen", &sceNetInetListen, true);
-    reg.register_by_name("sceNetInet", "sceNetInetAccept", &sceNetInetAccept, true);
-    reg.register_by_name("sceNetInet", "sceNetInetSelect", &sceNetInetSelect, true);
-    reg.register_by_name("sceNetInet", "sceNetInetGetsockname", &sceNetInetGetsockname, true);
-    reg.register_by_name("sceNetInet", "sceNetInetGetpeername", &sceNetInetGetpeername, true);
-    reg.register_by_name("sceNetInet", "sceNetInetSendto", &sceNetInetSendto, true);
-    reg.register_by_name("sceNetInet", "sceNetInetRecvfrom", &sceNetInetRecvfrom, true);
-    reg.register_by_name("sceNetInet", "sceNetInetInetAton", &sceNetInetInetAton, true);
-    reg.register_by_name("sceNetInet", "sceNetInetShutdown", &sceNetInetShutdown, true);
-    reg.register_by_name("sceNetInet", "sceNetInetSendmsg", &sceNetInetSendmsg, true);
-    reg.register_by_name("sceNetInet", "sceNetInetInetAddr", &sceNetInetInetAddr, true);
-    reg.register_by_name("sceNetInet", "sceNetInetInetNtop", &sceNetInetInetNtop, true);
-    reg.register_by_name("sceNetInet", "sceNetInetInetPton", &sceNetInetInetPton, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverInit", &sceNetResolverInit, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverTerm", &sceNetResolverTerm, true);
     reg.register_by_name("sceNetResolver", "sceNetResolverCreate", &sceNetResolverCreate, true);

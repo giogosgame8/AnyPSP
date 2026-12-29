@@ -4145,6 +4145,21 @@ int32_t current_thread_priority() {
     return current_thread().priority;
 }
 
+uint32_t current_thread_id() {
+    ensure_tm();
+    return static_cast<uint32_t>(g_current_thread);
+}
+
+bool thread_exists(uint32_t id) { return id != 0 && g_threads.contains(static_cast<int32_t>(id)); }
+
+uint32_t current_thread_stack_left(CpuContext* ctx) {
+    const auto registers = ctx->r;
+    sceKernelCheckThreadStack(ctx);
+    const uint32_t left = ctx->r[2];
+    ctx->r = registers;
+    return left;
+}
+
 uint32_t create_kernel_flag(const char* name, uint32_t pattern) {
     ensure_tm();
     EventFlagState flag;

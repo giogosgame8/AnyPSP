@@ -69,7 +69,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 **1. Games work from start to end** (most important)
 - [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa ("Next up" 1 to 3).
 - [x] A list of games with what works, kept for everyone to read: [GAMES.md](../user/GAMES.md).
-- [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the 97 tests that fail and 7 that crash.
+- [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the tests that still differ from a PSP.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write
   the reason to their console.
@@ -163,8 +163,8 @@ recorded on real hardware.
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |
 | `font` | 23 | | | 19 | 4 | 0 | 0 |
-| `net` | 126 | | | 78 | 42 | 0 | 6 |
-| **Total** | **729** | | | **577** | **139** | **7** | **6** |
+| `net` | 126 | | | 94 | 26 | 0 | 6 |
+| **Total** | **729** | | | **593** | **123** | **7** | **6** |
 
 Regenerate with (needs a C++ compiler and about 10 minutes with `clang++` on two cores; on Windows leave out `--cxx` to use
 Visual Studio, and pass `--build build-msvc`):
@@ -547,8 +547,9 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     11, and `sceNetAdhocMatchingStart` accepts a second stack of size 0. Not seen: the end of such a race, and when the game notices
     that the other player is gone (24 seconds after closing one copy the other still drove on). Left: more games, several computers, then the public ad hoc
     server protocol, so that AnyPSP can play with PPSSPP.
-30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29. Left: `sceNetInet` (27) and `sceNetResolver` (9) on the computer's sockets, off unless the user allows
-    it; `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
+30. [ ] **Internet (about 110).** Web addresses, tickets and the first HTTP calls answer as on a PSP since 2026-12-29, and so do the sockets of `sceNetInet` inside
+    one console: 16 of the 22 `net/inet` recordings give the same output, 3 of the others print times. Left: these sockets on the real
+    network, off unless the user allows it; `sceNetResolver` (9), `sceNetApctl` (13), `sceHttp` (15), `sceSsl`; `sceNp*` (30) answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
     Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls
     of the camera, microphone and GPS still report success. Which error they give without the device is not documented publicly.
