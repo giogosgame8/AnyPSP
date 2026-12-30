@@ -418,6 +418,8 @@ void register_sce_power(nid::NidRegistry& reg) {
     reg.register_by_name("sceSuspendForUser", "sceKernelVolatileMemUnlock", &scePowerVolatileMemUnlock, true);
     reg.register_by_name("sceSuspendForKernel", "sceKernelPowerLock", &sceKernelPowerLock, true);
     reg.register_by_name("sceSuspendForKernel", "sceKernelPowerUnlock", &sceKernelPowerUnlock, true);
+    reg.register_handler("sceSuspendForKernel", 0xB53B2147u, "sceKernelPowerLockForUser", &sceKernelPowerLock, true);
+    reg.register_handler("sceSuspendForKernel", 0xC7C928C7u, "sceKernelPowerUnlockForUser", &sceKernelPowerUnlock, true);
     reg.register_by_name("sceSuspendForKernel", "sceKernelPowerTick", &scePowerTick, true);
     reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemLock", &scePowerVolatileMemLock, true);
     reg.register_by_name("sceSuspendForKernel", "sceKernelVolatileMemTryLock", &scePowerVolatileMemTryLock, true);

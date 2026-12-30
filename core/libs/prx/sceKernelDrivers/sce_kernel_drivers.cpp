@@ -200,8 +200,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     // sceRtc_driver (1 APIs)
     reg.register_by_name("sceRtc_driver", "sceRtcSetAlarmTick", &kd_ok, true);
     // sceSysEventForKernel (2 APIs)
-    reg.register_by_name("sceSysEventForKernel", "sceKernelRegisterSysEventHandler", &kd_ok, true);
-    reg.register_by_name("sceSysEventForKernel", "sceKernelUnregisterSysEventHandler", &kd_ok, true);
     // sceSysreg_driver (8 APIs)
     reg.register_by_name("sceSysreg_driver", "sceSysregAvcResetDisable", &kd_ok, true);
     reg.register_by_name("sceSysreg_driver", "sceSysregAvcResetEnable", &kd_ok, true);

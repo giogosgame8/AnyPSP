@@ -59,7 +59,8 @@ uint32_t kernel(CpuContext* ctx, const char* name, std::vector<uint32_t> args = 
 
 constexpr uint32_t kRoot = 0x08900000u, kMain = 0x08900100u, kHigh = 0x08900200u, kLow = 0x08900300u,
                    kExits = 0x08900400u, kCallback = 0x08900500u, kSleeper = 0x08900600u, kAlarm = 0x08900700u,
-                   kLocker = 0x08900800u, kGreedy = 0x08900900u, kDeep = 0x08900A00u, kStorage = 0x08900B00u;
+                   kLocker = 0x08900800u, kGreedy = 0x08900900u, kDeep = 0x08900A00u, kStorage = 0x08900B00u,
+                   kEvent = 0x08900C00u, kSleep = 0x08900D00u;
 constexpr uint32_t kNameAddr = 0x08910000u, kScratch = 0x08911000u;
 uint32_t g_sema = 0, g_callback = 0, g_callback_sum = 0, g_alarms = 0;
 
@@ -108,6 +109,18 @@ void deep_thread(CpuContext* ctx) {
     if (ctx->r[29] > g_deepest) anypsp::dispatch(ctx, kDeep);
     ctx->r[29] += 32u;
     ctx->r[2] = 11u;
+}
+
+/// A driver's function for events of the system: event, name, parameter, result.
+std::string g_events;
+uint32_t g_event_answer = 0;
+void on_event(CpuContext* ctx) {
+    g_events += std::to_string(ctx->r[4]) + ":" + std::to_string(ctx->r[6]) + ":" + std::to_string(ctx->r[28] & 0xFFu) + " ";
+    ctx->r[2] = g_event_answer;
+}
+void on_sleep(CpuContext* ctx) {
+    g_events += std::to_string(ctx->r[4]) + "/" + std::to_string(ctx->r[5]) + " ";
+    ctx->r[2] = 0;
 }
 
 uint32_t g_queue = 0;
@@ -258,6 +271,81 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(usb("sceUsbStop", {kScratch + 0x40u, 0u, 0u}), 0u);
     EXPECT_EQ(camera("sceUsbCamStartVideo", {}), kNotStarted);
 
+    // Events of the system, sent by the program itself. Drivers see their own global data (uOFW sysevent.c).
+    const auto events = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "sceSysEventForKernel", name, std::move(args)); };
+    constexpr uint32_t kFirst = kScratch + 0x200u, kSecond = kScratch + 0x240u;
+    const uint32_t globals = ctx->r[28];
+    const auto add_handler = [&](uint32_t at, uint32_t types, uint32_t gp) {
+        const uint32_t fields[7] = {64u, kNameAddr, types, kEvent, 0u, 1u, 0u};
+        mem.write_block(at, fields, sizeof(fields));
+        ctx->r[28] = gp;
+        const uint32_t result = events("sceKernelRegisterSysEventHandler", {at});
+        ctx->r[28] = globals;
+        return result;
+    };
+    EXPECT_EQ(add_handler(kFirst, 0xFFu, 0x11u), 0u);
+    EXPECT_EQ(add_handler(kSecond, 0x0Fu, 0x22u), 0u);
+    EXPECT_EQ(add_handler(kFirst, 0xFFu, 0x11u), 0x80020067u);
+    mem.write_u32(kFirst + 16u, 0x11u); // the test has written over it
+    mem.write_u32(kFirst + 20u, 0u);
+    EXPECT_EQ(by_nid("sceSysEventForKernel", 0x68D55505u, {}), kSecond);
+    EXPECT_EQ(mem.read_u32(kSecond + 24u), kFirst);
+    EXPECT_EQ(by_nid("sceSysEventForKernel", 0xAEB300AEu, {kFirst}), 1u);
+    EXPECT_EQ(by_nid("sceSysEventForKernel", 0xAEB300AEu, {kScratch}), 0u);
+    constexpr uint32_t kDispatch = 0x36331294u;
+    EXPECT_EQ(by_nid("sceSysEventForKernel", kDispatch, {0x01u, 7u, kNameAddr, 9u, 0u, 0u, 0u}), 0u);
+    EXPECT_EQ(by_nid("sceSysEventForKernel", kDispatch, {0x10u, 8u, kNameAddr, 9u, 0u, 0u, 0u}), 0u);
+    EXPECT_EQ(g_events, std::string("7:9:34 7:9:17 8:9:17 "));
+    EXPECT_EQ(ctx->r[28], globals);
+    g_events.clear();
+    g_event_answer = 0x80000000u;
+    EXPECT_EQ(by_nid("sceSysEventForKernel", kDispatch, {0x01u, 7u, kNameAddr, 9u, 0u, 0u, 0u}), 0u); // goes on
+    EXPECT_EQ(by_nid("sceSysEventForKernel", kDispatch, {0x01u, 6u, kNameAddr, 9u, 0u, 1u, kScratch}), 0x80000000u);
+    EXPECT_EQ(mem.read_u32(kScratch), kSecond);
+    EXPECT_EQ(g_events, std::string("7:9:34 7:9:17 6:9:34 "));
+    EXPECT_EQ(events("sceKernelUnregisterSysEventHandler", {kFirst}), 0u);
+    EXPECT_EQ(events("sceKernelUnregisterSysEventHandler", {kFirst}), 0x80020068u);
+    mem.write_u32(kSecond + 20u, 1u); // it is being called
+    EXPECT_EQ(events("sceKernelUnregisterSysEventHandler", {kSecond}), 0x80020001u);
+    mem.write_u32(kSecond + 20u, 0u);
+    EXPECT_EQ(events("sceKernelUnregisterSysEventHandler", {kSecond}), 0u);
+    EXPECT_EQ(by_nid("sceSysEventForKernel", 0x68D55505u, {}), 0u);
+
+    // Going to sleep calls from the first to the last, waking up the other way around (uOFW suspend.c).
+    g_events.clear();
+    for (const uint32_t nid : {0x91A77137u, 0xB43D1A8Cu}) {
+        EXPECT_EQ(by_nid("sceSuspendForKernel", nid, {31u, kSleep, 31u}), 0u);
+        EXPECT_EQ(by_nid("sceSuspendForKernel", nid, {2u, kSleep, 2u}), 0u);
+        EXPECT_EQ(by_nid("sceSuspendForKernel", nid, {32u, kSleep, 0u}), 0xFFFFFFFFu);
+    }
+    EXPECT_EQ(by_nid("sceSuspendForKernel", 0x8F58B1ECu, {5u}), 0u);
+    EXPECT_EQ(by_nid("sceSuspendForKernel", 0x0AB0C6F3u, {6u}), 0u);
+    EXPECT_EQ(g_events, std::string("5/2 5/31 6/31 6/2 "));
+    EXPECT_EQ(by_nid("sceSuspendForKernel", 0xB53B2147u, {1u}), 0x80000107u);
+    EXPECT_EQ(by_nid("sceSuspendForKernel", 0xB53B2147u, {0u}), 0u);
+    EXPECT_EQ(by_nid("sceSuspendForKernel", 0xC7C928C7u, {0u}), 0u);
+
+    // The files for passwords and cookies of web pages (uOFW http_storage.c).
+    const auto web = [&](uint32_t nid, std::vector<uint32_t> args) { return by_nid("sceHttpStorage", nid, std::move(args)); };
+    constexpr uint32_t kOpen = 0x700AAD44u, kClose = 0xCDA3D8F6u, kRead = 0xCDDF1103u, kWrite = 0x24AA94F4u, kSize = 0xB33389CEu;
+    EXPECT_EQ(web(kOpen, {2u, 1u, 0u}), 0x80000100u);
+    EXPECT_EQ(web(kRead, {1u, kScratch, 4u}), 0x80000001u);
+    EXPECT_EQ(web(kClose, {1u}), 0u);
+    EXPECT_EQ(web(kOpen, {1u, 0x602u, 0x1A4u}), 0u);
+    EXPECT_EQ(web(kOpen, {1u, 0x602u, 0x1A4u}), 0x80000020u);
+    mem.write_block(kScratch, "cookie", 6);
+    EXPECT_EQ(web(kWrite, {1u, kScratch, 6u}), 6u);
+    EXPECT_EQ(web(kWrite, {1u, 0x80000000u, 6u}), 0x800001FFu);
+    EXPECT_EQ(web(kSize, {1u}), 6u);
+    EXPECT_EQ(web(kClose, {1u}), 0u);
+    EXPECT_EQ(web(kOpen, {1u, 1u, 0u}), 0u);
+    EXPECT_EQ(web(kRead, {1u, kScratch + 0x20u, 32u}), 6u);
+    EXPECT_EQ(mem.read_u8(kScratch + 0x25u), uint8_t{'e'});
+    EXPECT_EQ(web(0x2D8DAE58u, {1u, kScratch + 0x100u}), 0u);
+    EXPECT_EQ(mem.read_u32(kScratch + 0x108u), 6u); // the size in SceIoStat
+    EXPECT_EQ(by_nid("sceHttpStorage_driver", 0xC59AC98Au, {}), 0u);
+    EXPECT_EQ(web(kSize, {1u}), 0x80000001u);
+
     const uint32_t storage = start(ctx, kStorage, 0x10u);
     EXPECT_TRUE(kernel(ctx, "sceKernelGetThreadExitStatus", {storage}) >= 0x80000000u); // still waits
     EXPECT_EQ(call(ctx, "sceUsbstormln", "sceUsbstormlnCancelWaitStatus", {}), 0u);
@@ -315,12 +403,20 @@ void guest_thread_tests() {
     table.register_function(kGreedy, &greedy_thread);
     table.register_function(kStorage, &storage_thread);
     table.register_function(kDeep, &deep_thread);
+    table.register_function(kEvent, &on_event);
+    table.register_function(kSleep, &on_sleep);
     CpuContext ctx;
     ctx.mem = &mem;
     ctx.nids = &nids;
     ctx.dispatch_table = &table;
     ctx.r[29] = 0x09FFFF00u;
+    const auto root = std::filesystem::temp_directory_path() / "anypsp_thread_tests";
+    std::filesystem::create_directories(root / "flash1");
+    const std::string previous = anypsp::prx::get_vfs_root();
+    anypsp::prx::set_vfs_root(root.string());
     EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 9);
+    anypsp::prx::set_vfs_root(previous);
+    std::filesystem::remove_all(root);
     EXPECT_EQ(g_order.find('!'), std::string::npos);
     EXPECT_TRUE(!anypsp::prx::guest_runtime_active());
 }
@@ -434,6 +530,20 @@ void module_main(CpuContext* ctx) {
     const uint32_t text = mem.read_u32(info + 48u);
     EXPECT_EQ(mem.read_u32(text + 0x14u), 0x0C000000u | ((text + 0x80u) >> 2 & 0x03FFFFFFu));
     EXPECT_EQ(manager("sceKernelGetModuleIdByAddress", {text + 0x10u}), user);
+    const auto kernel_manager = [&](const char* library, uint32_t nid, uint32_t argument) {
+        ctx->r[4] = argument;
+        g_nids->lookup(library, nid)->handler(ctx);
+        return ctx->r[2];
+    };
+    ctx->mem->write_block(kScratch + 0x300u, "user\0nobody", 12);
+    EXPECT_EQ(kernel_manager("ModuleMgrForKernel", 0x04B7BD22u, kScratch + 0x300u), user); // sceKernelSearchModuleByName
+    EXPECT_EQ(kernel_manager("ModuleMgrForKernel", 0x04B7BD22u, kScratch + 0x305u), 0x8002012Eu);
+    EXPECT_EQ(kernel_manager("ModuleMgrForKernel", 0x04B7BD22u, 0x80000000u), 0x800200D3u);
+    EXPECT_EQ(kernel_manager("ModuleMgrForKernel", 0x54D9E02Eu, text + 0x10u), user); // sceKernelSearchModuleByAddress
+    EXPECT_EQ(kernel_manager("ModuleMgrForKernel", 0x54D9E02Eu, 0x09F00000u), 0x8002012Eu);
+    EXPECT_EQ(manager("sceKernelGetModuleGPByAddress", {text + 0x10u, kScratch}), 0u);
+    EXPECT_EQ(kernel_manager("LoadCoreForKernel", 0xA6D40F56u, text + 0x10u), ctx->mem->read_u32(kScratch));
+    EXPECT_EQ(kernel_manager("LoadCoreForKernel", 0xA6D40F56u, 0x09F00000u), 0u);
     EXPECT_EQ(manager("sceKernelStopModule", {user, 0u, 0u, 0u, 0u}), 0u);
     EXPECT_EQ(manager("sceKernelUnloadModule", {user}), user);
     EXPECT_EQ(mem.read_u32(text), 0x0000004Du); // a break instruction

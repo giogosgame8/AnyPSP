@@ -37,6 +37,8 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_umd(reg);
     register_sce_usb(reg);
     register_sce_usb_cam(reg);
+    register_sce_sys_event(reg);
+    register_sce_http_storage(reg);
     register_sce_utility(reg);
     register_sce_net(reg);
     register_sce_net_adhoc(reg);

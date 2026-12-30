@@ -133,6 +133,22 @@ void run_deflt_tests() {
     // NULL out-pointers are skipped, not errors.
     EXPECT_EQ(call_stack("sceGzipGetInfo", src, 0, 0, 0, 0, 0), 0u);
 
+    // The kernel's own version clears first, and points to the length of the extra field (uOFW utils.c).
+    const auto kernel_info = [&](uint32_t from) {
+        const std::array<uint32_t, 6> args{from, o_extra, o_name, o_comment, o_crc, o_data};
+        for (size_t i = 0; i < args.size(); ++i) ctx.r[4 + i] = args[i];
+        nids.lookup("UtilsForKernel", 0xB0E9C31Fu)->handler(&ctx);
+        return ctx.r[2];
+    };
+    zero_outs();
+    EXPECT_EQ(kernel_info(src), 0u);
+    EXPECT_EQ(mem.read_u32(o_extra), src + 10);
+    EXPECT_EQ(mem.read_u32(o_name), src + 15);
+    EXPECT_EQ(mem.read_u32(o_data), src + 35);
+    zero_outs();
+    EXPECT_EQ(kernel_info(src + 1), 0x80000108u);
+    EXPECT_EQ(mem.read_u32(o_name), 0u);
+
     // Zlib header queries.
     mem.write_block(src, zlib.data(), zlib.size());
     zero_outs();

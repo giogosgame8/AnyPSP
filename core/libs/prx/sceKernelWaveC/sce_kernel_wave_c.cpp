@@ -301,10 +301,8 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     // pointers at 0x727C/0x7280) and pspmodulemgr_kernel.h documents only
     // SceModuleMgrParam. Search-by-name/address would also need a module
     // registry that mm_load's synthetic UIDs do not populate.
-    reg.register_handler("ModuleMgrForKernel", 0x04B7BD22u, "sceKernelSearchModuleByName", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0x23425E93u, "sceKernelLoadModuleVSHPlain", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x437214AEu, "sceKernelLoadModuleWithApitype", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x54D9E02Eu, "sceKernelSearchModuleByAddress", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0x5F0CC575u, "sceKernelRebootBeforeForUser", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0x6DE9FF11u, "sceKernelLoadModuleForLoadExecForUser", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x91B87FAEu, "sceKernelLoadModuleVSHByID", &load_module_stand_in, true);

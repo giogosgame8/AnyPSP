@@ -385,7 +385,6 @@ void sceKernelFindModuleByAddress(CpuContext* ctx) {
     }
     ctx->r[2] = 0;
 }
-void sceKernelGetModuleGPByAddressForKernel(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelSetBootCallbackLevel(CpuContext* ctx) { g_lc_boot_cb_level = static_cast<int32_t>(ctx->r[4]); ctx->r[2] = 0; }
 void sceKernelLoadCoreMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_lc_mode); }
 void sceKernelCanReleaseLibrary(CpuContext* ctx) { ctx->r[2] = 1; }
@@ -535,7 +534,6 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
     reg.register_handler("LoadCoreForKernel", 0x7E63F86Du, "sceKernelGetLibraryLinkInfo", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x8D8A8ACEu, "sceKernelAssignModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x929B5C69u, "sceKernelGetModuleListWithAlloc", &sceKernelGetModuleListWithAlloc, true);
-    reg.register_handler("LoadCoreForKernel", 0xA6D40F56u, "sceKernelGetModuleGPByAddressForKernel", &sceKernelGetModuleGPByAddressForKernel, true);
     reg.register_handler("LoadCoreForKernel", 0xA8E2D53Du, "sceKernelMaskLibraryEntries", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xAFF947D4u, "sceKernelCreateAssignModule", &sceKernelCreateAssignModule, true);
     reg.register_handler("LoadCoreForKernel", 0xB370DF29u, "sceKernelGetLibraryList", &lc_ok, true);

@@ -127,6 +127,20 @@ void gzip_get_info(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+// sceKernelGzipGetInfo() of the kernel, as documented by uOFW (utils.c): it also clears what it was asked for when
+// there is an error, and gives the place of the extra field's length, not of the field. uOFW does not skip the two bytes
+// of that length afterwards; the format needs it.
+void kernel_gzip_get_info(CpuContext* ctx) {
+    for (const uint32_t out : {ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[9]}) {
+        if (out != 0u && valid_output(ctx->mem, out, 4)) ctx->mem->write_u32(out, 0u);
+    }
+    if (ctx->r[8] != 0u && valid_output(ctx->mem, ctx->r[8], 2)) ctx->mem->write_u16(ctx->r[8], 0u);
+    const uint32_t extra = ctx->r[5];
+    gzip_get_info(ctx);
+    if (ctx->r[2] != 0u || extra == 0u) return;
+    if (const uint32_t field = ctx->mem->read_u32(extra); field != 0u) ctx->mem->write_u32(extra, field - 2u);
+}
+
 // sceZlibGetInfo(src, *cmf, *flg, *dictid, **data). Same public-source
 // caveat as sceGzipGetInfo: the Vita kernel header documents the signature
 // (0 on success, < 0 on error); AnyPSP uses its internal error codes.
@@ -227,6 +241,7 @@ void register_sce_deflt(nid::NidRegistry& reg) {
     reg.register_by_name("UtilsForKernel", "sceKernelDeflateDecompress", &kernel_deflate_decompress, true);
     reg.register_by_name("UtilsForKernel", "sceKernelGzipDecompress", &kernel_gzip_decompress, true);
     reg.register_by_name("UtilsForKernel", "sceKernelGzipIsValid", &gzip_valid, true);
+    reg.register_handler("UtilsForKernel", 0xB0E9C31Fu, "sceKernelGzipGetInfo", &kernel_gzip_get_info, true);
     reg.register_by_name("UtilsForKernel", "sceKernelGzipGetCompressedData", &gzip_data, true);
     reg.register_by_name("UtilsForKernel", "sceKernelGzipGetName", &gzip_name, true);
     reg.register_by_name("UtilsForKernel", "sceKernelGzipGetComment", &gzip_comment, true);

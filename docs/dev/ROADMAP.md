@@ -121,6 +121,13 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [x] The PSP camera and other USB accessories (`sceUsbCam`, `sceUsbAcc`, 2026-12-30), also from uOFW. Every function said "OK",
   as if a camera were attached. Now they give the errors of a PSP without one, so that games can tell. The computer's own camera
   is not used. What `sceUsbCamGetFwUpdateResult` and `sceUsbCamEnterFwUpdateMode` do is not documented. No camera game was tried.
+- [x] Functions for drivers and system programs (2026-12-30), also from uOFW:
+  - Drivers can register for events of the system and for going to sleep and waking up, and send them (`sceSysEventForKernel`,
+    `sceSuspendForKernel`). AnyPSP itself never sleeps, so it sends none.
+  - `sceHttpStorage` keeps the passwords and cookies of web pages in two files on `flash1:`. uOFW's text checks the wrong
+    file when the second one is opened; that is taken as a slip there.
+  - Modules can be found by name or address, and the kernel's `sceKernelGzipGetInfo` works.
+  - Checked with unit tests only: no program here uses them.
 - [ ] The same for the rest. Those without a public description stay as they are until one turns up.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write

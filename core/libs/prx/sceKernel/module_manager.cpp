@@ -614,6 +614,26 @@ void sceKernelGetModuleGPByAddress(CpuContext* ctx) {
     ctx->r[2] = id ? 0u : kErrUnknownModule;
 }
 
+// The kernel's own ways to find a module, as documented by uOFW (queryModule.c, module.c).
+void sceKernelSearchModuleByName(CpuContext* ctx) {
+    const uint32_t name = ctx->r[4];
+    ctx->r[2] = kErrUnknownModule;
+    if (kernel_address(name) && !sysmem::called_from_kernel(ctx)) ctx->r[2] = kErrIllegalAddress;
+    if (ctx->r[2] != kErrUnknownModule || name == 0) return;
+    const std::string wanted = ctx->mem->read_cstr(name, 64);
+    for (const auto& [id, module] : g_modules) {
+        if (module.info.name == wanted) ctx->r[2] = id; // the newest one
+    }
+}
+void sceKernelSearchModuleByAddress(CpuContext* ctx) {
+    const uint32_t id = module_at(ctx->r[4]);
+    ctx->r[2] = id ? id : kErrUnknownModule;
+}
+void sceKernelGetModuleGPByAddressForKernel(CpuContext* ctx) {
+    const uint32_t id = module_at(ctx->r[4]);
+    ctx->r[2] = id ? g_modules.at(id).info.gp : 0u;
+}
+
 // sceKernelGetModuleIdList(ids, size in bytes, count)
 void sceKernelGetModuleIdList(CpuContext* ctx) {
     const uint32_t out = ctx->r[4], count = ctx->r[6];
@@ -723,6 +743,8 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program) {
     if (ctx->dispatch_table) ctx->dispatch_table->check_code(*ctx->mem);
 }
 
+uint32_t program_number() { return g_program; }
+
 void load_module_stand_in(CpuContext* ctx) { ctx->r[2] = add_stand_in("unknown"); }
 
 void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {
@@ -761,6 +783,10 @@ void register_module_manager(nid::NidRegistry& reg) {
     reg.register_by_name("ModuleMgrForKernel", "sceKernelStopUnloadSelfModule", &sceKernelStopUnloadSelfModule, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelGetModuleIdList", &sceKernelGetModuleIdList, true);
     reg.register_by_name("ModuleMgrForKernel", "sceKernelQueryModuleInfo", &sceKernelQueryModuleInfo, true);
+    reg.register_handler("ModuleMgrForKernel", 0x04B7BD22u, "sceKernelSearchModuleByName", &sceKernelSearchModuleByName, true);
+    reg.register_handler("ModuleMgrForKernel", 0x54D9E02Eu, "sceKernelSearchModuleByAddress", &sceKernelSearchModuleByAddress, true);
+    reg.register_handler("LoadCoreForKernel", 0xA6D40F56u, "sceKernelGetModuleGPByAddressForKernel",
+                         &sceKernelGetModuleGPByAddressForKernel, true);
     // The published NID; it is not the hash of this name.
     reg.register_handler("ModuleMgrForUser", 0x8F2DF740u, "sceKernelStopUnloadSelfModuleWithStatus",
                          &sceKernelStopUnloadSelfModuleWithStatus, true);

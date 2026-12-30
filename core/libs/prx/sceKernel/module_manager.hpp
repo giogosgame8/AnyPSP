@@ -27,6 +27,9 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program);
 /// For loading functions with unknown arguments: gives an id that can be started and stopped.
 void load_module_stand_in(CpuContext* ctx);
 
+/// A number that is new for every program that starts.
+uint32_t program_number();
+
 /// Whether the program has loaded a module whose name starts like this, also one that AnyPSP stands in for.
 bool module_loaded(std::string_view name);
 /// The version of the library that such a module holds, 0x0105 for 1.5, when the program brought it along.
