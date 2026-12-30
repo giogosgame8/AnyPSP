@@ -1,5 +1,6 @@
 // sceUsb: the USB port, to which nothing is ever connected. State bits and errors are those of the
 // public PSPSDK (pspusb.h).
+#include "libs/prx/sceUsb/sce_usb.hpp"
 #include "libs/nid/nid_registry.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
@@ -10,7 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <set>
+#include <map>
 #include <string>
 
 namespace anypsp::prx {
@@ -23,7 +24,8 @@ constexpr uint32_t kDeactivated = 0x100u, kActivated = 0x200u;
 constexpr const char* kFlagName = "SceUsbBus";
 constexpr const char* kStorageFlagName = "SceUsbStorage";
 
-std::set<std::string> g_drivers; // the ones started
+std::map<std::string, uint32_t> g_drivers; // the ones started, with the number of the start
+uint32_t g_starts = 0;
 bool g_activated = false;
 uint32_t g_flag = 0, g_storage_flag = 0, g_callback = 0;
 
@@ -65,7 +67,7 @@ void sceUsbStart(CpuContext* ctx) {
     std::string name;
     const uint32_t flag = state_flag();
     if (!read_name(ctx, name)) return;
-    g_drivers.insert(name);
+    if (g_drivers.emplace(name, g_starts + 1u).second) ++g_starts;
     report_state(ctx, flag);
 }
 
@@ -159,6 +161,12 @@ void sceUsbstormlnCancelWaitStatus(CpuContext* ctx) {
 }
 
 } // namespace
+
+uint32_t usb_driver_session(const char* name) {
+    state_flag();
+    const auto it = g_drivers.find(name);
+    return it == g_drivers.end() ? 0u : it->second;
+}
 
 void register_sce_usb(nid::NidRegistry& reg) {
     reg.register_by_name("sceUsb", "sceUsbStart", &sceUsbStart, true);

@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35853 | 11016 | 4195 | 20642 | **30.73%** |
+| **PRX NIDs** | 35853 | 11127 | 4084 | 20642 | **31.04%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4195 safe/offline stubs, 1375 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4084 safe/offline stubs, 1272 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 11016 real NIDs belong to **2826 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 11127 real NIDs belong to **2937 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -367,14 +367,14 @@ The 11016 real NIDs belong to **2826 distinct functions** (library + name). Firm
 | `sceUsb` | 19 | 9 | 2 | 8 | 47.4% |
 | `sceUsb1Seg` | 210 | 0 | 22 | 188 | 0.0% |
 | `sceUsb1Seg_driver` | 210 | 0 | 22 | 188 | 0.0% |
-| `sceUsbAcc` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceUsbAcc_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceUsbAcc_internal` | 5 | 0 | 5 | 0 | 0.0% |
+| `sceUsbAcc` | 2 | 2 | 0 | 0 | 100.0% |
+| `sceUsbAcc_driver` | 2 | 2 | 0 | 0 | 100.0% |
+| `sceUsbAcc_internal` | 5 | 4 | 1 | 0 | 80.0% |
 | `sceUsbBSMCDC` | 24 | 0 | 0 | 24 | 0.0% |
 | `sceUsbBSMCDC_driver` | 96 | 0 | 0 | 96 | 0.0% |
 | `sceUsbBus_driver` | 21 | 1 | 14 | 6 | 4.8% |
-| `sceUsbCam` | 55 | 0 | 54 | 1 | 0.0% |
-| `sceUsbCam_driver` | 54 | 0 | 53 | 1 | 0.0% |
+| `sceUsbCam` | 55 | 52 | 2 | 1 | 94.5% |
+| `sceUsbCam_driver` | 54 | 51 | 2 | 1 | 94.4% |
 | `sceUsbDmb` | 27 | 0 | 0 | 27 | 0.0% |
 | `sceUsbDmb_driver` | 135 | 0 | 0 | 135 | 0.0% |
 | `sceUsbGps` | 13 | 0 | 13 | 0 | 0.0% |

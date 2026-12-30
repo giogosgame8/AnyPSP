@@ -86,37 +86,6 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmOpen", &ux_handle, true);
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmRenameCheck", &ux_ok, true);
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmSetLicenseeKey", &ux_ok, true);
-    // sceUsbCam (30 APIs)
-    reg.register_by_name("sceUsbCam", "sceUsbCamAutoImageReverseSW", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetAntiFlicker", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetContrast", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetMicDataLength", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetReadVideoFrameSize", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetReverseMode", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetSharpness", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamGetZoom", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamPollReadMicEnd", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamReadMic", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamReadVideoFrameBlocking", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamRegisterLensRotationCallback", &ux_handle, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetAntiFlicker", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetImageEffectMode", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetMicGain", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetZoom", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetupMicEx", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetupStill", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetupStillEx", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamSetupVideoEx", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStillCancelInput", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStillGetInputLength", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStillInput", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStillInputBlocking", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStillPollInputEnd", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStillWaitInputEnd", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamStopMic", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamUnregisterLensRotationCallback", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamWaitReadMicEnd", &ux_ok, true);
-    reg.register_by_name("sceUsbCam", "sceUsbCamWaitReadVideoFrameEnd", &ux_ok, true);
     // sceUsbGps (13 APIs)
     reg.register_by_name("sceUsbGps", "sceUsbGpsClose", &ux_ok, true);
     reg.register_by_name("sceUsbGps", "sceUsbGpsGetData", &ux_ok, true);

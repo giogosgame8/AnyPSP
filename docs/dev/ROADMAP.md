@@ -114,6 +114,9 @@ no code was looked at. The order inside a block is the order to do them. Things 
   - Corrected answers: the battery limits are in mAh, the temperature is an error since firmware 1.50, and five `sceKernelStdio`
     functions only return an error on a PSP too.
   - Checked with unit tests only, not with a game.
+- [x] The PSP camera and other USB accessories (`sceUsbCam`, `sceUsbAcc`, 2026-12-30), also from uOFW. Every function said "OK",
+  as if a camera were attached. Now they give the errors of a PSP without one, so that games can tell. The computer's own camera
+  is not used. What `sceUsbCamGetFwUpdateResult` and `sceUsbCamEnterFwUpdateMode` do is not documented. No camera game was tried.
 - [ ] The same for the rest. Those without a public description stay as they are until one turns up.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write

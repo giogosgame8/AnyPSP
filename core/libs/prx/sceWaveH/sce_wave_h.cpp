@@ -829,22 +829,14 @@ void reg_wave_h_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("sceUsb1Seg_driver", 0xEC2884F6u, "sceUsb1SegSetReg", &wh_ok, true);
     reg.register_handler("sceUsb1Seg_driver", 0xF5133AE4u, "sceUsb1SegSetEncKey", &wh_ok, true);
     reg.register_handler("sceUsb1Seg_driver", 0xF8E2CEDCu, "sceUsb1SegScanCh", &wh_ok, true);
-    reg.register_handler("sceUsbAcc_internal", 0x0CD7D4AAu, "sceUsbAccGetInfo", &wh_ok, true);
-    reg.register_handler("sceUsbAcc_internal", 0x18B04C82u, "sceUsbAccUnregisterType", &wh_ok, true);
     reg.register_handler("sceUsbAcc_internal", 0x2A100C1Fu, "sceUsbAccIntrInReq", &wh_ok, true);
 }
 
 void reg_wave_h_chunk_3(nid::NidRegistry& reg) {
-    reg.register_handler("sceUsbAcc_internal", 0x2E251404u, "sceUsbAccRegisterType", &wh_ok, true);
-    reg.register_handler("sceUsbAcc_internal", 0x79A1C743u, "sceUsbAccGetAuthStat", &wh_ok, true);
-    reg.register_handler("sceUsbCam", 0x1E958148u, "sceUsbCamIoctl", &wh_ok, true);
     reg.register_handler("sceUsbCam", 0x95F8901Eu, "sceUsbCamGetFwUpdateResult", &wh_ok, true);
     reg.register_handler("sceUsbCam", 0xC72ED6D3u, "sceUsbCamEnterFwUpdateMode", &wh_ok, true);
-    reg.register_handler("sceUsbCam", 0xD865997Bu, "sceUsbCamSetResolution", &wh_ok, true);
-    reg.register_handler("sceUsbCam_driver", 0x1E958148u, "sceUsbCamIoctl", &wh_ok, true);
     reg.register_handler("sceUsbCam_driver", 0x95F8901Eu, "sceUsbCamGetFwUpdateResult", &wh_ok, true);
     reg.register_handler("sceUsbCam_driver", 0xC72ED6D3u, "sceUsbCamEnterFwUpdateMode", &wh_ok, true);
-    reg.register_handler("sceUsbCam_driver", 0xD865997Bu, "sceUsbCamSetResolution", &wh_ok, true);
     reg.register_handler("sceUsb_driver", 0xE20B23A6u, "sceUsbActivateWithCharging", &wh_ok, true);
     reg.register_handler("sceUsb_driver", 0xEDA8A020u, "sceUsbRestart", &wh_ok, true);
     reg.register_handler("sceUsbstorBoot", 0x8A4F36E5u, "sceUsbstorBootGetDownloadSize", &wh_ok, true);

@@ -129,9 +129,6 @@ void sceHprmRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHprmUnregitserCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 
 
-// sceUsbAcc
-void sceUsbAccGetAuthStat(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUsbAccGetInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // sceUsbstor & additional sceUsbstorBoot
 void sceUsbstorGetStatus(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -204,8 +201,6 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
 
     reg.register_by_name("sceHprm", "sceHprmRegisterCallback", &sceHprmRegisterCallback, true);
     reg.register_by_name("sceHprm", "sceHprmUnregitserCallback", &sceHprmUnregitserCallback, true);
-    reg.register_by_name("sceUsbAcc", "sceUsbAccGetAuthStat", &sceUsbAccGetAuthStat, true);
-    reg.register_by_name("sceUsbAcc", "sceUsbAccGetInfo", &sceUsbAccGetInfo, true);
     reg.register_by_name("sceUsbstor", "sceUsbstorGetStatus", &sceUsbstorGetStatus, true);
     reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootRegisterNotify", &sceUsbstorBootRegisterNotify, true);
     reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootUnregisterNotify", &sceUsbstorBootUnregisterNotify, true);

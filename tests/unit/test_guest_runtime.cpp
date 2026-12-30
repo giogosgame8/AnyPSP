@@ -170,8 +170,11 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(kernel(ctx, "sceKernelWaitThreadEnd", {locker, 0u}), 0u);
     EXPECT_TRUE(g_order.find('v') != std::string::npos);
 
-    // Reading the controller again waits for the next sample. On a busy computer more could pass.
+    // Reading the controller again waits for the next sample. On a busy computer more could pass. Other tests may have
+    // left any number of samples, so all are read first, and then 64 new ones get the time they need.
     anypsp::host_clock_only_waits();
+    call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u});
+    kernel(ctx, "sceKernelDelayThread", {1100000u});
     EXPECT_EQ(call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u}), 64u);
     EXPECT_EQ(call(ctx, "sceCtrl", "sceCtrlReadBufferPositive", {kScratch, 64u}), 1u);
 
@@ -198,6 +201,62 @@ void main_thread(CpuContext* ctx) {
     EXPECT_TRUE(anypsp::host_now_us() - asked >= 5000u);
     EXPECT_EQ(usb("sceUsbStop", {kScratch + 0x20u, 0u, 0u}), 0u);
     EXPECT_EQ(usb("sceUsbGetDrvState", {kScratch + 0x20u}), 2u);
+
+    // The camera: never attached, which is not the same as working (uOFW usbcam.c, usbacc.c).
+    const auto camera = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "sceUsbCam", name, std::move(args)); };
+    const auto by_nid = [&](const char* library, uint32_t nid, std::vector<uint32_t> args) {
+        const auto* entry = g_nids->lookup(library, nid);
+        EXPECT_TRUE(entry && entry->handler);
+        if (!entry || !entry->handler) return 0u;
+        for (size_t i = 0; i < args.size(); ++i) ctx->r[4 + i] = args[i];
+        entry->handler(ctx);
+        return ctx->r[2];
+    };
+    constexpr uint32_t kNotStarted = 0x80243908u, kNotAttached = 0x80243902u;
+    EXPECT_EQ(call(ctx, "sceUsbAcc", "sceUsbAccGetAuthStat", {}), 0x80243007u);
+    EXPECT_EQ(call(ctx, "sceUsbAcc", "sceUsbAccGetInfo", {kScratch}), 0x80243007u);
+    EXPECT_EQ(by_nid("sceUsbAcc_internal", 0x2E251404u, {2u}), 0u);
+    EXPECT_EQ(by_nid("sceUsbAcc_internal", 0x2E251404u, {2u}), 0x80243001u);
+    EXPECT_EQ(by_nid("sceUsbAcc_internal", 0x18B04C82u, {2u}), 0u);
+    EXPECT_EQ(by_nid("sceUsbAcc_internal", 0x18B04C82u, {2u}), 0x80243005u);
+    const std::vector<const char*> video{"sceUsbCamSetupVideo", "sceUsbCamStartVideo", "sceUsbCamReadVideoFrame",
+        "sceUsbCamWaitReadVideoFrameEnd", "sceUsbCamStillInput", "sceUsbCamSetZoom", "sceUsbCamGetZoom"};
+    const std::vector<const char*> microphone{"sceUsbCamSetupMic", "sceUsbCamStartMic", "sceUsbCamReadMicBlocking"};
+    for (const char* name : video) EXPECT_EQ(camera(name, {kScratch, 0u, 0u}), kNotStarted);
+    for (const char* name : microphone) EXPECT_EQ(camera(name, {kScratch, 0u, 0u}), kNotStarted);
+    EXPECT_EQ(camera("sceUsbCamGetLensDirection", {}), 0x8002019Au);
+    mem.write_block(kScratch + 0x40u, "USBCamDriver", 13);
+    mem.write_block(kScratch + 0x60u, "USBCamMicDriver", 16);
+    EXPECT_EQ(usb("sceUsbStart", {kScratch + 0x40u, 0u, 0u}), 0u);
+    for (const char* name : video) EXPECT_EQ(camera(name, {kScratch, 0u, 0u}), kNotAttached);
+    for (const char* name : microphone) EXPECT_EQ(camera(name, {kScratch, 0u, 0u}), kNotStarted);
+    EXPECT_EQ(usb("sceUsbStart", {kScratch + 0x60u, 0u, 0u}), 0u);
+    for (const char* name : microphone) EXPECT_EQ(camera(name, {kScratch, 0u, 0u}), kNotAttached);
+    EXPECT_EQ(camera("sceUsbCamGetLensDirection", {}), kNotAttached);
+    EXPECT_EQ(camera("sceUsbCamGetZoom", {0x80000000u}), 0x80243904u);
+    for (const char* library : {"sceUsbCam", "sceUsbCam_driver"}) {
+        EXPECT_EQ(by_nid(library, 0x1E958148u, {5u, 0u}), 0x80243907u);           // sceUsbCamIoctl
+        EXPECT_EQ(by_nid(library, 0x1E958148u, {8u, kScratch}), 0x8024390Du);     // no such command
+        EXPECT_EQ(by_nid(library, 0x1E958148u, {0x80000005u, kScratch}), kNotAttached);
+        EXPECT_EQ(by_nid(library, 0xD865997Bu, {0u}), kNotAttached);              // sceUsbCamSetResolution
+        EXPECT_EQ(by_nid(library, 0x00631D06u, {}), kNotAttached);
+    }
+    EXPECT_EQ(by_nid("sceUsbCam_driver", 0x574A8C3Fu, {}), kNotAttached); // sceUsbCamStartVideo
+    // These two do not need a camera.
+    EXPECT_EQ(camera("sceUsbCamAutoImageReverseSW", {5u}), 0u);
+    EXPECT_EQ(camera("sceUsbCamGetAutoImageReverseState", {}), 1u);
+    EXPECT_EQ(camera("sceUsbCamAutoImageReverseSW", {0u}), 0u);
+    EXPECT_EQ(camera("sceUsbCamGetAutoImageReverseState", {}), 0u);
+    EXPECT_EQ(camera("sceUsbCamUnregisterLensRotationCallback", {}), 0x8024390Fu);
+    EXPECT_EQ(camera("sceUsbCamRegisterLensRotationCallback", {0u}), 0x80243905u);
+    EXPECT_EQ(camera("sceUsbCamRegisterLensRotationCallback", {g_callback}), 0u);
+    EXPECT_EQ(camera("sceUsbCamUnregisterLensRotationCallback", {}), g_callback);
+    EXPECT_EQ(camera("sceUsbCamRegisterLensRotationCallback", {g_callback}), 0u);
+    EXPECT_EQ(camera("sceUsbCamRegisterLensRotationCallback", {g_callback}), 0x80243910u); // and forgets it
+    EXPECT_EQ(camera("sceUsbCamUnregisterLensRotationCallback", {}), 0x8024390Fu);
+    EXPECT_EQ(usb("sceUsbStop", {kScratch + 0x60u, 0u, 0u}), 0u);
+    EXPECT_EQ(usb("sceUsbStop", {kScratch + 0x40u, 0u, 0u}), 0u);
+    EXPECT_EQ(camera("sceUsbCamStartVideo", {}), kNotStarted);
 
     const uint32_t storage = start(ctx, kStorage, 0x10u);
     EXPECT_TRUE(kernel(ctx, "sceKernelGetThreadExitStatus", {storage}) >= 0x80000000u); // still waits

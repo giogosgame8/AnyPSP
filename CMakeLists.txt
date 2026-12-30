@@ -155,6 +155,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/scePower/sce_power.cpp
     core/libs/prx/sceUmd/sce_umd.cpp
     core/libs/prx/sceUsb/sce_usb.cpp
+    core/libs/prx/sceUsbCam/sce_usb_cam.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
     core/libs/prx/sceUtility/keyboard_screen.cpp
     core/libs/prx/sceUtility/original_keyboard.cpp
