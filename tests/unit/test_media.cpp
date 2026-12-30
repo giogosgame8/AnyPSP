@@ -255,6 +255,90 @@ void library_tests() {
     EXPECT_TRUE(!prx::write_picture(mem, 0x0BFFFFF0u, 64, 3, white, {0, 0, 16, 2}));
 }
 
+/// The decoder that programs call for single pictures.
+void picture_decoder_tests() {
+    using namespace anypsp;
+    constexpr uint32_t kContext = 0x08900000, kInfo = 0x08900100, kList = 0x08900200, kDetails = 0x08900300;
+    constexpr uint32_t kSei = 0x08900400, kRequest = 0x08900500, kData = 0x08901000, kPlanes = 0x08902000;
+    constexpr uint32_t kFailed = 0xFFFFFFFFu, kInvalid = 0x806201FEu;
+    nid::NidRegistry nids;
+    GuestMemory mem;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    prx::register_all_prx_modules(nids);
+    const auto run = [&](uint32_t id, std::initializer_list<uint32_t> arguments) {
+        std::copy(arguments.begin(), arguments.end(), ctx.r.begin() + 4);
+        const auto* entry = nids.lookup("sceVideocodec", id);
+        EXPECT_TRUE(entry != nullptr);
+        if (!entry) return kFailed;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    const auto call = [&](const char* name, std::initializer_list<uint32_t> arguments) {
+        return run(nid::compute_nid(name), arguments);
+    };
+    const std::vector<uint8_t> zeros(0x3000, 0);
+    mem.write_block(kContext, zeros.data(), zeros.size());
+    mem.write_u32(kContext + 0x10, kInfo);
+    mem.write_u32(kContext + 0x2C, kList);
+    mem.write_u32(kContext + 0x30, kDetails);
+    mem.write_u32(kContext + 0x50, kSei);
+
+    EXPECT_EQ(call("sceVideocodecOpen", {kContext, 2}), kFailed);
+    EXPECT_EQ(call("sceVideocodecOpen", {0, 0}), kFailed);
+    EXPECT_EQ(call("sceVideocodecOpen", {kContext, 0}), 0u);
+    EXPECT_EQ(mem.read_u32(kContext + 0x18), 0x3C2Cu);
+    EXPECT_EQ(mem.read_u32(kInfo), 0x1F6400u);
+    EXPECT_EQ(call("sceVideocodecGetEDRAM", {kContext, 0}), 0u);
+    const uint32_t edram = mem.read_u32(kContext + 0x14);
+    EXPECT_TRUE(edram != 0 && edram % 64 == 0);
+    EXPECT_EQ(call("sceVideocodecInit", {kContext, 0}), 0u);
+    EXPECT_EQ(mem.read_u32(kContext + 0x0C), edram + 8);
+
+    std::array<uint32_t, 3> places{};
+    for (uint8_t i = 0; i < 4; ++i) {
+        const auto data = TinyVideo::picture(static_cast<uint8_t>(40 + i), 90, 200, i == 0);
+        mem.write_block(kData, data.data(), data.size());
+        mem.write_u32(kContext + 0x24, kData);
+        mem.write_u32(kContext + 0x28, static_cast<uint32_t>(data.size()));
+        EXPECT_EQ(call("sceVideocodecDecode", {kContext, 0}), 0u);
+        EXPECT_EQ(mem.read_u32(kInfo + 32), i > 0 ? 1u : 0u); // each comes out one step later
+        EXPECT_EQ(mem.read_u32(kInfo + 36), i > 0 ? 0u : 1u);
+        if (i == 0) continue;
+        EXPECT_EQ(mem.read_u32(kInfo + 8), 16u);
+        EXPECT_EQ(mem.read_u32(kInfo + 12), 16u);
+        places[i - 1u] = mem.read_u32(kList);
+        EXPECT_EQ(mem.read_u8(places[i - 1u] + 127), 39u + i);
+        EXPECT_EQ(mem.read_u8(mem.read_u32(kList + 16)), 90u); // blue and red take turns
+        EXPECT_EQ(mem.read_u8(mem.read_u32(kList + 16) + 1), 200u);
+        EXPECT_EQ(mem.read_u32(kSei + 24), (i - 1u) * 2u);
+    }
+    EXPECT_TRUE(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
+    EXPECT_EQ(mem.read_u8(places[0]), 40u); // the earlier pictures are still there
+    EXPECT_EQ(call("sceVideocodecDecode", {kContext, 1}), kFailed);
+
+    // Into three plain planes.
+    constexpr uint32_t kToPlanes = 0xD95C24D5u;
+    constexpr std::array<uint32_t, 8> kParts{12, 28, 16, 32, 20, 36, 24, 40};
+    mem.write_u32(kRequest, 16);
+    mem.write_u32(kRequest + 4, 16);
+    for (uint32_t i = 0; i < 8; ++i) mem.write_u32(kRequest + kParts[i], mem.read_u32(kList + i * 4));
+    mem.write_u32(kRequest + 44, kPlanes);
+    mem.write_u32(kRequest + 48, kPlanes + 256);
+    mem.write_u32(kRequest + 52, kPlanes + 320);
+    EXPECT_EQ(run(kToPlanes, {kRequest}), 0u);
+    EXPECT_EQ(mem.read_u8(kPlanes + 255), 42u);
+    EXPECT_EQ(mem.read_u8(kPlanes + 256), 90u);
+    EXPECT_EQ(mem.read_u8(kPlanes + 383), 200u);
+    mem.write_u32(kRequest, 24); // not a multiple of 16
+    EXPECT_EQ(run(kToPlanes, {kRequest}), kInvalid);
+
+    EXPECT_EQ(call("sceVideocodecStop", {kContext, 0}), 0u);
+    EXPECT_EQ(call("sceVideocodecDelete", {kContext, 0}), 0u);
+    EXPECT_EQ(call("sceVideocodecReleaseEDRAM", {kContext}), 0u);
+    EXPECT_EQ(mem.read_u32(kContext + 0x14), 0u);
+}
+
 } // namespace
 
 void run_media_tests() {
@@ -263,4 +347,5 @@ void run_media_tests() {
     aac_tests();
     packet_tests();
     library_tests();
+    picture_decoder_tests();
 }

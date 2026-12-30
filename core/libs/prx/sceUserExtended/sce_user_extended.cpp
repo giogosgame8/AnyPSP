@@ -139,19 +139,6 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceUsbMic", "sceUsbMicInputInitEx", &ux_ok, true);
     reg.register_by_name("sceUsbMic", "sceUsbMicPollInputEnd", &ux_ok, true);
     reg.register_by_name("sceUsbMic", "sceUsbMicWaitInputEnd", &ux_ok, true);
-    // sceVideocodec (12 APIs)
-    reg.register_by_name("sceVideocodec", "sceVideocodecDecode", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecDelete", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecGetEDRAM", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecGetFrameCrop", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecGetSEI", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecGetVersion", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecInit", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecOpen", &ux_handle, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecReleaseEDRAM", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecScanHeader", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecSetMemory", &ux_ok, true);
-    reg.register_by_name("sceVideocodec", "sceVideocodecStop", &ux_ok, true);
     // sceVshBridge (3 APIs)
     reg.register_by_name("sceVshBridge", "vshCtrlReadBufferPositive", &ux_ok, true);
     reg.register_by_name("sceVshBridge", "vshKernelExitVSH", &ux_ok, true);

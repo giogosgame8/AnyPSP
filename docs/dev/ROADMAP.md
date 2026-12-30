@@ -25,6 +25,10 @@ from start to end ([state of each game](../user/GAMES.md)).
     for them
   - [ ] Compare pictures and sound with recordings of a real PSP. Wrong pictures seldom come from missing functions; the causes are
     in the graphics or font code, or in damaged files. Known: the text of DDLC-LOVE is wider than its box
+  - [ ] Ridge Racer 2, after a report from its first long race (2026-12-30). Its log shows no missing function. Cars that seem to load
+    late: from about 57 metres the game itself draws a simple model with a texture of 16 x 16. Whether that model should be as dark as it
+    is has not been compared with a PSP. Open: the POSITION display was once drawn with every second line missing; a change of position
+    alone does not cause it
   - [ ] The two games that stop: PaRappa in its first lesson, and Avatar before its first picture. Both files seem to be damaged
   - [ ] An encrypted game with the program that its owner has decrypted
 - [ ] **3. Everyday use** (blocks 2 and 3)
@@ -618,7 +622,9 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     later list of simple answers replaced; `sceImposeGetBatteryIconStatus` was one of them.
     The others keep a fixed answer, because no recording or public documentation says more: `sceUmdGetErrorStat`,
     `sceIoAssign`/`sceIoSync`, `sceUriMerge`/`sceUriSweepPath`, `sceP3da`, `sceUsb*`, `sceKernelTotalMemSize`.
-27. [ ] **More media (about 25).** `sceJpeg` and `sceAac` are done with task 13. Left: `sceVideocodec` (11), `sceMp4` (6), `mp4msv` (2),
+27. [ ] **More media (about 25).** `sceJpeg` and `sceAac` are done with task 13. `sceVideocodec` decodes single H.264 pictures since
+    2026-12-30, after the notes in JPCSP. It is tested with a video of our own, not yet with a program that uses it, and its MPEG-4 mode gives
+    an error. `sceVideocodecGetFrameCrop`, `ScanHeader` and `SetMemory` are not described publicly. Left: `sceMp4` (6), `mp4msv` (2),
     `sceJpegMJpegCscWithColorOption`, `sceJpegDecompressAllImage`, and calls of `sceMpeg` that programs with their own video format use
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.
 28. [ ] **Custom firmware calls (about 50).** `SystemCtrl*`, `KUBridge`, `ArkCtrl`, `semaphore`: only homebrew and plugins use them.

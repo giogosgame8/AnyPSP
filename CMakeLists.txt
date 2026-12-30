@@ -205,6 +205,7 @@ add_library(anypsp_prx STATIC
     third_party/sfmt/SFMT.c
     core/libs/prx/sceParse/sce_parse.cpp
     core/libs/prx/sceUserExtended/sce_user_extended.cpp
+    core/libs/prx/sceVideocodec/sce_videocodec.cpp
     core/libs/prx/sceKernelDrivers/sce_kernel_drivers.cpp
     core/libs/prx/sceNpAndSys/sce_np_and_sys.cpp
     core/libs/prx/scePspsdkExtended/sce_pspsdk_extended.cpp

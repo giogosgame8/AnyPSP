@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace anypsp::prx {
@@ -32,6 +33,10 @@ bool write_picture(GuestMemory& memory, uint32_t address, uint32_t stride, uint3
 /// when `size` bytes are not enough.
 std::array<uint32_t, 8> write_decoder_planes(GuestMemory& memory, uint32_t address, uint32_t size,
                                              const media::Picture& picture);
+
+/// The opposite of write_decoder_planes. The size is in macroblocks of 16 pixels.
+std::optional<media::Picture> read_decoder_parts(const GuestMemory& memory, uint32_t width, uint32_t height,
+                                                 const std::array<uint32_t, 8>& parts);
 
 /// Pixel format that sceMpegBaseCscAvc and its like use.
 uint32_t& mpegbase_pixel_format();

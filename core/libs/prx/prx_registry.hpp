@@ -43,6 +43,7 @@ void register_sce_psmf(nid::NidRegistry& reg);
 void register_sce_psmf_player(nid::NidRegistry& reg);
 void register_sce_atrac(nid::NidRegistry& reg);
 void register_sce_audiocodec(nid::NidRegistry& reg);
+void register_sce_videocodec(nid::NidRegistry& reg);
 void register_sce_catalog(nid::NidRegistry& reg);
 void register_sce_crypto(nid::NidRegistry& reg);
 void register_sce_parse(nid::NidRegistry& reg);

@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35861 | 10988 | 4227 | 20646 | **30.64%** |
+| **PRX NIDs** | 35853 | 11005 | 4206 | 20642 | **30.69%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 4227 safe/offline stubs, 1403 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 4206 safe/offline stubs, 1386 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 10988 real NIDs belong to **2798 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 11005 real NIDs belong to **2815 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -258,7 +258,7 @@ The 10988 real NIDs belong to **2798 distinct functions** (library + name). Firm
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 23 | 2 | 0 | 92.0% |
 | `sceMp4` | 37 | 0 | 37 | 0 | 0.0% |
-| `sceMpeg` | 67 | 46 | 21 | 0 | 68.7% |
+| `sceMpeg` | 67 | 48 | 19 | 0 | 71.6% |
 | `sceMpegbase` | 12 | 7 | 1 | 4 | 58.3% |
 | `sceMpegbase_driver` | 11 | 7 | 2 | 2 | 63.6% |
 | `sceMsVideo` | 1 | 0 | 0 | 1 | 0.0% |
@@ -277,9 +277,9 @@ The 10988 real NIDs belong to **2798 distinct functions** (library + name). Firm
 | `sceNetAdhocctl` | 22 | 22 | 0 | 0 | 100.0% |
 | `sceNetAdhocctl_lib` | 8 | 0 | 5 | 3 | 0.0% |
 | `sceNetApDialogDummy` | 4 | 0 | 4 | 0 | 0.0% |
-| `sceNetApctl` | 21 | 17 | 4 | 0 | 81.0% |
+| `sceNetApctl` | 15 | 15 | 0 | 0 | 100.0% |
 | `sceNetApctl_internal_user` | 3 | 1 | 2 | 0 | 33.3% |
-| `sceNetApctl_lib` | 7 | 1 | 6 | 0 | 14.3% |
+| `sceNetApctl_lib` | 5 | 1 | 4 | 0 | 20.0% |
 | `sceNetApctl_lib2` | 6 | 0 | 0 | 6 | 0.0% |
 | `sceNetIfhandle` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceNetIfhandle_driver` | 63 | 0 | 43 | 20 | 0.0% |
@@ -338,7 +338,7 @@ The 10988 real NIDs belong to **2798 distinct functions** (library + name). Firm
 | `sceResmgr` | 2 | 1 | 0 | 1 | 50.0% |
 | `sceResmgr_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceRtc` | 51 | 46 | 0 | 5 | 90.2% |
-| `sceRtc_driver` | 430 | 395 | 9 | 26 | 91.9% |
+| `sceRtc_driver` | 430 | 397 | 7 | 26 | 92.3% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 32 | 0 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
@@ -391,19 +391,19 @@ The 10988 real NIDs belong to **2798 distinct functions** (library + name). Firm
 | `sceUsbstorBoot` | 10 | 0 | 10 | 0 | 0.0% |
 | `sceUsbstor_driver` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceUsbstor_internal` | 7 | 0 | 5 | 2 | 0.0% |
-| `sceUsbstormln` | 6 | 0 | 6 | 0 | 0.0% |
+| `sceUsbstormln` | 6 | 2 | 4 | 0 | 33.3% |
 | `sceUsbstormln_driver` | 36 | 0 | 0 | 36 | 0.0% |
-| `sceUtility` | 111 | 52 | 4 | 55 | 46.9% |
+| `sceUtility` | 111 | 53 | 4 | 54 | 47.8% |
 | `sceUtility_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUtility_netparam_internal` | 22 | 0 | 7 | 15 | 0.0% |
 | `sceUtility_private` | 269 | 0 | 29 | 240 | 0.0% |
-| `sceVaudio` | 8 | 5 | 1 | 2 | 62.5% |
+| `sceVaudio` | 8 | 7 | 1 | 0 | 87.5% |
 | `sceVaudio_driver` | 11 | 5 | 5 | 1 | 45.5% |
 | `sceVe` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceVideo` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceVideoc` | 14 | 0 | 12 | 2 | 0.0% |
 | `sceVideoc_driver` | 1 | 0 | 1 | 0 | 0.0% |
-| `sceVideocodec` | 14 | 0 | 12 | 2 | 0.0% |
+| `sceVideocodec` | 14 | 10 | 3 | 1 | 71.4% |
 | `sceVideocodec_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceVshBridge` | 803 | 300 | 91 | 412 | 37.4% |
 | `sceVshBridge_driver` | 2 | 0 | 2 | 0 | 0.0% |

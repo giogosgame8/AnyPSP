@@ -871,6 +871,17 @@ void sceMpegAvcResourceGetAvcEsBuf(CpuContext* ctx) {
     ctx->r[2] = g_decoder_memory ? g_decoder_memory + kDecoderMemory : 0;
 }
 
+/// (mpeg, bytes for the data, bytes for the output)
+void sceMpegQuerySubtitleEsSize(CpuContext* ctx) {
+    constexpr uint32_t kDataBytes = 0x19100, kOutputBytes = 0x2A300;
+    if (!find_mpeg(ctx)) return;
+    ctx->r[2] = kMpegInvalidValue;
+    if (!valid(ctx, ctx->r[5], 4) || !valid(ctx, ctx->r[6], 4)) return;
+    ctx->mem->write_u32(ctx->r[5], kDataBytes);
+    ctx->mem->write_u32(ctx->r[6], kOutputBytes);
+    ctx->r[2] = 0;
+}
+
 void not_done(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
@@ -933,7 +944,7 @@ void register_sce_mpeg(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegFlushAu", &not_done, true);
     reg.register_by_name("sceMpeg", "sceMpegGetAvcEsAu", &not_done, true);
     reg.register_by_name("sceMpeg", "sceMpegNextAvcRpAu", &not_done, true);
-    reg.register_handler("sceMpeg", 0x11CAB459u, "sceMpegQuerySubtitleEsSize", &not_done, true);
+    reg.register_handler("sceMpeg", 0x11CAB459u, "sceMpegQuerySubtitleEsSize", &sceMpegQuerySubtitleEsSize, true);
     reg.register_handler("sceMpeg", 0x42C679F6u, "sceMpegQueryMemSizeEx", &not_done, true);
     reg.register_handler("sceMpeg", 0x5AC68A41u, "sceMpeg_5AC68A41", &not_done, true);
     reg.register_handler("sceMpeg", 0x6F314410u, "sceMpegAvcDecodeGetDecodeSEI", &not_done, true);

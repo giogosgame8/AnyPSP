@@ -54,34 +54,11 @@ std::optional<Frame> read_decoder_planes(const GuestMemory& memory, uint32_t add
     if (frame.width == 0 || frame.height == 0 || frame.width > kMaxMacroblocks || frame.height > kMaxMacroblocks) {
         return std::nullopt;
     }
-    const Buffers sizes = decoder_plane_sizes(frame.width, frame.height);
-    std::array<const uint8_t*, 8> planes{};
-    for (uint32_t i = 0; i < 8; ++i) {
-        const uint32_t plane = memory.read_u32(address + 16 + i * 4);
-        if (sizes[i] == 0) continue;
-        if (!guest_range_valid(&memory, plane, sizes[i])) return std::nullopt;
-        planes[i] = memory.host_ptr(plane, sizes[i]);
-    }
-    media::Picture& picture = frame.picture;
-    picture.width = static_cast<int>(frame.width * 16);
-    picture.height = static_cast<int>(frame.height * 16);
-    picture.chroma_width = picture.width / 2;
-    picture.chroma_height = picture.height / 2;
-    const size_t luma = static_cast<size_t>(picture.width) * picture.height;
-    picture.y.resize(luma);
-    picture.cb.resize(luma / 4);
-    picture.cr.resize(luma / 4);
-    for_each_strip(frame.width, frame.height * 16, [&](uint32_t buffer, uint32_t offset, uint32_t row, uint32_t x) {
-        std::memcpy(picture.y.data() + static_cast<size_t>(row) * picture.width + x, planes[buffer] + offset, 16);
-    });
-    for_each_strip(frame.width, frame.height * 8, [&](uint32_t buffer, uint32_t offset, uint32_t row, uint32_t x) {
-        const uint8_t* const in = planes[4 + buffer] + offset;
-        const size_t at = static_cast<size_t>(row) * picture.chroma_width + x / 2;
-        for (size_t i = 0; i < 8; ++i) {
-            picture.cb[at + i] = in[i * 2];
-            picture.cr[at + i] = in[i * 2 + 1];
-        }
-    });
+    Buffers parts{};
+    for (uint32_t i = 0; i < parts.size(); ++i) parts[i] = memory.read_u32(address + 16 + i * 4);
+    auto picture = read_decoder_parts(memory, frame.width, frame.height, parts);
+    if (!picture) return std::nullopt;
+    frame.picture = std::move(*picture);
     return frame;
 }
 
@@ -284,6 +261,40 @@ std::span<const uint8_t> take_decoder_packet(uint32_t size) {
     if (!g_decoder_packet || size > kDecoderMemorySize - kFirstBuffer) return {};
     g_decoder_packet = false;
     return std::span(g_decoder_memory).subspan(kFirstBuffer, size);
+}
+
+std::optional<media::Picture> read_decoder_parts(const GuestMemory& memory, uint32_t width, uint32_t height,
+                                                 const std::array<uint32_t, 8>& parts) {
+    if (width == 0 || height == 0 || width > kMaxMacroblocks || height > kMaxMacroblocks) return std::nullopt;
+    const Buffers sizes = decoder_plane_sizes(width, height);
+    std::array<const uint8_t*, 8> planes{};
+    for (uint32_t i = 0; i < 8; ++i) {
+        const uint32_t plane = parts[i];
+        if (sizes[i] == 0) continue;
+        if (!guest_range_valid(&memory, plane, sizes[i])) return std::nullopt;
+        planes[i] = memory.host_ptr(plane, sizes[i]);
+    }
+    media::Picture picture;
+    picture.width = static_cast<int>(width * 16);
+    picture.height = static_cast<int>(height * 16);
+    picture.chroma_width = picture.width / 2;
+    picture.chroma_height = picture.height / 2;
+    const size_t luma = static_cast<size_t>(picture.width) * picture.height;
+    picture.y.resize(luma);
+    picture.cb.resize(luma / 4);
+    picture.cr.resize(luma / 4);
+    for_each_strip(width, height * 16, [&](uint32_t buffer, uint32_t offset, uint32_t row, uint32_t x) {
+        std::memcpy(picture.y.data() + static_cast<size_t>(row) * picture.width + x, planes[buffer] + offset, 16);
+    });
+    for_each_strip(width, height * 8, [&](uint32_t buffer, uint32_t offset, uint32_t row, uint32_t x) {
+        const uint8_t* const in = planes[4 + buffer] + offset;
+        const size_t at = static_cast<size_t>(row) * picture.chroma_width + x / 2;
+        for (size_t i = 0; i < 8; ++i) {
+            picture.cb[at + i] = in[i * 2];
+            picture.cr[at + i] = in[i * 2 + 1];
+        }
+    });
+    return picture;
 }
 
 std::array<uint32_t, 8> write_decoder_planes(GuestMemory& memory, uint32_t address, uint32_t size,
