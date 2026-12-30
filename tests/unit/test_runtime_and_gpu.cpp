@@ -23,6 +23,8 @@
 #include "runtime/scheduler.hpp"
 #include "unit/test_framework.hpp"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -491,6 +493,55 @@ void run_runtime_and_gpu_tests() {
             ctx.r[4] = 0x08910200u; ctx.r[5] = 65;
             read->handler(&ctx);
             EXPECT_EQ(ctx.r[2], 0x80000104u);
+        }
+        // Rapid fire: other buttons go on and off while some are held.
+        auto* set_rapid = ctrl("sceCtrlSetRapidFire");
+        auto* clear_rapid = ctrl("sceCtrlClearRapidFire");
+        auto* driver_set = nids.lookup("sceCtrl_driver", 0x89438C13u);
+        EXPECT_TRUE(read && set_rapid && clear_rapid && driver_set);
+        if (read && set_rapid && clear_rapid && driver_set) {
+            using namespace anypsp::prx;
+            const auto set = [&](std::array<uint32_t, 7> args, const auto* handler) {
+                std::copy(args.begin(), args.end(), &ctx.r[4]);
+                handler->handler(&ctx);
+                return ctx.r[2];
+            };
+            const auto next_samples = [&](int count, uint32_t button) {
+                std::string seen;
+                for (int i = 0; i < count; ++i) {
+                    ctx.r[4] = 0x08910200u; ctx.r[5] = 1;
+                    read->handler(&ctx);
+                    seen += (mem.read_u32(0x08910204u) & button) != 0 ? '1' : '0';
+                }
+                return seen;
+            };
+            const uint32_t up = PSP_CTRL_UP, r = PSP_CTRL_RTRIGGER;
+            EXPECT_EQ(set({16, up, up, r, 1, 1, 1}, set_rapid), 0x80000102u);
+            EXPECT_EQ(set({0, up, up, r, 0, 0, 0}, set_rapid), 0x800001feu);
+            EXPECT_EQ(set({0, up, up, r, 65, 1, 1}, set_rapid), 0x800001feu);
+            EXPECT_EQ(set({0, up, up, 0x100000u, 1, 1, 1}, set_rapid), 0x80000023u); // volume: not for games
+            EXPECT_EQ(set({15, up, up, 0x100000u, 1, 1, 1}, driver_set), 0u);
+            EXPECT_EQ(set({15, 0, 0, 0, 0, 0, 0}, clear_rapid), 0u);
+            EXPECT_EQ(set({16, 0, 0, 0, 0, 0, 0}, clear_rapid), 0x80000102u);
+
+            EXPECT_EQ(set({0, up | r, up, r, 3, 2, 1}, set_rapid), 0u);
+            set_ctrl_state(0);
+            next_samples(1, r);
+            EXPECT_EQ(next_samples(3, r), std::string("000"));
+            set_ctrl_state(up);
+            EXPECT_EQ(next_samples(11, r), std::string("01110110110")); // 3 on, then 1 off and 2 on
+            EXPECT_EQ(next_samples(3, up), std::string("111"));
+            set_ctrl_state(up | r); // in the mask, but not a trigger
+            EXPECT_EQ(next_samples(4, r), std::string("1111"));
+            set_ctrl_state(up); // starts from the beginning
+            EXPECT_EQ(next_samples(6, r), std::string("011101"));
+            // Zero means one sample on, and 64 off.
+            EXPECT_EQ(set({0, up, up, r, 1, 1, 0}, set_rapid), 0u);
+            EXPECT_EQ(next_samples(68, r), "01" + std::string(64, '0') + "10");
+            EXPECT_EQ(set({0, 0, 0, 0, 0, 0, 0}, clear_rapid), 0u);
+            EXPECT_EQ(next_samples(70, r), std::string(70, '0'));
+            set_ctrl_state(0);
+            next_samples(1, r);
         }
     }
 
@@ -2600,6 +2651,34 @@ void run_runtime_and_gpu_tests() {
             EXPECT_EQ(ctx.r[2], 0x800200D8u);
         }
 
+        // The total is the size of the partition, not of all memory (uOFW partition.c).
+        auto* user_total = nids.lookup("SysMemUserForUser", 0xACBD88CAu);      // sceKernelTotalMemSize
+        auto* partition_total = nids.lookup("SysMemForKernel", 0x53D50AC2u);   // sceKernelPartitionTotalMemSize
+        EXPECT_TRUE(user_total && partition_total);
+        if (user_total && partition_total) {
+            user_total->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x01800000u);
+            ctx.r[4] = 2u;
+            partition_total->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x01800000u);
+            ctx.r[4] = 1u;
+            partition_total->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x00300000u);
+            ctx.r[4] = 99u;
+            partition_total->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x800200D6u);
+        }
+        // These exist on a PSP, but only return an error (uOFW stdio.c).
+        for (const char* name : {"sceKernelStdioOpen", "sceKernelStdioClose", "sceKernelStdioRead",
+                                 "sceKernelStdioWrite", "sceKernelStdioLseek"}) {
+            auto* stdio = nids.lookup("StdioForUser", anypsp::nid::compute_nid(name));
+            EXPECT_TRUE(stdio != nullptr);
+            if (!stdio) continue;
+            ctx.r[4] = 1u; ctx.r[5] = 0u; ctx.r[6] = 0u;
+            stdio->handler(&ctx);
+            EXPECT_EQ(ctx.r[2], 0x80020001u);
+        }
+
         auto* alloc = nids.lookup("SysMemForKernel", 0x7158CE7Eu);       // sceKernelAllocPartitionMemory
         auto* max_free = nids.lookup("SysMemForKernel", anypsp::nid::compute_nid("sceKernelMaxFreeMemSize"));
         auto* set_status = nids.lookup("SysMemForKernel", 0x521AC5A4u);  // sceKernelSetSystemStatus
@@ -3219,9 +3298,7 @@ void run_runtime_and_gpu_tests() {
                 {0x545A7F3Cu, 0x545A7F3Cu}, // scePowerSetClockFrequency300
                 {0xA4E93389u, 0xA4E93389u}, // scePowerSetClockFrequency280
                 {0xEBD177D6u, 0xEBD177D6u}, // scePowerSetClockFrequency350
-                // scePowerCheckWlanCoexistenceClock has conflicting NIDs in
-                // tree (0x693F6CF0 driver alias vs 0xA85880D0 core extras);
-                // the name-based fallback wires both to the same handler.
+                // scePowerCheckWlanCoexistenceClock, whose NIDs differ (uOFW power.c)
                 {0x693F6CF0u, 0xA85880D0u},
             };
             for (const auto& c : power_cases) {
@@ -3232,8 +3309,10 @@ void run_runtime_and_gpu_tests() {
                     EXPECT_TRUE(drv->implemented);
                     EXPECT_EQ(drv->handler, usr->handler);
                     ctx.r[2] = 0xDEADBEEFu;
+                    ctx.r[4] = 222u; ctx.r[5] = 222u; ctx.r[6] = 111u;
                     drv->handler(&ctx);
-                    EXPECT_EQ(ctx.r[2], 0u);
+                    // Wi-Fi does not slow down a PSP-2000 (uOFW: 1).
+                    EXPECT_EQ(ctx.r[2], c.user_nid == 0xA85880D0u ? 1u : 0u);
                 }
             }
         }

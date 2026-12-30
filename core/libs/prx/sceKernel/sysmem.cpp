@@ -259,6 +259,13 @@ void sceKernelMaxFreeMemSize(CpuContext* ctx) { ctx->r[2] = largest_free(kUserPa
 void sceKernelTotalFreeMemSize(CpuContext* ctx) { ctx->r[2] = total_free(kUserPartition); }
 void sceKernelPartitionMaxFreeMemSize(CpuContext* ctx) { ctx->r[2] = largest_free(ctx->r[4]); }
 void sceKernelPartitionTotalFreeMemSize(CpuContext* ctx) { ctx->r[2] = total_free(ctx->r[4]); }
+/// The size of a partition, used or not. As documented by uOFW (sysmem/partition.c).
+uint32_t partition_size(uint32_t id) {
+    const Partition* partition = find(id);
+    return partition ? partition->end - partition->start : 0x800200D6u; // SCE_ERROR_KERNEL_ILLEGAL_PARTITION_ID
+}
+void sceKernelTotalMemSize(CpuContext* ctx) { ctx->r[2] = partition_size(kUserPartition); }
+void sceKernelPartitionTotalMemSize(CpuContext* ctx) { ctx->r[2] = partition_size(ctx->r[4]); }
 
 void sceKernelAllocMemoryBlock(CpuContext* ctx) {
     const uint32_t name = ctx->r[4], type = ctx->r[5], size = ctx->r[6], options = ctx->r[7];
@@ -448,6 +455,7 @@ void register_sysmem(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelFreePartitionMemory", &sceKernelFreePartitionMemory, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelGetBlockHeadAddr", &sceKernelGetBlockHeadAddr, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelMaxFreeMemSize", &sceKernelMaxFreeMemSize, true);
+    reg.register_handler("SysMemUserForUser", 0xACBD88CAu, "sceKernelTotalMemSize", &sceKernelTotalMemSize, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelTotalFreeMemSize", &sceKernelTotalFreeMemSize, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelQueryMemoryInfo", &sceKernelQueryMemoryInfo, true);
     reg.register_handler("SysMemUserForUser", 0xE6581468u, "sceKernelPartitionMaxFreeMemSize",
@@ -491,6 +499,8 @@ void register_sysmem(nid::NidRegistry& reg) {
                          &sceKernelPartitionMaxFreeMemSize, true);
     reg.register_handler("SysMemForKernel", 0xE10F21CFu, "sceKernelPartitionMaxFreeMemSize",
                          &sceKernelPartitionMaxFreeMemSize, true);
+    reg.register_handler("SysMemForKernel", 0x53D50AC2u, "sceKernelPartitionTotalMemSize",
+                         &sceKernelPartitionTotalMemSize, true);
     reg.register_handler("SysMemForKernel", 0x35588461u, "sceKernelPartitionTotalFreeMemSize",
                          &sceKernelPartitionTotalFreeMemSize, true);
     reg.register_handler("SysMemForKernel", 0x7BE9653Eu, "sceKernelPartitionTotalFreeMemSize",

@@ -7,6 +7,7 @@
 #include "runtime/host_sleep.hpp"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <mutex>
 
@@ -15,6 +16,7 @@ namespace {
 
 // Codes from PSPSDK's public pspkerror.h (SCE_ERROR_*).
 constexpr uint32_t kErrPrivRequired = 0x80000023u;
+constexpr uint32_t kErrInvalidIndex = 0x80000102u;
 constexpr uint32_t kErrInvalidPointer = 0x80000103u;
 constexpr uint32_t kErrInvalidSize = 0x80000104u;
 constexpr uint32_t kErrInvalidMode = 0x80000107u;
@@ -43,9 +45,49 @@ uint32_t g_latch_count = 0;
 
 uint64_t g_last_sample = 0; // as in host_now_us()
 
+/// Rapid fire: while the buttons of `mask` that are held are exactly `trigger`, the buttons of
+/// `target` go on and off. Times are in samples. As documented by uOFW (ctrl.h, ctrl.c).
+struct RapidFire {
+    uint32_t mask = 0; // 0: not in use
+    uint32_t trigger = 0;
+    uint32_t target = 0;
+    uint8_t delay = 0; // the first time on
+    uint8_t make = 0;  // the later times on
+    uint8_t release = 0;
+    /// Bits 6 and 7: the phase. Bits 0 to 5: the samples left in it. The PSP keeps both in one
+    /// byte, so a time of 0 runs over into "off, 63 left". Programs can see that.
+    uint8_t state = 0;
+};
+constexpr uint32_t kRapidOn = 2, kRapidOff = 3;
+std::array<RapidFire, 16> g_rapid_fire;
+
+uint32_t apply_rapid_fire(uint32_t buttons) {
+    for (auto& fire : g_rapid_fire) {
+        if (fire.mask == 0) continue;
+        if ((buttons & fire.mask) != fire.trigger) {
+            fire.state = 0;
+            continue;
+        }
+        uint32_t phase = fire.state >> 6;
+        uint32_t left = fire.delay;
+        if (phase == 0) {
+            phase = kRapidOn; // from the next sample on
+        } else {
+            buttons = phase == kRapidOn ? buttons | fire.target : buttons & ~fire.target;
+            left = (fire.state & 0x3Fu) - 1u;
+            if (left == 0) {
+                phase = phase == kRapidOn ? kRapidOff : kRapidOn;
+                left = phase == kRapidOn ? fire.make : fire.release;
+            }
+        }
+        fire.state = static_cast<uint8_t>(phase << 6 | left);
+    }
+    return buttons;
+}
+
 void take_sample(uint64_t time) {
     const uint32_t previous = g_samples.empty() ? 0 : g_samples.back().buttons;
-    const uint32_t buttons = g_buttons | g_tapped;
+    const uint32_t buttons = apply_rapid_fire(g_buttons | g_tapped);
     g_tapped = 0;
     g_latch_make |= buttons & ~previous;
     g_latch_break |= previous & ~buttons;
@@ -232,8 +274,31 @@ void sceCtrlReadBufferPositive2(CpuContext* ctx) { read_samples(ctx, false); }
 void sceCtrlPeekBufferPositive2(CpuContext* ctx) { peek_samples(ctx, false); }
 void sceCtrlReadBufferNegative2(CpuContext* ctx) { read_samples(ctx, true); }
 void sceCtrlPeekBufferNegative2(CpuContext* ctx) { peek_samples(ctx, true); }
-void sceCtrlClearRapidFire(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceCtrlSetRapidFire(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceCtrlClearRapidFire(CpuContext* ctx) {
+    const uint32_t slot = ctx->r[4] & 0xFFu;
+    ctx->r[2] = kErrInvalidIndex;
+    if (slot >= g_rapid_fire.size()) return;
+    std::lock_guard<std::mutex> lock(g_ctrl_mutex);
+    if (guest_runtime_active()) update_samples();
+    g_rapid_fire[slot].mask = 0;
+    ctx->r[2] = 0;
+}
+void set_rapid_fire(CpuContext* ctx, uint32_t allowed_buttons) {
+    const uint32_t slot = ctx->r[4] & 0xFFu;
+    RapidFire fire{ctx->r[5], ctx->r[6], ctx->r[7], static_cast<uint8_t>(ctx->r[8]),
+                   static_cast<uint8_t>(ctx->r[9]), static_cast<uint8_t>(ctx->r[10])};
+    const uint32_t times = fire.delay | fire.make | fire.release;
+    ctx->r[2] = 0;
+    if (slot >= g_rapid_fire.size()) ctx->r[2] = kErrInvalidIndex;
+    else if (times == 0 || times > 64) ctx->r[2] = kErrInvalidValue;
+    else if ((fire.mask | fire.trigger | fire.target) & ~allowed_buttons) ctx->r[2] = kErrPrivRequired;
+    if (ctx->r[2] != 0) return;
+    std::lock_guard<std::mutex> lock(g_ctrl_mutex);
+    if (guest_runtime_active()) update_samples();
+    g_rapid_fire[slot] = fire;
+}
+void sceCtrlSetRapidFire(CpuContext* ctx) { set_rapid_fire(ctx, 0x1F3F9u); } // the buttons of games
+void sceCtrlSetRapidFireDriver(CpuContext* ctx) { set_rapid_fire(ctx, 0xFFFFFFFFu); }
 void sceCtrlGetSuspendingExtraSamples(CpuContext* ctx) {
     ctx->r[2] = static_cast<uint32_t>(g_extra_samples);
 }
@@ -308,6 +373,10 @@ void register_sce_ctrl_driver_exports(nid::NidRegistry& reg) {
         {0x5E77BC8Au, "sceCtrlGetButtonIntercept", &sceCtrlGetButtonIntercept},
         {0xA7144800u, "sceCtrlSetIdleCancelThreshold", &sceCtrlSetIdleCancelThreshold},
         {0x687660FAu, "sceCtrlGetIdleCancelThreshold", &sceCtrlGetIdleCancelThreshold},
+        {0x6841BE1Au, "sceCtrlSetRapidFire", &sceCtrlSetRapidFireDriver},
+        {0x89438C13u, "sceCtrlSetRapidFire", &sceCtrlSetRapidFireDriver},
+        {0xA68FD260u, "sceCtrlClearRapidFire", &sceCtrlClearRapidFire},
+        {0x994488ECu, "sceCtrlClearRapidFire", &sceCtrlClearRapidFire},
     };
     for (const auto& entry : exports)
         reg.register_handler("sceCtrl_driver", entry.nid, entry.name, entry.handler, true);

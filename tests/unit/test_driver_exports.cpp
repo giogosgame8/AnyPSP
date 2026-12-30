@@ -163,6 +163,20 @@ void run_driver_export_tests() {
     EXPECT_EQ(user("scePower", "scePowerGetBusClockFrequencyInt"), 166u);
     EXPECT_EQ(user("scePower", "scePowerSetClockFrequency", 222, 222, 111), 0u);
     EXPECT_EQ(user("scePower", "scePowerGetPllClockFrequencyInt"), 222u);
+    // The same under the names of later SDKs (uOFW clockFrequency.c).
+    for (const uint32_t nid : {0xA4E93389u, 0x545A7F3Cu, 0xEBD177D6u, 0x469989ADu}) {
+        for (const char* library : {"scePower", "scePower_driver"}) {
+            EXPECT_EQ(call(library, nid, 334, 333, 166), 0x800001feu);
+            EXPECT_EQ(call(library, nid, 333, 333, 166), 0u);
+            EXPECT_EQ(user("scePower", "scePowerGetCpuClockFrequencyInt"), 333u);
+            EXPECT_EQ(call(library, nid, 222, 222, 111), 0u);
+            EXPECT_EQ(user("scePower", "scePowerGetCpuClockFrequencyInt"), 222u);
+        }
+    }
+    // Limits in mAh, for a battery of 1800 mAh. The temperature is gone since firmware 1.50.
+    EXPECT_EQ(user("scePower", "scePowerGetLowBatteryCapacity"), 216u);
+    EXPECT_EQ(user("scePower", "scePowerGetForceSuspendCapacity"), 72u);
+    EXPECT_EQ(user("scePower", "scePowerGetInnerTemp", buf), 0x802B0010u);
 
     // scePower and sceSuspend share the lock on the volatile memory.
     EXPECT_EQ(user("sceSuspendForUser", "sceKernelVolatileMemLock", 1, buf, buf + 4), 0x80000107u);

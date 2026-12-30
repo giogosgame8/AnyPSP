@@ -285,9 +285,14 @@ void scePowerSetCallbackMode(CpuContext* ctx) {
     g_callback_mode = static_cast<int32_t>(ctx->r[4]);
     ctx->r[2] = 0;
 }
-void scePowerGetForceSuspendCapacity(CpuContext* ctx) { ctx->r[2] = 5; }
-void scePowerGetInnerTemp(CpuContext* ctx) { ctx->r[2] = 28; }
-void scePowerGetLowBatteryCapacity(CpuContext* ctx) { ctx->r[2] = 12; }
+// Values as documented by uOFW (power.c, battery.c). The limits are in mAh, 4% and 12% of the
+// standard battery of 1800 mAh.
+void scePowerGetForceSuspendCapacity(CpuContext* ctx) { ctx->r[2] = 72; }
+void scePowerGetLowBatteryCapacity(CpuContext* ctx) { ctx->r[2] = 216; }
+/// The PSP gave its temperature up to firmware 1.50. Later ones only return this error.
+void scePowerGetInnerTemp(CpuContext* ctx) { ctx->r[2] = 0x802B0010u; }
+/// 1: 333 MHz are allowed while Wi-Fi is on, as on every model after the first. This is a PSP-2000.
+void scePowerCheckWlanCoexistenceClock(CpuContext* ctx) { ctx->r[2] = 1; }
 void scePowerGetPllClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_pll_mhz); }
 void scePowerGetPllClockFrequencyFloat(CpuContext* ctx) {
     return_float_in_f0(ctx, g_pll_mhz);
@@ -420,6 +425,12 @@ void register_sce_power(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0x3300D85Au, "scePowerWaitRequestCompletion",
                          &scePowerWaitRequestCompletion, true);
     reg.register_by_name("scePower", "scePowerSetClockFrequency", &scePowerSetClockFrequency, true);
+    // Later SDKs link the same function under other names.
+    reg.register_handler("scePower", 0xA4E93389u, "scePowerSetClockFrequency280", &scePowerSetClockFrequency, true);
+    reg.register_handler("scePower", 0x545A7F3Cu, "scePowerSetClockFrequency300", &scePowerSetClockFrequency, true);
+    reg.register_handler("scePower", 0xEBD177D6u, "scePowerSetClockFrequency350", &scePowerSetClockFrequency, true);
+    reg.register_handler("scePower", 0xA85880D0u, "scePowerCheckWlanCoexistenceClock",
+                         &scePowerCheckWlanCoexistenceClock, true);
     reg.register_by_name("scePower", "scePowerSetCpuClockFrequency", &scePowerSetCpuClockFrequency, true);
     reg.register_by_name("scePower", "scePowerSetBusClockFrequency", &scePowerSetBusClockFrequency, true);
     reg.register_by_name("scePower", "scePowerGetCpuClockFrequency", &scePowerGetCpuClockFrequency, true);

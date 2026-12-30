@@ -9,7 +9,6 @@ namespace {
 // Clean-room implementations for the remaining core user-mode PRX APIs
 // promoted from pspdev/pspsdk and pspdev/psplibdoc.
 void ce_ok(CpuContext* ctx) { ctx->r[2] = 0; }
-void ce_total_ram(CpuContext* ctx) { ctx->r[2] = 0x02000000u; } // 32 MB PSP user RAM
 void ce_free_ram(CpuContext* ctx) { ctx->r[2] = 0x01800000u; }
 
 } // namespace
@@ -37,7 +36,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("SysMemUserForUser", 0x91DE343Cu, "sceKernelSetCompiledSdkVersion500_550", &tm_set_compiled_sdk_version, true);
     reg.register_handler("SysMemUserForUser", 0x945E45DAu, "SysMemUserForUser_945E45DA", &ce_ok, true);
     reg.register_handler("SysMemUserForUser", 0x9697CD32u, "sceKernelPartitionTotalFreeMemSize", &ce_free_ram, true);
-    reg.register_handler("SysMemUserForUser", 0xACBD88CAu, "sceKernelTotalMemSize", &ce_total_ram, true);
     reg.register_handler("SysMemUserForUser", 0xD8DE5C1Eu, "SysMemUserForUser_D8DE5C1E", &ce_ok, true);
     reg.register_handler("SysMemUserForUser", 0xDB83A952u, "sceKernelGetMemoryBlockAddr", &ce_ok, true);
     reg.register_handler("SysMemUserForUser", 0xE6581468u, "sceKernelPartitionMaxFreeMemSize", &ce_ok, true);
@@ -92,14 +90,10 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("sceGe_user", 0x5BAA5439u, "sceGeEdramSetSize", &ce_ok, true);
     // sceLibFont (1 APIs)
     reg.register_handler("sceLibFont", 0x33FFD07Cu, "sceFontIsElement", &ce_ok, true);
-    // scePower (8 APIs)
+    // scePower (3 APIs)
     reg.register_handler("scePower", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &ce_ok, true);
     reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &ce_ok, true);
     reg.register_handler("scePower", 0x469989ADu, "scePower_469989AD", &ce_ok, true);
-    reg.register_handler("scePower", 0x545A7F3Cu, "scePowerSetClockFrequency300", &ce_ok, true);
-    reg.register_handler("scePower", 0xA4E93389u, "scePowerSetClockFrequency280", &ce_ok, true);
-    reg.register_handler("scePower", 0xA85880D0u, "scePowerCheckWlanCoexistenceClock", &ce_ok, true);
-    reg.register_handler("scePower", 0xEBD177D6u, "scePowerSetClockFrequency350", &ce_ok, true);
     // sceUtility (4 APIs)
     reg.register_handler("sceUtility", 0x28D35634u, "sceUtility_28D35634", &ce_ok, true);
     reg.register_handler("sceUtility", 0x70267ADFu, "sceUtility_70267ADF", &ce_ok, true);

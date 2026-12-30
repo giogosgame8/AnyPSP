@@ -107,6 +107,14 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [ ] Play further than the first scenes: all 19 games that run, starting with Ridge Racer 2 and PaRappa (step 2 of "What is next").
 - [x] A list of games with what works, kept for everyone to read: [GAMES.md](../user/GAMES.md).
 - [ ] The functions that games need and that are still missing: tasks 27, 29, 30 and 31, and the tests that still differ from a PSP.
+- [x] Functions that only returned a fixed answer, first round (2026-12-30), from the public documentation of uOFW:
+  - Rapid fire of buttons (`sceCtrlSetRapidFire`, `sceCtrlClearRapidFire`) works.
+  - `scePowerSetClockFrequency280`, `300` and `350` set the speed of the processor. They were ignored.
+  - `sceKernelTotalMemSize` gives the size of the user memory, usually 24 MB. It said 32 MB.
+  - Corrected answers: the battery limits are in mAh, the temperature is an error since firmware 1.50, and five `sceKernelStdio`
+    functions only return an error on a PSP too.
+  - Checked with unit tests only, not with a game.
+- [ ] The same for the rest. Those without a public description stay as they are until one turns up.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write
   the reason to their console.

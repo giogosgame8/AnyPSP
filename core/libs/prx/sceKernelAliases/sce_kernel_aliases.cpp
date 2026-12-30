@@ -192,10 +192,8 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     // scePower_driver (9 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "scePower", "scePowerEncodeUBattery"); reg.register_handler("scePower_driver", 0x3951AF53u, "scePowerEncodeUBattery", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency300"); reg.register_handler("scePower_driver", 0x545A7F3Cu, "scePowerSetClockFrequency300", h, true);
-    // NOTE: scePowerCheckWlanCoexistenceClock has conflicting NIDs in-tree:
-    // 0x693F6CF0 here vs 0xA85880D0 in sceCoreExtras (neither is the SHA-1 of
-    // the name). The name-based lookup fallback below wires both to the same
-    // ce_ok handler, so behavior is consistent; the true NID is unverified.
+    // scePowerCheckWlanCoexistenceClock is 0xA85880D0 for programs and 0x693F6CF0
+    // in the driver library (uOFW power.c). Found by its name.
     h = lookup_user_handler(reg, "scePower", "scePowerCheckWlanCoexistenceClock"); reg.register_handler("scePower_driver", 0x693F6CF0u, "scePowerCheckWlanCoexistenceClock", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency280"); reg.register_handler("scePower_driver", 0xA4E93389u, "scePowerSetClockFrequency280", h, true);
     h = lookup_user_handler(reg, "scePower", "scePowerGetWlanActivity"); reg.register_handler("scePower_driver", 0xCE2032CDu, "scePowerGetWlanActivity", h, true);

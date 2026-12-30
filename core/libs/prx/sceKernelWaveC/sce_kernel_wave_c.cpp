@@ -268,7 +268,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0x39351245u, "sceKernelSetGcovFunction", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x4852F8DDu, "sceKernelSetGprofFunction", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x4EC43DC4u, "sceKernelCallGprofFunction", &wc_ok, true);
-    reg.register_handler("SysMemForKernel", 0x53D50AC2u, "sceKernelPartitionTotalMemSize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x719792F1u, "sceKernelMemoryOpenSize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x7ECBDBD9u, "sceKernelGetDNAS", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x8A3ACE8Cu, "sceKernelShowBlockList", &wc_ok, true);
