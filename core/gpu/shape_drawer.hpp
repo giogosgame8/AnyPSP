@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/pixel_pipeline.hpp"
+#include "gpu/texture_check.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +53,8 @@ public:
     virtual std::shared_ptr<const MipLevel> copy_texture(const Picture& picture, const uint8_t* vram) = 0;
     /// Gives all textures of the card that are still in use to the CPU.
     virtual void read_textures() = 0;
+    /// Compares the textures on the card with those of the CPU. Waits for the card.
+    virtual TextureCheck check_textures() = 0;
     /// Is something on the card that `vram` does not have yet?
     virtual bool has_news() const = 0;
     /// Somebody else may have written to video memory.

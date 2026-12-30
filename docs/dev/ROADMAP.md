@@ -31,8 +31,10 @@ from start to end ([state of each game](../user/GAMES.md)).
     had every second block of 256 texels damaged, which points to the texture memory of the card drawing and not to the game. It has not
     been reproduced: gaining and losing places up to the first, the finish, 8x sharpness and emptying the texture memory 1,800 times gave clean pictures.
     Comparing the textures on the card with their originals during two races, about a million times, found no fault either, and the
-    check does find a texture that is damaged on purpose. The cause is still unknown. Next: when a picture is saved with the
-    screenshot key, make the same comparison and write the result to the log, so that the next time it happens tells where.
+    check does find a texture that is damaged on purpose. The cause is still unknown. The screenshot key (F12)
+    now makes the same comparison in every game: `pictures/textures.txt` gets one line for each picture, and damaged textures are
+    saved beside it. If the stripes come back, press it while they are visible. "None is damaged" would then mean that the fault is
+    not in the stored textures, but in how they are read or drawn. Works with the graphics card drawing only.
   - [ ] The two games that stop: PaRappa in its first lesson, and Avatar before its first picture. Both files seem to be damaged
   - [ ] An encrypted game with the program that its owner has decrypted
 - [ ] **3. Everyday use** (blocks 2 and 3)

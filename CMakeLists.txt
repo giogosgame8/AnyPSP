@@ -89,6 +89,7 @@ add_library(anypsp_gpu STATIC
     core/gpu/software_rasterizer.cpp
     core/gpu/worker_pool.cpp
     core/gpu/d3d11_drawer.cpp
+    core/gpu/texture_check.cpp
     core/gpu/texture_files.cpp
 )
 target_include_directories(anypsp_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)

@@ -140,6 +140,7 @@ public:
     void read_back(uint32_t start, uint32_t end, uint8_t* vram) override;
     std::shared_ptr<const MipLevel> copy_texture(const Picture& picture, const uint8_t* vram) override;
     void read_textures() override;
+    TextureCheck check_textures() override;
     bool has_news() const override { return m_news.any(); }
     void memory_changed() override { m_memory_changed = true; }
     uint32_t set_quality(uint32_t scale, bool smooth, uint8_t* vram) override;
@@ -737,6 +738,29 @@ void D3d11Drawer::read_textures() {
         std::memcpy(mip->rgba.data(), data.pData, size * size_t{4});
         m_context->Unmap(out.Get(), 0);
     }
+}
+
+TextureCheck D3d11Drawer::check_textures() {
+    TextureCheck check;
+    if (m_texels_used == 0u) return check;
+    D3D11_BUFFER_DESC desc{};
+    desc.ByteWidth = m_texels_used * 4u;
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Buffer> out;
+    if (FAILED(m_device->CreateBuffer(&desc, nullptr, &out))) return check;
+    const D3D11_BOX box{0, 0, 0, m_texels_used * 4u, 1, 1};
+    m_context->CopySubresourceRegion(out.Get(), 0, 0, 0, 0, m_texels.Get(), 0, &box);
+    D3D11_MAPPED_SUBRESOURCE data{};
+    if (FAILED(m_context->Map(out.Get(), 0, D3D11_MAP_READ, 0, &data))) return check;
+    const std::span texels(static_cast<const uint32_t*>(data.pData), m_texels_used);
+    for (const auto& [key, held] : m_places) {
+        const auto& [mip, place] = held;
+        // Those that the card has made itself have nothing to be compared with.
+        if (!mip->rgba.empty()) compare_texture(texels.subspan(place, mip->rgba.size()), mip, place, check);
+    }
+    m_context->Unmap(out.Get(), 0);
+    return check;
 }
 
 /// Makes the texture memory empty. The CPU gets what only the card has.

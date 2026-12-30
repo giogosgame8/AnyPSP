@@ -4,6 +4,7 @@
 #include "gpu/ge_parser.hpp"
 #include "gpu/shape_drawer.hpp"
 #include "gpu/software_rasterizer.hpp"
+#include "gpu/texture_check.hpp"
 #include "gpu/worker_pool.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
@@ -448,6 +449,55 @@ void test_copied_pictures() {
     }
 }
 
+/// The screenshot key also compares the textures on the card with what was sent there.
+void test_texture_check() {
+    using namespace anypsp::gpu;
+    TextureCheck check;
+    EXPECT_EQ(texture_report(check), std::string("no textures on the graphics card\n"));
+    check.compared = 12;
+    EXPECT_EQ(texture_report(check), std::string("12 textures on the graphics card, none is damaged\n"));
+    const auto original = std::make_shared<MipLevel>();
+    original->width = 64;
+    original->height = 16;
+    original->rgba.assign(64u * 16u, 7u);
+    auto found = original->rgba;
+    EXPECT_TRUE(!compare_texture(found, original, 4096, check));
+    for (size_t i = 0; i < found.size(); ++i) found[i] += (i / 256u) % 2u == 0u ? 1u : 0u;
+    EXPECT_TRUE(compare_texture(found, original, 4096, check));
+    EXPECT_EQ(texture_report(check), std::string("14 textures on the graphics card, 1 damaged\n"
+                                                 "  1: 64 x 16 at 4096, 512 of 1024 texels, blocks of 256: #.#.\n"));
+
+    std::string problem;
+    const auto drawer = make_shape_drawer(problem);
+    if (!drawer) return; // test_looks() says why
+    std::vector<uint8_t> vram(ShapeDrawer::kVramSize);
+    if (drawer->set_quality(1, false, vram.data()) != 1u) return;
+    EXPECT_EQ(drawer->check_textures().compared, 0u);
+    DrawState state;
+    state.target = {vram.data(), nullptr, 64u * 4u, 0u, 3u, 64, 16};
+    state.scissor_x1 = 63;
+    state.scissor_y1 = 15;
+    state.through = state.textured = true;
+    state.mips[0] = original;
+    state.mip_count = 1;
+    state.prepare();
+    ScreenVertex corner{}, other{};
+    other.x = 64.0f;
+    other.y = 16.0f;
+    Shape shape;
+    EXPECT_TRUE(make_sprite(state, corner, other, shape));
+    shape.state = &state;
+    EXPECT_TRUE(drawer->draw(&shape, 1, 0, vram.data()));
+    const TextureCheck good = drawer->check_textures();
+    EXPECT_EQ(good.compared, 1u);
+    EXPECT_TRUE(good.damaged.empty());
+    original->rgba[300] ^= 1u; // now the card has something else
+    const TextureCheck bad = drawer->check_textures();
+    EXPECT_EQ(bad.compared, 1u);
+    EXPECT_EQ(bad.damaged.size(), 1u);
+    if (!bad.damaged.empty()) EXPECT_EQ(bad.damaged[0].found[300], 7u);
+}
+
 /// What the user can choose to look better than on a PSP.
 void test_looks() {
     std::string problem;
@@ -768,6 +818,7 @@ public:
     }
     std::shared_ptr<const anypsp::gpu::MipLevel> copy_texture(const Picture&, const uint8_t*) override { return nullptr; }
     void read_textures() override {}
+    anypsp::gpu::TextureCheck check_textures() override { return {}; }
     bool has_news() const override { return std::find(m_news.begin(), m_news.end(), true) != m_news.end(); }
     void memory_changed() override {}
     uint32_t set_quality(uint32_t, bool, uint8_t*) override { return 1; }
@@ -817,6 +868,7 @@ void run_ge_tests() {
     worker_pool_tests();
     test_copied_pictures();
     test_looks();
+    test_texture_check();
     test_clear_textures();
     test_shaded_corners();
     test_texture_files();

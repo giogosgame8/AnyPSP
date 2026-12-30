@@ -291,22 +291,38 @@ void save_requested_frame(CpuContext* ctx) {
     std::exit(0);
 }
 
-/// Saves the picture in the window, without its black borders, when the user has asked for it.
+/// Adds what was found about the card's textures to a text file beside the pictures. Damaged ones also become pictures.
+void save_texture_check(const std::filesystem::path& folder, const std::string& name, const gpu::TextureCheck& check) {
+    constexpr size_t kMostPictures = 4;
+    std::ofstream(folder / "textures.txt", std::ios::app) << name << ": " << gpu::texture_report(check);
+    for (size_t i = 0; i < std::min(check.damaged.size(), kMostPictures); ++i) {
+        const auto& [place, texels, original, found] = check.damaged[i];
+        const std::string number = std::to_string(i + 1u) + ".png";
+        gpu::write_png(folder / (name + " damaged " + number), {original->width, original->height, found});
+        gpu::write_png(folder / (name + " original " + number), {original->width, original->height, original->rgba});
+    }
+}
+
+/// Saves the picture in the window, without its black borders, when the user has asked for it. For reports about
+/// wrong pictures the textures on the card are checked as well.
 void save_screenshot(CpuContext* ctx, bool shown_by_card) {
-    static std::future<bool> saving; // it takes longer than a frame
+    static std::future<std::string> saving; // it takes longer than a frame
     if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        g_window->show_note(saving.get() ? "picture saved" : "the picture cannot be saved");
+        g_window->show_note(saving.get());
     }
     if (!g_window->take_screenshot_request() || saving.valid()) return;
     gpu::TextureImage image;
     gpu::ShapeDrawer::Picture picture;
-    if (shown_by_card && find_picture(picture) && !dialog_shown()) {
+    gpu::TextureCheck check;
+    if (shown_by_card) {
         uint32_t scale = g_window->picture_scale();
         const uint8_t* vram = nullptr;
         gpu::ShapeDrawer* drawer = finished_drawer(scale, g_window->settings().smooth_colors, vram);
-        if (drawer && drawer->read_picture(picture, vram, image.rgba, &image.width)) {
+        if (drawer && find_picture(picture) && !dialog_shown() &&
+            drawer->read_picture(picture, vram, image.rgba, &image.width)) {
             image.height = static_cast<uint32_t>(image.rgba.size() / image.width);
         }
+        if (drawer) check = drawer->check_textures();
     }
     if (image.rgba.empty()) {
         read_frame(ctx);
@@ -317,12 +333,15 @@ void save_screenshot(CpuContext* ctx, bool shown_by_card) {
     const std::time_t now = std::time(nullptr);
     std::strftime(name, sizeof(name), "%Y-%m-%d %H.%M.%S", std::localtime(&now));
     const auto folder = std::filesystem::path(g_window->settings().folder) / "pictures";
-    saving = std::async(std::launch::async, [folder, file = std::string(name), image = std::move(image)] {
+    saving = std::async(std::launch::async, [folder, file = std::string(name), image = std::move(image), check = std::move(check)] {
         std::error_code error;
         std::filesystem::create_directories(folder, error);
         auto path = folder / (file + ".png");
         for (int copy = 2; std::filesystem::exists(path, error); ++copy) path = folder / (file + " " + std::to_string(copy) + ".png");
-        return gpu::write_png(path, image);
+        if (!gpu::write_png(path, image)) return std::string("the picture cannot be saved");
+        save_texture_check(folder, path.stem().string(), check);
+        if (check.damaged.empty()) return std::string("picture saved");
+        return "picture saved, damaged textures: " + std::to_string(check.damaged.size());
     });
 }
 
