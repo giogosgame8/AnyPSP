@@ -222,9 +222,9 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
     token_re = re.compile(
         r"(?P<assign>\b(\w+)\s*=\s*(lookup_user_handler|vt_alias)\s*\(\s*reg\s*,\s*\"(?P<alib>[^\"]+)\"\s*,\s*"
         r"(?:\"(?P<aname>[^\"]+)\"|(?P<anid>0x[0-9A-Fa-f]+)u?)\s*\))"
-        r"|(?:reg\.register_by_name\s*\(\s*\"(?P<blib>[^\"]+)\"\s*,\s*\"(?P<bname>[^\"]+)\"\s*,\s*&?\s*(?P<bhandler>\w+)\s*(?:,\s*(?P<bflag>true|false))?\s*\))"
-        r"|(?:reg\.register_handler\s*\(\s*\"(?P<hlib>[^\"]+)\"\s*,\s*(?P<hnid>0x[0-9A-Fa-f]+)u?\s*,\s*\"(?P<hname>[^\"]+)\"\s*,\s*&?\s*(?P<hhandler>\w+)\s*(?:,\s*(?P<hflag>true|false))?\s*\))"
-        r"|(?:reg\.register_variants\s*\(\s*\"(?P<vlib>[^\"]+)\"\s*,\s*\"(?P<vname>[^\"]+)\"\s*,\s*&?\s*(?P<vhandler>\w+)\s*,\s*\{(?P<vnids>[^{}]+)\}\s*\))"
+        r"|(?:reg\.register_by_name\s*\(\s*\"(?P<blib>[^\"]+)\"\s*,\s*\"(?P<bname>[^\"]+)\"\s*,\s*&?\s*(?P<bhandler>\w+)(?:<[^<>]*>)?\s*(?:,\s*(?P<bflag>true|false))?\s*\))"
+        r"|(?:reg\.register_handler\s*\(\s*\"(?P<hlib>[^\"]+)\"\s*,\s*(?P<hnid>0x[0-9A-Fa-f]+)u?\s*,\s*\"(?P<hname>[^\"]+)\"\s*,\s*&?\s*(?P<hhandler>\w+)(?:<[^<>]*>)?\s*(?:,\s*(?P<hflag>true|false))?\s*\))"
+        r"|(?:reg\.register_variants\s*\(\s*\"(?P<vlib>[^\"]+)\"\s*,\s*\"(?P<vname>[^\"]+)\"\s*,\s*&?\s*(?P<vhandler>\w+)(?:<[^<>]*>)?\s*,\s*\{(?P<vnids>[^{}]+)\}\s*\))"
         r"|(?:reg\.register_firmware_variants\s*\(\s*\"(?P<flib>[^\"]+)\"\s*,\s*\"(?P<fname>[^\"]+)\"\s*,\s*\"(?P<fsrc>[^\"]+)\"\s*,\s*(?P<fnid>0x[0-9A-Fa-f]+)u?\s*,\s*\{(?P<fnids>[^{}]+)\}\s*\))"
         r"|(?:reg\.name_pending\s*\(\s*\"(?P<plib>[^\"]+)\"\s*,\s*\"(?P<pname>[^\"]+)\"\s*,\s*\{(?P<pnids>[^{}]+)\}\s*\))"
         r"|(?P<dir>\bh\s*=\s*&?\s*(?P<dsym>\w+)\s*;)"
@@ -303,6 +303,9 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
             desc = h_desc if handler == "h" else classify_symbol(handler)
             impl = flag != "false"
             for nid, entry_name in nids:
+                # An unfinished entry never hides a finished one.
+                if not impl and final.get((lib, nid), ("", "pending"))[1] != "pending":
+                    continue
                 registry[(lib, nid)] = (entry_name, desc)
                 entries.append((lib, nid, entry_name, desc, impl))
                 if not impl:

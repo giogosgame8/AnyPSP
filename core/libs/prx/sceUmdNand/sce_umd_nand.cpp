@@ -85,7 +85,6 @@ void register_sce_umd_nand(nid::NidRegistry& reg) {
     reg.register_handler("sceUmd", 0x3BA4EC53u, "sceUmdUnuseUMDDetectIntr", &wd_ok, true);
     reg.register_handler("sceUmd", 0x3CE40626u, "sceUmdGetIntrStateFlag", &wd_ok, true);
     reg.register_handler("sceUmd", 0x659587F7u, "sceUmdConvErrno", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x6AF9B50Au, "sceUmdCancelWaitDriveStat", &wd_ok, true);
     reg.register_handler("sceUmd", 0x725DFB14u, "sceUmdEnableUMDDetectIntr", &wd_ok, true);
     reg.register_handler("sceUmd", 0x7AA26C9Au, "sceUmdUnRegisterActivateDVDCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x7F38693Eu, "sceUmdSetDeactivateData", &wd_ok, true);

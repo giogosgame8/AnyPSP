@@ -54,24 +54,8 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlGetBSSDescIDList", &ux_ok, true);
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlScan", &ux_ok, true);
     // sceNetIfhandle (2 APIs)
-    reg.register_by_name("sceNetIfhandle", "sceNetGetDropRate", &ux_ok, true);
-    reg.register_by_name("sceNetIfhandle", "sceNetSetDropRate", &ux_ok, true);
     // sceNetIfhandle_lib (2 APIs)
-    reg.register_by_name("sceNetIfhandle_lib", "sceNetFreeInternal", &ux_ok, true);
-    reg.register_by_name("sceNetIfhandle_lib", "sceNetMallocInternal", &ux_ok, true);
     // sceNet_lib (12 APIs)
-    reg.register_by_name("sceNet_lib", "sceNetMemcmp", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetMemmove", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetRand", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetSprintf", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrcasecmp", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrchr", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrcmp", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrcpy", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrlen", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrncmp", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrncpy", &ux_ok, true);
-    reg.register_by_name("sceNet_lib", "sceNetStrtoul", &ux_ok, true);
     // sceNpDrm (6 APIs)
     reg.register_by_name("sceNpDrm", "sceNpDrmClearLicenseeKey", &ux_ok, true);
     reg.register_by_name("sceNpDrm", "sceNpDrmEdataGetDataSize", &ux_ok, true);

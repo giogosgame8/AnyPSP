@@ -54,6 +54,7 @@ public:
     /// The start line and the headers, up to the empty line.
     const std::string& head() const { return m_head; }
     std::optional<std::string> header(std::string_view name) const;
+    const Headers& headers() const { return m_headers; }
     /// What the server said.
     std::optional<uint64_t> content_length() const { return m_length; }
 

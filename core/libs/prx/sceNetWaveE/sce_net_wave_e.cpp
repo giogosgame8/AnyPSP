@@ -109,13 +109,10 @@ void register_sce_net_wave_e(nid::NidRegistry& reg) {
     reg.register_handler("sceNet_lib", 0xF355C73Bu, "sceNetConfig80211GetIfInfo", &net_ok, true);
     reg.register_handler("sceNet_lib", 0xF6DB0A0Bu, "_sce_pspnet_tsleep_usec", &net_ok, true);
     reg.register_handler("sceNet_lib", 0xFA6DE6A6u, "_sce_pspnet_if_up", &net_ok, true);
-    reg.register_handler("sceNet_lib", 0x303A2F80u, "sceNetStrtoull", &net_ok, true);
     reg.register_handler("sceNet_lib", 0x384EFE14u, "sceNetHmacSha1", &net_ok, true);
     reg.register_handler("sceNet_lib", 0x3A0668D5u, "sceNetHmacSha1Transform", &net_ok, true);
     reg.register_handler("sceNet_lib", 0x4A3E75C1u, "sceNetHmacSha1Final", &net_ok, true);
     reg.register_handler("sceNet_lib", 0x6DC71518u, "_sce_pspnet_spllock_owner", &net_ok, true);
-    reg.register_handler("sceNet_lib", 0x750F705Du, "sceNetLook_ctype_table", &net_ok, true);
-    reg.register_handler("sceNet_lib", 0x8687B5ABu, "sceNetVsprintf", &net_ok, true);
     reg.register_handler("sceNet_lib", 0x8D34E686u, "sceNetHmacSha1Init", &net_ok, true);
     reg.register_handler("sceNet_lib", 0xB51452D2u, "_sce_pspnet_start_of_inet_module_in_if_ppp", &net_ok, true);
     reg.register_handler("sceNet_lib", 0xB755FA98u, "sceNetConfig80211InfraScanJoinRequest", &net_ok, true);
@@ -287,7 +284,6 @@ void register_sce_net_wave_e(nid::NidRegistry& reg) {
     reg.register_handler("sceHttp", 0x2C3C82CFu, "sceHttpFlushAuthList", &net_offline, true);
     reg.register_handler("sceHttp", 0x3A67F306u, "sceHttpSetCookieRecvCallback", &net_offline, true);
     reg.register_handler("sceHttp", 0x3C478044u, "sceHttpsDisableOptionPrivate", &net_ok, true);
-    reg.register_handler("sceHttp", 0x457D221Du, "sceHttpFlushCookie", &net_ok, true);
     reg.register_handler("sceHttp", 0x4E4A284Au, "sceHttpCloneTemplate", &net_ok, true);
     reg.register_handler("sceHttp", 0x54E7DF75u, "sceHttpIsRequestInCache", &net_ok, true);
     reg.register_handler("sceHttp", 0x739C2D79u, "sceHttpInitExternalCache", &net_ok, true);
@@ -296,7 +292,6 @@ void register_sce_net_wave_e(nid::NidRegistry& reg) {
     reg.register_handler("sceHttp", 0x87F1E666u, "sceHttpsEnableOptionPrivate", &net_ok, true);
     reg.register_handler("sceHttp", 0x951D310Eu, "sceHttpDisableProxyAuth", &net_offline, true);
     reg.register_handler("sceHttp", 0x9668864Cu, "sceHttpSetRecvBlockSize", &net_zero, true);
-    reg.register_handler("sceHttp", 0x96F16D3Eu, "sceHttpGetCookie", &net_ok, true);
     reg.register_handler("sceHttp", 0x9AFC98B2u, "sceHttpSendRequestInCacheFirstMode", &net_offline, true);
     reg.register_handler("sceHttp", 0xA461A167u, "sceHttpEndExternalCache", &net_ok, true);
     reg.register_handler("sceHttp", 0xB0257723u, "sceHttpFlushExternalCache", &net_ok, true);

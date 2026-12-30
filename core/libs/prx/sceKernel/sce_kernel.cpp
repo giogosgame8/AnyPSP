@@ -4234,6 +4234,17 @@ bool guest_delay_us(CpuContext* ctx, uint64_t usec, bool callbacks) {
 }
 
 void tm_register_exit_callback(CpuContext* ctx) { sceKernelRegisterExitCallback(ctx); }
+void tm_check_exit_callback(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_exit_callback); }
+void tm_invoke_exit_callback(CpuContext* ctx) {
+    constexpr uint32_t kErrNoExitCallback = 0x8002014Du;
+    if (!tm_has_exit_callback()) g_exit_callback = 0; // deleted meanwhile
+    ctx->r[2] = g_exit_callback != 0 ? TM_OK : kErrNoExitCallback;
+    tm_notify_exit_callback();
+}
+void tm_unregister_exit_callback(CpuContext* ctx) {
+    g_exit_callback = 0;
+    ctx->r[2] = TM_OK;
+}
 bool tm_has_exit_callback() { return g_callbacks.contains(g_exit_callback); }
 void tm_notify_exit_callback() {
     if (notify_kernel_callback(static_cast<uint32_t>(g_exit_callback), 0)) guest_wake();

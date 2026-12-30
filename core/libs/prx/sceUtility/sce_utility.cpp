@@ -37,6 +37,23 @@ namespace {
 std::unordered_map<uint32_t, uint32_t> g_sys_param_int;
 std::unordered_map<uint32_t, std::string> g_sys_param_str;
 
+/// Name and key that a program leaves for signing in to a wireless network, given back as they came. JPCSP documents them.
+std::string g_auth_name, g_auth_key;
+constexpr uint32_t kAuthTextSize = 64;
+
+void set_auth_text(CpuContext* ctx, std::string& text) {
+    if (ctx->r[4] != 0) text = ctx->mem->read_cstr(ctx->r[4], kAuthTextSize - 1u);
+    ctx->r[2] = 0;
+}
+void get_auth_text(CpuContext* ctx, const std::string& text) {
+    if (ctx->r[4] != 0) ctx->mem->write_block(ctx->r[4], text.c_str(), text.size() + 1u);
+    ctx->r[2] = 0;
+}
+void set_auth_name(CpuContext* ctx) { set_auth_text(ctx, g_auth_name); }
+void get_auth_name(CpuContext* ctx) { get_auth_text(ctx, g_auth_name); }
+void set_auth_key(CpuContext* ctx) { set_auth_text(ctx, g_auth_key); }
+void get_auth_key(CpuContext* ctx) { get_auth_text(ctx, g_auth_key); }
+
 constexpr uint32_t kErrStringTooLong = 0x80110102u;
 constexpr uint32_t kErrNoSuchParam = 0x80110103u;
 constexpr uint32_t kNickname = 1; // the only text; 2 to 10 are numbers
@@ -621,6 +638,10 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilitySetSystemParamString", &sceUtilitySetSystemParamString, true);
     reg.register_by_name("sceUtility", "sceUtilityCheckNetParam", &sceUtilityCheckNetParam, true);
     reg.register_by_name("sceUtility", "sceUtilityGetNetParam", &sceUtilityGetNetParam, true);
+    reg.register_handler("sceUtility", 0xECE1D3E5u, "sceUtility_ECE1D3E5", &set_auth_name, true);
+    reg.register_handler("sceUtility", 0x28D35634u, "sceUtility_28D35634", &get_auth_name, true);
+    reg.register_handler("sceUtility", 0x70267ADFu, "sceUtility_70267ADF", &set_auth_key, true);
+    reg.register_handler("sceUtility", 0xEF3582B2u, "sceUtility_EF3582B2", &get_auth_key, true);
     // The one for the PSP's menu. Its dialog for connections expects the same of it.
     reg.register_handler("sceUtility_netparam_internal", 0x67C2105Bu, "sceUtilityGetNetParamInt", &sceUtilityGetNetParam, true);
     // There is only one to remember, and no power switch to lock while a dialog is open.

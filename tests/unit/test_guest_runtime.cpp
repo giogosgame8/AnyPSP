@@ -346,6 +346,66 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(by_nid("sceHttpStorage_driver", 0xC59AC98Au, {}), 0u);
     EXPECT_EQ(web(kSize, {1u}), 0x80000001u);
 
+    // Another file under the same number, also for what the program prints (uOFW iofilemgr.c, stdio.c).
+    const auto io = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "IoFileMgrForKernel", name, std::move(args)); };
+    const auto console = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "StdioForKernel", name, std::move(args)); };
+    constexpr uint32_t kFileA = kScratch + 0x300u, kFileB = kScratch + 0x320u, kCreate = 0x602u;
+    mem.write_block(kFileA, "flash1:/a", 10);
+    mem.write_block(kFileB, "flash1:/b", 10);
+    mem.write_block(kScratch, "hello", 6);
+    const uint32_t file = io("sceIoOpen", {kFileA, kCreate, 0x1FFu});
+    EXPECT_EQ(io("sceIoReopen", {kFileB, kCreate, 0x1FFu, file}), file);
+    EXPECT_EQ(io("sceIoWrite", {file, kScratch, 5u}), 5u);
+    EXPECT_EQ(io("sceIoReopen", {kFileB, 1u, 0u, 60u}), 0x80020323u);
+    EXPECT_EQ(console("sceKernelStdout", {}), 1u);
+    EXPECT_EQ(console("sceKernelStderr", {}), 2u);
+    EXPECT_EQ(console("sceKernelStdoutReopen", {kFileA, kCreate, 0x1FFu}), 1u);
+    EXPECT_EQ(io("sceIoWrite", {1u, kScratch, 3u}), 3u);
+    call(ctx, "IoFileMgrForKernel", "sceIoCloseAll", {});
+    EXPECT_EQ(io("sceIoClose", {file}), 0x80020323u);
+    EXPECT_EQ(io("sceIoWrite", {1u, kScratch, 0u}), 0u); // the console again
+    for (const auto& [path, size] : {std::pair{kFileA, 3u}, {kFileB, 5u}}) {
+        EXPECT_EQ(io("sceIoGetstat", {path, kScratch + 0x100u}), 0u);
+        EXPECT_EQ(mem.read_u32(kScratch + 0x108u), size);
+    }
+
+    // The callback for the end of the program (uOFW loadexec.c).
+    constexpr uint32_t kCheckExit = 0x2E96EDF8u, kInvokeExit = 0x1F08547Au, kForgetExit = 0x2124A18Du;
+    const uint32_t before_exit = by_nid("LoadExecForKernel", kCheckExit, {});
+    EXPECT_EQ(by_nid("LoadExecForKernel", kForgetExit, {}), 0u);
+    EXPECT_EQ(by_nid("LoadExecForKernel", kInvokeExit, {}), 0x8002014Du);
+    const uint32_t exit_callback = kernel(ctx, "sceKernelCreateCallback", {kNameAddr, kCallback, 0u});
+    EXPECT_EQ(call(ctx, "LoadExecForUser", "sceKernelRegisterExitCallback", {exit_callback}), 0u);
+    EXPECT_EQ(by_nid("LoadExecForKernel", kCheckExit, {}), exit_callback);
+    EXPECT_EQ(by_nid("LoadExecForKernel", kInvokeExit, {}), 0u);
+    EXPECT_EQ(kernel(ctx, "sceKernelGetCallbackCount", {exit_callback}), 1u);
+    EXPECT_EQ(kernel(ctx, "sceKernelDeleteCallback", {exit_callback}), 0u);
+    EXPECT_EQ(by_nid("LoadExecForKernel", kInvokeExit, {}), 0x8002014Du);
+    call(ctx, "LoadExecForUser", "sceKernelRegisterExitCallback", {before_exit});
+    EXPECT_EQ(by_nid("LoadExecForKernel", 0x7B7C47EFu, {}), 0x80020002u);
+    EXPECT_EQ(by_nid("SysMemForKernel", 0x1F01A9E2u, {}), 0x04000000u);
+    EXPECT_EQ(by_nid("InterruptManagerForKernel", 0x02475AAFu, {63u}), 0u);
+    EXPECT_EQ(by_nid("InterruptManagerForKernel", 0x02475AAFu, {64u}), 0x80020065u);
+
+    // Switches of the hardware tell their state before (uOFW lowio/sysreg_driver.c). The numbers of different
+    // firmware versions share it: here sceSysregMeResetEnable and Disable, MsifReset, AwRegABusClock.
+    const auto system = [&](uint32_t nid, std::vector<uint32_t> args) { return by_nid("sceSysreg_driver", nid, std::move(args)); };
+    EXPECT_EQ(system(0xDE59DACBu, {}), 0u);
+    EXPECT_EQ(system(0x457FEBA9u, {}), 1u);
+    EXPECT_EQ(system(0x44F6CDA7u, {}), 0u); // the clock is another register
+    EXPECT_EQ(system(0x48F1C4ADu, {}), 1u);
+    EXPECT_EQ(system(0x2DB0EB28u, {}), 0u);
+    EXPECT_EQ(system(0x00C2628Eu, {1u}), 0u);
+    EXPECT_EQ(system(0xEC4BF81Fu, {0u}), 0u);
+    EXPECT_EQ(system(0xEC4BF81Fu, {1u}), 1u);
+    EXPECT_EQ(system(0xEC4BF81Fu, {2u}), 0x80000102u);
+    EXPECT_EQ(system(0x4D4CE2B8u, {}), 0u);
+    EXPECT_EQ(system(0x789BD609u, {}), 1u);
+    EXPECT_EQ(system(0x73B3E52Du, {}), 0u);
+    for (const uint32_t nid : {0x17099F0Au, 0xC01EC829u, 0xDBA273FAu}) { // both libraries offer the same decoder
+        EXPECT_TRUE(g_nids->lookup("sceVideoc", nid)->handler == g_nids->lookup("sceVideocodec", nid)->handler);
+    }
+
     const uint32_t storage = start(ctx, kStorage, 0x10u);
     EXPECT_TRUE(kernel(ctx, "sceKernelGetThreadExitStatus", {storage}) >= 0x80000000u); // still waits
     EXPECT_EQ(call(ctx, "sceUsbstormln", "sceUsbstormlnCancelWaitStatus", {}), 0u);

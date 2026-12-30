@@ -57,20 +57,11 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     // LoadExecForKernel (5 APIs)
     reg.register_by_name("LoadExecForKernel", "sceKernelExitGame", &tm_exit_game, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelExitVSHKernel", &kd_ok, true);
-    reg.register_by_name("LoadExecForKernel", "sceKernelExitVSHVSH", &kd_ok, true);
-    reg.register_by_name("LoadExecForKernel", "sceKernelLoadExecVSHMs2", &kd_ok, true);
     reg.register_by_name("LoadExecForKernel", "sceKernelRegisterExitCallback", &tm_register_exit_callback, true);
     // ModuleMgrForKernel: the others are in module_manager.cpp
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleForLoadExecVSHDisc", &load_module_stand_in, true);
     // StdioForKernel (8 APIs)
     reg.register_by_name("StdioForKernel", "fdprintf", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "printf", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "puts", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "sceKernelStderr", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "sceKernelStderrReopen", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "sceKernelStdin", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "sceKernelStdout", &kd_ok, true);
-    reg.register_by_name("StdioForKernel", "sceKernelStdoutReopen", &kd_ok, true);
     // SysMemForKernel (12 APIs)
     reg.register_by_name("SysMemForKernel", "sceKernelAllocHeapMemory", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelAllocHeapMemoryWithOption", &kd_ok, true);
@@ -201,14 +192,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc_driver", "sceRtcSetAlarmTick", &kd_ok, true);
     // sceSysEventForKernel (2 APIs)
     // sceSysreg_driver (8 APIs)
-    reg.register_by_name("sceSysreg_driver", "sceSysregAvcResetDisable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregAvcResetEnable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregMeBusClockDisable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregMeBusClockEnable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregMeResetDisable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregMeResetEnable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregVmeResetDisable", &kd_ok, true);
-    reg.register_by_name("sceSysreg_driver", "sceSysregVmeResetEnable", &kd_ok, true);
     // sceVaudio_driver (6 APIs)
     reg.register_by_name("sceVaudio_driver", "sceVaudioChRelease", &kd_ok, true);
     reg.register_by_name("sceVaudio_driver", "sceVaudioChReserve", &kd_ok, true);

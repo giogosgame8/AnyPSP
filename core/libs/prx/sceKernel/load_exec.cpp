@@ -347,6 +347,9 @@ void load_exec_from_menu(CpuContext* ctx) {
     if (request.checksum != 0) start_next(ctx, std::move(request));
 }
 
+/// The ones for development hardware.
+void only_for_developers(CpuContext* ctx) { ctx->r[2] = 0x80020002u; }
+
 } // namespace
 
 // sceKernelLoadExec(file, params). Does not return when it works.
@@ -381,20 +384,37 @@ void sceKernelLoadExec(CpuContext* ctx) {
 // The numbers of these functions in different versions of the firmware: see sceFirmwareNids.
 void register_menu_starts(nid::NidRegistry& reg) {
     reg.register_variants("LoadExecForKernel", "sceKernelExitVSHVSH", &sceKernelExitVSHVSH,
-                          {0x08F7166Cu, 0x5154628Du, 0x5AA1A6D2u, 0x94A1C627u,
+                          {0xA3D5E142u, 0x08F7166Cu, 0x5154628Du, 0x5AA1A6D2u, 0x94A1C627u,
                            0xAEFEF0F4u, 0xD1E9A3D9u});
     reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHDisc", &load_exec_from_menu,
-                          {0x067753D8u, 0x3C750E80u, 0x45C6125Bu, 0x73BAD4F8u,
+                          {0x1B97BDB3u, 0x067753D8u, 0x3C750E80u, 0x45C6125Bu, 0x73BAD4F8u,
                            0x8985FE04u, 0xD8320A28u});
     reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs1", &load_exec_from_menu,
-                          {0x4FB44D27u, 0x7286CF0Bu, 0x783EA19Fu, 0x7C97AFDBu,
+                          {0x31DF42BFu, 0x4FB44D27u, 0x7286CF0Bu, 0x783EA19Fu, 0x7C97AFDBu,
                            0xF2BFD4ACu, 0xF2F73F8Fu});
     reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs2", &load_exec_from_menu,
-                          {0x18910264u, 0x254F01CBu, 0x3D805DE6u, 0x6409EEE5u,
+                          {0x28D0D249u, 0x18910264u, 0x254F01CBu, 0x3D805DE6u, 0x6409EEE5u,
                            0x88F9B473u, 0xD940C83Cu});
     reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs3", &load_exec_from_menu,
-                          {0x2B073A4Fu, 0x2EBBA360u, 0x4B666644u, 0xBAEB4B89u,
+                          {0x70901231u, 0x2B073A4Fu, 0x2EBBA360u, 0x4B666644u, 0xBAEB4B89u,
                            0xCC6A47D2u, 0xE09DAFDCu});
+    // uOFW (loadexec.c): these differ only in the kind of program that the kernel notes down.
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs4", &load_exec_from_menu,
+                          {0x061D9514u, 0x16A68007u, 0x2337C49Fu, 0x41D9398Eu, 0x5012BB18u, 0x8E9199D2u, 0xCEFE1100u});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHMs5", &load_exec_from_menu,
+                          {0xB7AB08DAu, 0x032A7938u, 0x4F2C345Fu, 0x6FF69DB0u, 0x88F03BAFu, 0xAE7CB8A1u, 0xD35D6403u});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHDiscUpdater", &load_exec_from_menu,
+                          {0x821BE114u, 0x179D905Au, 0x1D92805Bu, 0x6504FDC9u, 0xA882234Du, 0xD364D324u, 0xD4B49C4Bu});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecVSHDiscDebug", &only_for_developers,
+                          {0x7B7C47EFu, 0x00FC0987u, 0x0EC5CEFBu, 0x1B305B09u, 0x68053E60u, 0xCFF2CA41u, 0xDEA6A7FCu});
+    reg.register_variants("LoadExecForKernel", "sceKernelLoadExecBufferVSHUsbWlanDebug", &only_for_developers,
+                          {0x4F41E75Eu, 0x0873F9D8u, 0x0C12D5DCu, 0x2B8813AFu, 0x78C4D931u, 0x905FDDB6u, 0xA4D40648u});
+    reg.register_variants("LoadExecForKernel", "sceKernelCheckExitCallback", &tm_check_exit_callback,
+                          {0x659188E1u, 0x2E96EDF8u, 0x6EAB5462u, 0xB57D0DECu, 0xB848CC2Cu, 0xBBB283C8u, 0xEF9C9627u});
+    reg.register_variants("LoadExecForKernel", "sceKernelInvokeExitCallback", &tm_invoke_exit_callback,
+                          {0x62A27008u, 0x1F08547Au, 0x63BB2F2Cu, 0x8CE2AB86u, 0x915A8B44u, 0xDB53926Cu, 0xE6ED850Eu});
+    reg.register_variants("LoadExecForKernel", "sceKernelUnregisterExitCallback", &tm_unregister_exit_callback,
+                          {0xD9739B89u, 0x2124A18Du, 0x24114598u, 0x3B5508E9u, 0x71EF3793u, 0x71F9FB1Bu, 0x7C0ADE1Fu});
 }
 
 } // namespace anypsp::prx

@@ -128,6 +128,23 @@ no code was looked at. The order inside a block is the order to do them. Things 
     file when the second one is opened; that is taken as a slip there.
   - Modules can be found by name or address, and the kernel's `sceKernelGzipGetInfo` works.
   - Checked with unit tests only: no program here uses them.
+- [x] Functions that already worked but not under every name (2026-12-30). Firmware versions and libraries give the same function
+  different numbers, and about 70 of those still led to a fixed answer. Also new, from uOFW:
+  - A program can start another one the way that the PSP's menu does, from a disc or the memory card, and the kernel can call a
+    program's exit callback.
+  - A file can take over the number of another open file (`sceIoReopen`), also those for text output.
+  - The switches that hold parts of the PSP in reset or give them their clock (`sceSysreg_driver`) keep their state. Nothing in
+    AnyPSP listens to them, and what a PSP has set at the start is not documented, so they start with all bits off.
+  - The menu is told the real size of the memory, 64 MB.
+- [x] Helpers of the network libraries (2026-12-30), from [JPCSP](https://github.com/jpcsp/jpcsp):
+  - The text functions of `sceNet_lib` (length, copy, compare, print and so on) work. They said 0 for everything.
+  - The table of character kinds was wrong for the space, digits, tabs and line breaks.
+  - Memory from `sceNetMallocInternal`, the drop rate of the wireless part (kept, but nothing is dropped), the name and key for signing
+    in to a network, and the mode register of the calculator (`sceFpu`).
+  - `sceHttp` and `sceSsl` say so when they are started twice or were never started.
+  - Cookies in `sceHttp`, after the public standard ([RFC 6265](https://www.rfc-editor.org/rfc/rfc6265)). The PSP's own saved list of
+    cookies has no documented form, so it is always empty.
+  - Not done: `sceP3da` (sound around the listener). The public description leaves out how the position changes the sound.
 - [ ] The same for the rest. Those without a public description stay as they are until one turns up.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write
@@ -673,7 +690,7 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     `sceHttp` really asks web servers since 2026-12-29: pages, forms, redirects, pages in chunks, a proxy, and time limits. Tried with a
     server of our own and once with example.com, not yet with a game. No PSP recording shows an answered request, so this follows the
     rules of HTTP and the public headers.
-    Left: `https` on Linux (gives the error for a failed secure connection), cookies, passwords and stored pages in `sceHttp`, `sceSsl`; `sceNp*` (30)
+    Left: `https` on Linux (gives the error for a failed secure connection), passwords and stored pages in `sceHttp`, `sceSsl`; `sceNp*` (30)
     answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
     Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls

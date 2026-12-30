@@ -204,6 +204,8 @@ void sc_udivmoddi4(CpuContext* ctx) {
     ctx->r[3] = static_cast<uint32_t>((q >> 32) & 0xFFFFFFFFu);
 }
 
+/// Unlike in C, digits do not count as hexadecimal, line breaks and tabs not as control characters, and the space also as a
+/// mark (0x10). uOFW and JPCSP have the same table.
 void sc_look_ctype_table(CpuContext* ctx) {
     const unsigned char c = static_cast<unsigned char>(ctx->r[4] & 0xFFu);
     uint32_t flags = 0;
@@ -211,9 +213,9 @@ void sc_look_ctype_table(CpuContext* ctx) {
     if (std::islower(c)) flags |= 0x02u;
     if (std::isdigit(c)) flags |= 0x04u;
     if (std::isspace(c)) flags |= 0x08u;
-    if (std::ispunct(c)) flags |= 0x10u;
-    if (std::iscntrl(c)) flags |= 0x20u;
-    if (std::isxdigit(c)) flags |= 0x40u;
+    if (std::ispunct(c) || c == ' ') flags |= 0x10u;
+    if (std::iscntrl(c) && !std::isspace(c)) flags |= 0x20u;
+    if (std::isxdigit(c) && !std::isdigit(c)) flags |= 0x40u;
     ctx->r[2] = flags;
 }
 
@@ -404,7 +406,6 @@ void register_sce_sysclib(nid::NidRegistry& reg) {
     reg.register_handler("SysclibForKernel", 0x1493EBD9u, "wmemset", &sc_wmemset, true);
     reg.register_handler("SysclibForKernel", 0x18FE80DBu, "longjmp", &sc_ok, true);
     reg.register_handler("SysclibForKernel", 0x1AB53A58u, "strtok_r", &sc_strtok_r, true);
-    reg.register_handler("SysclibForKernel", 0x1D83F344u, "atob", &sc_ok, true);
     reg.register_handler("SysclibForKernel", 0x243665EDu, "rindex", &sc_rindex, true);
     reg.register_handler("SysclibForKernel", 0x279F9A12u, "wmemclear", &sc_wmemclear, true);
     reg.register_handler("SysclibForKernel", 0x32C767F2u, "look_ctype_table", &sc_look_ctype_table, true);
@@ -432,7 +433,6 @@ void register_sce_sysclib(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0x71B19E77u, "sceIoLseekAsync", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0x89AA9906u, "sceIoOpenAsync", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0xA12A0514u, "sceIoSetAsyncCallback", &sc_ok, true);
-    reg.register_handler("IoFileMgrForKernel", 0xB293727Fu, "sceIoChangeAsyncPriority", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0xCB05F8D6u, "sceIoGetAsyncStat", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0xE8BC6571u, "sceIoCancel", &sc_ok, true);
     reg.register_handler("IoFileMgrForKernel", 0xE95A012Bu, "sceIoIoctlAsync", &sc_ok, true);

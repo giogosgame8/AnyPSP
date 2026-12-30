@@ -261,7 +261,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0x101C3E59u, "sceKernelMemoryCloseSize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x1404C1AAu, "sceKernelSetUmdCacheOn", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x181065ABu, "sceKernelMemcpy", &wc_ok, true);
-    reg.register_handler("SysMemForKernel", 0x1F01A9E2u, "sceKernelSysMemRealMemorySize", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x1F7F7F40u, "sceKernelApiEvaliationAddData", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x29A5899Bu, "sceKernelSetRebootKernel", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0x38495D84u, "sceKernelGetInitialRandomValue", &wc_ok, true);
@@ -335,7 +334,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0xCE70664Bu, "sceKernelLoadModuleBufferForLoadExecBufferVSHUsbWlan", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xECC2EAA9u, "sceKernelLoadModuleForLoadExecVSHMs3", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xEE6E8F49u, "sceKernelStopUnloadSelfModuleWithStatus", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xEF7A7F02u, "sceKernelLoadModuleBufferBootInitBtcnf", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xF80F3C96u, "sceKernelLoadModuleBufferBootInitConfig", &load_module_stand_in, true);
@@ -351,7 +349,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     // probing instead of invented behavior for undocumented imports.
     reg.register_handler("InterruptManagerForKernel", 0x00B6B0F3u, "QueryInterruptManCB", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0x02314986u, "sceKernelCpuEnableIntr", &intr_enable, true);
-    reg.register_handler("InterruptManagerForKernel", 0x02475AAFu, "sceKernelIsInterruptOccurred", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0x0E224D66u, "SupportIntr", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0x0FC68A56u, "sceKernelSetPrimarySyscallHandler", &intr_set_syscall, true);
     reg.register_handler("InterruptManagerForKernel", 0x15894D0Bu, "sceKernelSetUserModeIntrHanlerAcceptable", &wc_ok, true);

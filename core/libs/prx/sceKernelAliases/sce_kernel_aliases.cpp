@@ -167,10 +167,6 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     h = lookup_user_handler(reg, "sceMpegbase", "sceMpegBasePESpacketCopy"); reg.register_handler("sceMpegbase_driver", 0xBEA18F91u, "sceMpegBasePESpacketCopy", h, true);
     h = lookup_user_handler(reg, "sceMpegbase", "sceMpegBaseCscVme"); reg.register_handler("sceMpegbase_driver", 0xCE8EB837u, "sceMpegBaseCscVme", h, true);
     // sceNetIfhandle_driver (4 APIs wired to existing real user-mode handlers)
-    h = lookup_user_handler(reg, "sceNetIfhandle_lib", "sceNetMallocInternal"); reg.register_handler("sceNetIfhandle_driver", 0x15CFE3C0u, "sceNetMallocInternal", h, true);
-    h = lookup_user_handler(reg, "sceNetIfhandle_lib", "sceNetFreeInternal"); reg.register_handler("sceNetIfhandle_driver", 0x76BAD213u, "sceNetFreeInternal", h, true);
-    h = lookup_user_handler(reg, "sceNetIfhandle", "sceNetGetDropRate"); reg.register_handler("sceNetIfhandle_driver", 0xC80181A2u, "sceNetGetDropRate", h, true);
-    h = lookup_user_handler(reg, "sceNetIfhandle", "sceNetSetDropRate"); reg.register_handler("sceNetIfhandle_driver", 0xFD8585E1u, "sceNetSetDropRate", h, true);
     // sceP3da_driver (2 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "sceP3da", "sceP3daBridgeInit"); reg.register_handler("sceP3da_driver", 0x374500A5u, "sceP3daBridgeInit", h, true);
     h = lookup_user_handler(reg, "sceP3da", "sceP3daBridgeExit"); reg.register_handler("sceP3da_driver", 0x43F756A2u, "sceP3daBridgeExit", h, true);

@@ -2,6 +2,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 #include "loader/disc_image.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -661,11 +662,11 @@ OpenFile* idle_file(CpuContext* ctx, int32_t fd) {
     return nullptr;
 }
 
-void sceIoOpen(CpuContext* ctx) {
+/// Opens a file under this number.
+void open_as(CpuContext* ctx, int32_t fd) {
     std::string guest_path;
     Location location;
-    if (cannot_wait(ctx) || !read_guest_path(ctx, ctx->r[4], guest_path)) return;
-    const int32_t fd = available_fd();
+    if (!read_guest_path(ctx, ctx->r[4], guest_path)) return;
     if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
     uint32_t error = locate(guest_path, location);
     auto file = std::make_unique<OpenFile>();
@@ -674,6 +675,9 @@ void sceIoOpen(CpuContext* ctx) {
     if (location.kind != Location::Kind::Terminal && location.kind != Location::Kind::Storage) device_wait(ctx);
     ctx->r[2] = error ? error : static_cast<uint32_t>(fd);
 }
+void sceIoOpen(CpuContext* ctx) {
+    if (!cannot_wait(ctx)) open_as(ctx, available_fd());
+}
 
 /// True for programs that set an SDK version for which closing and result pointers are checked.
 bool strict_async() { return compiled_sdk_version() > 0x02060010u; }
@@ -681,8 +685,8 @@ bool strict_async() { return compiled_sdk_version() > 0x02060010u; }
 void sceIoClose(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     if (in_handler(ctx)) return;
-    if (fd >= 0 && fd <= 2) { ctx->r[2] = 0; return; }
     OpenFile* file = find_file(fd);
+    if (!file && fd >= 0 && fd <= 2) { ctx->r[2] = 0; return; }
     if (!file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
     if (file->operation && strict_async()) { ctx->r[2] = SCE_KERNEL_ERROR_ASYNC_BUSY; return; }
     if (cannot_wait(ctx)) return;
@@ -705,6 +709,30 @@ void sceIoClose(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+/// sceIoReopen(file, flags, mode, fd): another file under the same number. Also for the console's three.
+void sceIoReopen(CpuContext* ctx) {
+    const uint32_t path = ctx->r[4], fd = ctx->r[7];
+    if ((path & 0x80000000u) != 0u && !sysmem::called_from_kernel(ctx)) { ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR; return; }
+    ctx->r[4] = fd;
+    sceIoClose(ctx);
+    ctx->r[4] = path;
+    if (static_cast<int32_t>(ctx->r[2]) >= 0) open_as(ctx, static_cast<int32_t>(fd));
+}
+template <uint32_t Fd> void reopen_console(CpuContext* ctx) {
+    ctx->r[7] = Fd;
+    sceIoReopen(ctx);
+}
+
+/// sceIoCloseAll() gives nothing back.
+void sceIoCloseAll(CpuContext* ctx) {
+    std::vector<int32_t> open;
+    for (const auto& [fd, file] : g_files) open.push_back(fd);
+    for (const int32_t fd : open) {
+        ctx->r[4] = static_cast<uint32_t>(fd);
+        sceIoClose(ctx);
+    }
+}
+
 void sceIoRead(CpuContext* ctx) {
     OpenFile* file = idle_file(ctx, static_cast<int32_t>(ctx->r[4]));
     if (!file) return;
@@ -723,7 +751,7 @@ void sceIoRead(CpuContext* ctx) {
 void sceIoWrite(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     const uint32_t size = ctx->r[6];
-    if (fd == 1 || fd == 2) {
+    if ((fd == 1 || fd == 2) && !find_file(fd)) {
         ctx->r[2] = size ? buffer_error(ctx, ctx->r[5], size) : 0u;
         if (ctx->r[2] != 0 || size == 0) return;
         std::ostream& stream = fd == 1 ? std::cout : std::cerr;
@@ -1044,7 +1072,8 @@ void sceIoChangeAsyncPriority(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]), priority = static_cast<int32_t>(ctx->r[5]);
     OpenFile* file = find_file(fd);
     if (fd != -1 && !file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
-    if (priority != -1 && (priority < 8 || priority > 119)) {
+    const bool kernel = sysmem::called_from_kernel(ctx);
+    if (priority != -1 && (priority < (kernel ? 1 : 8) || priority > (kernel ? 126 : 119))) {
         ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_PRIORITY;
         return;
     }
@@ -1598,8 +1627,11 @@ void reg_io_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForKernel", "sceIoWrite", &sceIoWrite, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoAddDrv", &io_kernel_stub, false);
     reg.register_by_name("IoFileMgrForKernel", "sceIoDelDrv", &io_kernel_stub, false);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoCloseAll", &io_kernel_stub, false);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoReopen", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoCloseAll", &sceIoCloseAll, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoReopen", &sceIoReopen, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoChangeAsyncPriority", &sceIoChangeAsyncPriority, true);
+    reg.register_by_name("StdioForKernel", "sceKernelStdoutReopen", &reopen_console<1>, true);
+    reg.register_by_name("StdioForKernel", "sceKernelStderrReopen", &reopen_console<2>, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoGetThreadCwd", &io_kernel_stub, false);
     reg.register_by_name("IoFileMgrForKernel", "sceIoChangeThreadCwd", &io_kernel_stub, false);
     reg.register_by_name("IoFileMgrForKernel", "sceIoGetIobUserLevel", &io_kernel_stub, false);

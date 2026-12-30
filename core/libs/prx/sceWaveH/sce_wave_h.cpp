@@ -443,7 +443,6 @@ void reg_wave_h_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("sceMeCore_driver", 0xB97B15D7u, "sceMeRpcUnlock", &wh_ok, true);
     reg.register_handler("sceMeMemory_driver", 0x5331B4E8u, "sceMeCalloc", &wh_ok, true);
     reg.register_handler("sceMeMemory_driver", 0x90F1F5C1u, "sceMeMalloc", &wh_ok, true);
-    reg.register_handler("sceMeMemory_driver", 0xAAA5CFDBu, "sceMeFree", &wh_ok, true);
     reg.register_handler("sceMePower_driver", 0x0ACC3E3Eu, "sceMePowerControlDmacplusClock", &wh_ok, true);
     reg.register_handler("sceMePower_driver", 0x84F74FD7u, "sceMePowerSetBusClockGear", &wh_ok, true);
     reg.register_handler("sceMePower_driver", 0xB7F19C03u, "sceMePowerSelectAvcClock", &wh_ok, true);
@@ -457,7 +456,6 @@ void reg_wave_h_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("sceMeWrapper_driver", 0x5331B4E8u, "sceMeCalloc", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0x84F74FD7u, "sceMePowerSetBusClockGear", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0x90F1F5C1u, "sceMeMalloc", &wh_ok, true);
-    reg.register_handler("sceMeWrapper_driver", 0xAAA5CFDBu, "sceMeFree", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0xB7F19C03u, "sceMePowerSelectAvcClock", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0xB97B15D7u, "sceMeRpcUnlock", &wh_ok, true);
     reg.register_handler("sceMeWrapper_driver", 0xCDC39A3Eu, "sceMeWrapperEnd", &wh_ok, true);
@@ -629,9 +627,7 @@ void reg_wave_h_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("sceNetApDialogDummy", 0xBB73FF67u, "sceNetApDialogDummyInit", &wh_ok, true);
     reg.register_handler("sceNetApDialogDummy", 0xCA9BE5BFu, "sceNetApDialogDummyGetState", &wh_ok, true);
     reg.register_handler("sceNetApDialogDummy", 0xF213BE65u, "sceNetApDialogDummyTerm", &wh_ok, true);
-    reg.register_handler("sceNetApctl_internal_user", 0x04776994u, "sceNetApctlGetBSSDescEntryUser", &wh_ok, true);
     reg.register_handler("sceNetApctl_internal_user", 0x6BDDCB8Cu, "sceNetApctlGetBSSDescIDListUser", &wh_ok, true);
-    reg.register_handler("sceNetApctl_internal_user", 0xE9B2E5E6u, "sceNetApctlScanUser", &wh_ok, true);
     reg.register_handler("sceNetApctl_lib", 0xA9721D11u, "sceNetApctlScanSSID", &wh_ok, true);
     reg.register_handler("sceNetApctl_lib", 0xC519EDCDu, "sceNetApctlSetRoaming", &wh_ok, true);
     reg.register_handler("sceNetWispr", 0x19235F8Cu, "sceNetWisprStart", &wh_ok, true);
@@ -832,9 +828,7 @@ void reg_wave_h_chunk_3(nid::NidRegistry& reg) {
     reg.register_handler("sceUtility_netparam_internal", 0x9CE50172u, "sceUtilityDeleteNetParam", &wh_ok, true);
     reg.register_handler("sceUtility_netparam_internal", 0xFB0C4840u, "sceUtilityCopyNetParam", &wh_ok, true);
     reg.register_handler("sceUtility_netparam_internal", 0xFC4516F3u, "sceUtilitySetNetParam", &wh_ok, true);
-    reg.register_handler("sceUtility_netparam_internal", 0x4F05E7B5u, "sceUtilitySetNetParamLatestID", &wh_ok, true);
     reg.register_handler("sceUtility_netparam_internal", 0xE76A849Au, "sceUtilitySetNetParamInt", &wh_ok, true);
-    reg.register_handler("sceUtility_netparam_internal", 0xF2C0AAF1u, "sceUtilityGetNetParamInt", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x156DB2E3u, "sceUtilityDialogSetStatus", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x1C5F1E26u, "sceUtilityDialogCtrlGetSamplingMode", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x47AD81B5u, "sceUtilityDialogPowerLock", &wh_ok, true);
@@ -843,7 +837,6 @@ void reg_wave_h_chunk_3(nid::NidRegistry& reg) {
     reg.register_handler("sceUtility_private", 0x54828EB3u, "sceUtilityDialogGetGameInfo", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x67E84C63u, "sceUtilityDialogGetSpeed", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x6CE276BDu, "sceUtilityDialogGetStructVersion", &wh_ok, true);
-    reg.register_handler("sceUtility_private", 0x70BBDB98u, "sceUtilityAppletUnloadModule", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x71269BEFu, "sceUtilityDialogWaitStartSema", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x73E56E4Fu, "sceUtilityAppletSetThreadId", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0x83FA140Cu, "sceUtilityDdHelperUpdate", &wh_ok, true);
@@ -862,24 +855,11 @@ void reg_wave_h_chunk_3(nid::NidRegistry& reg) {
     reg.register_handler("sceUtility_private", 0xD8D6320Au, "sceUtilityAppletSetStatus", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0xDB118856u, "sceUtilityAppletGetSpeed", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0xE65F37C8u, "sceUtilityAppletRegisterPowerCallback", &wh_ok, true);
-    reg.register_handler("sceUtility_private", 0xE7C368ACu, "sceUtilityAppletLoadModule", &wh_ok, true);
     reg.register_handler("sceUtility_private", 0xF709D115u, "sceUtilityDialogCtrlPeekBufferPositive", &wh_ok, true);
     reg.register_handler("sceVaudio_driver", 0x5A7435B7u, "sceVaudioInit", &wh_ok, true);
     reg.register_handler("sceVaudio_driver", 0x72749E84u, "sceVaudioEnd", &wh_ok, true);
     reg.register_handler("sceVaudio_driver", 0x82EF2F9Du, "sceVaudioGetEffectString", &wh_ok, true);
     reg.register_handler("sceVaudio_driver", 0xA3B71098u, "sceVaudioSetEffectTypeInternal", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x17099F0Au, "sceVideocodecInit", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x17CF7D2Cu, "sceVideocodecGetFrameCrop", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x26927D19u, "sceVideocodecGetVersion", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x2D31F5B1u, "sceVideocodecGetEDRAM", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x2F385E7Fu, "sceVideocodecScanHeader", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x307E6E1Cu, "sceVideocodecDelete", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x4F160BF4u, "sceVideocodecReleaseEDRAM", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x627B7D42u, "sceVideocodecGetSEI", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0x745A7B7Au, "sceVideocodecSetMemory", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0xA2F0564Eu, "sceVideocodecStop", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0xC01EC829u, "sceVideocodecOpen", &wh_ok, true);
-    reg.register_handler("sceVideoc", 0xDBA273FAu, "sceVideocodecDecode", &wh_ok, true);
     reg.register_handler("sceVideoc_driver", 0xCB3312D1u, "sceVideocodecEndEntry", &wh_ok, true);
     reg.register_handler("sceVideocodec_driver", 0xCB3312D1u, "sceVideocodecEndEntry", &wh_ok, true);
     reg.register_handler("sceVideocodec_driver", 0xE76D65FEu, "sceVideocodecStartEntry", &wh_ok, true);
@@ -1093,7 +1073,6 @@ void reg_wave_h_chunk_3(nid::NidRegistry& reg) {
     reg.register_handler("sceVshLftvMw", 0x8C8831B5u, "NetAVMgr_disconnect_status", &wh_ok, true);
     reg.register_handler("sceVshLftvMw", 0x8E11742Cu, "EasyRegUtil_isBaseStation", &wh_ok, true);
     reg.register_handler("sceVshLftvMw", 0x8F731E0Au, "M_lfxRegisterRendererCallback", &wh_ok, true);
-    reg.register_handler("sceVshLftvMw", 0x90C5573Du, "strnlen", &wh_ok, true);
     reg.register_handler("sceVshLftvMw", 0x917EBC8Bu, "EasyRegUtil_LineInfo_getLine", &wh_ok, true);
     reg.register_handler("sceVshLftvMw", 0x948EDB31u, "uninit_private_stdio", &wh_ok, true);
     reg.register_handler("sceVshLftvMw", 0x95745BE1u, "EasyRegUtil_Base_getNetAVPort", &wh_ok, true);

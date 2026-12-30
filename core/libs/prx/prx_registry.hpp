@@ -17,6 +17,7 @@ void register_sce_usb(nid::NidRegistry& reg);
 void register_sce_usb_cam(nid::NidRegistry& reg);
 void register_sce_sys_event(nid::NidRegistry& reg);
 void register_sce_http_storage(nid::NidRegistry& reg);
+void register_sce_net_lib(nid::NidRegistry& reg);
 void register_sce_utility(nid::NidRegistry& reg);
 void register_sce_net(nid::NidRegistry& reg);
 void register_sce_net_adhoc(nid::NidRegistry& reg);

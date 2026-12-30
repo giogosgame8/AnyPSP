@@ -3,7 +3,9 @@
 // the firmware variants below come from.
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/fpu.hpp"
 
+#include <cmath>
 #include <cstdint>
 
 namespace anypsp::prx {
@@ -15,6 +17,21 @@ void not_implemented(CpuContext* ctx) { ctx->r[2] = 0x8002013Au; }
 void net_swap32(CpuContext* ctx) {
     const uint32_t v = ctx->r[4];
     ctx->r[2] = (v << 24) | ((v & 0xFF00u) << 8) | ((v >> 8) & 0xFF00u) | (v >> 24);
+}
+/// The calculator's mode, and a new one in exchange for the old one. JPCSP documents these three.
+void sceFpu_get_control(CpuContext* ctx) { ctx->r[2] = fpu_read_control(ctx, 31); }
+void sceFpu_exchange_control(CpuContext* ctx) {
+    const uint32_t before = fpu_read_control(ctx, 31);
+    fpu_write_control(ctx, 31, ctx->r[4]);
+    ctx->r[2] = before;
+}
+/// To the nearest whole number, halves upwards.
+void sceFpu_round(CpuContext* ctx) {
+    const double value = std::floor(static_cast<double>(ctx->f[12]) + 0.5);
+    ctx->r[2] = std::isnan(value)        ? 0u
+                : value >= 2147483647.0  ? 0x7FFFFFFFu
+                : value <= -2147483648.0 ? 0x80000000u
+                                         : static_cast<uint32_t>(static_cast<int32_t>(value));
 }
 void net_swap16(CpuContext* ctx) { ctx->r[2] = ((ctx->r[4] & 0xFFu) << 8) | ((ctx->r[4] >> 8) & 0xFFu); }
 
@@ -36,18 +53,67 @@ void register_sce_extra_exports(nid::NidRegistry& reg) {
     reg.register_firmware_variants("ModuleMgrForKernel", "sceKernelLoadModuleVSH", "ModuleMgrForKernel", 0xD5DDAB1Fu, {0xCCDE84A8u, 0xFE586962u, 0x329C89DBu, 0x8909A807u, 0xBDFEEC4Fu});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelGetModel", "SysMemForKernel", 0x6373995Du, {0xDA07DC6Eu, 0x4823B9D9u, 0xA3B0B6BCu});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelSetParamSfo", "SysMemForKernel", 0xF91FE6AAu, {0xC2460DD5u});
-    reg.register_firmware_variants("sceUmd", "sceUmdCancelWaitDriveStat", "sceUmd", 0x6AF9B50Au, {0x35B13E16u, 0x145DBD8Cu});
+    reg.register_firmware_variants("sceUmd", "sceUmdCancelWaitDriveStat", "sceUmdUser", 0x6AF9B50Au, {0x6AF9B50Au, 0x35B13E16u, 0x145DBD8Cu});
     reg.register_firmware_variants("sceUmd", "sceUmdWaitDriveStatWithTimer", "sceUmd", 0x56202973u, {0x6592E954u, 0xF0E95430u});
     reg.register_firmware_variants("sceUmd", "sceUmdWaitDriveStatCB", "sceUmd", 0x4A9E5E29u, {0x74145046u, 0xFAAA2DC6u});
+
+    // The same functions under the name of another library, or with the number of another firmware.
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecInit", "sceVideocodec", 0x17099F0Au, {0x17099F0Au});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecGetFrameCrop", "sceVideocodec", 0x17CF7D2Cu, {0x17CF7D2Cu});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecGetVersion", "sceVideocodec", 0x26927D19u, {0x26927D19u});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecGetEDRAM", "sceVideocodec", 0x2D31F5B1u, {0x2D31F5B1u});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecScanHeader", "sceVideocodec", 0x2F385E7Fu, {0x2F385E7Fu});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecDelete", "sceVideocodec", 0x307E6E1Cu, {0x307E6E1Cu});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecReleaseEDRAM", "sceVideocodec", 0x4F160BF4u, {0x4F160BF4u});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecGetSEI", "sceVideocodec", 0x627B7D42u, {0x627B7D42u});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecSetMemory", "sceVideocodec", 0x745A7B7Au, {0x745A7B7Au});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecStop", "sceVideocodec", 0xA2F0564Eu, {0xA2F0564Eu});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecOpen", "sceVideocodec", 0xC01EC829u, {0xC01EC829u});
+    reg.register_firmware_variants("sceVideoc", "sceVideocodecDecode", "sceVideocodec", 0xDBA273FAu, {0xDBA273FAu});
+    reg.register_firmware_variants("guglue", "sceGuClutLoad", "scePaf", 0x29631777u, {0x29631777u});
+    reg.register_firmware_variants("guglue", "sceGuClutMode", "scePaf", 0x050A7EB0u, {0x050A7EB0u});
+    reg.register_firmware_variants("guglue", "sceGuDisable", "scePaf", 0x4B4F39FCu, {0x4B4F39FCu});
+    reg.register_firmware_variants("guglue", "sceGuDrawArray", "scePaf", 0x5071E27Au, {0x5071E27Au});
+    reg.register_firmware_variants("guglue", "sceGuEnable", "scePaf", 0x7E0EADDEu, {0x7E0EADDEu});
+    reg.register_firmware_variants("guglue", "sceGuScissor", "scePaf", 0xB8730CB7u, {0xB8730CB7u});
+    reg.register_firmware_variants("guglue", "sceGuTexEnvColor", "scePaf", 0xBDEA3115u, {0xBDEA3115u});
+    reg.register_firmware_variants("guglue", "sceGuTexFilter", "scePaf", 0x3BA5C5CCu, {0x3BA5C5CCu});
+    reg.register_firmware_variants("guglue", "sceGuTexFunc", "scePaf", 0x16AB1034u, {0x16AB1034u});
+    reg.register_firmware_variants("guglue", "sceGuTexImage", "scePaf", 0x7E5AED26u, {0x7E5AED26u});
+    reg.register_firmware_variants("guglue", "sceGuTexMode", "scePaf", 0x3A4D566Bu, {0x3A4D566Bu});
+    reg.register_firmware_variants("guglue", "sceGuTexOffset", "scePaf", 0xB07562ABu, {0xB07562ABu});
+    reg.register_firmware_variants("guglue", "sceGuTexWrap", "scePaf", 0x8053C305u, {0x8053C305u});
+    reg.register_firmware_variants("sceVshLftvMw", "strnlen", "SysclibForKernel", 0x90C5573Du, {0x90C5573Du});
+    reg.register_firmware_variants("SysclibForKernel", "atob", "SysclibForUser", 0x1D83F344u, {0x1D83F344u});
+    reg.register_firmware_variants("StdioForKernel", "printf", "scePaf", 0xCAB439DFu, {0xCAB439DFu});
+    reg.register_firmware_variants("StdioForUser", "sceKernelRegisterStdoutPipe", "StdioForKernel", 0x432D8F5Cu, {0x432D8F5Cu});
+    reg.register_firmware_variants("StdioForUser", "sceKernelRegisterStderrPipe", "StdioForKernel", 0x6F797E03u, {0x6F797E03u});
+    reg.register_firmware_variants("ModuleMgrForKernel", "sceKernelStopUnloadSelfModuleWithStatus", "ModuleMgrForUser", 0x8F2DF740u, {0xEE6E8F49u});
+    reg.register_firmware_variants("sceNetApctl_internal_user", "sceNetApctlGetBSSDescEntryUser", "sceNetApctl", 0x04776994u, {0x04776994u});
+    reg.register_firmware_variants("sceNetApctl_internal_user", "sceNetApctlScanUser", "sceNetApctl", 0xE9B2E5E6u, {0xE9B2E5E6u});
+    reg.register_firmware_variants("sceUtility_netparam_internal", "sceUtilitySetNetParamLatestID", "sceUtility_netparam_internal", 0x6D77B975u, {0x4F05E7B5u});
+    reg.register_firmware_variants("sceUtility_netparam_internal", "sceUtilityGetNetParamInt", "sceUtility_netparam_internal", 0x67C2105Bu, {0xF2C0AAF1u});
+    reg.register_firmware_variants("sceUtility_private", "sceUtilityAppletLoadModule", "sceUtility_private", 0x048BFC46u, {0xE7C368ACu});
+    reg.register_firmware_variants("sceUtility_private", "sceUtilityAppletUnloadModule", "sceUtility_private", 0x78A2FE0Cu, {0x70BBDB98u});
+    reg.register_firmware_variants("sceMeMemory_driver", "sceMeFree", "sceMeMemory_driver", 0x6ED69327u, {0xAAA5CFDBu});
+    reg.register_firmware_variants("sceMeWrapper_driver", "sceMeFree", "sceMeWrapper_driver", 0x6ED69327u, {0xAAA5CFDBu});
+    reg.register_firmware_variants("scePaf", "_Znaj", "scePaf", 0x10E9CF5Bu, {0xF13EBB78u});
+    reg.register_firmware_variants("sceCtrl_driver", "sceCtrlGetButtonIntercept", "sceCtrl_driver", 0x5E77BC8Au, {0x1809B9FCu});
+    reg.register_firmware_variants("SysMemForKernel", "sceKernelSysMemMaxFreeMemSize", "SysMemForKernel", 0x03072750u, {0x00154B6Du});
+    reg.register_firmware_variants("UtilsForKernel", "sceKernelIcacheInvalidateRange", "UtilsForUser", 0xC2DF770Eu, {0x39FFB756u});
+    reg.register_firmware_variants("sceRtc_driver", "sceRtcIsAlarmed", "sceRtc_driver", 0x81FCDA34u, {0xCF76CFE5u});
+    reg.register_firmware_variants("sceRtc_driver", "sceRtcSetCurrentTick", "sceRtc_driver", 0x9763C138u, {0x6E69ED54u, 0x8FD3886Du, 0xC52D8361u, 0xDB7EE744u});
+    reg.register_firmware_variants("sceUsbstormln_driver", "sceUsbstormlnWaitStatus", "sceUsbstormln", 0xDEC0FE8Cu, {0x2818792Eu, 0x5E01134Cu, 0x8E56ED29u, 0xA904B4D2u, 0xC9544736u, 0xD8E700ADu});
+    reg.register_firmware_variants("sceUsbstormln_driver", "sceUsbstormlnCancelWaitStatus", "sceUsbstormln", 0xE11DEFDFu, {0x314B815Eu, 0x76D08A58u, 0x794D8547u, 0x99D4D1B5u, 0xB4D0C2E1u, 0xD82A27AAu});
 
     reg.register_handler("sceATRAC3plus_Library", 0xD5C28CC0u, "sceAtracReleaseResources", &not_implemented, false);
     reg.register_handler("IoFileMgrForKernel", 0xE4D75BC0u, "g_deleted_error", &not_implemented, false);
     reg.register_handler("InterruptManagerForKernel", 0x201A1A19u, "intInfo", &not_implemented, false);
     reg.register_handler("ExceptionManagerForKernel", 0x6437D22Au, "ExcepManCB", &not_implemented, false);
     reg.register_handler("LoadExecForUser", 0xAA5FC85Bu, "sceKernelLoadExecNpDrm", &not_implemented, false);
-    reg.register_handler("sceSysreg_driver", 0xA9997109u, "sceSysregMeResetEnable371", &not_implemented, false);
-    reg.register_handler("sceSysreg_driver", 0x76220E94u, "sceSysregMeResetDisable371", &not_implemented, false);
-    reg.register_handler("sceSysreg_driver", 0x3199CF1Cu, "sceSysregMeBusClockEnable371", &not_implemented, false);
+    reg.register_firmware_variants("sceSysreg_driver", "sceSysregMeResetEnable", "sceSysreg_driver", 0xDE59DACBu, {0xA9997109u});
+    reg.register_firmware_variants("sceSysreg_driver", "sceSysregMeResetDisable", "sceSysreg_driver", 0x2DB0EB28u, {0x76220E94u});
+    reg.register_firmware_variants("sceSysreg_driver", "sceSysregMeBusClockEnable", "sceSysreg_driver", 0x44F6CDA7u, {0x3199CF1Cu});
     reg.register_handler("sceCcc", 0x0A00ECF9u, "sceCccSwprintfSJIS", &not_implemented, false);
     reg.register_handler("sceCcc", 0x3AEC5274u, "sceCccSwprintfUTF8", &not_implemented, false);
     reg.register_handler("sceCcc", 0x6CBB36A0u, "sceCccVswprintfUTF8", &not_implemented, false);
@@ -146,9 +212,9 @@ void register_sce_extra_exports(nid::NidRegistry& reg) {
     reg.register_handler("sceMemab_driver", 0x9DE8C8CDu, "sceAdhocBBGMEncrypt", &not_implemented, false);
     reg.register_handler("sceMemab_driver", 0xC3981EE1u, "sceAdhocBBAuth3", &not_implemented, false);
     reg.register_handler("sceMemab_driver", 0xD57856A7u, "sceAdhocBBShutdown", &not_implemented, false);
-    reg.register_handler("sceFpu", 0x3AF6984Au, "sceFpu_3AF6984A", &not_implemented, false);
-    reg.register_handler("sceFpu", 0x6CF7A73Fu, "sceFpu_6CF7A73F", &not_implemented, false);
-    reg.register_handler("sceFpu", 0xB9EEFCEAu, "sceFpu_B9EEFCEA", &not_implemented, false);
+    reg.register_handler("sceFpu", 0x3AF6984Au, "sceFpu_3AF6984A", &sceFpu_round, true);
+    reg.register_handler("sceFpu", 0x6CF7A73Fu, "sceFpu_6CF7A73F", &sceFpu_get_control, true);
+    reg.register_handler("sceFpu", 0xB9EEFCEAu, "sceFpu_B9EEFCEA", &sceFpu_exchange_control, true);
 }
 
 } // namespace anypsp::prx

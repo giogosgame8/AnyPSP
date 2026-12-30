@@ -1,5 +1,7 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceHttp/http_cookies.hpp"
 #include "libs/prx/sceHttp/http_text.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
 #include "libs/prx/sceNetInet/inet_stack.hpp"
@@ -9,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <ctime>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -29,7 +32,10 @@
 // For https the computer does the encryption and checks the certificates, not the PSP's own list: that has expired, and the
 // servers of today do not speak its versions any more. Only on Windows so far, and not through a proxy.
 //
-// Left out: cookies, passwords, and storing pages.
+// Cookies follow RFC 6265 and are forgotten when the program stops the library. That they are kept without being asked for
+// is taken from JPCSP. The PSP's own list of them, which programs can load and save, has no documented form and stays out.
+//
+// Left out: passwords, and storing pages.
 
 namespace anypsp::prx {
 namespace {
@@ -38,7 +44,8 @@ enum class Kind : uint32_t { Template = 0, Connection = 1, Request = 2 };
 constexpr uint32_t kNoSuchHeader = 0x80431025u, kNotSent = 0x80431065u, kHasRequests = 0x80431067u, kNoSuchId = 0x80431100u; // recorded
 constexpr uint32_t kUnknownScheme = 0x80431061u, kNetworkError = 0x80431063u, kBadResponse = 0x80431064u,
                    kSentAlready = 0x80431066u, kTimedOut = 0x80431068u, kUnknownMethod = 0x8043106bu, kReadOfHead = 0x8043106fu,
-                   kNoLength = 0x80431071u, kSslError = 0x80431075u, kAborted = 0x80431080u, kBadUrl = 0x80433060u;
+                   kNoLength = 0x80431071u, kSslError = 0x80431075u, kAborted = 0x80431080u, kBadUrl = 0x80433060u, kNoMemory = 0x80431077u, kListNotLoaded = 0x80431078u,
+                   kTooSmall = 0x80431104u;
 constexpr const char* kMethods[] = {"GET", "POST", "HEAD"};
 constexpr uint32_t kPost = 1, kHead = 2;
 constexpr uint32_t kReplaceHeader = 0;
@@ -47,7 +54,7 @@ constexpr size_t kLongestText = 4096;
 
 struct Settings {
     std::string agent;
-    bool version_1_1 = true, redirect = true;
+    bool version_1_1 = true, redirect = true, cookies = true;
     // In microseconds
     uint64_t resolve_timeout = 10'000'000, connect_timeout = 30'000'000, send_timeout = 120'000'000, receive_timeout = 120'000'000;
     uint32_t resolve_retries = 0;
@@ -78,6 +85,7 @@ struct HttpObject {
 };
 using Object = std::shared_ptr<HttpObject>;
 std::map<uint32_t, Object> g_objects;
+http::CookieJar g_cookies;
 
 bool is_live(uint32_t id, std::initializer_list<Kind> kinds) {
     return g_objects.contains(id) &&
@@ -149,6 +157,7 @@ http::Headers headers_to_send(const HttpObject& request, const http::Url& url) {
     };
     add("Host", url.port == (url.scheme == "https" ? 443 : 80) ? url.host : url.host + ":" + std::to_string(url.port));
     add("User-Agent", request.settings.agent);
+    if (request.settings.cookies) add("Cookie", g_cookies.for_request(url, url.scheme == "https", std::time(nullptr)));
     if (request.method == kPost) add("Content-Length", std::to_string(request.length));
     add("Connection", "close"); // every request has its own connection
     return result;
@@ -238,10 +247,13 @@ uint32_t receive_more(CpuContext* ctx, HttpObject& request) {
     return 0;
 }
 
-uint32_t receive_head(CpuContext* ctx, HttpObject& request) {
+uint32_t receive_head(CpuContext* ctx, HttpObject& request, const http::Url& url) {
     request.response.emplace(request.method == kHead);
     while (!request.response->has_head())
         if (const uint32_t error = receive_more(ctx, request)) return error;
+    if (request.settings.cookies)
+        for (const http::Header& header : request.response->headers())
+            if (http::same_name(header.name, "Set-Cookie")) g_cookies.receive(url, header.value, std::time(nullptr));
     return 0;
 }
 
@@ -262,7 +274,7 @@ uint32_t exchange(CpuContext* ctx, HttpObject& request, uint32_t data, uint32_t 
         request.sent += part;
         if (request.sent < request.length) return 0;
     }
-    if (const uint32_t error = receive_head(ctx, request)) return error;
+    if (const uint32_t error = receive_head(ctx, request, url)) return error;
     for (uint32_t i = 0; i < kMostRedirects && request.settings.redirect && request.method != kPost; ++i) {
         const int status = request.response->status();
         const auto link = request.response->header("Location");
@@ -273,7 +285,7 @@ uint32_t exchange(CpuContext* ctx, HttpObject& request, uint32_t data, uint32_t 
         close_socket(ctx, request);
         request.response.reset();
         if (const uint32_t error = begin(ctx, request, url)) return error;
-        if (const uint32_t error = receive_head(ctx, request)) return error;
+        if (const uint32_t error = receive_head(ctx, request, url)) return error;
     }
     return 0;
 }
@@ -299,8 +311,32 @@ void remove(CpuContext* ctx, uint32_t id) {
 
 // ---- Calls
 
-void sceHttpInit(CpuContext* ctx) { ctx->r[2] = 0; }
+/// The program that started a library. One that ends without stopping it leaves it stopped for the next.
+uint32_t g_http_user = 0, g_ssl_user = 0;
+uint32_t g_http_memory = 0;
+bool g_system_list = false; // whether the PSP's own cookies were asked for
+constexpr uint32_t kSystemListMemory = 130 * 1024;
+constexpr uint32_t kHttpNotStarted = 0x80431001u, kHttpAlreadyStarted = 0x80431020u;
+constexpr uint32_t kSslNotStarted = 0x80435001u, kSslAlreadyStarted = 0x80435020u, kSslInvalidParameter = 0x804351FEu;
+
+void sceHttpInit(CpuContext* ctx) {
+    if (g_http_user == program_number() + 1u) {
+        ctx->r[2] = kHttpAlreadyStarted;
+        return;
+    }
+    g_http_user = program_number() + 1u;
+    g_http_memory = ctx->r[4];
+    g_system_list = false;
+    g_cookies.clear();
+    ctx->r[2] = 0;
+}
 void sceHttpEnd(CpuContext* ctx) {
+    if (g_http_user != program_number() + 1u) {
+        ctx->r[2] = kHttpNotStarted;
+        return;
+    }
+    g_http_user = 0;
+    g_cookies.clear();
     while (!g_objects.empty()) remove(ctx, g_objects.begin()->first);
     ctx->r[2] = 0;
 }
@@ -516,23 +552,67 @@ void sceHttpGetProxy(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+void sceHttpEnableCookie(CpuContext* ctx) {
+    change(ctx, {Kind::Template, Kind::Connection, Kind::Request}, [](Settings& s) { s.cookies = true; });
+}
+void sceHttpDisableCookie(CpuContext* ctx) {
+    change(ctx, {Kind::Template, Kind::Connection, Kind::Request}, [](Settings& s) { s.cookies = false; });
+}
+/// (address, text as a server would send it, length)
+void sceHttpAddCookie(CpuContext* ctx) {
+    const auto url = http::parse_url(text_at(ctx, ctx->r[4]));
+    ctx->r[2] = url ? 0u : kBadUrl;
+    if (url && ctx->r[5] != 0) g_cookies.receive(*url, ctx->mem->read_cstr(ctx->r[5], std::min<size_t>(ctx->r[6], kLongestText)), std::time(nullptr));
+}
+/// (address, where to, where to write the length with its final zero, room there, whether for https)
+void sceHttpGetCookie(CpuContext* ctx) {
+    const auto url = http::parse_url(text_at(ctx, ctx->r[4]));
+    const std::string text = url ? g_cookies.for_request(*url, ctx->r[8] != 0u, std::time(nullptr)) : std::string{};
+    ctx->r[2] = !url ? kBadUrl : text.empty() ? kNoSuchHeader : 0u;
+    if (text.empty()) return;
+    const auto size = static_cast<uint32_t>(text.size()) + 1u;
+    if (ctx->r[6] != 0) ctx->mem->write_u32(ctx->r[6], size);
+    if (ctx->r[5] == 0) return;
+    if (ctx->r[7] < size) ctx->r[2] = kTooSmall;
+    else ctx->mem->write_block(ctx->r[5], text.c_str(), size);
+}
+void sceHttpFlushCookie(CpuContext* ctx) {
+    g_cookies.clear();
+    ctx->r[2] = 0;
+}
+/// The PSP's own list can be loaded once, and saved only after that. It is empty here.
+void sceHttpLoadSystemCookie(CpuContext* ctx) {
+    const bool started = g_http_user == program_number() + 1u;
+    ctx->r[2] = !started                            ? kHttpNotStarted
+                : g_system_list                     ? kHttpAlreadyStarted
+                : g_http_memory < kSystemListMemory ? kNoMemory
+                                                    : 0u;
+    if (ctx->r[2] == 0) g_system_list = true;
+}
+void sceHttpSaveSystemCookie(CpuContext* ctx) {
+    ctx->r[2] = g_http_user != program_number() + 1u ? kHttpNotStarted : g_system_list ? 0u : kListNotLoaded;
+}
+
 // These do nothing yet.
-void sceHttpEnableCookie(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpEnableKeepAlive(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpSaveSystemCookie(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpLoadSystemCookie(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsEnd(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsLoadDefaultCert(CpuContext* ctx) { ctx->r[2] = 0; }
 
-void sceSslInit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslEnd(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceSslInit(CpuContext* ctx) {
+    const auto heap_size = static_cast<int32_t>(ctx->r[4]);
+    const bool started = g_ssl_user == program_number() + 1u;
+    ctx->r[2] = started ? kSslAlreadyStarted : heap_size <= 0 ? kSslInvalidParameter : 0u;
+    if (ctx->r[2] == 0) g_ssl_user = program_number() + 1u;
+}
+void sceSslEnd(CpuContext* ctx) {
+    ctx->r[2] = g_ssl_user == program_number() + 1u ? 0u : kSslNotStarted;
+    g_ssl_user = 0;
+}
 
 // Additional sceHttp
-void sceHttpAddCookie(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpDisableAuth(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpDisableCache(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpDisableCookie(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpDisableKeepAlive(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpDisableNagle(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpEnableAuth(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -601,6 +681,8 @@ void register_sce_http(nid::NidRegistry& reg) {
     reg.register_by_name("sceSsl", "sceSslEnd", &sceSslEnd, true);
     reg.register_by_name("sceHttp", "sceHttpAbortRequest", &sceHttpAbortRequest, true);
     reg.register_by_name("sceHttp", "sceHttpAddCookie", &sceHttpAddCookie, true);
+    reg.register_handler("sceHttp", 0x96F16D3Eu, "sceHttpGetCookie", &sceHttpGetCookie, true);
+    reg.register_handler("sceHttp", 0x457D221Du, "sceHttpFlushCookie", &sceHttpFlushCookie, true);
     reg.register_by_name("sceHttp", "sceHttpCreateConnection", &sceHttpCreateConnection, true);
     reg.register_by_name("sceHttp", "sceHttpCreateRequest", &sceHttpCreateRequest, true);
     reg.register_by_name("sceHttp", "sceHttpDeleteHeader", &sceHttpDeleteHeader, true);

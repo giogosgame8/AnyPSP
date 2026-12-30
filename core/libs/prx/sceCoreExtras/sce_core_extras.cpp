@@ -95,10 +95,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &ce_ok, true);
     reg.register_handler("scePower", 0x469989ADu, "scePower_469989AD", &ce_ok, true);
     // sceUtility (4 APIs)
-    reg.register_handler("sceUtility", 0x28D35634u, "sceUtility_28D35634", &ce_ok, true);
-    reg.register_handler("sceUtility", 0x70267ADFu, "sceUtility_70267ADF", &ce_ok, true);
-    reg.register_handler("sceUtility", 0xECE1D3E5u, "sceUtility_ECE1D3E5", &ce_ok, true);
-    reg.register_handler("sceUtility", 0xEF3582B2u, "sceUtility_EF3582B2", &ce_ok, true);
 }
 
 } // namespace anypsp::prx

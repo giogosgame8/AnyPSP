@@ -61,7 +61,6 @@ void reg_wave_i_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0x872F948Bu, "InputDevice_PspPad_Get", &paf_ok, true);
     reg.register_handler("scePaf", 0x8A861692u, "Heap_Destroy", &paf_ok, true);
     reg.register_handler("scePaf", 0x8F12B63Au, "sce_paf_private_setjmp", &paf_ok, true);
-    reg.register_handler("scePaf", 0x902515FBu, "sce_paf_private_look_ctype_table", &paf_ok, true);
     reg.register_handler("scePaf", 0x95960A88u, "PAF_Resource_ResolveRefString", &paf_ok, true);
     reg.register_handler("scePaf", 0x9870A25Bu, "sce_paf_private_fgetc", &paf_ok, true);
     reg.register_handler("scePaf", 0x9948CDB3u, "Heap_Free", &paf_ok, true);
@@ -852,7 +851,6 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("scePaf", 0xF06D84E9u, "_ZN3paf6PhList8GetStyleEiRi", &paf_ok, true);
     reg.register_handler("scePaf", 0xF0885EDCu, "_ZNK9PSJSError10IsSubClassEPKt", &paf_ok, true);
     reg.register_handler("scePaf", 0xF0E6EE76u, "sceGuDepthRange", &paf_ok, true);
-    reg.register_handler("scePaf", 0xF13EBB78u, "_Znaj", &paf_ok, true);
     reg.register_handler("scePaf", 0xF1546D14u, "_ZN3paf10MessageBox4ShowEPNS_7PhSceneERKNS_12basic_stringIwNS_11char_traitsIwEENS_9allocatorIwEEEESA_SA_iPFviPvESB_", &paf_ok, true);
     reg.register_handler("scePaf", 0xF1649F5Bu, "_ZN3paf8PhButtonC1EPNS_8PhWidgetEPNS_8PhAppearE", &paf_ok, true);
     reg.register_handler("scePaf", 0xF1C70408u, "_ZN3paf8PhXmList11PlayerStartEf", &paf_ok, true);

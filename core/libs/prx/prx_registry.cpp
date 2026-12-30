@@ -111,6 +111,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_driver_state(reg);
     register_sce_custom_firmware(reg);
     register_sce_custom_firmware_names(reg);
+    register_sce_net_lib(reg);
     register_sce_extra_exports(reg);
     // Must stay last: it copies handlers registered by everything above.
     register_sce_firmware_nids(reg);

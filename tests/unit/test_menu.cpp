@@ -168,6 +168,75 @@ struct Program {
     }
 };
 
+void network_helper_tests(Program& program) {
+    constexpr uint32_t kText = 0x08900000, kOther = 0x08900100, kResult = 0x08900200;
+    auto& mem = program.mem;
+    const auto lib = [&](const char* name, std::initializer_list<uint32_t> arguments) { return program.call("sceNet_lib", name, arguments); };
+    mem.write_block(kText, "Hello", 6);
+    mem.write_block(kOther, "hellO", 6);
+    EXPECT_EQ(lib("sceNetStrlen", {kText}), 5u);
+    EXPECT_TRUE(lib("sceNetStrcmp", {kText, kOther}) != 0u);
+    EXPECT_EQ(lib("sceNetStrcasecmp", {kText, kOther}), 0u);
+    EXPECT_EQ(lib("sceNetStrchr", {kText, 'l'}), kText + 2u);
+    EXPECT_EQ(lib("sceNetStrcpy", {kResult, kText}), kResult);
+    EXPECT_EQ(lib("sceNetMemcmp", {kResult, kText, 6}), 0u);
+    EXPECT_EQ(lib("sceNetMemmove", {kResult + 1u, kResult, 6}), kResult + 1u);
+    EXPECT_EQ(mem.read_cstr(kResult), std::string("HHello"));
+    mem.write_block(kText, "%d of %s", 9);
+    EXPECT_EQ(lib("sceNetSprintf", {kResult, kText, 7u, kOther}), 10u);
+    EXPECT_EQ(mem.read_cstr(kResult), std::string("7 of hellO"));
+    mem.write_u32(kResult + 0x80u, 12u);
+    mem.write_u32(kResult + 0x84u, kOther);
+    EXPECT_EQ(lib("sceNetVsprintf", {kResult, kText, kResult + 0x80u}), 11u);
+    EXPECT_EQ(mem.read_cstr(kResult), std::string("12 of hellO"));
+    mem.write_block(kText, "4294967298x", 12);
+    EXPECT_EQ(lib("sceNetStrtoull", {kText, kResult, 10}), 2u);
+    EXPECT_EQ(program.ctx.r[3], 1u);
+    EXPECT_EQ(mem.read_u32(kResult), kText + 10u);
+    EXPECT_EQ(lib("sceNetLook_ctype_table", {'A'}), 0x41u);
+    EXPECT_EQ(lib("sceNetLook_ctype_table", {' '}), 0x18u);
+    EXPECT_EQ(lib("sceNetLook_ctype_table", {'7'}), 0x04u);
+    EXPECT_EQ(lib("sceNetLook_ctype_table", {'\n'}), 0x08u);
+    EXPECT_EQ(lib("sceNetLook_ctype_table", {'g'}), 0x02u);
+    const uint32_t first = lib("sceNetRand", {}), second = lib("sceNetRand", {}), third = lib("sceNetRand", {});
+    EXPECT_TRUE(first != second || second != third);
+
+    const uint32_t block = program.call("sceNetIfhandle_lib", "sceNetMallocInternal", {0x200u});
+    EXPECT_TRUE(block != 0u);
+    EXPECT_TRUE(program.call("sceNetIfhandle_driver", 0x15CFE3C0u, {0x200u}) != block);
+    EXPECT_EQ(program.call("sceNetIfhandle_lib", "sceNetFreeInternal", {block}), 0u);
+    EXPECT_EQ(program.call("sceNetIfhandle_lib", "sceNetMallocInternal", {0x200u}), block); // free again
+    EXPECT_EQ(program.call("sceNetIfhandle", "sceNetSetDropRate", {30u, 5u}), 0u);
+    EXPECT_EQ(program.call("sceWlanDrv_driver", 0xB6A9700Du, {kResult, kResult + 4u}), 0u);
+    EXPECT_EQ(mem.read_u32(kResult), 30u);
+    EXPECT_EQ(mem.read_u32(kResult + 4u), 5u);
+
+    EXPECT_EQ(program.call("sceUtility", 0xECE1D3E5u, {kOther}), 0u);
+    mem.write_block(kText, "secret", 7);
+    EXPECT_EQ(program.call("sceUtility", 0x70267ADFu, {kText}), 0u);
+    EXPECT_EQ(program.call("sceUtility", 0x28D35634u, {kResult}), 0u);
+    EXPECT_EQ(mem.read_cstr(kResult), std::string("hellO"));
+    EXPECT_EQ(program.call("sceUtility", 0xEF3582B2u, {kResult}), 0u);
+    EXPECT_EQ(mem.read_cstr(kResult), std::string("secret"));
+
+    EXPECT_EQ(program.call("sceSsl", "sceSslEnd", {}), 0x80435001u);
+    EXPECT_EQ(program.call("sceSsl", "sceSslInit", {0u}), 0x804351FEu);
+    EXPECT_EQ(program.call("sceSsl", "sceSslInit", {0x28000u}), 0u);
+    EXPECT_EQ(program.call("sceSsl", "sceSslInit", {0x28000u}), 0x80435020u);
+    EXPECT_EQ(program.call("sceSsl", "sceSslEnd", {}), 0u);
+
+    const auto rounded = [&](float value) {
+        program.ctx.f[12] = value;
+        return static_cast<int32_t>(program.call("sceFpu", 0x3AF6984Au, {}));
+    };
+    EXPECT_EQ(rounded(2.5f), 3);
+    EXPECT_EQ(rounded(-2.5f), -2);
+    EXPECT_EQ(rounded(1.0e20f), INT32_MAX);
+    const uint32_t before = program.call("sceFpu", 0x6CF7A73Fu, {});
+    EXPECT_EQ(program.call("sceFpu", 0xB9EEFCEAu, {before | 1u}), before);
+    EXPECT_EQ(program.call("sceFpu", 0xB9EEFCEAu, {before}), before | 1u);
+}
+
 void file_tests(Program& program, const fs::path& root) {
     constexpr uint32_t kPath = 0x08900000, kBuffer = 0x08901000, kInvalid = 0x80010016, kNoFile = 0x80010002;
     const auto io = [&](const char* name, std::initializer_list<uint32_t> arguments) {
@@ -334,6 +403,16 @@ void library_tests(Program& program, const fs::path& root) {
     EXPECT_EQ(start("disc0:/psp_game/sysdir/eboot.bin"), 0u);
     const auto& next = anypsp::prx::next_program();
     EXPECT_TRUE(next && next->checksum != 0 && next->path == "disc0:/psp_game/sysdir/eboot.bin");
+    // The menu starts programs through one of several functions (uOFW loadexec.c).
+    constexpr uint32_t kParameters = kPath + 0x100;
+    for (uint32_t i = 0; i < 12; ++i) program.mem.write_u32(kParameters + i * 4u, i == 0 ? 48u : 0u);
+    for (const uint32_t way : {0x061D9514u, 0xB7AB08DAu, 0x821BE114u, 0x1B97BDB3u}) {
+        EXPECT_TRUE(program.call("LoadExecForKernel", way, {kPath, 0}) != 0u);
+        program.ctx.halted = false;
+        EXPECT_EQ(program.call("LoadExecForKernel", way, {kPath, kParameters}), 0u);
+        EXPECT_TRUE(program.ctx.halted);
+        program.ctx.halted = false;
+    }
     anypsp::prx::set_vfs_root(root.string()); // takes the disc out again
 
     // A program started after others: the menu to come back to, its note, and the frames that have passed.
@@ -514,6 +593,7 @@ void run_menu_tests() {
     disc_type_tests(root);
     clock_tests(root);
     Program program;
+    network_helper_tests(program);
     file_tests(program, root);
     late_module_tests(program, root);
     console_tests(program);

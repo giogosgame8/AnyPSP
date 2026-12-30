@@ -2,6 +2,7 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceHttp/http_cookies.hpp"
 #include "libs/prx/sceHttp/http_text.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
 #include "runtime/cpu_context.hpp"
@@ -57,6 +58,43 @@ std::string content_of(std::string_view text, size_t piece, bool ends, bool head
     std::string content(response.available(), ' ');
     response.take({reinterpret_cast<uint8_t*>(content.data()), content.size()});
     return std::to_string(response.status()) + (response.complete() ? " " : " unfinished ") + content;
+}
+
+void check_cookies() {
+    static constexpr int64_t now = 1'500'000'000;
+    const auto url = [](const char* text) { return *parse_url(text); };
+    CookieJar jar;
+    const auto sent = [&](const char* to, int64_t when = now) {
+        const auto place = url(to);
+        return jar.for_request(place, place.scheme == "https", when);
+    };
+    jar.receive(url("http://www.game.test/shop/list?x=/a/b"), "id = 5 ; HttpOnly", now);
+    EXPECT_EQ(sent("http://www.game.test/shop"), std::string("id=5"));
+    EXPECT_EQ(sent("http://www.game.test/shop/other"), std::string("id=5"));
+    EXPECT_EQ(sent("http://www.game.test/shopping"), std::string());
+    EXPECT_EQ(sent("http://game.test/shop"), std::string());
+    jar.receive(url("http://www.game.test/"), "all=1; Domain=.Game.test; Path=/", now);
+    EXPECT_EQ(sent("http://other.game.test/"), std::string("all=1"));
+    EXPECT_EQ(sent("http://notgame.test/"), std::string());
+    EXPECT_EQ(sent("http://www.game.test/shop/"), std::string("id=5; all=1")); // the longer path first
+    jar.receive(url("http://www.game.test/"), "wrong=1; Domain=else.test", now);
+    jar.receive(url("http://www.game.test/"), "wrong=1; Domain=test", now);
+    jar.receive(url("http://www.game.test/"), "no pair", now);
+    jar.receive(url("http://www.game.test/"), "=nothing", now);
+    EXPECT_EQ(sent("http://www.game.test/"), std::string("all=1"));
+    jar.receive(url("http://www.game.test/"), "all=2; Domain=game.test; Path=/; Max-Age=10; Expires=Wed, 21 Oct 2015 07:28:00 GMT", now);
+    EXPECT_EQ(sent("http://www.game.test/", now + 9), std::string("all=2"));
+    EXPECT_EQ(sent("http://www.game.test/", now + 10), std::string());
+    jar.receive(url("https://www.game.test/"), "key=9; Secure; Path=/", now);
+    EXPECT_EQ(sent("http://www.game.test/", now + 10), std::string());
+    EXPECT_EQ(sent("https://www.game.test/", now + 10), std::string("key=9"));
+    jar.receive(url("https://www.game.test/"), "key=; Path=/; Expires=Thu, 01-Jan-1970 00:00:10 GMT", now);
+    EXPECT_EQ(sent("https://www.game.test/", now + 10), std::string());
+    EXPECT_EQ(parse_cookie_date("Wed, 21 Oct 2015 07:28:00 GMT"), int64_t{1445412480});
+    EXPECT_EQ(parse_cookie_date("Wednesday, 21-Oct-15 07:28:00 GMT"), int64_t{1445412480});
+    EXPECT_EQ(parse_cookie_date("Wed Oct 21 07:28:00 2015"), int64_t{1445412480});
+    EXPECT_EQ(parse_cookie_date("31 Feb 2015 07:28:00"), int64_t{-1});
+    EXPECT_EQ(parse_cookie_date("soon"), int64_t{-1});
 }
 
 void check_responses() {
@@ -150,9 +188,12 @@ struct Console {
         prx::register_all_prx_modules(nids);
         ctx.mem = &memory;
         prx::inet::set_own_address(&ctx, 0x0a000002u);
+        EXPECT_EQ(call("sceHttpEnd", {}), 0x80431001u);
+        EXPECT_EQ(call("sceHttpInit", {0x25800u}), 0u);
+        EXPECT_EQ(call("sceHttpInit", {0x25800u}), 0x80431020u);
     }
     ~Console() {
-        call("sceHttpEnd", {});
+        EXPECT_EQ(call("sceHttpEnd", {}), 0u);
         prx::inet::set_own_address(&ctx, 0);
     }
     uint32_t text(const std::string& value) {
@@ -201,6 +242,7 @@ void check_calls() {
         last_request = request;
         const auto asks = [&](const char* start) { return request.starts_with(start); };
         if (asks("GET /hello ")) return "HTTP/1.1 200 OK\r\nContent-Length: 40\r\nX-Kind: test\r\n\r\n" + std::string(40, 'h');
+        if (asks("GET /cookies ")) return "HTTP/1.1 302 Found\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2; Path=/x\r\nLocation: hello\r\n\r\n";
         if (asks("GET /moved ")) return "HTTP/1.1 302 Found\r\nLocation: hello\r\nContent-Length: 0\r\n\r\n";
         if (asks("GET /circle ")) return "HTTP/1.1 302 Found\r\nLocation: /circle\r\n\r\n";
         if (asks("GET /chunks ")) return "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nsome\r\n6\r\n parts\r\n0\r\n\r\n";
@@ -259,6 +301,28 @@ void check_calls() {
     EXPECT_EQ(psp.call("sceHttpSendRequest", {request, psp.text("=tests"), 6}), 0u);
     EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 201u);
     EXPECT_EQ(psp.read_all(request), std::string("name=test"));
+
+    // Cookies come back with the next request, also after a redirect
+    request = psp.request(place + "/cookies", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_TRUE(last_request.starts_with("GET /hello ") && last_request.find("\r\nCookie: a=1\r\n") != std::string::npos);
+    request = psp.request(place + "/hello", 0);
+    EXPECT_EQ(psp.call("sceHttpDisableCookie", {request}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_TRUE(last_request.find("Cookie") == std::string::npos);
+    const uint32_t mine = psp.text("http://mine.test/"), to = 0x08a01000u, size_at = 0x08a01100u;
+    EXPECT_EQ(psp.call("sceHttpAddCookie", {mine, psp.text("c=3 and more"), 3}), 0u);
+    EXPECT_EQ(psp.call("sceHttpGetCookie", {mine, 0, size_at, 0, 0}), 0u);
+    EXPECT_EQ(psp.memory.read_u32(size_at), 4u);
+    EXPECT_EQ(psp.call("sceHttpGetCookie", {mine, to, size_at, 3, 0}), 0x80431104u);
+    EXPECT_EQ(psp.call("sceHttpGetCookie", {mine, to, size_at, 4, 0}), 0u);
+    EXPECT_EQ(psp.memory.read_cstr(to), std::string("c=3"));
+    EXPECT_EQ(psp.call("sceHttpFlushCookie", {}), 0u);
+    EXPECT_EQ(psp.call("sceHttpGetCookie", {mine, to, size_at, 4, 0}), 0x80431025u);
+    EXPECT_EQ(psp.call("sceHttpSaveSystemCookie", {}), 0x80431078u);
+    EXPECT_EQ(psp.call("sceHttpLoadSystemCookie", {}), 0u);
+    EXPECT_EQ(psp.call("sceHttpLoadSystemCookie", {}), 0x80431020u);
+    EXPECT_EQ(psp.call("sceHttpSaveSystemCookie", {}), 0u);
 
     // Without a server, with encryption, and through a proxy
     request = psp.request("http://10.0.0.4:1/", 0);
@@ -346,6 +410,7 @@ void set_internet_variable(const char* value) {
 
 void run_http_tests() {
     check_urls();
+    check_cookies();
     check_responses();
     check_encryption();
     set_internet_variable("here");

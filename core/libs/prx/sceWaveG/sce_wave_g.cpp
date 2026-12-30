@@ -246,23 +246,12 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xEEFB2ACFu, "scePowerLimitScBusClock", &wg_ok, true);
     // LoadExecForKernel (18 named APIs)
     reg.register_handler("LoadExecForKernel", 0x015DA036u, "sceKernelLoadExecBufferVSHUsbWlan", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x061D9514u, "sceKernelLoadExecVSHMs4", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x1B97BDB3u, "sceKernelLoadExecVSHDisc", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x31DF42BFu, "sceKernelLoadExecVSHMs1", &wg_ok, true);
     reg.register_handler("LoadExecForKernel", 0x4D5C75BEu, "sceKernelLoadExecFromHost", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x4F41E75Eu, "sceKernelLoadExecBufferVSHUsbWlanDebug", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x62A27008u, "sceKernelInvokeExitCallback", &wg_ok, true);
     reg.register_handler("LoadExecForKernel", 0x62C459E1u, "sceKernelLoadExecBufferVSHPlain", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x659188E1u, "sceKernelCheckExitCallback", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x70901231u, "sceKernelLoadExecVSHMs3", &wg_ok, true);
     reg.register_handler("LoadExecForKernel", 0x71A1D738u, "sceKernelLoadExecBufferPlain", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x7B7C47EFu, "sceKernelLoadExecVSHDiscDebug", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0x821BE114u, "sceKernelLoadExecVSHDiscUpdater", &wg_ok, true);
     reg.register_handler("LoadExecForKernel", 0x918782E8u, "sceKernelLoadExecBufferVSHFromHost", &wg_ok, true);
     reg.register_handler("LoadExecForKernel", 0xAC085B9Eu, "sceKernelLoadExecVSHFromHost", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0xB7AB08DAu, "sceKernelLoadExecVSHMs5", &wg_ok, true);
     reg.register_handler("LoadExecForKernel", 0xBB28E9B7u, "sceKernelLoadExecBufferPlain0", &wg_ok, true);
-    reg.register_handler("LoadExecForKernel", 0xD9739B89u, "sceKernelUnregisterExitCallback", &wg_ok, true);
 }
 
 } // namespace anypsp::prx

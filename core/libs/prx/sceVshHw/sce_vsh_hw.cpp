@@ -332,7 +332,8 @@ void write_guest_string(const CpuContext* ctx, uint32_t addr, const std::string&
     ctx->mem->write_u8(addr + static_cast<uint32_t>(n), 0);
 }
 
-void vh_sysmem_real_memory_size(CpuContext* ctx) { ctx->r[2] = 0x02000000u; }
+/// All of the memory, also what programs cannot use: 64 MB in the PSP-2000 that AnyPSP says it is.
+void vh_sysmem_real_memory_size(CpuContext* ctx) { ctx->r[2] = 0x04000000u; }
 
 void vh_sysmem_create_uid(CpuContext* ctx) {
     const int32_t uid = g_next_uid++;
@@ -546,7 +547,7 @@ void vh_intr_set_logging(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void vh_intr_clear_logging(CpuContext* ctx) { g_intr_logging = false; ctx->r[2] = 0; }
-void vh_intr_is_occurred(CpuContext* ctx) { ctx->r[2] = 0; }
+void vh_intr_is_occurred(CpuContext* ctx) { ctx->r[2] = ctx->r[4] < 64u ? 0u : 0x80020065u; }
 
 // sceKernelIsSubInterruptOccured (kernel NID 0x4351DD4E; user-mode counterpart
 // 0xFC4374B8, already served by the InterruptManager alias). Public uofw
@@ -1014,6 +1015,7 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0x83B5226Du, "sceKernelSetDdrMemoryProtection", &vh_sysmem_set_ddr_protection, true);
     reg.register_handler("SysMemForKernel", 0x4A325AA0u, "sceKernelGetInitialRandomValue", &vh_sysmem_get_initial_random, true);
     reg.register_handler("SysMemForKernel", 0x6D9E2DD6u, "sceKernelSysMemRealMemorySize", &vh_sysmem_real_memory_size, true);
+    reg.register_handler("SysMemForKernel", 0x1F01A9E2u, "sceKernelSysMemRealMemorySize", &vh_sysmem_real_memory_size, true);
     reg.register_handler("SysMemForKernel", 0xD3CA555Cu, "sceKernelGetMEeDramSaveSize", &vh_sysmem_zero, true);
     reg.register_handler("SysMemForKernel", 0xFDC97D28u, "sceKernelGetMEeDramSaveAddr", &vh_sysmem_zero, true);
     reg.register_handler("SysMemForKernel", 0xE0EB8CBEu, "sceKernelGetAWeDramSaveAddr", &vh_sysmem_zero, true);
@@ -1093,6 +1095,7 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0xAB1FC793u, "sceKernelSetIntrLogging", &vh_intr_set_logging, true);
     reg.register_handler("InterruptManagerForKernel", 0xA4C1C627u, "sceKernelClearIntrLogging", &vh_intr_clear_logging, true);
     reg.register_handler("InterruptManagerForKernel", 0xF2F1E983u, "sceKernelIsInterruptOccurred", &vh_intr_is_occurred, true);
+    reg.register_handler("InterruptManagerForKernel", 0x02475AAFu, "sceKernelIsInterruptOccurred", &vh_intr_is_occurred, true);
     // Promoted from the trace-catalog pending block (named import, uofw-verified
     // semantics): sceKernelIsSubInterruptOccured, kernel NID 0x4351DD4E.
     reg.register_handler("InterruptManagerForKernel", 0x4351DD4Eu, "sceKernelIsSubInterruptOccured", &vh_intr_is_sub_occurred, true);

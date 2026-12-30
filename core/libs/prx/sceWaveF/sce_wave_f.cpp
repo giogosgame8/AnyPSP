@@ -288,8 +288,6 @@ void register_sce_wave_f(nid::NidRegistry& reg) {
     reg.register_handler("sceWlanDrv_driver", 0x19E51F54u, "sceWlanDevGetMacAddr", &wf_ok, true);
     reg.register_handler("sceWlanDrv_driver", 0x1D1D7352u, "sceWlanGPGetOptData", &wf_ok, true);
     reg.register_handler("sceWlanDrv_driver", 0x233AE2A1u, "sceWlanGPSend", &wf_ok, true);
-    reg.register_handler("sceWlanDrv_driver", 0x417E6DB2u, "sceWlanGetDropRate", &wf_ok, true);
-    reg.register_handler("sceWlanDrv_driver", 0x49BEAA1Du, "sceWlanSetDropRate", &wf_ok, true);
     reg.register_handler("sceWlanDrv_driver", 0x4DA72818u, "sceWlanDevInit", &wf_ok, true);
     reg.register_handler("sceWlanDrv_driver", 0x6210C394u, "sceWlanDropCheck", &wf_ok, true);
     reg.register_handler("sceWlanDrv_driver", 0x6956923Fu, "sceWlanDevGetStateGPIO", &wf_ok, true);
@@ -316,10 +314,8 @@ void register_sce_wave_f(nid::NidRegistry& reg) {
     reg.register_handler("sceWlanDrv_lib", 0xB4D7CB74u, "sceWlanGPSend", &wf_ok, true);
     reg.register_handler("sceWlanDrv_lib", 0xC9A8CAB7u, "sceWlanDevDetach", &wf_ok, true);
     reg.register_handler("sceWlanDrv_lib", 0xFE8A0B46u, "sceWlanSetWakeUp", &wf_ok, true);
-    reg.register_handler("sceWlanDrv_lib", 0x44A99F9Du, "sceWlanGetDropRate", &wf_ok, true);
     reg.register_handler("sceWlanDrv_lib", 0x6D5C839Eu, "sceWlanGPGetOptData", &wf_ok, true);
     reg.register_handler("sceWlanDrv_lib", 0x749B813Au, "sceWlanSetHostDiscover", &wf_ok, true);
-    reg.register_handler("sceWlanDrv_lib", 0xEB3235B5u, "sceWlanSetDropRate", &wf_ok, true);
     reg.register_handler("sceWlanDrv_lib", 0xFBD385FBu, "sceWlanDropCheck", &wf_ok, true);
     // sceUsbBus_driver (15 named APIs)
     reg.register_handler("sceUsbBus_driver", 0x23E51D8Fu, "sceUsbbdReqSend", &wf_ok, true);

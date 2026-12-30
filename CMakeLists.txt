@@ -159,6 +159,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceUsbCam/sce_usb_cam.cpp
     core/libs/prx/sceSysEvent/sce_sys_event.cpp
     core/libs/prx/sceHttpStorage/sce_http_storage.cpp
+    core/libs/prx/sceNetLib/sce_net_lib.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
     core/libs/prx/sceUtility/keyboard_screen.cpp
     core/libs/prx/sceUtility/original_keyboard.cpp
@@ -190,6 +191,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/StdioForUser/stdio_for_user.cpp
     core/libs/prx/KernelLibrary/kernel_library.cpp
     core/libs/prx/scePeripheral/sce_peripheral.cpp
+    core/libs/prx/sceHttp/http_cookies.cpp
     core/libs/prx/sceHttp/http_text.cpp
     core/libs/prx/sceHttp/sce_http.cpp
     core/libs/prx/sceExtra/sce_extra.cpp
