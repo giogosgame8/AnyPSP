@@ -27,8 +27,10 @@ from start to end ([state of each game](../user/GAMES.md)).
     in the graphics or font code, or in damaged files. Known: the text of DDLC-LOVE is wider than its box
   - [ ] Ridge Racer 2, after a report from its first long race (2026-12-30). Its log shows no missing function. Cars that seem to load
     late: from about 57 metres the game itself draws a simple model with a texture of 16 x 16. Whether that model should be as dark as it
-    is has not been compared with a PSP. Open: the POSITION display was once drawn with every second line missing; a change of position
-    alone does not cause it
+    is has not been compared with a PSP. Open: in one screenshot, a few race displays that are drawn one after another
+    had every second block of 256 texels damaged, which points to the texture memory of the card drawing and not to the game. It has not
+    been reproduced: gaining and losing places up to the first, the finish, 8x sharpness and emptying the texture memory 1,800 times gave clean pictures. Next:
+    compare every texture on the card with its original while a game runs.
   - [ ] The two games that stop: PaRappa in its first lesson, and Avatar before its first picture. Both files seem to be damaged
   - [ ] An encrypted game with the program that its owner has decrypted
 - [ ] **3. Everyday use** (blocks 2 and 3)
