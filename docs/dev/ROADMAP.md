@@ -145,6 +145,11 @@ no code was looked at. The order inside a block is the order to do them. Things 
   - Cookies in `sceHttp`, after the public standard ([RFC 6265](https://www.rfc-editor.org/rfc/rfc6265)). The PSP's own saved list of
     cookies has no documented form, so it is always empty.
   - Not done: `sceP3da` (sound around the listener). The public description leaves out how the position changes the sound.
+- What this means for games (counted 2026-12-30): the main programs of 22 disc games ask for 557 different functions. None is missing,
+  and 22 still give a fixed answer. For most of those the answer never changes on a PSP either, such as the address of the graphics
+  memory. Not real yet are the web browser dialog, the test version of the network dialog and the start of `https`. So more fixed
+  answers are not what holds these games back; functions that work but differ in details from a PSP are. Modules that a game loads
+  later were not counted.
 - [ ] The same for the rest. Those without a public description stay as they are until one turns up.
 - [x] The launcher shows which function of the PSP a game needed when it stopped, and every run leaves a report. It also says when a
   game was built with an older AnyPSP and does not know the newest settings. Programs that are started without the launcher only write
