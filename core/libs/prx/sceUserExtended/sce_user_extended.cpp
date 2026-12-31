@@ -9,7 +9,6 @@ namespace {
 // can initialize, query, and shut down these subsystems without aborting.
 void ux_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void ux_handle(CpuContext* ctx) { ctx->r[2] = 1; }
-void ux_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -23,32 +22,17 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceLibFont", "sceFontCalcMemorySize", &ux_ok, true);
     // sceLibFttt (28 APIs)
     reg.register_by_name("sceLibFttt", "sceFontCalcMemorySize", &ux_ok, true);
-    // sceMp4 (25 APIs)
-    reg.register_by_name("sceMp4", "sceMp4AacDecodeExit", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4AacDecodeInit", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4AacDecodeInitResource", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4AacDecodeTermResource", &ux_ok, true);
+    // sceMp4: what is not publicly described
     reg.register_by_name("sceMp4", "sceMp4GetAacAuWithoutSampleBuf", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4GetAacTrackInfoData", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetAvcAuWithoutSampleBuf", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetAvcParamSet", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4GetAvcTrackInfoData", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetMetaData", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetMetaDataInfo", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4GetMovieInfo", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4GetNumberOfSpecificTrack", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4GetSampleInfo", &ux_ok, true);
+    reg.register_by_name("sceMp4", "sceMp4GetNumberOfMetaData", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetSampleNum", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetSampleNumWithTimeStamp", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetTrackEditList", &ux_ok, true);
     reg.register_by_name("sceMp4", "sceMp4GetTrackNumOfEditList", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4PutSampleNum", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4RegistTrack", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4SearchSyncSampleNum", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4TrackSampleBufFlush", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4TrackSampleBufPut", &ux_ok, true);
-    reg.register_by_name("sceMp4", "sceMp4TrackSampleBufQueryMemSize", &ux_zero, true);
-    reg.register_by_name("sceMp4", "sceMp4UnregistTrack", &ux_ok, true);
     // sceNetApctl_lib (3 APIs)
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlGetBSSDescEntry", &ux_ok, true);
     reg.register_by_name("sceNetApctl_lib", "sceNetApctlGetBSSDescIDList", &ux_ok, true);

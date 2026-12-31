@@ -56,6 +56,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_extended(reg);
     register_sce_media(reg);
     register_sce_aac(reg);
+    register_sce_mp4(reg);
     register_sce_jpeg(reg);
     register_sce_mpeg(reg);
     register_sce_mpegbase(reg);

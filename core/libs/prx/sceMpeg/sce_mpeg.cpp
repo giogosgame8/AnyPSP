@@ -69,6 +69,9 @@ struct Au {
     }
 };
 
+/// Picture data by the address of its buffer, for programs that bring their own memory.
+std::map<uint32_t, std::vector<uint8_t>> g_avc_data_at;
+
 struct Mpeg {
     uint32_t base = 0;   // the memory the program gave it
     uint32_t handle = 0;
@@ -80,12 +83,11 @@ struct Mpeg {
 
     std::array<bool, 2> avc_buffer_used{};
     std::array<std::vector<uint8_t>, 2> avc_data; // the decoder's own memory on the PSP
-    std::map<uint32_t, std::vector<uint8_t>> avc_data_at; // by address, for programs with their own memory
 
     /// The picture data of an access unit's buffer. Null when that is neither a number from sceMpegMallocAvcEsBuf
     /// nor an address.
     std::vector<uint8_t>* avc_data_in(uint32_t buffer) {
-        if (buffer >= 0x04000000u) return &avc_data_at[buffer];
+        if (buffer >= 0x04000000u) return &g_avc_data_at[buffer];
         return buffer == 0 || buffer > avc_data.size() ? nullptr : &avc_data[buffer - 1];
     }
     media::AvcDecoder decoder;
@@ -132,6 +134,7 @@ constexpr uint32_t kObjectAlignment = 64, kFirstStream = 0x12C0, kStreamSize = 0
 void sceMpegInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegFinish(CpuContext* ctx) {
     g_mpegs.clear();
+    g_avc_data_at.clear();
     ctx->r[2] = 0;
 }
 void sceMpegQueryMemSize(CpuContext* ctx) { ctx->r[2] = kMemorySize; }
@@ -885,6 +888,12 @@ void sceMpegQuerySubtitleEsSize(CpuContext* ctx) {
 void not_done(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
+
+void store_avc_data(uint32_t buffer, std::vector<uint8_t> data) {
+    for (auto& [handle, mpeg] : g_mpegs) {
+        if (auto* const held = mpeg->avc_data_in(buffer)) *held = data;
+    }
+}
 
 void register_sce_mpeg(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegInit", &sceMpegInit, true);

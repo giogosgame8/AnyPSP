@@ -1,5 +1,7 @@
 #pragma once
 
+#include "media/avc_timing.hpp"
+
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -38,6 +40,8 @@ public:
     /// Decodes only the first of the frames in `data`, and says how many bytes it took. nullptr when
     /// it is damaged or gives nothing.
     const AVFrame* decode_first(std::span<const uint8_t> data, size_t& used);
+    /// How many pictures of a video stay inside while later ones are decoded.
+    void hold_back(uint32_t pictures);
     /// Forgets all earlier data, as before a jump to another place of the stream.
     void reset();
 
@@ -47,7 +51,8 @@ private:
     AVPacket* packet_ = nullptr;
 };
 
-/// H.264 video. Pictures come out in the order they are shown.
+/// H.264 video. Pictures come out in the order they are shown, at most one for each access unit, and as late
+/// as on the PSP (see AvcTiming).
 class AvcDecoder {
 public:
     AvcDecoder();
@@ -59,6 +64,7 @@ public:
 private:
     void receive(std::deque<Picture>& pictures);
     Codec codec_;
+    AvcTiming timing_;
 };
 
 /// AAC sound, as 16-bit stereo samples.

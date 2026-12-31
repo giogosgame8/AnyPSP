@@ -145,6 +145,17 @@ no code was looked at. The order inside a block is the order to do them. Things 
   - Cookies in `sceHttp`, after the public standard ([RFC 6265](https://www.rfc-editor.org/rfc/rfc6265)). The PSP's own saved list of
     cookies has no documented form, so it is always empty.
   - Not done: `sceP3da` (sound around the listener). The public description leaves out how the position changes the sound.
+- [x] MP4 movies (`sceMp4`, 2026-12-31). 27 functions that only said "OK" now work: they read the file through the game's own functions,
+  hand out pictures and sound, and decode the AAC sound. The format is public (ISO/IEC 14496-12); the calls follow
+  [JPCSP](https://github.com/jpcsp/jpcsp) and the test programs of [pspautotests](https://github.com/hrydgard/pspautotests).
+  - `video/mp4/avchold`, 20 short movies recorded on a PSP, gives the same output. The suite's sample movie plays completely, with
+    all 300 pictures and all of its sound. No game that uses `sceMp4` was at hand.
+  - The same recording shows how long the PSP's video decoder keeps pictures back, and that now holds for all videos: as long as the
+    video says itself, and otherwise three pictures. It was always one before. Videos that need more than three reference
+    pictures give an error, as on a PSP.
+  - Our own choices, because no source shows them: times are counted from the start of the file, also after a jump, and a file that
+    cannot be read gives the error "invalid value".
+  - Not described anywhere: ten calls for edit lists, metadata and samples without a buffer. They stay as they were.
 - What this means for games (counted 2026-12-30): the main programs of 22 disc games ask for 557 different functions. None is missing,
   and 22 still give a fixed answer. For most of those the answer never changes on a PSP either, such as the address of the graphics
   memory. Not real yet are the web browser dialog, the test version of the network dialog and the start of `https`. So more fixed
@@ -439,8 +450,8 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - The microphone hears silence, and `sceVaudio` effects are refused. Linux keeps time but plays nothing until task 14.
 13. [x] **Video.** Videos play with sound. Decoder choice: only the H.264, AAC and JPEG decoders of FFmpeg 7.1.1 (LGPL 2.1 or
     later), unchanged and without assembly, in `third_party/ffmpeg`. `core/media` holds the decoders' interface and takes the
-    PSP's program streams apart. 26 of the 38 `video` and 6 of the 11 `jpeg` tests pass (0 of `video` before).
-    - `sceMpeg` follows recordings of the ring buffer, access units, the one-picture delay and the color conversion.
+    PSP's program streams apart. 27 of the 38 `video` and 6 of the 11 `jpeg` tests pass (0 of `video` before).
+    - `sceMpeg` follows recordings of the ring buffer, access units, how long pictures wait inside the decoder, and the color conversion.
       `sceMpegbase` stores pictures the way the PSP's decoder does. `scePsmf` reads the header of a video, and
       `scePsmfPlayer` is the complete player that many games use.
     - `sceJpeg` decodes pictures. `sceAac` plays AAC files, but no recording covers it: it follows `sceMp3`.
@@ -449,7 +460,8 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     What is still open:
     - Decoding takes a fixed time instead of the PSP's, which `psmfplayer/playmode` and `configplayer` count. Six other tests only
       differ in whether a call lets other threads run.
-    - `mpeg/avcdetail` and `mp4/avchold` look into the decoder's own memory and need `sceMp4` (task 27).
+    - `mpeg/avcdetail` looks into the decoder's own memory.
+    - On a PSP one call can complete several pictures of a video with B-frames and without picture timing. Here they come out one a call.
     - Not seen yet with the video of a real game; it was tested with the suite's own videos.
 14. [ ] **Graphics card and platforms.** On Windows the graphics card draws. Linux still has no window.
     - [x] A fast software renderer (2026-12-29). Shapes are collected and drawn by several threads, each with its own rows, so the
@@ -670,7 +682,8 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     `sceIoAssign`/`sceIoSync`, `sceUriMerge`/`sceUriSweepPath`, `sceP3da`, `sceUsb*`, `sceKernelTotalMemSize`.
 27. [ ] **More media (about 25).** `sceJpeg` and `sceAac` are done with task 13. `sceVideocodec` decodes single H.264 pictures since
     2026-12-30, after the notes in JPCSP. It is tested with a video of our own, not yet with a program that uses it, and its MPEG-4 mode gives
-    an error. `sceVideocodecGetFrameCrop`, `ScanHeader` and `SetMemory` are not described publicly. Left: `sceMp4` (6), `mp4msv` (2),
+    an error. `sceVideocodecGetFrameCrop`, `ScanHeader` and `SetMemory` are not described publicly.
+    `sceMp4` plays MP4 files since 2026-12-31 (see "Stubs" above). Left: ten calls of `sceMp4` (edit lists, metadata), `mp4msv` (2),
     `sceJpegMJpegCscWithColorOption`, `sceJpegDecompressAllImage`, and calls of `sceMpeg` that programs with their own video format use
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.
 28. [ ] **Custom firmware calls (about 50).** `SystemCtrl*`, `KUBridge`, `ArkCtrl`, `semaphore`: only homebrew and plugins use them.

@@ -4,7 +4,9 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceMpeg/video_output.hpp"
 #include "media/decoders.hpp"
+#include "media/mp4_file.hpp"
 #include "media/mpeg_stream.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
@@ -19,6 +21,7 @@
 #include <initializer_list>
 #include <string>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -68,7 +71,7 @@ void video_tests() {
     std::deque<anypsp::media::Picture> pictures;
     for (uint8_t i = 0; i < 4; ++i) {
         EXPECT_TRUE(decoder.decode(TinyVideo::picture(static_cast<uint8_t>(40 + i), 90, 200, i == 0), pictures));
-        EXPECT_EQ(pictures.size(), static_cast<size_t>(i)); // each comes out one step later
+        EXPECT_EQ(pictures.size(), i < 3 ? 0u : 1u); // three wait inside
     }
     decoder.finish(pictures);
     EXPECT_EQ(pictures.size(), 4u);
@@ -86,6 +89,253 @@ void video_tests() {
     EXPECT_TRUE(decoder.decode(TinyVideo::picture(70, 90, 200), pictures)); // goes on after an error
     decoder.finish(pictures);
     EXPECT_EQ(pictures.size(), 1u);
+}
+
+/// Pictures that come out with each of six access units when all are shown `show` fields after they are decoded.
+std::string pictures_by_unit(uint32_t show) {
+    anypsp::media::AvcDecoder decoder;
+    std::string counts;
+    for (uint32_t i = 0; i < 6; ++i) {
+        std::deque<anypsp::media::Picture> pictures;
+        // From the fourth on another video follows, whose times start again.
+        const TinyVideo::Delays delays{i % 3 * 2, show};
+        EXPECT_TRUE(decoder.decode(TinyVideo::picture(static_cast<uint8_t>(40 + i), 90, 200, i % 3 == 0, 1, delays), pictures));
+        counts += std::to_string(pictures.size());
+    }
+    return counts;
+}
+
+void picture_timing_tests() {
+    EXPECT_EQ(pictures_by_unit(0), std::string("111111"));
+    EXPECT_EQ(pictures_by_unit(2), std::string("011111"));
+    EXPECT_EQ(pictures_by_unit(4), std::string("001111"));
+    std::deque<anypsp::media::Picture> pictures;
+    EXPECT_TRUE(anypsp::media::AvcDecoder().decode(TinyVideo::picture(40, 90, 200, true, 3), pictures));
+    EXPECT_TRUE(!anypsp::media::AvcDecoder().decode(TinyVideo::picture(40, 90, 200, true, 4), pictures));
+}
+
+// ---- MP4 files
+
+using Bytes = std::vector<uint8_t>;
+
+Bytes be32(std::initializer_list<uint32_t> words) {
+    Bytes out;
+    for (const uint32_t word : words) {
+        for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(word >> shift));
+    }
+    return out;
+}
+Bytes join(std::initializer_list<Bytes> parts) {
+    Bytes out;
+    for (const Bytes& part : parts) out.insert(out.end(), part.begin(), part.end());
+    return out;
+}
+Bytes box(const char* name, const Bytes& content) {
+    return join({be32({static_cast<uint32_t>(content.size() + 8)}), Bytes(name, name + 4), content});
+}
+
+/// The parts of a video, without start codes, that have (or do not have) parameters in them.
+std::vector<Bytes> video_parts(const Bytes& unit, bool parameters) {
+    std::vector<Bytes> parts;
+    for (size_t i = 0; i + 4 <= unit.size(); ++i) {
+        if (unit[i] == 0 && unit[i + 1] == 0 && unit[i + 2] == 0 && unit[i + 3] == 1) {
+            parts.emplace_back();
+            i += 3;
+        } else {
+            parts.back().push_back(unit[i]);
+        }
+        if (i + 5 > unit.size()) parts.back().insert(parts.back().end(), unit.begin() + static_cast<std::ptrdiff_t>(i) + 1, unit.end());
+    }
+    std::erase_if(parts, [&](const Bytes& part) {
+        const int type = part[0] & 31;
+        return (type == 7 || type == 8) != parameters;
+    });
+    return parts;
+}
+
+constexpr uint32_t kPictures = 5, kSoundFrames = 3;
+constexpr std::array<uint8_t, 6> kSilence{0x21, 0x10, 0x04, 0x60, 0x8C, 0x1C};
+
+/// Five pictures at 30 per second, of which the first and the fourth can be decoded on their own, and three sound frames.
+Bytes make_mp4() {
+    const auto parameters = video_parts(TinyVideo::picture(0, 0, 0), true);
+    Bytes setup{1, 66, 0, 10, 0xFF, 0xE1};
+    for (const Bytes& set : parameters) {
+        if (&set != &parameters.front()) setup.push_back(1);
+        setup.push_back(0);
+        setup.push_back(static_cast<uint8_t>(set.size()));
+        setup.insert(setup.end(), set.begin(), set.end());
+    }
+    const Bytes start = box("ftyp", Bytes{'M', 'S', 'N', 'V', 0, 0, 0, 0});
+    Bytes data, sizes;
+    for (uint32_t i = 0; i < kPictures; ++i) {
+        const size_t before = data.size();
+        for (const Bytes& part : video_parts(TinyVideo::picture(static_cast<uint8_t>(40 + i), 90, 200, false), false)) {
+            data = join({data, be32({static_cast<uint32_t>(part.size())}), part});
+        }
+        sizes = join({sizes, be32({static_cast<uint32_t>(data.size() - before)})});
+    }
+    const uint32_t first = static_cast<uint32_t>(start.size()) + 8, sound = first + static_cast<uint32_t>(data.size());
+    const uint32_t third = first + 2 * static_cast<uint32_t>(data.size() / kPictures);
+    for (uint32_t i = 0; i < kSoundFrames; ++i) data.insert(data.end(), kSilence.begin(), kSilence.end());
+
+    const auto track = [](uint32_t scale, uint32_t duration, const Bytes& tables) {
+        return box("trak", box("mdia", join({box("mdhd", be32({0, 0, 0, scale, duration, 0})),
+                                              box("minf", box("stbl", tables))})));
+    };
+    const Bytes video = track(3000, kPictures * 100, join({
+        box("stsd", join({be32({0, 1}), box("avc1", join({Bytes(78), box("avcC", setup)}))})),
+        box("stts", be32({0, 1, kPictures, 100})),
+        box("ctts", be32({0, 2, 1, 0, kPictures - 1, 100})),
+        box("stss", be32({0, 2, 1, 4})),
+        box("stsc", be32({0, 2, 1, 2, 1, 2, 3, 1})), // two in the first chunk, then three
+        box("stsz", join({be32({0, 0, kPictures}), sizes})),
+        box("stco", be32({0, 2, first, third})),
+    }));
+    Bytes sound_entry(28);
+    sound_entry[17] = 2;
+    const Bytes audio = track(44100, kSoundFrames * 1024, join({
+        box("stsd", join({be32({0, 1}), box("mp4a", sound_entry)})),
+        box("stts", be32({0, 1, kSoundFrames, 1024})),
+        box("stsc", be32({0, 1, 1, kSoundFrames, 1})),
+        box("stsz", be32({0, 6, kSoundFrames})),
+        box("stco", be32({0, 1, sound})),
+    }));
+    return join({start, box("mdat", data), box("moov", join({box("mvhd", be32({0, 0, 0, 1000, 200})), video, audio}))});
+}
+
+Bytes g_file;
+uint64_t g_file_position = 0;
+
+void mp4_tests() {
+    g_file = make_mp4();
+    anypsp::nid::NidRegistry nids;
+    anypsp::prx::register_all_prx_modules(nids);
+    anypsp::GuestMemory mem;
+    anypsp::CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.r[29] = 0x08B00000u;
+    constexpr uint32_t kSeek = 0x08911000u, kRead = 0x08911100u;
+    anypsp::DispatchTable dispatch;
+    dispatch.register_function(kSeek, [](anypsp::CpuContext* c) {
+        EXPECT_EQ(c->r[4], 0x1234u);
+        g_file_position = uint64_t{c->r[7]} << 32 | c->r[6];
+        c->r[2] = c->r[6];
+        c->r[3] = c->r[7];
+    });
+    dispatch.register_function(kRead, [](anypsp::CpuContext* c) {
+        const size_t left = g_file.size() - std::min<size_t>(g_file.size(), g_file_position);
+        const size_t count = std::min<size_t>(left, c->r[6]);
+        if (count) c->mem->write_block(c->r[5], g_file.data() + g_file_position, count);
+        g_file_position += count;
+        c->r[2] = static_cast<uint32_t>(count);
+    });
+    ctx.dispatch_table = &dispatch;
+    const auto call = [&](const char* library, const char* name, std::initializer_list<uint32_t> arguments) {
+        std::copy(arguments.begin(), arguments.end(), ctx.r.begin() + 4);
+        const auto* entry = nids.lookup(library, anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(entry && entry->implemented);
+        if (entry) entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    const auto mp4 = [&](const char* name, std::initializer_list<uint32_t> arguments) { return call("sceMp4", name, arguments); };
+
+    constexpr uint32_t kMovie = 0x08900000u, kCalls = 0x08900100u, kTrack = 0x08900200u, kSoundTrack = 0x08900400u;
+    constexpr uint32_t kOut = 0x08900600u, kAu = 0x08900700u, kReadBuffer = 0x08901000u;
+    constexpr uint32_t kMemory = 0x08910000u - 0x8000u, kData = 0x08920000u, kPicture = 0x08930000u, kMpegMemory = 0x08A00000u;
+    constexpr uint32_t kVideoType = 0x11, kSoundType = 0x20, kNone = 0xFFFFFFFFu;
+    const auto word = [&](uint32_t i) { return mem.read_u32(kOut + i * 4); };
+    for (const uint32_t value : {0x1234u, 0u, kSeek, kRead}) mem.write_u32(kCalls + (value == kSeek ? 8u : value == kRead ? 12u : value ? 0u : 4u), value);
+
+    EXPECT_EQ(mp4("sceMp4Init", {1, 1}), 0u);
+    EXPECT_EQ(mp4("sceMp4GetMovieInfo", {kMovie, kOut}), 0x80617003u); // none yet
+    const Bytes whole = std::exchange(g_file, Bytes(100, 7));
+    EXPECT_TRUE(mp4("sceMp4Create", {kMovie, kCalls, kReadBuffer, 64}) != 0u); // not an MP4 file
+    g_file = whole;
+    for (const size_t cut : {size_t{30}, whole.size() - 20}) {
+        g_file.resize(cut);
+        EXPECT_TRUE(mp4("sceMp4Create", {kMovie, kCalls, kReadBuffer, 64}) != 0u);
+        g_file = whole;
+    }
+    EXPECT_EQ(mp4("sceMp4Create", {kMovie, kCalls, kReadBuffer, 64}), 0u);
+    EXPECT_EQ(mp4("sceMp4GetMovieInfo", {kMovie, kOut}), 0u);
+    EXPECT_EQ(word(0), 2u);
+    EXPECT_EQ(word(2), 18000u); // 0.2 s
+    EXPECT_EQ(mp4("sceMp4GetNumberOfSpecificTrack", {kMovie, kVideoType}), 1u);
+    EXPECT_EQ(mp4("sceMp4GetNumberOfSpecificTrack", {kMovie, 0x40}), 0u);
+
+    // Room for two pictures at a time, so that the ring buffer goes round.
+    EXPECT_EQ(mp4("sceMp4RegistTrack", {kMovie, kVideoType, 0, kCalls, kTrack}), 0u);
+    const uint32_t size = mp4("sceMp4TrackSampleBufQueryMemSize", {kVideoType, 2, 500, 0, 128});
+    EXPECT_EQ(size, 1000u + 128u + 128u + 256u);
+    EXPECT_EQ(mp4("sceMp4TrackSampleBufConstruct", {kMovie, kTrack, kMemory, size, 2, 500, 0, 128}), 0u);
+    EXPECT_EQ(mp4("sceMp4GetAvcTrackInfoData", {kMovie, kTrack, kOut}), 0u);
+    EXPECT_EQ(word(1), 15000u);
+    EXPECT_EQ(word(2), kPictures);
+    EXPECT_EQ(mp4("sceMp4PutSampleNum", {kMovie, kTrack, kPictures}), 0x80617006u);
+    EXPECT_EQ(mp4("sceMp4PutSampleNum", {kMovie, kTrack, 0}), 0u);
+    EXPECT_EQ(mp4("sceMp4SearchSyncSampleNum", {kMovie, kTrack, 1, 0}), 3u);
+    EXPECT_EQ(mp4("sceMp4SearchSyncSampleNum", {kMovie, kTrack, 0, 3}), 0u);
+    EXPECT_EQ(mp4("sceMp4SearchSyncSampleNum", {kMovie, kTrack, 0, 4}), 3u);
+    EXPECT_EQ(mp4("sceMp4SearchSyncSampleNum", {kMovie, kTrack, 2, 4}), 0x80617003u);
+    EXPECT_EQ(mp4("sceMp4GetSampleInfo", {kMovie, kTrack, 2, kOut}), 0u);
+    EXPECT_EQ(word(0), 2u);
+    EXPECT_EQ(word(4), 3000u);
+    EXPECT_EQ(word(7), 6000u);
+    EXPECT_EQ(word(9), 9000u); // shown one picture later
+
+    EXPECT_EQ(call("sceMpeg", "sceMpegCreate", {kOut + 0x80u, kMpegMemory, 0x10000, 0, 16, 0, 0}), 0u);
+    EXPECT_EQ(mp4("sceMp4InitAu", {kMovie, kData, kAu}), 0u);
+    EXPECT_EQ(mp4("sceMp4GetAvcAu", {kMovie, kTrack, kAu, 0}), 0x8061700Au); // nothing loaded
+    mem.write_u32(kOut + 0x90u, kPicture);
+    uint32_t loaded = 0, shown = 0;
+    for (uint32_t i = 0; i < kPictures; ++i) {
+        loaded += mp4("sceMp4TrackSampleBufPut", {kMovie, kTrack, 9});
+        EXPECT_EQ(loaded, std::min(i + 2, kPictures));
+        EXPECT_EQ(mp4("sceMp4TrackSampleBufAvailableSize", {kMovie, kTrack, kOut, 0}), 0u);
+        EXPECT_EQ(word(0), 2u - (loaded - i));
+        EXPECT_EQ(mp4("sceMp4GetAvcAu", {kMovie, kTrack, kAu, kOut}), 0u);
+        EXPECT_EQ(word(0), i);
+        EXPECT_EQ(mem.read_u32(kAu + 4), i == 0 ? 0u : (i + 1) * 3000u);
+        EXPECT_EQ(mem.read_u32(kAu + 12), i * 3000u);
+        EXPECT_EQ(call("sceMpeg", "sceMpegAvcDecode", {kOut + 0x80u, kAu, 16, kOut + 0x90u, kOut + 0x94u}), 0u);
+        shown += mem.read_u32(kOut + 0x94u);
+    }
+    EXPECT_EQ(shown, kPictures - 3);
+    EXPECT_EQ(mp4("sceMp4TrackSampleBufPut", {kMovie, kTrack, 1}), 0u); // the end
+    EXPECT_EQ(mp4("sceMp4GetAvcAu", {kMovie, kTrack, kAu, 0}), 0x8061700Au);
+
+    EXPECT_EQ(mp4("sceMp4RegistTrack", {kMovie, kSoundType, 0, kCalls, kSoundTrack}), 0u);
+    EXPECT_EQ(mp4("sceMp4TrackSampleBufConstruct", {kMovie, kSoundTrack, kMemory + 0x1000u, 0x1000, 4, 64, 0, 256}), 0u);
+    EXPECT_EQ(mp4("sceMp4GetAacTrackInfoData", {kMovie, kSoundTrack, kOut}), 0u);
+    EXPECT_EQ(word(2), kSoundFrames);
+    EXPECT_EQ(word(3), 44100u);
+    EXPECT_EQ(word(4), 2u);
+    EXPECT_EQ(mp4("sceMp4TrackSampleBufPut", {kMovie, kSoundTrack, 4}), kSoundFrames);
+    EXPECT_EQ(mp4("sceMp4GetAacAu", {kMovie, kSoundTrack, kAu, 0}), 0u);
+    EXPECT_EQ(mem.read_u32(kAu + 20), 6u);
+    mem.write_u32(kPicture, kNone);
+    EXPECT_EQ(mp4("sceMp4AacDecodeInit", {kOut}), 0u);
+    EXPECT_EQ(mp4("sceMp4AacDecode", {kOut, kAu, kPicture, 1, 44100}), 0u);
+    EXPECT_EQ(mem.read_u32(kPicture), 0u);
+    EXPECT_EQ(mp4("sceMp4AacDecode", {kOut, kAu, kPicture, 1, 12345}), 0x80617141u);
+    EXPECT_EQ(mp4("sceMp4TrackSampleBufFlush", {kMovie, kSoundTrack}), 0u);
+    EXPECT_EQ(mp4("sceMp4GetAacAu", {kMovie, kSoundTrack, kAu, 0}), 0x8061700Au);
+
+    EXPECT_EQ(mp4("sceMp4UnregistTrack", {kMovie, kTrack}), 0u);
+    EXPECT_EQ(mp4("sceMp4TrackSampleBufPut", {kMovie, kTrack, 1}), 0x80617003u);
+    EXPECT_EQ(mp4("sceMp4Delete", {kMovie}), 0u);
+    EXPECT_EQ(mp4("sceMp4Delete", {kMovie}), 0x80617003u);
+    EXPECT_EQ(call("sceMpeg", "sceMpegDelete", {kOut + 0x80u}), 0u);
+
+    // Damaged headers must not do harm.
+    const auto header = std::span<const uint8_t>(whole).subspan(whole.size() - 900);
+    for (size_t i = 0; i < header.size(); ++i) {
+        Bytes damaged(header.begin(), header.end());
+        damaged[i] ^= 0xFF;
+        (void)anypsp::media::read_mp4_header(damaged);
+        (void)anypsp::media::read_mp4_header(header.subspan(i));
+    }
 }
 
 void jpeg_tests() {
@@ -295,23 +545,25 @@ void picture_decoder_tests() {
     EXPECT_EQ(call("sceVideocodecInit", {kContext, 0}), 0u);
     EXPECT_EQ(mem.read_u32(kContext + 0x0C), edram + 8);
 
+    constexpr uint8_t kHeld = 3; // how many pictures wait inside, as in sceMpeg
     std::array<uint32_t, 3> places{};
-    for (uint8_t i = 0; i < 4; ++i) {
+    for (uint8_t i = 0; i < kHeld + 3; ++i) {
         const auto data = TinyVideo::picture(static_cast<uint8_t>(40 + i), 90, 200, i == 0);
         mem.write_block(kData, data.data(), data.size());
         mem.write_u32(kContext + 0x24, kData);
         mem.write_u32(kContext + 0x28, static_cast<uint32_t>(data.size()));
         EXPECT_EQ(call("sceVideocodecDecode", {kContext, 0}), 0u);
-        EXPECT_EQ(mem.read_u32(kInfo + 32), i > 0 ? 1u : 0u); // each comes out one step later
-        EXPECT_EQ(mem.read_u32(kInfo + 36), i > 0 ? 0u : 1u);
-        if (i == 0) continue;
+        EXPECT_EQ(mem.read_u32(kInfo + 32), i >= kHeld ? 1u : 0u);
+        EXPECT_EQ(mem.read_u32(kInfo + 36), i >= kHeld ? 0u : 1u);
+        if (i < kHeld) continue;
+        const uint32_t number = i - 3u;
         EXPECT_EQ(mem.read_u32(kInfo + 8), 16u);
         EXPECT_EQ(mem.read_u32(kInfo + 12), 16u);
-        places[i - 1u] = mem.read_u32(kList);
-        EXPECT_EQ(mem.read_u8(places[i - 1u] + 127), 39u + i);
+        places[number] = mem.read_u32(kList);
+        EXPECT_EQ(mem.read_u8(places[number] + 127), 40u + number);
         EXPECT_EQ(mem.read_u8(mem.read_u32(kList + 16)), 90u); // blue and red take turns
         EXPECT_EQ(mem.read_u8(mem.read_u32(kList + 16) + 1), 200u);
-        EXPECT_EQ(mem.read_u32(kSei + 24), (i - 1u) * 2u);
+        EXPECT_EQ(mem.read_u32(kSei + 24), number * 2u);
     }
     EXPECT_TRUE(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
     EXPECT_EQ(mem.read_u8(places[0]), 40u); // the earlier pictures are still there
@@ -343,6 +595,8 @@ void picture_decoder_tests() {
 
 void run_media_tests() {
     video_tests();
+    picture_timing_tests();
+    mp4_tests();
     jpeg_tests();
     aac_tests();
     packet_tests();

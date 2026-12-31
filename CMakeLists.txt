@@ -49,6 +49,8 @@ add_library(anypsp_media STATIC
     core/font/pgf_font.cpp
     core/media/decoders.cpp
     core/media/resource_file.cpp
+    core/media/avc_timing.cpp
+    core/media/mp4_file.cpp
     core/media/mpeg_stream.cpp
 )
 target_include_directories(anypsp_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
@@ -198,6 +200,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceExtended/sce_extended.cpp
     core/libs/prx/sceMedia/sce_media.cpp
     core/libs/prx/sceAac/sce_aac.cpp
+    core/libs/prx/sceMp4/sce_mp4.cpp
     core/libs/prx/sceJpeg/sce_jpeg.cpp
     core/libs/prx/sceMpeg/sce_mpeg.cpp
     core/libs/prx/sceMpeg/sce_mpegbase.cpp

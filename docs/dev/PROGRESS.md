@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35861 | 11348 | 3991 | 20522 | **31.64%** |
+| **PRX NIDs** | 35861 | 11373 | 3966 | 20522 | **31.71%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 3991 safe/offline stubs, 1230 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 3966 safe/offline stubs, 1205 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 11348 real NIDs belong to **3068 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 11373 real NIDs belong to **3093 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -257,7 +257,7 @@ The 11348 real NIDs belong to **3068 distinct functions** (library + name). Firm
 | `sceMlnBridge_msapp_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 23 | 2 | 0 | 92.0% |
-| `sceMp4` | 37 | 0 | 37 | 0 | 0.0% |
+| `sceMp4` | 37 | 25 | 12 | 0 | 67.6% |
 | `sceMpeg` | 67 | 48 | 19 | 0 | 71.6% |
 | `sceMpegbase` | 12 | 7 | 1 | 4 | 58.3% |
 | `sceMpegbase_driver` | 11 | 7 | 2 | 2 | 63.6% |

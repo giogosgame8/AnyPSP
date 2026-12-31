@@ -78,8 +78,6 @@ Codec::Codec(Kind kind, std::span<const uint8_t> setup) {
             context_->extradata_size = static_cast<int>(setup.size());
         }
     }
-    // The PSP shows each picture of a video one step after it was decoded.
-    if (ready && kind == Kind::Avc) context_->has_b_frames = 1;
     if (!ready || avcodec_open2(context_, codec, nullptr) < 0) {
         avcodec_free_context(&context_);
         av_frame_free(&frame_);
@@ -117,6 +115,8 @@ const AVFrame* Codec::decode_first(std::span<const uint8_t> data, size_t& used) 
     return frame_;
 }
 
+void Codec::hold_back(uint32_t pictures) { context_->has_b_frames = static_cast<int>(pictures); }
+
 void Codec::reset() { avcodec_flush_buffers(context_); }
 
 AvcDecoder::AvcDecoder() : codec_(Codec::Kind::Avc) {}
@@ -129,6 +129,9 @@ void AvcDecoder::receive(std::deque<Picture>& pictures) {
 
 bool AvcDecoder::decode(std::span<const uint8_t> access_unit, std::deque<Picture>& pictures) {
     if (access_unit.empty()) return false;
+    timing_.next(access_unit);
+    if (timing_.too_many_references()) return false;
+    codec_.hold_back(timing_.held());
     const bool good = codec_.send(access_unit);
     receive(pictures);
     return good;
@@ -138,6 +141,7 @@ void AvcDecoder::finish(std::deque<Picture>& pictures) {
     codec_.send({});
     receive(pictures);
     codec_.reset();
+    timing_.restart();
 }
 
 namespace {

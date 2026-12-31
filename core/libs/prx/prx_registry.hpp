@@ -40,6 +40,7 @@ void register_sce_extra(nid::NidRegistry& reg);
 void register_sce_extended(nid::NidRegistry& reg);
 void register_sce_media(nid::NidRegistry& reg);
 void register_sce_aac(nid::NidRegistry& reg);
+void register_sce_mp4(nid::NidRegistry& reg);
 void register_sce_jpeg(nid::NidRegistry& reg);
 void register_sce_mpeg(nid::NidRegistry& reg);
 void register_sce_mpegbase(nid::NidRegistry& reg);

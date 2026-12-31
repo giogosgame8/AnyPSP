@@ -707,7 +707,7 @@
  "utility/savedata/shutdownstatus": "PASS",
  "utility/savedata/sizes": "PASS",
  "utility/systemparam/systemparam": "FAIL",
- "video/mp4/avchold": "FAIL",
+ "video/mp4/avchold": "PASS",
  "video/mpeg/avcdetail": "FAIL",
  "video/mpeg/basic": "FAIL",
  "video/mpeg/cscavc": "PASS",

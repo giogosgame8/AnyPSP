@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace anypsp::prx {
 
@@ -44,5 +45,9 @@ uint32_t& mpegbase_pixel_format();
 /// The data that a program copied into the decoder's first buffer itself, `size` bytes, or nothing
 /// when it has not since the last call.
 std::span<const uint8_t> take_decoder_packet(uint32_t size);
+
+/// Puts an access unit from another container into a buffer that sceMpegAvcDecode reads from: a number from
+/// sceMpegMallocAvcEsBuf or an address.
+void store_avc_data(uint32_t buffer, std::vector<uint8_t> data);
 
 } // namespace anypsp::prx
