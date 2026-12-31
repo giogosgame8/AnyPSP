@@ -12,6 +12,7 @@ public:
     /// When a picture is decoded and shown, in fields. The headers of such a video say that it has these.
     struct Delays {
         uint32_t decode, show;
+        bool start = false; // the times start again here
     };
     /// A picture of 16 x 16 pixels that needs no others, with the delimiter the PSP looks for.
     static std::vector<uint8_t> picture(uint8_t y, uint8_t cb, uint8_t cr, bool first = true, uint32_t references = 1,
@@ -37,6 +38,7 @@ public:
         }
         if (delays) {
             TinyVideo message;
+            if (delays->start) message.bits(0, 8).bits(7, 8).number(0).bits(90000, 24).bits(5, 24).bits(1, 1).bits(0, 6);
             message.bits(1, 8).bits(6, 8).bits(delays->decode, 24).bits(delays->show, 24);
             message.finish(0x06, out);
         }

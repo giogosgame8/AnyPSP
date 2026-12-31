@@ -1830,6 +1830,12 @@ void sceKernelDelaySysClockThreadCB(CpuContext* ctx) {
     delay_thread(ctx, tm_read_clock(ctx, ctx->r[4]), true);
 }
 
+void sceKernelIsUserModeThread(CpuContext* ctx) {
+    ensure_tm();
+    constexpr uint32_t kKernelThread = 0x1000u;
+    ctx->r[2] = current_thread().attr & kKernelThread ? 0u : 1u;
+}
+
 void sceKernelGetThreadmanIdList(CpuContext* ctx) {
     ensure_tm();
     const uint32_t type = ctx->r[4];
@@ -4163,6 +4169,14 @@ uint32_t current_thread_id() {
 
 bool thread_exists(uint32_t id) { return id != 0 && g_threads.contains(static_cast<int32_t>(id)); }
 
+uint32_t find_thread_by_name(const std::string& name) {
+    int32_t found = 0;
+    for (const auto& [id, thread] : g_threads) {
+        if (thread.name == name && (found == 0 || id < found)) found = id;
+    }
+    return static_cast<uint32_t>(found);
+}
+
 uint32_t current_thread_stack_left(CpuContext* ctx) {
     const auto registers = ctx->r;
     sceKernelCheckThreadStack(ctx);
@@ -4312,6 +4326,7 @@ void reg_threadman_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadExitStatus", &sceKernelGetThreadExitStatus, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadId", &sceKernelGetThreadId, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadmanIdList", &sceKernelGetThreadmanIdList, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelIsUserModeThread", &sceKernelIsUserModeThread, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelGetThreadmanIdType", &sceKernelGetThreadmanIdType, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelNotifyCallback", &sceKernelNotifyCallback, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelPollEventFlag", &sceKernelPollEventFlag, true);

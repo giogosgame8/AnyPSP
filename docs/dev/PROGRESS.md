@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35861 | 11373 | 3966 | 20522 | **31.71%** |
+| **PRX NIDs** | 35861 | 11389 | 3953 | 20519 | **31.76%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 3966 safe/offline stubs, 1205 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 3953 safe/offline stubs, 1192 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 11373 real NIDs belong to **3093 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 11389 real NIDs belong to **3109 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -42,7 +42,7 @@ The 11373 real NIDs belong to **3093 distinct functions** (library + name). Firm
 | `IoFileMgrForUser` | 37 | 34 | 3 | 0 | 91.9% |
 | `KDebugForKernel` | 183 | 167 | 15 | 1 | 91.3% |
 | `KModule` | 1 | 0 | 0 | 1 | 0.0% |
-| `KUBridge` | 19 | 14 | 1 | 4 | 73.7% |
+| `KUBridge` | 19 | 15 | 1 | 3 | 79.0% |
 | `Kernel_Library` | 19 | 19 | 0 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
 | `LoadCoreForKernel` | 174 | 125 | 46 | 3 | 71.8% |
@@ -60,11 +60,11 @@ The 11373 real NIDs belong to **3093 distinct functions** (library + name). Firm
 | `SysMemUserForUser` | 31 | 28 | 3 | 0 | 90.3% |
 | `SysTimerForKernel` | 81 | 81 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 39 | 5 | 0 | 88.6% |
-| `SysclibForUser` | 44 | 39 | 0 | 5 | 88.6% |
-| `SystemCtrlForKernel` | 103 | 32 | 18 | 53 | 31.1% |
-| `SystemCtrlForUser` | 84 | 32 | 13 | 39 | 38.1% |
+| `SysclibForUser` | 44 | 40 | 0 | 4 | 90.9% |
+| `SystemCtrlForKernel` | 103 | 33 | 17 | 53 | 32.0% |
+| `SystemCtrlForUser` | 84 | 33 | 13 | 38 | 39.3% |
 | `SystemCtrlPrivate` | 10 | 0 | 0 | 10 | 0.0% |
-| `ThreadManForKernel` | 151 | 140 | 9 | 2 | 92.7% |
+| `ThreadManForKernel` | 151 | 141 | 8 | 2 | 93.4% |
 | `ThreadManForUser` | 157 | 154 | 3 | 0 | 98.1% |
 | `USBHostFS` | 10 | 0 | 0 | 10 | 0.0% |
 | `USBHostFS_driver` | 10 | 0 | 0 | 10 | 0.0% |
@@ -258,7 +258,7 @@ The 11373 real NIDs belong to **3093 distinct functions** (library + name). Firm
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 23 | 2 | 0 | 92.0% |
 | `sceMp4` | 37 | 25 | 12 | 0 | 67.6% |
-| `sceMpeg` | 67 | 48 | 19 | 0 | 71.6% |
+| `sceMpeg` | 67 | 49 | 18 | 0 | 73.1% |
 | `sceMpegbase` | 12 | 7 | 1 | 4 | 58.3% |
 | `sceMpegbase_driver` | 11 | 7 | 2 | 2 | 63.6% |
 | `sceMsVideo` | 1 | 0 | 0 | 1 | 0.0% |
@@ -381,8 +381,8 @@ The 11373 real NIDs belong to **3093 distinct functions** (library + name). Firm
 | `sceUsbGps_driver` | 12 | 0 | 12 | 0 | 0.0% |
 | `sceUsbHost` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceUsbHost_driver` | 17 | 0 | 0 | 17 | 0.0% |
-| `sceUsbMic` | 7 | 0 | 7 | 0 | 0.0% |
-| `sceUsbMic_driver` | 7 | 0 | 7 | 0 | 0.0% |
+| `sceUsbMic` | 7 | 5 | 2 | 0 | 71.4% |
+| `sceUsbMic_driver` | 7 | 5 | 2 | 0 | 71.4% |
 | `sceUsbPS3Pad` | 8 | 0 | 0 | 8 | 0.0% |
 | `sceUsbPS3Pad_driver` | 8 | 0 | 0 | 8 | 0.0% |
 | `sceUsbSer` | 1 | 0 | 0 | 1 | 0.0% |

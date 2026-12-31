@@ -105,6 +105,8 @@ void exit_kernel_thread(CpuContext* ctx);
 int32_t current_thread_priority();
 uint32_t current_thread_id();
 bool thread_exists(uint32_t id);
+/// The first thread with this name, or 0.
+uint32_t find_thread_by_name(const std::string& name);
 /// Bytes between the stack pointer and the end of the current thread's stack.
 uint32_t current_thread_stack_left(CpuContext* ctx);
 

@@ -9,6 +9,7 @@
 #include "libs/prx/guest_call.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 
 #include <algorithm>
 #include <array>
@@ -198,6 +199,13 @@ void set_speed(CpuContext* ctx) {
 void load_exec(CpuContext* ctx) { call_by_name(ctx, "LoadExecForUser", "sceKernelLoadExec", {ctx->r[4], ctx->r[5]}); }
 void load_exec_apitype(CpuContext* ctx) { call_by_name(ctx, "LoadExecForUser", "sceKernelLoadExec", {ctx->r[5], ctx->r[6]}); }
 
+void get_thread_by_name(CpuContext* ctx) {
+    ctx->r[2] = kFailed;
+    if (!ctx->mem || !ctx->r[4]) return;
+    const uint32_t id = find_thread_by_name(ctx->mem->read_cstr(ctx->r[4], 64));
+    if (id != 0) ctx->r[2] = id;
+}
+
 // --- KUBridge: kernel access for user programs ------------------------------------
 
 void ku_peek(CpuContext* ctx) {
@@ -280,7 +288,9 @@ void register_sce_custom_firmware(nid::NidRegistry& reg) {
     reg.register_handler("SysclibForUser", 0x4C0FE24Cu, "user_malloc", &cfw_malloc);
     reg.register_handler("SysclibForUser", 0xB19C939Au, "user_memalign", &cfw_memalign);
     reg.register_firmware_variants("SysclibForUser", "wmemset", "SysclibForKernel", 0x1493EBD9u, {0x1493EBD9u});
+    reg.register_firmware_variants("SysclibForUser", "ownstrtol", "SysclibForKernel", 0x47DD934Du, {0x47DD934Du});
     // SystemCtrlForUser
+    reg.register_handler("SystemCtrlForUser", 0x23833651u, "sctrlGetThreadUIDByName", &get_thread_by_name);
     reg.register_handler("SystemCtrlForUser", 0x16100529u, "LZ4_decompress_fast", &lz4_decompress);
     reg.register_handler("SystemCtrlForUser", 0x98012538u, "SetSpeed", &set_speed);
     reg.register_handler("SystemCtrlForUser", 0xF462EE55u, "sctrlDeflateDecompress", &sctrl_deflate);
@@ -313,6 +323,7 @@ void register_sce_custom_firmware(nid::NidRegistry& reg) {
     reg.register_handler("SystemCtrlForUser", 0x5A35C948u, "sctrlSESetUmdFile", &set_umd_file);
     reg.register_handler("SystemCtrlForUser", 0xB64186D0u, "sctrlSESetUmdFile", &set_umd_file);
     // SystemCtrlForKernel
+    reg.register_handler("SystemCtrlForKernel", 0x23833651u, "sctrlGetThreadUIDByName", &get_thread_by_name);
     reg.register_handler("SystemCtrlForKernel", 0x16100529u, "LZ4_decompress_fast", &lz4_decompress);
     reg.register_handler("SystemCtrlForKernel", 0x98012538u, "SetSpeed", &set_speed);
     reg.register_handler("SystemCtrlForKernel", 0xA65E8BC4u, "oe_free", &cfw_free);
@@ -354,6 +365,7 @@ void register_sce_custom_firmware(nid::NidRegistry& reg) {
     reg.register_handler("KUBridge", 0x8E5A4057u, "kuKernelInitApitype", &get_init_apitype);
     reg.register_handler("KUBridge", 0x1742445Fu, "kuKernelInitFileName", &get_init_filename);
     reg.register_handler("KUBridge", 0xB0B8824Eu, "kuKernelInitKeyConfig", &get_init_key_config);
+    reg.register_handler("KUBridge", 0x4B321167u, "kuKernelFindModuleByName", &kuKernelFindModuleByName);
     reg.register_handler("KUBridge", 0x4C25EA72u, "kuKernelLoadModule", &ku_load_module);
     reg.register_handler("KUBridge", 0x1E9F0498u, "kuKernelLoadModuleWithApitype2", &ku_load_module_apitype);
     reg.register_handler("KUBridge", 0x6B4B577Fu, "kuKernelMemcpy", &ku_memcpy);
@@ -365,7 +377,6 @@ void register_sce_custom_firmware(nid::NidRegistry& reg) {
 void register_sce_custom_firmware_names(nid::NidRegistry& reg) {
     reg.register_handler("SysclibForUser", 0x983B00FBu, "lowerString", &not_implemented, false);
     reg.register_handler("SysclibForUser", 0x87F8D2DAu, "ownstrtok", &not_implemented, false);
-    reg.register_handler("SysclibForUser", 0x47DD934Du, "ownstrtol", &not_implemented, false);
     reg.register_handler("SysclibForUser", 0xEFB593C9u, "strncat_s", &not_implemented, false);
     reg.register_handler("SysclibForUser", 0x5ABF13F5u, "strncpy_s", &not_implemented, false);
     reg.register_handler("SystemCtrlForUser", 0x9947E189u, "FindProc", &not_implemented, false);
@@ -379,7 +390,6 @@ void register_sce_custom_firmware_names(nid::NidRegistry& reg) {
     reg.register_handler("SystemCtrlForUser", 0xFCE44FB8u, "sctrlGetInitPARAM", &not_implemented, false);
     reg.register_handler("SystemCtrlForUser", 0x17E778E8u, "sctrlGetRealEthernetAddress", &not_implemented, false);
     reg.register_handler("SystemCtrlForUser", 0x0796385Fu, "sctrlGetSfoPARAM", &not_implemented, false);
-    reg.register_handler("SystemCtrlForUser", 0x23833651u, "sctrlGetThreadUIDByName", &not_implemented, false);
     reg.register_handler("SystemCtrlForUser", 0x05D8E209u, "sctrlGetUsbState", &not_implemented, false);
     reg.register_handler("SystemCtrlForUser", 0x8B2D99E4u, "sctrlHENApplyMemory", &not_implemented, false);
     reg.register_handler("SystemCtrlForUser", 0xDA05C1E5u, "sctrlHENFakeDevkitVersion", &not_implemented, false);
@@ -461,7 +471,6 @@ void register_sce_custom_firmware_names(nid::NidRegistry& reg) {
     reg.register_handler("SystemCtrlForKernel", 0x80C0ED7Bu, "sctrlStartUsb", &not_implemented, false);
     reg.register_handler("SystemCtrlForKernel", 0x5FC12767u, "sctrlStopUsb", &not_implemented, false);
     reg.register_handler("KUBridge", 0xCC5F0398u, "kuKernelFindModuleByAddress", &not_implemented, false);
-    reg.register_handler("KUBridge", 0x4B321167u, "kuKernelFindModuleByName", &not_implemented, false);
     reg.register_handler("KUBridge", 0x219DE4D2u, "kuKernelIcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_handler("KUBridge", 0x501E983Du, "kuKernelInitMode", &not_implemented, false);
     reg.register_handler("KUBridge", 0xC4AF12ABu, "kuKernelSetDdrMemoryProtection", &not_implemented, false);

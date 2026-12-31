@@ -2,6 +2,7 @@
 // state, and the wiring of functions under other firmwares' NIDs.
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
@@ -250,6 +251,23 @@ void test_firmware_variants(Fixture& f) {
     EXPECT_TRUE(!reg.lookup("lib", 1)->implemented && reg.lookup("lib", 9) == nullptr);
 }
 
+/// The microphone that connects over USB records silence.
+void test_usb_microphone(Fixture& f) {
+    constexpr uint32_t kBadSamples = 0x80243806u, kBadRate = 0x8024380Au, kSamples = 44032;
+    for (const char* library : {"sceUsbMic", "sceUsbMic_driver"}) {
+        EXPECT_EQ(f.call(library, "sceUsbMicInputInit", {0, 4, 0}), 0u);
+        EXPECT_EQ(f.call(library, "sceUsbMicInput", {100, 44100, kOut}), kBadSamples);
+        EXPECT_EQ(f.call(library, "sceUsbMicInput", {0, 44100, kOut}), kBadSamples);
+        EXPECT_EQ(f.call(library, "sceUsbMicInputBlocking", {64, 48000, kOut}), kBadRate);
+        f.mem.write_u32(kOut, 0x12345678);
+        EXPECT_EQ(f.call(library, "sceUsbMicInput", {kSamples, 11025, kOut}), kSamples); // takes four seconds
+        EXPECT_EQ(f.mem.read_u32(kOut), 0u);
+        EXPECT_EQ(f.call(library, "sceUsbMicPollInputEnd"), 1u);
+        EXPECT_TRUE(f.call(library, "sceUsbMicGetInputLength") < kSamples);
+        EXPECT_EQ(f.call(library, "sceUsbMicWaitInputEnd"), 0u);
+    }
+}
+
 void test_custom_firmware(Fixture& f) {
     const char* sctrl = "SystemCtrlForUser";
     f.text(kText, "ms0:/ISO/game.iso");
@@ -263,6 +281,40 @@ void test_custom_firmware(Fixture& f) {
     EXPECT_EQ(f.call(sctrl, "sctrlKernelSetInitApitype", {0x123}), apitype);
     EXPECT_EQ(f.call("KUBridge", "kuKernelBootFrom"), 0x20u);
     f.call(sctrl, "sctrlKernelSetInitApitype", {apitype});
+
+    // Threads and modules by name.
+    constexpr uint32_t kFailed = 0xFFFFFFFFu, kNotLoaded = 0xFFFFFFFEu, kEntry = 0x08804000u;
+    f.text(kText, "helper");
+    EXPECT_EQ(f.call(sctrl, "sctrlGetThreadUIDByName", {kText}), kFailed);
+    const uint32_t thread = f.call("ThreadManForUser", "sceKernelCreateThread", {kText, kEntry, 32, 0x1000, 0, 0});
+    EXPECT_EQ(f.call(sctrl, "sctrlGetThreadUIDByName", {kText}), thread);
+    EXPECT_EQ(f.call("ThreadManForUser", "sceKernelDeleteThread", {thread}), 0u);
+    EXPECT_EQ(f.call(sctrl, "sctrlGetThreadUIDByName", {0}), kFailed);
+    EXPECT_EQ(f.call("ThreadManForKernel", "sceKernelIsUserModeThread"), 1u);
+    anypsp::prx::ProgramInfo program;
+    program.name = "helper";
+    program.version = 0x0102;
+    program.gp = 0x08812340;
+    program.text_size = 0x500;
+    program.segments = {{kEntry, 0x800}};
+    anypsp::prx::reset_modules(&f.ctx, kEntry, program);
+    EXPECT_EQ(f.call("KUBridge", "kuKernelFindModuleByName", {kText, kOut}), 0u);
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x04), 0x01020000u);
+    EXPECT_EQ(f.mem.read_cstr(kOut + 0x08), std::string("helper"));
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x60), kEntry);
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x64), 0x08812340u);
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x6C), 0x500u);
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x78), 1u);
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x7C), kEntry);
+    EXPECT_EQ(f.mem.read_u32(kOut + 0x8C), 0x800u);
+    EXPECT_EQ(f.call("KUBridge", "kuKernelFindModuleByName", {kText, 0}), kFailed);
+    f.text(kText, "other");
+    EXPECT_EQ(f.call("KUBridge", "kuKernelFindModuleByName", {kText, kOut}), kNotLoaded);
+    anypsp::prx::reset_modules(&f.ctx, 0, {});
+
+    f.text(kText, " -0x1Fz");
+    EXPECT_EQ(f.call("SysclibForUser", "ownstrtol", {kText, kOut, 16}), static_cast<uint32_t>(-0x1F));
+    EXPECT_EQ(f.mem.read_u32(kOut), kText + 6);
 
     f.call("KUBridge", "kuKernelPokew", {kOut, 0x12345678});
     EXPECT_EQ(f.call("KUBridge", "kuKernelPeekw", {kOut}), 0x12345678u);
@@ -318,5 +370,6 @@ void run_paf_library_tests() {
     test_driver_state(f);
     test_ge_queue(f);
     test_firmware_variants(f);
+    test_usb_microphone(f);
     test_custom_firmware(f);
 }

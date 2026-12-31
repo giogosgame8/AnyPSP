@@ -156,6 +156,20 @@ no code was looked at. The order inside a block is the order to do them. Things 
   - Our own choices, because no source shows them: times are counted from the start of the file, also after a jump, and a file that
     cannot be read gives the error "invalid value".
   - Not described anywhere: ten calls for edit lists, metadata and samples without a buffer. They stay as they were.
+- [x] What the video decoder says about a picture, and small helpers (2026-12-31):
+  - `sceVideocodec` and `sceMpeg` give programs the decoder's own notes: the times and kind of the last unit and of each picture, and
+    what the video's headers say about its clock and buffer. This follows `video/mpeg/avcdetail`, recorded on a PSP. That recording still
+    counts as failed: it also prints addresses inside the PSP's second processor, which AnyPSP does not have, and four words more of
+    `sceMpegAvcDecodeDetail` than the library of real games writes.
+  - `sceVideocodecStop` hands out the pictures that still wait. Decoding without data and asking twice for the decoder's memory are errors.
+  - The USB microphone (`sceUsbMic`, 7 functions) records silence and takes as long as a real one. After
+    [PPSSPP](https://github.com/hrydgard/ppsspp); no recording of a PSP is known.
+  - For homebrew: a thread or module by its name (`sctrlGetThreadUIDByName`, `kuKernelFindModuleByName`),
+    `sceKernelIsUserModeThread`, and `strtol`.
+  - Looked at and left out, because PPSSPP has them empty too or only guesses: `sceP3da`, `sceGameUpdate`, `mp4msv`, sending
+    with `sceSircs`, `sceNetUpnp`. Next: `sceNetAdhocctlAddInternalHandler` and
+    `sceNetAdhocctlDelInternalHandler` of `sceNetAdhocctl_lib` (the second was listed as `LinkDiscoverSkip`, whose name gives the same
+    number by chance), and `sceUsbGps` without a receiver, which the [PSPSDK](https://github.com/pspdev/pspsdk) now describes.
 - What this means for games (counted 2026-12-30): the main programs of 22 disc games ask for 557 different functions. None is missing,
   and 22 still give a fixed answer. For most of those the answer never changes on a PSP either, such as the address of the graphics
   memory. Not real yet are the web browser dialog, the test version of the network dialog and the start of `https`. So more fixed
@@ -460,7 +474,7 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     What is still open:
     - Decoding takes a fixed time instead of the PSP's, which `psmfplayer/playmode` and `configplayer` count. Six other tests only
       differ in whether a call lets other threads run.
-    - `mpeg/avcdetail` looks into the decoder's own memory.
+    - `mpeg/avcdetail` also prints addresses inside the PSP's second processor. The rest of what it shows is done (see "Stubs").
     - On a PSP one call can complete several pictures of a video with B-frames and without picture timing. Here they come out one a call.
     - Not seen yet with the video of a real game; it was tested with the suite's own videos.
 14. [ ] **Graphics card and platforms.** On Windows the graphics card draws. Linux still has no window.
@@ -682,7 +696,7 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     `sceIoAssign`/`sceIoSync`, `sceUriMerge`/`sceUriSweepPath`, `sceP3da`, `sceUsb*`, `sceKernelTotalMemSize`.
 27. [ ] **More media (about 25).** `sceJpeg` and `sceAac` are done with task 13. `sceVideocodec` decodes single H.264 pictures since
     2026-12-30, after the notes in JPCSP. It is tested with a video of our own, not yet with a program that uses it, and its MPEG-4 mode gives
-    an error. `sceVideocodecGetFrameCrop`, `ScanHeader` and `SetMemory` are not described publicly.
+    an error. `sceVideocodecGetFrameCrop`, `ScanHeader` and `SetMemory` are not described publicly; PPSSPP has them empty too.
     `sceMp4` plays MP4 files since 2026-12-31 (see "Stubs" above). Left: ten calls of `sceMp4` (edit lists, metadata), `mp4msv` (2),
     `sceJpegMJpegCscWithColorOption`, `sceJpegDecompressAllImage`, and calls of `sceMpeg` that programs with their own video format use
     (`sceMpegGetAvcEsAu`, `sceMpegAvcCscInfo`, `sceMpegCreateEx`, subtitles). They share the decoders of task 13.

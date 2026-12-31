@@ -68,14 +68,6 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("sceUsbGps", "sceUsbGpsSetInitDataLocation", &ux_ok, true);
     reg.register_by_name("sceUsbGps", "sceUsbGpsSetPowerSaveMode", &ux_ok, true);
     reg.register_by_name("sceUsbGps", "sceUsbGpsSetStaticNavMode", &ux_ok, true);
-    // sceUsbMic (7 APIs)
-    reg.register_by_name("sceUsbMic", "sceUsbMicGetInputLength", &ux_ok, true);
-    reg.register_by_name("sceUsbMic", "sceUsbMicInput", &ux_ok, true);
-    reg.register_by_name("sceUsbMic", "sceUsbMicInputBlocking", &ux_ok, true);
-    reg.register_by_name("sceUsbMic", "sceUsbMicInputInit", &ux_ok, true);
-    reg.register_by_name("sceUsbMic", "sceUsbMicInputInitEx", &ux_ok, true);
-    reg.register_by_name("sceUsbMic", "sceUsbMicPollInputEnd", &ux_ok, true);
-    reg.register_by_name("sceUsbMic", "sceUsbMicWaitInputEnd", &ux_ok, true);
     // sceVshBridge (3 APIs)
     reg.register_by_name("sceVshBridge", "vshCtrlReadBufferPositive", &ux_ok, true);
     reg.register_by_name("sceVshBridge", "vshKernelExitVSH", &ux_ok, true);

@@ -510,6 +510,7 @@ void picture_decoder_tests() {
     using namespace anypsp;
     constexpr uint32_t kContext = 0x08900000, kInfo = 0x08900100, kList = 0x08900200, kDetails = 0x08900300;
     constexpr uint32_t kSei = 0x08900400, kRequest = 0x08900500, kData = 0x08901000, kPlanes = 0x08902000;
+    constexpr uint32_t kUnits = 0x08900600, kUnitBytes = 0xA4, kEntryBytes = 0x2C;
     constexpr uint32_t kFailed = 0xFFFFFFFFu, kInvalid = 0x806201FEu;
     nid::NidRegistry nids;
     GuestMemory mem;
@@ -540,6 +541,7 @@ void picture_decoder_tests() {
     EXPECT_EQ(mem.read_u32(kContext + 0x18), 0x3C2Cu);
     EXPECT_EQ(mem.read_u32(kInfo), 0x1F6400u);
     EXPECT_EQ(call("sceVideocodecGetEDRAM", {kContext, 0}), 0u);
+    EXPECT_EQ(call("sceVideocodecGetEDRAM", {kContext, 0}), kInvalid); // it has some
     const uint32_t edram = mem.read_u32(kContext + 0x14);
     EXPECT_TRUE(edram != 0 && edram % 64 == 0);
     EXPECT_EQ(call("sceVideocodecInit", {kContext, 0}), 0u);
@@ -563,7 +565,8 @@ void picture_decoder_tests() {
         EXPECT_EQ(mem.read_u8(places[number] + 127), 40u + number);
         EXPECT_EQ(mem.read_u8(mem.read_u32(kList + 16)), 90u); // blue and red take turns
         EXPECT_EQ(mem.read_u8(mem.read_u32(kList + 16) + 1), 200u);
-        EXPECT_EQ(mem.read_u32(kSei + 24), number * 2u);
+        EXPECT_EQ(mem.read_u32(kList + 0x20), 1u); // needs no others
+        EXPECT_EQ(mem.read_u32(kList + 0x24), 0u); // the program brought no memory for more
     }
     EXPECT_TRUE(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
     EXPECT_EQ(mem.read_u8(places[0]), 40u); // the earlier pictures are still there
@@ -585,10 +588,42 @@ void picture_decoder_tests() {
     mem.write_u32(kRequest, 24); // not a multiple of 16
     EXPECT_EQ(run(kToPlanes, {kRequest}), kInvalid);
 
+    // Stopping gives the pictures that still wait, once.
     EXPECT_EQ(call("sceVideocodecStop", {kContext, 0}), 0u);
+    EXPECT_EQ(mem.read_u32(kInfo + 32), uint32_t{kHeld});
+    for (uint32_t i = 0; i < kHeld; ++i) EXPECT_EQ(mem.read_u8(mem.read_u32(kList + i * kEntryBytes)), 43u + i);
+    EXPECT_EQ(call("sceVideocodecStop", {kContext, 0}), 0u);
+    EXPECT_EQ(mem.read_u32(kInfo + 32), 0u);
+    mem.write_u32(kContext + 0x28, 0);
+    EXPECT_EQ(call("sceVideocodecDecode", {kContext, 0}), 0x80628002u); // no data
+
+    // What the headers say, about the last unit and about the picture that comes out.
+    EXPECT_EQ(call("sceVideocodecInit", {kContext, 0}), 0u);
+    mem.write_u32(kContext + 0x38, kUnits);
+    for (uint32_t i = 0; i < 4; ++i) {
+        const auto data = TinyVideo::picture(50, 90, 200, i == 0, 1, TinyVideo::Delays{i * 2, 2, i == 0});
+        mem.write_block(kData, data.data(), data.size());
+        mem.write_u32(kContext + 0x28, static_cast<uint32_t>(data.size()));
+        EXPECT_EQ(call("sceVideocodecDecode", {kContext, 0}), 0u);
+        EXPECT_EQ(call("sceVideocodecGetSEI", {kContext, 0}), 0u);
+        EXPECT_EQ(mem.read_u32(kSei), 7u);
+        EXPECT_EQ(mem.read_u32(kSei + 0x08), i % 2 == 0 ? 90000u : 0u);
+        EXPECT_EQ(mem.read_u32(kSei + 0x0C), i % 2 == 0 ? 5u : 0u);
+        EXPECT_EQ(mem.read_u32(kSei + 0x18), i * 2);
+        EXPECT_EQ(mem.read_u32(kSei + 0x1C), 2u);
+        EXPECT_EQ(mem.read_u32(kSei + 0x64), i % 2 == 0 ? 1u : 0u);
+        if (mem.read_u32(kInfo + 32) == 0u) continue;
+        EXPECT_EQ(mem.read_u32(kList + 0x24), kUnits);
+        EXPECT_EQ(mem.read_u32(kList + 0x28), kUnits + kUnitBytes);
+        EXPECT_EQ(mem.read_u32(kUnits + 0x18), (i - 1) * 2); // it waited for one more unit
+    }
+    EXPECT_EQ(mem.read_u32(kInfo + 32), 1u);
+    EXPECT_EQ(mem.read_u8(kDetails + 0x29), 1u); // has the parameters of a buffer
+    EXPECT_EQ(mem.read_u8(kDetails + 0x16), 0u); // but no clock
     EXPECT_EQ(call("sceVideocodecDelete", {kContext, 0}), 0u);
     EXPECT_EQ(call("sceVideocodecReleaseEDRAM", {kContext}), 0u);
     EXPECT_EQ(mem.read_u32(kContext + 0x14), 0u);
+    EXPECT_EQ(call("sceVideocodecReleaseEDRAM", {kContext}), kInvalid);
 }
 
 } // namespace

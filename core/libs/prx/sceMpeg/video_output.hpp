@@ -46,6 +46,21 @@ uint32_t& mpegbase_pixel_format();
 /// when it has not since the last call.
 std::span<const uint8_t> take_decoder_packet(uint32_t size);
 
+/// How the PSP's decoder describes pictures to a program. The places of the fields are those in the recording
+/// video/mpeg/avcdetail.
+constexpr uint32_t kAvcUnitBytes = 0xA4;     ///< about one access unit
+constexpr uint32_t kAvcPictureBytes = 0x2C;  ///< one entry of the list of pictures: eight addresses and three words
+constexpr uint32_t kAvcMostPictures = 4;     ///< entries of that list
+constexpr uint32_t kAvcListOffset = 0x2C, kAvcVideoOffset = 0x30, kAvcUnitsOffset = 0x38; ///< in the decoder's context
+
+/// Writes what the decoder that uses the context at `context` knows about the video, and remembers its last unit
+/// for sceVideocodecGetSEI.
+void describe_avc_video(GuestMemory& memory, uint32_t context, const media::AvcTiming& timing);
+/// Writes what is known about the last access unit, kAvcUnitBytes long.
+void write_last_avc_unit(GuestMemory& memory, uint32_t address);
+/// Writes the last three words of entry `index` in the list of pictures, and what they point to.
+void describe_avc_picture(GuestMemory& memory, uint32_t context, uint32_t index, const media::Picture& picture);
+
 /// Puts an access unit from another container into a buffer that sceMpegAvcDecode reads from: a number from
 /// sceMpegMallocAvcEsBuf or an address.
 void store_avc_data(uint32_t buffer, std::vector<uint8_t> data);

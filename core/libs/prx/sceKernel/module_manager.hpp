@@ -43,6 +43,10 @@ void add_recompiled_module(uint64_t checksum, uint32_t address, void (*register_
 /// `anypsp-recomp --modules` makes native code.
 void keep_modules(const std::string& folder);
 
+/// kuKernelFindModuleByName(name, out) of custom firmware: copies the kernel's description of a module, the
+/// SceModule of the PSPSDK. Returns -1 for bad arguments and -2 when no such module is loaded.
+void kuKernelFindModuleByName(CpuContext* ctx);
+
 /// The rights of the program: 1 from the memory stick, 2 over USB or WLAN, 3 an application, 4 the menu.
 void sceKernelGetUserLevel(CpuContext* ctx);
 

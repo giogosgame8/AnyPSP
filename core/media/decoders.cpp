@@ -92,10 +92,11 @@ Codec::~Codec() {
     av_packet_free(&packet_);
 }
 
-bool Codec::send(std::span<const uint8_t> data) {
+bool Codec::send(std::span<const uint8_t> data, int64_t number) {
     if (data.empty()) return avcodec_send_packet(context_, nullptr) >= 0;
     if (av_new_packet(packet_, static_cast<int>(data.size())) < 0) return false;
     std::memcpy(packet_->data, data.data(), data.size());
+    packet_->pts = number;
     const int result = avcodec_send_packet(context_, packet_);
     av_packet_unref(packet_);
     return result >= 0;
@@ -123,7 +124,10 @@ AvcDecoder::AvcDecoder() : codec_(Codec::Kind::Avc) {}
 
 void AvcDecoder::receive(std::deque<Picture>& pictures) {
     while (const AVFrame* frame = codec_.receive()) {
-        if (auto picture = to_picture(*frame)) pictures.push_back(std::move(*picture));
+        auto picture = to_picture(*frame);
+        if (!picture) continue;
+        if (frame->pts >= 0) picture->unit = units_[static_cast<size_t>(frame->pts) % units_.size()];
+        pictures.push_back(std::move(*picture));
     }
 }
 
@@ -132,7 +136,8 @@ bool AvcDecoder::decode(std::span<const uint8_t> access_unit, std::deque<Picture
     timing_.next(access_unit);
     if (timing_.too_many_references()) return false;
     codec_.hold_back(timing_.held());
-    const bool good = codec_.send(access_unit);
+    units_[static_cast<size_t>(count_) % units_.size()] = timing_.unit();
+    const bool good = codec_.send(access_unit, count_++);
     receive(pictures);
     return good;
 }

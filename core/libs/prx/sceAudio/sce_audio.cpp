@@ -180,6 +180,50 @@ void sceAudioGetInputLength(CpuContext* ctx) {
     ctx->r[2] = g_input_samples;
 }
 
+// ---- the microphone of the camera and headset that connect over USB, which records silence too ----
+// Behaviour as in PPSSPP's sceUsbMic: no recording of a PSP is known.
+
+struct UsbRecording {
+    uint64_t start = 0, end = 0; // on the host's clock
+    uint32_t samples = 0, rate = 44100;
+};
+UsbRecording g_usb_recording;
+
+void record_usb(CpuContext* ctx, bool blocking) {
+    constexpr uint32_t kBadSamples = 0x80243806u, kBadRate = 0x8024380Au, kMostSamples = 0x100000u;
+    const uint32_t samples = ctx->r[4], rate = ctx->r[5];
+    if (samples == 0 || samples > kMostSamples || samples % 64 != 0) { ctx->r[2] = kBadSamples; return; }
+    if (rate != 44100u && rate != 22050u && rate != 11025u) { ctx->r[2] = kBadRate; return; }
+    const std::vector<int16_t> silence(samples);
+    try {
+        ctx->mem->write_block(ctx->r[6], silence.data(), silence.size() * sizeof(int16_t));
+    } catch (const std::exception&) {
+        ctx->r[2] = 0xFFFFFFFFu;
+        return;
+    }
+    const uint64_t now = host_now_us();
+    g_usb_recording = {now, now + uint64_t{samples} * 1'000'000u / rate, samples, rate};
+    if (blocking) guest_wait_until(ctx, g_usb_recording.end);
+    ctx->r[2] = samples;
+}
+void sceUsbMicInput(CpuContext* ctx) { record_usb(ctx, false); }
+void sceUsbMicInputBlocking(CpuContext* ctx) { record_usb(ctx, true); }
+void sceUsbMicInputInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbMicInputInitEx(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUsbMicPollInputEnd(CpuContext* ctx) { ctx->r[2] = host_now_us() < g_usb_recording.end ? 1u : 0u; }
+void sceUsbMicWaitInputEnd(CpuContext* ctx) {
+    // Other threads get their turn even when nothing is being recorded.
+    constexpr uint64_t kShortWait = 100;
+    if (host_now_us() >= g_usb_recording.end) { finish_after(ctx, 0, kShortWait); return; }
+    guest_wait_until(ctx, g_usb_recording.end);
+    ctx->r[2] = 0;
+}
+/// The samples recorded so far.
+void sceUsbMicGetInputLength(CpuContext* ctx) {
+    const uint64_t done = (host_now_us() - g_usb_recording.start) * g_usb_recording.rate / 1'000'000u;
+    ctx->r[2] = static_cast<uint32_t>(std::min<uint64_t>(done, g_usb_recording.samples));
+}
+
 // ---- the rest ----
 
 void sceAudioInit(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -228,6 +272,7 @@ void reset_audio_output() {
     g_vaudio_reserved = g_vaudio_effect = g_input_ready = false;
     g_input_end = 0;
     g_input_samples = 0;
+    g_usb_recording = {};
     g_routing_mode = g_routing_volume_mode = 0;
 }
 
@@ -355,6 +400,13 @@ void register_sce_virtual_audio(nid::NidRegistry& reg) {
 }
 
 void register_sce_audio(nid::NidRegistry& reg) {
+    reg.register_by_name("sceUsbMic", "sceUsbMicGetInputLength", &sceUsbMicGetInputLength, true);
+    reg.register_by_name("sceUsbMic", "sceUsbMicInput", &sceUsbMicInput, true);
+    reg.register_by_name("sceUsbMic", "sceUsbMicInputBlocking", &sceUsbMicInputBlocking, true);
+    reg.register_by_name("sceUsbMic", "sceUsbMicInputInit", &sceUsbMicInputInit, true);
+    reg.register_by_name("sceUsbMic", "sceUsbMicInputInitEx", &sceUsbMicInputInitEx, true);
+    reg.register_by_name("sceUsbMic", "sceUsbMicPollInputEnd", &sceUsbMicPollInputEnd, true);
+    reg.register_by_name("sceUsbMic", "sceUsbMicWaitInputEnd", &sceUsbMicWaitInputEnd, true);
     reg.register_by_name("sceAudio", "sceAudioChReserve", &sceAudioChReserve, true);
     reg.register_by_name("sceAudio", "sceAudioChRelease", &sceAudioChRelease, true);
     reg.register_by_name("sceAudio", "sceAudioOutputBlocking", &sceAudioOutputBlocking, true);

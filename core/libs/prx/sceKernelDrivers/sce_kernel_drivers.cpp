@@ -80,7 +80,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg_threadman_kernel_aliases(reg);
     reg.register_by_name("ThreadManForKernel", "sceKernelExtendKernelStack", &kd_ok, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelGetUserLevel", &sceKernelGetUserLevel, true);
-    reg.register_by_name("ThreadManForKernel", "sceKernelIsUserModeThread", &kd_ok, true);
     // UtilsForKernel (18 APIs)
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheInvalidateRange", &kd_ok, true);
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheWritebackAll", &kd_ok, true);

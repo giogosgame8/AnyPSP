@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <vector>
+#include <utility>
 
 namespace anypsp::media {
 namespace {
@@ -118,46 +119,62 @@ void AvcTiming::read_parameters(std::span<const uint8_t> unit) {
     if (bits.flag()) { // borders
         for (int i = 0; i < 4; ++i) bits.number();
     }
-    bool has_delays = false;
-    uint32_t decode_bits = 0, show_bits = 0;
+    AvcVideoInfo video;
     if (bits.flag()) { // how to show the video
         constexpr uint32_t kOwnShape = 255;
-        if (bits.flag() && bits.get(8) == kOwnShape) bits.skip(32);
-        if (bits.flag()) bits.skip(1);
-        if (bits.flag()) {
-            bits.skip(4);
+        video.has_shape = bits.flag();
+        if (video.has_shape) video.shape = bits.get(8);
+        if (video.shape == kOwnShape) {
+            video.shape_width = bits.get(16);
+            video.shape_height = bits.get(16);
+        }
+        video.has_border = bits.flag();
+        if (video.has_border) video.border_unused = bits.flag();
+        video.has_signal = bits.flag();
+        if (video.has_signal) {
+            video.signal = bits.get(3);
+            video.full_range = bits.flag();
             if (bits.flag()) bits.skip(24);
         }
         if (bits.flag()) {
             bits.number();
             bits.number();
         }
-        if (bits.flag()) bits.skip(65); // the clock
-        for (int kind = 0; kind < 2; ++kind) { // HRD parameters for the units, then for the pictures
-            if (!bits.flag()) continue;
-            const uint32_t buffers = std::min(bits.number(), 31u) + 1;
-            bits.skip(8);
-            for (uint32_t i = 0; i < buffers; ++i) {
-                bits.number();
-                bits.number();
-                bits.skip(1);
-            }
-            bits.skip(5);
-            decode_bits = bits.get(5) + 1;
-            show_bits = bits.get(5) + 1;
-            bits.skip(5);
-            has_delays = true;
+        video.has_clock = bits.flag();
+        if (video.has_clock) {
+            video.tick = bits.get(32);
+            video.clock = bits.get(32);
+            video.steady = bits.flag();
         }
+        for (size_t kind = 0; kind < 2; ++kind) { // HRD parameters for the units, then for the pictures
+            video.has_buffer[kind] = bits.flag();
+            if (!video.has_buffer[kind]) continue;
+            AvcVideoInfo::Buffer& buffer = video.buffers[kind];
+            buffer.more_rates = std::min(bits.number(), 31u);
+            buffer.rate_scale = bits.get(4);
+            buffer.size_scale = bits.get(4);
+            for (uint32_t i = 0; i <= buffer.more_rates; ++i) {
+                const uint32_t rate = bits.number(), size = bits.number();
+                bits.skip(1);
+                if (i != 0) continue;
+                buffer.rate = rate;
+                buffer.size = size;
+            }
+            video.start_length = buffer.start_length = bits.get(5);
+            video.decode_length = bits.get(5);
+            video.show_length = bits.get(5);
+            video.offset_length = bits.get(5);
+        }
+        if (video.has_buffer[0] || video.has_buffer[1]) bits.skip(1); // low delay
+        video.has_structure = bits.flag();
     }
     if (bits.ended()) return; // damaged
     references_ = references;
-    has_delays_ = has_delays;
-    decode_bits_ = decode_bits;
-    show_bits_ = show_bits;
+    video_ = video;
 }
 
-std::optional<AvcTiming::Delays> AvcTiming::read_messages(std::span<const uint8_t> unit) const {
-    if (!has_delays_) return std::nullopt;
+void AvcTiming::read_messages(std::span<const uint8_t> unit) {
+    if (!video_.has_buffer[0] && !video_.has_buffer[1]) return;
     Bits bits(unit.subspan(1));
     const auto long_number = [&] {
         uint32_t value = 0, byte = 0;
@@ -168,29 +185,48 @@ std::optional<AvcTiming::Delays> AvcTiming::read_messages(std::span<const uint8_
         return value;
     };
     while (bits.bytes_left() > 2) {
-        constexpr uint32_t kPictureTiming = 1;
+        constexpr uint32_t kBufferingPeriod = 0, kPictureTiming = 1;
         const uint32_t type = long_number(), size = long_number();
         if (size > bits.bytes_left()) break;
-        if (type == kPictureTiming) {
-            const uint32_t decode = bits.get(decode_bits_);
-            return Delays{decode, bits.get(show_bits_)};
-        }
+        Bits message = bits;
         bits.skip(size_t{size} * 8);
+        if (type == kPictureTiming && !unit_.timed) {
+            unit_.timed = true;
+            unit_.decode = message.get(video_.decode_length + 1);
+            unit_.show = message.get(video_.show_length + 1);
+            if (video_.has_structure) unit_.structure = message.get(4);
+        } else if (type == kBufferingPeriod && !unit_.buffering) {
+            unit_.buffering = true;
+            message.number(); // id of the parameters
+            for (size_t kind = 0; kind < 2; ++kind) {
+                const AvcVideoInfo::Buffer& buffer = video_.buffers[kind];
+                for (uint32_t i = 0; video_.has_buffer[kind] && i <= buffer.more_rates; ++i) {
+                    const uint32_t delay = message.get(buffer.start_length + 1), offset = message.get(buffer.start_length + 1);
+                    if (i == 0) unit_.start[kind] = {delay, offset};
+                }
+            }
+        }
     }
-    return std::nullopt;
 }
 
 void AvcTiming::next(std::span<const uint8_t> access_unit) {
-    std::optional<Delays> delays;
+    const AvcUnit two_before = std::exchange(earlier_, std::exchange(unit_, {}));
     bool has_picture = false;
     for_each_unit(access_unit, [&](std::span<const uint8_t> unit) {
         const uint8_t type = unit[0] & 0x1Fu;
         if (type == kSequenceParameters) read_parameters(unit);
-        if (type == kMessages && !delays) delays = read_messages(unit);
+        if (type == kMessages) read_messages(unit);
+        if (type == kKeySlice) unit_.key = true;
         if (type >= kSlice && type <= kKeySlice) has_picture = true;
     });
     if (!has_picture) return;
-    if (!delays) {
+    // The PSP repeats these numbers for every second unit, as the recording video/mpeg/avcdetail shows. It seems to
+    // fill two blocks in turn and to leave in them what a unit does not say.
+    if (!unit_.buffering && two_before.buffering) {
+        unit_.buffering = true;
+        unit_.start = two_before.start;
+    }
+    if (!unit_.timed) {
         shown_at_.clear();
         last_decode_.reset();
         held_ = kBufferedPictures;
@@ -199,16 +235,17 @@ void AvcTiming::next(std::span<const uint8_t> access_unit) {
     // The delays count from the last buffering period, and start again with every one. Only the distance
     // from picture to picture matters here, also where two videos were joined.
     if (last_decode_) {
-        if (delays->decode > *last_decode_) step_ = delays->decode - *last_decode_;
+        if (unit_.decode > *last_decode_) step_ = unit_.decode - *last_decode_;
         now_ += step_;
     }
-    last_decode_ = delays->decode;
-    shown_at_.push_back(now_ + delays->show);
+    last_decode_ = unit_.decode;
+    shown_at_.push_back(now_ + unit_.show);
     std::erase_if(shown_at_, [&](int64_t time) { return time <= now_; });
     held_ = static_cast<uint32_t>(shown_at_.size());
 }
 
 void AvcTiming::restart() {
+    unit_ = earlier_ = {};
     shown_at_.clear();
     last_decode_.reset();
     now_ = 0;

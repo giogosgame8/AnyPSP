@@ -95,6 +95,13 @@ struct Mpeg {
     std::optional<media::Picture> last_picture;
     uint32_t planes = 0; // guest memory for sceMpegAvcDecodeDetail2
 
+    // Where the PSP has the decoder's own description of a picture.
+    uint32_t context() const { return base + 0xB330; }
+    uint32_t sizes() const { return base + 0xB3B0; }
+    uint32_t list() const { return base + 0xB3F0; }
+    uint32_t video() const { return base + 0xB4B0; }
+    uint32_t unit() const { return base + 0xB540; } // our own choice
+
     std::unique_ptr<AtracCodec> atrac;
     int atrac_channels = 0;
 };
@@ -161,6 +168,17 @@ void sceMpegCreate(CpuContext* ctx) {
     memory.write_u32(mpeg->handle + 16, ring);
     memory.write_u32(mpeg->handle + 20, ring ? Ring{memory, ring}.get(Ring::DataEnd) : 0);
     memory.write_u32(out, mpeg->handle);
+    const std::vector<uint8_t> zeros(mpeg->video() + 0x64 - mpeg->context(), 0);
+    memory.write_block(mpeg->context(), zeros.data(), zeros.size());
+    // The largest picture is 480 x 272. The recording video/mpeg/avcdetail shows the other numbers.
+    constexpr std::array<std::pair<uint32_t, uint32_t>, 8> kContext{
+        {{0x00, 0x05100601}, {0x04, 0x78}, {0x18, 0x3C2C}, {0x20, 0x15C00}, {0x3C, 4}, {0x40, 480}, {0x44, 272}, {0x48, 2}}};
+    for (const auto& [offset, value] : kContext) memory.write_u32(mpeg->context() + offset, value);
+    memory.write_u32(mpeg->context() + 0x10, mpeg->sizes());
+    memory.write_u32(mpeg->context() + kAvcListOffset, mpeg->list());
+    memory.write_u32(mpeg->context() + kAvcVideoOffset, mpeg->video());
+    memory.write_u32(mpeg->handle + 0x6C0, mpeg->context());
+    memory.write_u32(mpeg->handle + 0x6F0, mpeg->unit());
     if (ring) {
         const Ring fields{memory, ring};
         fields.set(Ring::Read, 0);
@@ -584,10 +602,14 @@ void sceMpegAvcDecode(CpuContext* ctx) {
         ctx->r[2] = kMpegInvalidValue;
         return;
     }
+    const uint32_t unit_size = Au{*ctx->mem, au}.get(Au::DataSize);
     if (!decode_avc(*mpeg, {*ctx->mem, au})) {
         ctx->r[2] = kAvcDecodeFailed;
         return;
     }
+    describe_avc_video(*ctx->mem, mpeg->context(), mpeg->decoder.timing());
+    ctx->mem->write_u32(mpeg->context() + 0x28, unit_size);
+    if (!mpeg->pictures.empty()) describe_avc_picture(*ctx->mem, mpeg->context(), 0, mpeg->pictures.front());
     const uint32_t count = write_rgb_pictures(*ctx->mem, *mpeg, width, buffers);
     if (valid(ctx, status, 4)) ctx->mem->write_u32(status, count);
     finish(ctx, 0, kAvcMicroseconds);
@@ -632,6 +654,25 @@ void describe_picture(CpuContext* ctx, uint32_t index, uint32_t out) {
     ctx->mem->write_u32(out + 12, static_cast<uint32_t>(picture.height));
     for (uint32_t i = 16; i < size; i += 4) ctx->mem->write_u32(out + i, 0); // no borders
     ctx->mem->write_u32(out + 32, 1); // a picture came out
+    if (size > 48) {
+        ctx->mem->write_u32(out + 40, mpeg->video());
+        ctx->mem->write_u32(out + 44, ctx->mem->read_u32(mpeg->list() + 0x24));
+        ctx->mem->write_u32(out + 48, ctx->mem->read_u32(mpeg->list() + 0x28));
+    }
+    ctx->r[2] = 0;
+}
+
+/// (mpeg, address*): what is known about the last access unit. After the notes in JPCSP.
+void sceMpegAvcDecodeGetDecodeSEI(CpuContext* ctx) {
+    Mpeg* const mpeg = find_mpeg(ctx);
+    if (!mpeg) return;
+    if (!valid(ctx, ctx->r[5], 4)) {
+        ctx->r[2] = kMpegInvalidValue;
+        return;
+    }
+    write_last_avc_unit(*ctx->mem, mpeg->unit());
+    ctx->mem->write_u32(mpeg->context() + 0x50, mpeg->unit());
+    ctx->mem->write_u32(ctx->r[5], mpeg->unit());
     ctx->r[2] = 0;
 }
 
@@ -646,14 +687,8 @@ void sceMpegAvcDecodeDetail2(CpuContext* ctx) {
         ctx->r[2] = kMpegInvalidValue;
         return;
     }
-    // Where the PSP has these in the object's memory.
-    const uint32_t detail = mpeg->base + 0xB330, sizes = mpeg->base + 0xB3B0, planes = mpeg->base + 0xB3F0;
+    const uint32_t detail = mpeg->context(), sizes = mpeg->sizes(), planes = mpeg->list();
     GuestMemory& memory = *ctx->mem;
-    const std::vector<uint8_t> zeros(planes + 0x60 - detail, 0);
-    memory.write_block(detail, zeros.data(), zeros.size());
-    memory.write_u32(detail, 0x05100601u);
-    memory.write_u32(detail + 0x10, sizes);
-    memory.write_u32(detail + 0x2C, planes);
     if (mpeg->last_picture) {
         const media::Picture& picture = *mpeg->last_picture;
         memory.write_u32(sizes + 8, static_cast<uint32_t>(picture.width));
@@ -956,7 +991,7 @@ void register_sce_mpeg(nid::NidRegistry& reg) {
     reg.register_handler("sceMpeg", 0x11CAB459u, "sceMpegQuerySubtitleEsSize", &sceMpegQuerySubtitleEsSize, true);
     reg.register_handler("sceMpeg", 0x42C679F6u, "sceMpegQueryMemSizeEx", &not_done, true);
     reg.register_handler("sceMpeg", 0x5AC68A41u, "sceMpeg_5AC68A41", &not_done, true);
-    reg.register_handler("sceMpeg", 0x6F314410u, "sceMpegAvcDecodeGetDecodeSEI", &not_done, true);
+    reg.register_handler("sceMpeg", 0x6F314410u, "sceMpegAvcDecodeGetDecodeSEI", &sceMpegAvcDecodeGetDecodeSEI, true);
     reg.register_handler("sceMpeg", 0x75E21135u, "sceMpegCreateEx", &not_done, true);
     reg.register_handler("sceMpeg", 0x988E9E12u, "sceMpegYCrCbToRgba", &not_done, true);
     reg.register_handler("sceMpeg", 0xAE693D0Bu, "sceMpegAvcDecodeGetFrameCrop", &not_done, true);

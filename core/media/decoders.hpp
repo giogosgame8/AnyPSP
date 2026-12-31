@@ -2,6 +2,7 @@
 
 #include "media/avc_timing.hpp"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -21,6 +22,7 @@ struct Picture {
     int chroma_width = 0, chroma_height = 0;
     bool key_frame = false;
     std::vector<uint8_t> y, cb, cr; // without gaps between the lines; no color for grayscale
+    AvcUnit unit{}; // of the access unit it came in, for H.264
 };
 
 /// One of FFmpeg's decoders.
@@ -34,7 +36,8 @@ public:
     Codec& operator=(const Codec&) = delete;
 
     /// Decodes one access unit; an empty one asks for what is still inside. False when it is damaged.
-    bool send(std::span<const uint8_t> data);
+    /// Its results carry `number`.
+    bool send(std::span<const uint8_t> data, int64_t number = 0);
     /// The next result, until the next call. nullptr when there is none.
     const AVFrame* receive();
     /// Decodes only the first of the frames in `data`, and says how many bytes it took. nullptr when
@@ -60,11 +63,15 @@ public:
     bool decode(std::span<const uint8_t> access_unit, std::deque<Picture>& pictures);
     /// Adds the pictures that wait for later ones, and starts over.
     void finish(std::deque<Picture>& pictures);
+    /// What the headers of the last access unit say.
+    const AvcTiming& timing() const { return timing_; }
 
 private:
     void receive(std::deque<Picture>& pictures);
     Codec codec_;
     AvcTiming timing_;
+    std::array<AvcUnit, 32> units_{}; // the last ones, by number
+    int64_t count_ = 0;
 };
 
 /// AAC sound, as 16-bit stereo samples.

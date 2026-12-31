@@ -702,6 +702,44 @@ void sceKernelGetUserLevel(CpuContext* ctx) {
     ctx->r[2] = program ? program->info.attributes >> 9 & 7u : 0u;
 }
 
+void kuKernelFindModuleByName(CpuContext* ctx) {
+    constexpr uint32_t kBytes = 0x9C, kBadArguments = 0xFFFFFFFFu, kNotLoaded = 0xFFFFFFFEu;
+    ctx->r[2] = kBadArguments;
+    if (ctx->r[4] == 0 || ctx->r[5] == 0) return;
+    std::array<uint8_t, kBytes> out{};
+    const auto put = [&out](uint32_t offset, uint32_t value) { std::memcpy(out.data() + offset, &value, sizeof(value)); };
+    try {
+        const std::string name = ctx->mem->read_cstr(ctx->r[4], 64);
+        const auto found = std::find_if(g_modules.begin(), g_modules.end(),
+                                        [&](const auto& entry) { return entry.second.info.name == name; });
+        if (found == g_modules.end()) {
+            ctx->r[2] = kNotLoaded;
+            return;
+        }
+        const ProgramInfo& info = found->second.info;
+        const uint32_t segments = static_cast<uint32_t>(std::min<size_t>(info.segments.size(), 4));
+        // The address of the next module (+0) and the tables of its libraries (+0x40) stay 0.
+        put(0x04, info.attributes | static_cast<uint32_t>(info.version) << 16);
+        std::memcpy(out.data() + 0x08, info.name.data(), std::min<size_t>(info.name.size(), 27));
+        put(0x2C, found->first);
+        put(0x60, found->second.entry);
+        put(0x64, info.gp);
+        put(0x68, segments ? info.segments[0].first : 0u);
+        put(0x6C, info.text_size);
+        put(0x70, info.data_size);
+        put(0x74, info.bss_size);
+        put(0x78, segments);
+        for (uint32_t i = 0; i < segments; ++i) {
+            put(0x7C + i * 4, info.segments[i].first);
+            put(0x8C + i * 4, info.segments[i].second);
+        }
+        ctx->mem->write_block(ctx->r[5], out.data(), out.size());
+        ctx->r[2] = 0;
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = kBadArguments;
+    }
+}
+
 void keep_modules(const std::string& folder) { g_keep_folder = folder; }
 
 bool module_loaded(std::string_view name) {
