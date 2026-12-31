@@ -64,10 +64,11 @@ void check_cookies() {
     static constexpr int64_t now = 1'500'000'000;
     const auto url = [](const char* text) { return *parse_url(text); };
     CookieJar jar;
-    const auto sent = [&](const char* to, int64_t when = now) {
+    const auto sent_at = [&](const char* to, int64_t when) {
         const auto place = url(to);
         return jar.for_request(place, place.scheme == "https", when);
     };
+    const auto sent = [&](const char* to) { return sent_at(to, now); };
     jar.receive(url("http://www.game.test/shop/list?x=/a/b"), "id = 5 ; HttpOnly", now);
     EXPECT_EQ(sent("http://www.game.test/shop"), std::string("id=5"));
     EXPECT_EQ(sent("http://www.game.test/shop/other"), std::string("id=5"));
@@ -83,13 +84,13 @@ void check_cookies() {
     jar.receive(url("http://www.game.test/"), "=nothing", now);
     EXPECT_EQ(sent("http://www.game.test/"), std::string("all=1"));
     jar.receive(url("http://www.game.test/"), "all=2; Domain=game.test; Path=/; Max-Age=10; Expires=Wed, 21 Oct 2015 07:28:00 GMT", now);
-    EXPECT_EQ(sent("http://www.game.test/", now + 9), std::string("all=2"));
-    EXPECT_EQ(sent("http://www.game.test/", now + 10), std::string());
+    EXPECT_EQ(sent_at("http://www.game.test/", now + 9), std::string("all=2"));
+    EXPECT_EQ(sent_at("http://www.game.test/", now + 10), std::string());
     jar.receive(url("https://www.game.test/"), "key=9; Secure; Path=/", now);
-    EXPECT_EQ(sent("http://www.game.test/", now + 10), std::string());
-    EXPECT_EQ(sent("https://www.game.test/", now + 10), std::string("key=9"));
+    EXPECT_EQ(sent_at("http://www.game.test/", now + 10), std::string());
+    EXPECT_EQ(sent_at("https://www.game.test/", now + 10), std::string("key=9"));
     jar.receive(url("https://www.game.test/"), "key=; Path=/; Expires=Thu, 01-Jan-1970 00:00:10 GMT", now);
-    EXPECT_EQ(sent("https://www.game.test/", now + 10), std::string());
+    EXPECT_EQ(sent_at("https://www.game.test/", now + 10), std::string());
     EXPECT_EQ(parse_cookie_date("Wed, 21 Oct 2015 07:28:00 GMT"), int64_t{1445412480});
     EXPECT_EQ(parse_cookie_date("Wednesday, 21-Oct-15 07:28:00 GMT"), int64_t{1445412480});
     EXPECT_EQ(parse_cookie_date("Wed Oct 21 07:28:00 2015"), int64_t{1445412480});
