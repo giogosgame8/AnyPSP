@@ -76,7 +76,7 @@ struct Piece {
 };
 struct CardPicture {
     uint32_t start = 0, stride = 0, format = 0, width = 0, height = 0, scale = 0; // in words
-    uint32_t from_pixels = 0, crispness = 0;
+    uint32_t from_pixels = 0, crispness = 0; // copy_texture(): the target and how many times as large
     float left = 0, top = 0, across = 1, down = 1;
 };
 
@@ -92,6 +92,7 @@ struct Shading {
 
 constexpr uint32_t kBlock = 4096, kBlocks = ShapeDrawer::kVramSize / kBlock;
 constexpr uint32_t kTexels = 32u << 20;
+constexpr uint32_t kCopyTexels = 4u << 20; // the most for one texture of something that was drawn
 constexpr uint32_t kViewSize = 1024; // no target is larger
 constexpr uint32_t kGlowCell = 2; // pixels of the PSP in each direction, as in the shader
 constexpr uint32_t kGlowCells = (kViewSize / kGlowCell) * (kViewSize / kGlowCell);
@@ -220,6 +221,10 @@ private:
     uint32_t m_texels_used = 0;
     /// Textures that only the card has. m_places knows them too.
     std::vector<std::shared_ptr<MipLevel>> m_copies;
+    /// The last one. Pictures are often painted in strips, with the same texture for each.
+    Picture m_last_picture{};
+    std::weak_ptr<const MipLevel> m_last_copy;
+    uint64_t m_last_changes = 0, m_changes = 0; // of video memory
     ComPtr<ID3D11UnorderedAccessView> m_texels_writer;
     std::array<ComPtr<ID3D11ComputeShader>, 2> m_texture_shader;
     bool was_drawn(uint32_t start, uint32_t end) const;
@@ -227,6 +232,7 @@ private:
 
     std::vector<uint8_t> m_known = std::vector<uint8_t>(kVramSize); // what card and memory agreed on last
     std::bitset<kBlocks> m_news; // drawn on the card since then
+    std::bitset<kBlocks> m_sharp; // in part drawn with more pixels than `vram` can have
     /// Where drawing went, in bytes. Games keep palettes and textures next to a picture, even between its rows.
     struct Drawn {
         uint32_t base = 0, stride = 0; // stride 0: one piece from `left` to `right`
@@ -442,6 +448,7 @@ void D3d11Drawer::upload_changes(const uint8_t* vram) {
     const bool all = std::exchange(m_all_changed, false);
     m_pieces.clear();
     for (uint32_t block = 0; block < kVramSize; block += kBlock) {
+        const size_t before = m_pieces.size();
         if (!all && std::memcmp(vram + block, m_known.data() + block, kBlock) == 0) continue;
         // Only what really changed, because the rest may have been drawn sharper than `vram` knows.
         for (uint32_t at = block; at < block + kBlock; at += Piece::kSize) {
@@ -451,7 +458,9 @@ void D3d11Drawer::upload_changes(const uint8_t* vram) {
             std::memcpy(piece.bytes.data(), vram + at, Piece::kSize);
         }
         std::memcpy(m_known.data() + block, vram + block, kBlock);
+        if (m_pieces.size() - before == kBlock / Piece::kSize) m_sharp[block / kBlock] = false;
     }
+    if (!m_pieces.empty()) ++m_changes;
     if (m_pieces.empty() || !m_piece_buffer.fill(m_device.Get(), m_context.Get(), m_pieces)) return;
     ID3D11ShaderResourceView* const list = m_piece_buffer.view();
     m_context->CSSetShader(m_upload_shader.Get(), nullptr, 0);
@@ -675,14 +684,25 @@ bool D3d11Drawer::was_drawn(uint32_t start, uint32_t end) const {
 }
 
 std::shared_ptr<const MipLevel> D3d11Drawer::copy_texture(const Picture& picture, const uint8_t* vram) {
-    const uint32_t size = picture.width * picture.height;
+    uint32_t size = picture.width * picture.height;
     const uint32_t end = picture.start + picture.stride * (picture.height - 1u) +
                          std::max(picture.stride, picture.width * (picture.format == 3u ? 4u : 2u));
-    if (size == 0u || end > kVramSize || !was_drawn(picture.start, end)) return nullptr;
-    bool news = false;
-    for (uint32_t block = picture.start / kBlock; block <= (end - 1u) / kBlock; ++block) news |= m_news[block];
-    if (!news) return nullptr;
+    if (size == 0u || end > kVramSize) return nullptr;
+    bool news = false, sharp = false;
+    for (uint32_t block = picture.start / kBlock; block <= (end - 1u) / kBlock; ++block) {
+        news |= m_news[block];
+        sharp |= m_sharp[block];
+    }
+    if (!sharp && !(news && was_drawn(picture.start, end))) return nullptr;
     if (const uint32_t scene = m_scene.state.color_base; m_scene.is_open && scene < end && picture.start < scene + kSceneSize) finish_scene();
+    upload_changes(vram);
+    if (auto last = m_last_copy.lock(); last && m_last_changes == m_changes && m_last_picture == picture && m_places.contains(last.get())) {
+        return last;
+    }
+    // As sharp as it was drawn, if that is not too large.
+    uint32_t times = m_scale;
+    while (times > 1u && (m_scale % times != 0u || size * times * times > kCopyTexels)) --times;
+    size *= times * times;
     // The place of an older one that nobody needs any more: only m_copies and m_places still know it.
     uint32_t place = 0;
     const auto old = std::find_if(m_copies.begin(), m_copies.end(), [&](const auto& mip) {
@@ -697,10 +717,9 @@ std::shared_ptr<const MipLevel> D3d11Drawer::copy_texture(const Picture& picture
         place = m_texels_used;
         m_texels_used += size;
     }
-    upload_changes(vram);
     CardPicture info = info_of(picture);
-    info.start += (m_scale / 2u * m_scale + m_scale / 2u) * (kVramSize / 2u);
-    info.from_pixels = place; // target
+    info.from_pixels = place;
+    info.crispness = times;
     m_context->UpdateSubresource(m_picture_info.Get(), 0, nullptr, &info, 0, 0);
     // What is read must not be bound for writing, and the other way around.
     ID3D11ShaderResourceView* const nothing[3]{};
@@ -711,15 +730,19 @@ std::shared_ptr<const MipLevel> D3d11Drawer::copy_texture(const Picture& picture
     m_context->CSSetShader(m_texture_shader[m_smooth].Get(), nullptr, 0);
     m_context->CSSetConstantBuffers(0, 1, m_picture_info.GetAddressOf());
     m_context->CSSetShaderResources(0, 2, sources);
-    m_context->Dispatch((picture.width + 7u) / 8u, (picture.height + 7u) / 8u, 1);
+    m_context->Dispatch((picture.width * times + 7u) / 8u, (picture.height * times + 7u) / 8u, 1);
     m_context->CSSetShaderResources(0, 2, nothing);
     ID3D11UnorderedAccessView* const none = nullptr;
     m_context->CSSetUnorderedAccessViews(0, 1, &none, nullptr);
     auto mip = std::make_shared<MipLevel>();
-    mip->width = picture.width;
-    mip->height = picture.height;
+    mip->width = picture.width * times;
+    mip->height = picture.height * times;
+    mip->times = times;
     m_copies.push_back(mip);
     m_places[mip.get()] = {mip, place};
+    m_last_picture = picture;
+    m_last_copy = mip;
+    m_last_changes = m_changes;
     return mip;
 }
 
@@ -962,6 +985,7 @@ bool D3d11Drawer::ends_scene(const DrawState& next) const {
 
 void D3d11Drawer::finish_scene() {
     m_scene.is_open = false;
+    ++m_changes;
     // Small ones are mirrors and pictures for reflections, which a program makes in between.
     const int32_t left = std::max(m_scene.x0, 0), top = std::max(m_scene.y0, 0);
     const uint32_t shadows = m_scene.sun == std::array<float, 3>{} ? 0u : std::min(m_look.shadows, 100u);
@@ -1049,9 +1073,13 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
         add_shape(shape);
         if (looks_change_scenes()) add_to_scene(shape);
     }
+    ++m_changes;
     if (!draw_lists()) return false;
     const auto touch = [&](uint32_t start, uint32_t end) {
-        for (uint32_t b = start / kBlock; b < std::min(kBlocks, (end + kBlock - 1u) / kBlock); ++b) m_news[b] = true;
+        for (uint32_t b = start / kBlock; b < std::min(kBlocks, (end + kBlock - 1u) / kBlock); ++b) {
+            m_news[b] = true;
+            m_sharp[b] = m_scale > 1u;
+        }
     };
     int32_t top = shapes[0].y0, bottom = shapes[0].y1, left = shapes[0].x0, right = shapes[0].x1;
     for (const Shape& shape : std::span(shapes, count)) {

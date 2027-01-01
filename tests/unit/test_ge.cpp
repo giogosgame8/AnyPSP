@@ -783,6 +783,44 @@ void test_texture_files() {
 #endif
 }
 
+/// Many programs draw a scene aside and then paint it on the screen, in strips. It has to stay as sharp as it was drawn.
+void test_sharp_copies() {
+    std::string problem;
+    auto drawer = anypsp::gpu::make_shape_drawer(problem);
+    if (!drawer) return; // test_looks() says why
+    auto* const card = drawer.get();
+    Fixture f;
+    f.ge.set_drawer(std::move(drawer));
+    std::vector<uint8_t> vram(anypsp::gpu::ShapeDrawer::kVramSize);
+    f.mem.read_block(0x04000000u, vram.data(), vram.size());
+    EXPECT_EQ(card->set_quality(2, false, vram.data()), 2u);
+    const auto corner = [](float x, float y) {
+        return std::vector<uint32_t>{0xFFFFFFFFu, std::bit_cast<uint32_t>(x), std::bit_cast<uint32_t>(y), 0u};
+    };
+    f.write(kVertices, join({corner(-1.0f, -1.0f), corner(1.0f, -0.7f), corner(-0.6f, 1.0f)}));
+    // The left and the right half: u, v, x, y, z of 16 bits for two corners each.
+    constexpr uint32_t kStrips = kVertices + 0x1000u;
+    f.write(kStrips, {0u, 0u, 0x00080000u, 0x00080010u, 0x10u, 8u, 8u, 0x00100000u, 0x00100010u, 0x10u});
+    const std::vector<uint32_t> texture = {0x9C000000u, 0x1E000001u, 0xA0000000u | (kColor & 0xFFFFFFu), 0xA8000000u | ((kColor >> 8) & 0xF0000u) | 512u,
+                                           0xB8000404u, 0xC2000000u, 0xC3000003u, 0xC6000000u, 0xC7000101u, 0xC9000103u, 0xCB000000u,
+                                           0x12800102u, 0x10080000u};
+    f.run(join({kTarget, kSmallView, identity_matrices(),
+                {0x12000000u | (7u << 2) | (3u << 7), 0x10080000u, 0x01000000u | (kVertices & 0xFFFFFFu), 0x04030003u}, texture,
+                {0x01000000u | (kStrips & 0xFFFFFFu), 0x04060002u, kFinish, kEnd}}), f.ge);
+    f.ge.flush(); // now memory has the scene too, but only with the pixels of a PSP
+    f.run(join({texture, {0x01000000u | ((kStrips + 20u) & 0xFFFFFFu), 0x04060002u, kFinish, kEnd}}), f.ge);
+    uint32_t scale = 2;
+    const uint8_t* memory = nullptr;
+    std::vector<uint32_t> scene, screen;
+    EXPECT_TRUE(f.ge.finished_drawer(scale, false, memory) == card && scale == 2u);
+    EXPECT_TRUE(card->read_picture({kColor - 0x04000000u, 2048, 3, 16, 16}, memory, scene));
+    EXPECT_TRUE(card->read_picture({0, 2048, 3, 16, 16}, memory, screen));
+    EXPECT_TRUE(scene.size() == 1024u && scene == screen);
+    uint32_t finer = 0;
+    for (size_t i = 0; i + 1u < scene.size(); i += 2u) finer += scene[i] != scene[i + 1u] ? 1u : 0u;
+    EXPECT_TRUE(finer > 4u);
+}
+
 /// A white floor that ends at a white wall: only the corner between them gets darker, and nothing that comes on top.
 void test_shaded_corners() {
     std::string problem;
@@ -961,6 +999,7 @@ void run_ge_tests() {
     test_looks();
     test_texture_check();
     test_clear_textures();
+    test_sharp_copies();
     test_shaded_corners();
     test_texture_files();
     test_short_rows();

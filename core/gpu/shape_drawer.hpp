@@ -26,6 +26,7 @@ public:
     };
     struct Picture {
         uint32_t start = 0, stride = 0, format = 3, width = 0, height = 0;
+        bool operator==(const Picture&) const = default;
     };
 
     /// What the user wants to look better than on a PSP. clear_textures, shaded_corners, shadows and glow change
