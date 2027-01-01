@@ -825,6 +825,48 @@ void busy_ge_tests() {
     EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 3);
 }
 
+bool g_drawn = false;
+std::set<uint32_t> g_seen;
+/// Has little time between its turns, like threads that play sound. Looks how far the GE is.
+void sound_thread(CpuContext* ctx) {
+    while (!g_drawn) {
+        kernel(ctx, "sceKernelDelayThread", {200u});
+        g_seen.insert(call(ctx, "sceGe_user", "sceGeGetCmd", {0xCFu}));
+    }
+    ctx->r[2] = 0;
+}
+
+/// A list that takes this computer long does not hold up more important threads.
+void long_list_main(CpuContext* ctx) {
+    g_drawn = false;
+    start(ctx, kHigh, 0x10u);
+    constexpr uint32_t start_address = 0x08A00000u, count = 1u << 20;
+    std::vector<uint32_t> list(count);
+    for (uint32_t i = 0; i < count; ++i) list[i] = 0xCF000000u | i; // colors of the fog
+    list[count - 2] = 0x0F000000u;
+    list[count - 1] = 0x0C000000u;
+    ctx->mem->write_block(start_address, list.data(), count * 4u);
+    g_seen.clear();
+    call(ctx, "sceGe_user", "sceGeListEnQueue", {start_address, 0u, 0xFFFFFFFFu, 0u});
+    EXPECT_EQ(call(ctx, "sceGe_user", "sceGeDrawSync", {0u}), 0u);
+    g_drawn = true;
+    EXPECT_TRUE(g_seen.size() >= 4u); // not only before and after
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {4u});
+}
+
+void long_list_tests() {
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &long_list_main);
+    table.register_function(kHigh, &sound_thread);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = g_nids;
+    ctx.dispatch_table = &table;
+    ctx.r[29] = 0x09FFFF00u;
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08F00000u}), 4);
+}
+
 /// The thread that runs module_start gets the stack and priority that the program declares.
 void small_start_stack_main(CpuContext* ctx) {
     EXPECT_EQ(call(ctx, "SysMemUserForUser", "sceKernelTotalFreeMemSize", {}), 0x0A000000u - 0x08A00000u - 0x1000u);
@@ -1574,6 +1616,7 @@ void run_guest_runtime_tests() {
     g_nids = &nids;
     ge_signal_tests();
     busy_ge_tests();
+    long_list_tests();
     own_stack_tests();
     memory_size_tests();
     home_button_tests();

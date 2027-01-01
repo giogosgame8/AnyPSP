@@ -87,7 +87,14 @@ struct GeHardware {
     uint32_t stall = 0;
     bool running = false;    // also while it waits at the stall address
     bool interrupt = false;  // stopped at a signal or the end of a list
-    bool unfinished = false; // a very long list, continued at the next opportunity
+    bool unfinished = false; // there is more to draw at the next opportunity, see run_ge()
+    bool waits_for_program = false; // a list that goes round in circles
+    uint32_t commands = 0;   // of this stretch of work
+    double begin = 0.0;      // and its time
+    double needed = 0.0;
+    uint32_t thread = 0;     // the one that hands over work, and its priority
+    int32_t priority = 0;
+    uint64_t pause_until = 0;
     // Drawing is done at once, but the program learns of it when a PSP would be done. As in host_now_us().
     double busy_until = 0.0;
     double interrupt_time = 0.0;
@@ -123,7 +130,7 @@ void free_all_lists() {
 
 /// The GE has nothing to do any more. Its registers stay.
 void stop_ge() {
-    g_ge.running = g_ge.interrupt = g_ge.unfinished = false;
+    g_ge.running = g_ge.interrupt = g_ge.unfinished = g_ge.waits_for_program = false;
     g_ge.position = g_ge.stall = 0;
     g_ge.busy_until = g_ge.interrupt_time = 0.0;
 }
@@ -263,12 +270,14 @@ bool at_stall(const GeList& list) {
 }
 
 /// Works out when a PSP would be done with what the GE has just done.
-void count_ge_time(double begin) {
-    const double needed = g_default_sw_backend.take_time() / 1000.0 * (333.0 / static_cast<double>(pll_clock_mhz()));
-    if (g_ge.unfinished) { // the list waits for the program, which does not make the GE late
-        g_ge.busy_until = begin;
+void count_ge_time() {
+    g_ge.needed += g_default_sw_backend.take_time() / 1000.0 * (333.0 / static_cast<double>(pll_clock_mhz()));
+    if (g_ge.waits_for_program) { // which does not make the GE late
+        g_ge.busy_until = static_cast<double>(host_now_us());
         return;
     }
+    if (g_ge.unfinished) return;
+    const double begin = g_ge.begin, needed = g_ge.needed;
     g_ge.busy_until = std::max(begin, g_ge.busy_until) + needed;
     g_unwaited_work += needed;
     // The end of a list is announced when everything is drawn, but a signal when it is read. The GE
@@ -277,12 +286,20 @@ void count_ge_time(double begin) {
     g_ge.interrupt_time = g_ge.parser.signaled ? std::max(begin, g_ge.busy_until - kReadsAhead) : g_ge.busy_until;
 }
 
-/// Lets the GE work until it stalls or needs the CPU.
+/// Lets the GE work until it stalls or needs the CPU. The GE of a PSP works beside the processor, here it
+/// takes the time of the program. So a long list is drawn in turns: see may_draw() for whose. Threads that
+/// play sound often have less than 6 ms.
 void run_ge(CpuContext* ctx) {
     if (!g_ge.running || g_ge.interrupt || !ctx || !ctx->mem || !g_active_backend) return;
     // More than any list for one picture. Only a list that waits for the program in a loop gets there.
-    constexpr uint32_t kMostCommands = 1u << 22, kMoreCommands = 1u << 14;
-    const auto begin = static_cast<double>(host_now_us());
+    constexpr uint32_t kMostCommands = 1u << 22, kMoreCommands = 1u << 14, kAtOnce = 32;
+    constexpr uint64_t kTurn = 400; // microseconds
+    const uint64_t begin = host_now_us();
+    if (!g_ge.unfinished || g_ge.waits_for_program) {
+        g_ge.begin = static_cast<double>(begin);
+        g_ge.needed = 0.0;
+        g_ge.commands = 0;
+    }
     const uint32_t prev_written = g_default_sw_backend.pixels_written();
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
@@ -304,8 +321,13 @@ void run_ge(CpuContext* ctx) {
     TrackedGeBackend tracked(*g_active_backend);
     gpu::GeParserState& parser = g_ge.parser;
     parser.stop_at_signals = true;
-    gpu::resume_ge_display_list(parser, g_ge.stall, reader, tracked,
-                                g_ge.unfinished ? kMoreCommands : kMostCommands);
+    const uint32_t most = g_ge.waits_for_program ? kMoreCommands : kMostCommands;
+    bool more = true;
+    do {
+        gpu::resume_ge_display_list(parser, g_ge.stall, reader, tracked, kAtOnce);
+        g_ge.commands += kAtOnce;
+        more = !parser.finished && !parser.signaled && !gpu::reached_stall(parser.next_pc, g_ge.stall);
+    } while (more && g_ge.commands < most && (!guest_runtime_active() || host_now_us() < begin + kTurn));
     // Most programs hand over every shape on its own. They are only drawn when the list is over or
     // when somebody looks at video memory.
     const bool can_wait = g_active_backend == &g_default_sw_backend && g_default_sw_backend.renders_to_memory();
@@ -318,8 +340,11 @@ void run_ge(CpuContext* ctx) {
     g_ge.position = parser.next_pc;
     g_ge.interrupt = parser.finished || parser.signaled;
     g_ge.running = !g_ge.interrupt;
-    g_ge.unfinished = g_ge.running && !gpu::reached_stall(parser.next_pc, g_ge.stall);
-    count_ge_time(begin);
+    g_ge.unfinished = more;
+    g_ge.waits_for_program = more && (g_ge.waits_for_program || g_ge.commands >= most);
+    count_ge_time();
+    const uint64_t end = host_now_us();
+    g_ge.pause_until = end + (end - begin);
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX]   GE pc->0x%08X finished=%d signal=%d delta=%u total=%u prims=%u\n",
@@ -439,7 +464,7 @@ void start_list(CpuContext* ctx, GeList& list) {
     }
     g_ge.position = parser.next_pc;
     g_ge.stall = list.stall;
-    g_ge.unfinished = false;
+    g_ge.unfinished = g_ge.waits_for_program = false;
     g_ge.running = !g_ge.interrupt;
     run_ge(ctx);
 }
@@ -451,7 +476,15 @@ void pause_list(GeList& list) {
     list.position_interrupt = g_ge.interrupt;
 }
 
+/// Remembers which thread draws.
+void note_drawing_thread() {
+    if (!guest_runtime_active() || guest_in_interrupt()) return;
+    g_ge.thread = current_thread_id();
+    g_ge.priority = current_thread_priority();
+}
+
 void enqueue_ge_list(CpuContext* ctx, bool at_head) {
+    note_drawing_thread();
     const uint32_t start = ctx->r[4], stall = ctx->r[5], args = ctx->r[7];
     if (!ctx->mem || !start || ((start | stall | args) & 3u)) { ctx->r[2] = kInvalidPointer; return; }
     GeList list;
@@ -582,6 +615,7 @@ void sceGeListSync(CpuContext* ctx) {
 }
 
 void sceGeDrawSync(CpuContext* ctx) {
+    note_drawing_thread();
     const uint32_t mode = ctx->r[4];
     poll_ge(ctx);
     if (mode > 1) { ctx->r[2] = kInvalidMode; return; }
@@ -678,6 +712,7 @@ void sceGeListUpdateStallAddr(CpuContext* ctx) {
     if (stall & 3u) { ctx->r[2] = kInvalidPointer; return; }
     if (list->state == ListState::Completed) { ctx->r[2] = kAlready; return; }
     list->stall = stall;
+    note_drawing_thread();
     // The address of a paused list does not reach the GE, not even during the handler of a signal
     // or between a PAUSE signal and the next FINISH.
     if (list->state == ListState::Running) {
@@ -759,9 +794,23 @@ void sceGeListEnQueueHead(CpuContext* ctx) { enqueue_ge_list(ctx, true); }
 
 } // namespace
 
-bool ge_interrupt_pending() { return g_ge.unfinished || interrupt_is_due(); }
+/// Whether the GE may draw now, in the time of the running thread.
+static bool may_draw(bool idle) {
+    if (!g_ge.unfinished) return false;
+    if (idle || ge_draws_for_thread()) return true;
+    // Not in the time of threads that go before the one that draws. Others share theirs.
+    if (g_ge.thread != 0u && current_thread_priority() < g_ge.priority) return false;
+    return host_now_us() >= g_ge.pause_until;
+}
+
+bool ge_draws_for_thread() {
+    return g_ge.unfinished && !g_ge.waits_for_program && g_ge.thread != 0u && g_ge.thread == current_thread_id();
+}
+
+bool ge_interrupt_pending(bool idle) { return may_draw(idle) || interrupt_is_due(); }
 
 std::optional<uint64_t> next_ge_interrupt_time() {
+    if (g_ge.unfinished && cpu_interrupts_enabled()) return host_now_us();
     if (!g_ge.interrupt || !cpu_interrupts_enabled()) return std::nullopt;
     return static_cast<uint64_t>(std::ceil(g_ge.interrupt_time));
 }

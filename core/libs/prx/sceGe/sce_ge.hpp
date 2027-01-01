@@ -33,8 +33,10 @@ gpu::ShapeDrawer* finished_drawer(uint32_t& scale, bool smooth, const uint8_t*& 
 void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func);
 
 /// Signals and ends of lists wait here until the GE of a PSP would get there, and while the program has
-/// interrupts disabled.
-bool ge_interrupt_pending();
+/// interrupts disabled. Long lists are also continued here; `idle` means that no thread has anything to do.
+bool ge_interrupt_pending(bool idle);
+/// True while the GE works on something that the running thread has given it, which that thread waits for.
+bool ge_draws_for_thread();
 /// When the next one is due, as in host_now_us(), if there is one.
 std::optional<uint64_t> next_ge_interrupt_time();
 void run_ge_interrupts(CpuContext* ctx);

@@ -46,6 +46,11 @@ from start to end ([state of each game](../user/GAMES.md)).
     clearing and copies of memory (pspautotests, with results that [PPSSPP](https://github.com/hrydgard/ppsspp) documents). The film
     picture of Star Wars: Lethal Alliance takes 8.71 ms here and 8.65 ms on a PSP. Not in it, for want of measurements: main memory that
     is slower while the processor and the sound use it, very small triangles with textures, and several lamps at once (estimated)
+  - [x] Crackling sound (2027-01-01). A long list of drawing commands kept the computer busy for 18 to 30 ms in one go, and threads that
+    play sound got no turn. Lists are now drawn in turns of 0.4 ms, and more important threads go first. Missing sound in 15 seconds at
+    normal speed: Spider-Man 3 from 6.3 seconds to 0.03, Midnight Club 3 from 5.6 seconds to none. Measured by counting, not by ear.
+    Running as fast as the computer can, without waiting for the clock, LEGO Batman still had gaps of 0.9 seconds in 19. Not
+    measured at normal speed yet
   - [ ] Try the games that need this time. None of them has been played yet: the Gundam Battle games, Rewrite, Patapon 2
   - [ ] Fix what stops them, in general and never for a single game. Missing functions (tasks 27, 28, 30, 31) are done when a game asks
     for them

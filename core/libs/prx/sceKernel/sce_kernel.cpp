@@ -560,14 +560,14 @@ CpuContext* interrupt_context() {
 bool interrupts_blocked() { return g_interrupt_depth != 0 || !cpu_interrupts_enabled(); }
 
 /// Runs every interrupt handler that is due.
-void run_due_interrupts() {
+void run_due_interrupts(bool idle = false) {
     if (!g_guest_running || interrupts_blocked()) return;
     run_due_alarms();
     if (us_until_vblank() == 0) {
         service_vblanks(interrupt_context());
         complete_waits();
     }
-    if (ge_interrupt_pending()) {
+    if (ge_interrupt_pending(idle)) {
         run_ge_interrupts(interrupt_context());
         complete_waits();
     }
@@ -577,7 +577,7 @@ void run_due_interrupts() {
 /// Like pick_guest_thread, but sleeps until the next timeout if all threads wait.
 int32_t wait_for_guest_thread() {
     for (;;) {
-        run_due_interrupts();
+        run_due_interrupts(true);
         if (const int32_t uid = pick_guest_thread()) return uid;
         std::optional<uint64_t> next = next_alarm_time();
         if (const auto ge = next_ge_interrupt_time(); ge && (!next || *ge < *next)) next = ge;
@@ -627,16 +627,18 @@ void run_next_guest_thread() {
 /// Records a state change and lets a higher-priority thread react to it. Must be
 /// the last thing a handler does: other guest threads may run before it returns.
 void guest_wake() {
-    complete_waits();
-    if (!g_guest_running || g_dispatch_disabled || g_completing_waits || interrupts_blocked()) return;
-    run_due_interrupts();
-    GuestTask* self = guest_task(g_current_thread);
-    if (!self || self->done || !g_reschedule) return;
-    g_reschedule = false;
-    if (const int32_t next = pick_guest_thread(current_thread().priority)) {
-        current_thread().status = TM_THREAD_READY;
-        switch_guest_thread(next);
-    }
+    do {
+        complete_waits();
+        if (!g_guest_running || g_dispatch_disabled || g_completing_waits || interrupts_blocked()) return;
+        run_due_interrupts();
+        GuestTask* self = guest_task(g_current_thread);
+        if (!self || self->done) return;
+        if (!std::exchange(g_reschedule, false)) continue;
+        if (const int32_t next = pick_guest_thread(current_thread().priority)) {
+            current_thread().status = TM_THREAD_READY;
+            switch_guest_thread(next);
+        }
+    } while (ge_draws_for_thread());
 }
 
 /// Lets the scheduler choose again after a change of priorities or queue order.
