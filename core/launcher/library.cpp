@@ -388,7 +388,7 @@ CompilerSteps compiler_steps(const Game& game, const fs::path& compiler) {
     std::error_code ignored;
     for (const auto& entry : fs::directory_iterator(code)) {
         const fs::path& path = entry.path();
-        if (entry.is_directory() && path.filename().native().starts_with(L"objects-") && path != objects) fs::remove_all(path, ignored);
+        if (entry.is_directory() && path.filename().native().starts_with(fs::path("objects-").native()) && path != objects) fs::remove_all(path, ignored);
     }
     fs::create_directories(objects);
     fs::create_directories(result.parent_path());
