@@ -21,8 +21,8 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] The functions that the menu asked for, where public sources explain them (2026-12-30)
 - [ ] **2. Games from start to end** (block 1, the most important one)
   - [ ] Play all 19 further than their first scenes, and write down for each one where it stops. Done once for 17 of them
-    (2027-01-01), for a few minutes each with sent key presses: 15 reach the game itself. Left:
-    LEGO Batman (after its opening scenes), Lucky Star (a new game), Ridge Racer 2 (winning, the replay, later races)
+    (2027-01-01), for a few minutes each with sent key presses: all 17 reach the game itself. Left:
+    Ridge Racer 2 (winning, the replay, later races) and PaRappa, which stops after its first lesson
   - [x] What that showed, fixed for all games (2027-01-01):
     - Programs that rewrite their own code tell only the processor, with its `cache` instruction. AnyPSP ignored it, so Tony Hawk's
       Underground 2 drew no floors and walls. Changed code is now noticed line by line, and everywhere when a program invalidates
