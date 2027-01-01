@@ -72,6 +72,17 @@ int32_t mip_level(const DrawState& s, float gradient, float q) {
     }
 }
 
+/// A product that keeps 24 bits and drops the rest (probe 82 of PPSSPP's author).
+float texture_coordinate(float v, float one_by_q) {
+    const double product = static_cast<double>(v) * static_cast<double>(one_by_q);
+    uint64_t bits = 0;
+    std::memcpy(&bits, &product, sizeof(bits));
+    bits &= ~((uint64_t{1} << 29) - 1u);
+    double cut = 0.0;
+    std::memcpy(&cut, &bits, sizeof(cut));
+    return static_cast<float>(cut);
+}
+
 uint32_t texture_color(const DrawState& s, float u, float v, int32_t level) {
     if (level <= 0) return sample_mip(s, 0, u, v, (s.regs[0xC6] & 0x100u) != 0u);
     const uint32_t filter = s.regs[0xC6] & 7u;
@@ -181,51 +192,6 @@ float edge_fn(float ax, float ay, float bx, float by, float px, float py) {
 
 } // namespace
 
-bool make_point(const DrawState& s, const ScreenVertex& a, Shape& out) {
-    out.kind = Shape::Kind::Point;
-    out.v[0] = a;
-    out.sampling = {mip_level(s, a.q, a.q)};
-    out.x0 = out.x1 = pixel_of(a.x);
-    out.y0 = out.y1 = pixel_of(a.y);
-    return limit(s, out);
-}
-
-bool make_line(const DrawState& s, const ScreenVertex& a, const ScreenVertex& b, Shape& out) {
-    if (!(std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y)) < 8192.0f)) return false;
-    out.kind = Shape::Kind::Line;
-    out.v[0] = a;
-    out.v[1] = b;
-    out.sampling = {mip_level(s, a.q, a.q)};
-    // One more pixel around it for rounding.
-    out.x0 = pixel_of(std::min(a.x, b.x)) - 1;
-    out.x1 = pixel_of(std::max(a.x, b.x)) + 1;
-    out.y0 = pixel_of(std::min(a.y, b.y)) - 1;
-    out.y1 = pixel_of(std::max(a.y, b.y)) + 1;
-    return limit(s, out);
-}
-
-bool make_sprite(const DrawState& s, const ScreenVertex& a, const ScreenVertex& b, Shape& out) {
-    const float left = std::min(a.x, b.x), right = std::max(a.x, b.x);
-    const float top = std::min(a.y, b.y), bottom = std::max(a.y, b.y);
-    if (!(right > left) || !(bottom > top)) return false;
-    const auto first = [](float edge) {
-        return static_cast<int32_t>(std::ceil(std::clamp(edge, -1.0f, 4096.0f) - 0.5f));
-    };
-    out.kind = Shape::Kind::Sprite;
-    out.x0 = first(left);
-    out.x1 = first(right) - 1;
-    out.y0 = first(top);
-    out.y1 = first(bottom) - 1;
-    out.v[0] = a;
-    out.v[1] = b;
-    if (!limit(s, out)) return false;
-    const bool rotated = (a.x < b.x) != (a.y < b.y);
-    const float across = rotated ? bottom - top : right - left, down = rotated ? right - left : bottom - top;
-    out.sampling = {mip_level(s, b.q * std::max(std::fabs(b.u / b.q - a.u / a.q) * s.mip_columns[0] / across,
-                                                std::fabs(b.v / b.q - a.v / a.q) * s.mip_rows[0] / down), b.q)};
-    return true;
-}
-
 namespace {
 
 /// 1 / area as the GE works it out for a triangle: about 2^(power + 16) / area. The steps were measured by the author of
@@ -250,11 +216,10 @@ int64_t setup_reciprocal(uint64_t area, int& power) {
 /// the right (Rasterizer.cpp there, probes 21, 36 to 41 and 54).
 class PlaneMaker {
 public:
-    explicit PlaneMaker(const std::array<ScreenVertex, 3>& v) {
-        for (size_t i = 0; i < 3; ++i) {
-            x[i] = static_cast<int64_t>(v[i].x * 16.0f); // already a whole number
-            y[i] = static_cast<int64_t>(v[i].y * 16.0f);
-        }
+    explicit PlaneMaker(const std::array<ScreenVertex, 3>& v)
+        : PlaneMaker({sixteenth(v[0].x), sixteenth(v[1].x), sixteenth(v[2].x)}, {sixteenth(v[0].y), sixteenth(v[1].y), sixteenth(v[2].y)}) {}
+
+    PlaneMaker(const std::array<int64_t, 3>& in_x, const std::array<int64_t, 3>& in_y) : x(in_x), y(in_y) {
         const int64_t area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
         if (area == 0) return;
         sign = area < 0 ? -1 : 1;
@@ -262,31 +227,113 @@ public:
         std::array<size_t, 3> down{0, 1, 2};
         std::sort(down.begin(), down.end(), [&](size_t a, size_t b) { return y[a] != y[b] ? y[a] < y[b] : x[a] < x[b]; });
         const auto [top, middle, bottom] = down;
-        const bool right = y[top] != y[middle] && y[middle] != y[bottom] &&
-                           (x[bottom] - x[top]) * (y[middle] - y[top]) > (y[bottom] - y[top]) * (x[middle] - x[top]);
+        right = y[top] != y[middle] && y[middle] != y[bottom] &&
+                (x[bottom] - x[top]) * (y[middle] - y[top]) > (y[bottom] - y[top]) * (x[middle] - x[top]);
         for (size_t i = 1; i < 3; ++i) {
             const int64_t further = right ? x[i] - x[corner] : x[corner] - x[i];
             if (further > 0 || (further == 0 && y[i] < y[corner])) corner = i;
         }
     }
 
-    Plane make(const std::array<int64_t, 3>& value) const {
+    /// `slope`: how much the value changes in a sixteenth of a pixel in x and in y.
+    Plane make(const std::array<int64_t, 3>& value, std::array<int64_t, 2>* slope = nullptr) const {
         const int64_t b = value[1] - value[0], c = value[2] - value[0];
         if (b == 0 && c == 0) return {static_cast<uint32_t>(value[0] * 16384), 0, 0};
         const int64_t nx = b * (y[2] - y[0]) - c * (y[1] - y[0]), ny = c * (x[1] - x[0]) - b * (x[2] - x[0]);
         const int64_t kx = (sign * nx * reciprocal) >> (power + 2), ky = (sign * ny * reciprocal) >> (power + 2);
+        if (slope) *slope = {kx, ky};
         const int64_t base = value[corner] * 16384 - kx * x[corner] - ky * y[corner];
         return {static_cast<uint32_t>(base), static_cast<uint32_t>(kx), static_cast<uint32_t>(ky)};
     }
 
+    bool from_right() const { return right; }
+
 private:
+    static int64_t sixteenth(float v) { return static_cast<int64_t>(v * 16.0f); } // already a whole number
+
     std::array<int64_t, 3> x{}, y{};
     int64_t sign = 1, reciprocal = 0;
     int power = 0;
     size_t corner = 0;
+    bool right = false;
+};
+
+/// Numbers that share their steps: whole ones of 15 bits at the exponent of the largest. The value is the number times `unit`.
+template <size_t N> struct SharedSteps {
+    std::array<int64_t, N> value{};
+    float unit = 1.0f;
+
+    explicit SharedSteps(const std::array<float, N>& v) {
+        float largest = 0.0f;
+        for (const float one : v) largest = is_finite(one) ? std::max(largest, std::fabs(one)) : largest;
+        if (!(largest > 1.0e-30f)) return;
+        int exponent = 0;
+        std::frexp(largest, &exponent);
+        const int shift = 15 - exponent;
+        unit = std::ldexp(1.0f, -shift);
+        const double per_unit = std::ldexp(1.0, shift);
+        for (size_t i = 0; i < N; ++i) value[i] = is_finite(v[i]) ? static_cast<int64_t>(v[i] * per_unit) : 0;
+    }
+    float of(size_t i) const { return static_cast<float>(value[i]) * unit; }
 };
 
 } // namespace
+
+bool make_point(const DrawState& s, const ScreenVertex& a, Shape& out) {
+    out.kind = Shape::Kind::Point;
+    out.v[0] = a;
+    out.v[0].u = SharedSteps<1>({a.u}).of(0);
+    out.v[0].v = SharedSteps<1>({a.v}).of(0);
+    out.v[0].q = SharedSteps<1>({a.q}).of(0);
+    out.sampling = {mip_level(s, a.q, a.q)};
+    out.x0 = out.x1 = pixel_of(a.x);
+    out.y0 = out.y1 = pixel_of(a.y);
+    return limit(s, out);
+}
+
+bool make_line(const DrawState& s, const ScreenVertex& a, const ScreenVertex& b, Shape& out) {
+    if (!(std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y)) < 8192.0f)) return false;
+    out.kind = Shape::Kind::Line;
+    out.v[0] = a;
+    out.v[1] = b;
+    out.sampling = {mip_level(s, a.q, a.q)};
+    // One more pixel around it for rounding.
+    out.x0 = pixel_of(std::min(a.x, b.x)) - 1;
+    out.x1 = pixel_of(std::max(a.x, b.x)) + 1;
+    out.y0 = pixel_of(std::min(a.y, b.y)) - 1;
+    out.y1 = pixel_of(std::max(a.y, b.y)) + 1;
+    return limit(s, out);
+}
+
+/// Lets each pixel find its mip level, when there is something to choose.
+static void sample_by_planes(Shape& out) {
+    out.sampling = {};
+    // Without mip levels and with one filter for all sizes the level does not matter.
+    const uint32_t filter = out.state->regs[0xC6];
+    out.sampling.per_pixel = out.state->textured && ((filter & 4u) != 0u || (filter & 1u) != ((filter >> 8) & 1u));
+    if (out.sampling.per_pixel) out.sampling.gradient = texture_planes_of(out).gradient;
+}
+
+bool make_sprite(const DrawState& s, const ScreenVertex& a, const ScreenVertex& b, Shape& out) {
+    const float left = std::min(a.x, b.x), right = std::max(a.x, b.x);
+    const float top = std::min(a.y, b.y), bottom = std::max(a.y, b.y);
+    if (!(right > left) || !(bottom > top)) return false;
+    // The first column begins two sixteenths before the center of its pixel, the first row one. The last ones end like
+    // triangles do. When a sprite goes from the lower left to the upper right, it is turned and its rows count like columns.
+    const auto pixel = [](float edge, int32_t more) {
+        return (static_cast<int32_t>(std::floor(std::clamp(edge, -1.0f, 4096.0f) * 16.0f)) + more) >> 4;
+    };
+    out.kind = Shape::Kind::Sprite;
+    out.x0 = pixel(left, 6);
+    out.x1 = pixel(right, 7) - 1;
+    out.y0 = pixel(top, a.x < b.x && a.y > b.y ? 6 : 7);
+    out.y1 = pixel(bottom, 7) - 1;
+    out.v[0] = a;
+    out.v[1] = b;
+    if (!limit(s, out)) return false;
+    sample_by_planes(out);
+    return true;
+}
 
 std::array<Plane, 9> planes_of(const Shape& shape) {
     std::array<Plane, 9> planes;
@@ -300,6 +347,40 @@ std::array<Plane, 9> planes_of(const Shape& shape) {
     }
     planes[8] = plane([](const ScreenVertex& v) { return static_cast<int64_t>(std::floor(std::clamp(v.z, -65536.0f, 131071.0f))); });
     return planes;
+}
+
+/// Measured by the author of PPSSPP's software renderer (Rasterizer.cpp, probes 55 to 57, 92, 122 and 129). A sprite has the
+/// planes of a triangle from three of its corners. Each takes q and one coordinate from the vertex on its side, and the other
+/// coordinate from the vertex above or below.
+TexturePlanes texture_planes_of(const Shape& shape) {
+    TexturePlanes out;
+    std::array<ScreenVertex, 3> v = shape.v;
+    if (shape.kind == Shape::Kind::Sprite) {
+        const ScreenVertex &a = shape.v[0], &b = shape.v[1];
+        const bool right = a.x < b.x, down = a.y < b.y, turned = right != down, from_below = right && !down;
+        const float low_x = std::min(a.x, b.x), high_x = std::max(a.x, b.x), low_y = std::min(a.y, b.y), high_y = std::max(a.y, b.y);
+        v[0].x = low_x, v[0].y = from_below ? high_y : low_y;
+        v[1].x = high_x, v[1].y = low_y;
+        v[2].x = from_below ? high_x : low_x, v[2].y = high_y;
+        for (ScreenVertex& corner : v) {
+            const ScreenVertex &side = corner.x == a.x ? a : b, &level = corner.y == a.y ? a : b;
+            corner.u = (turned ? level : side).u;
+            corner.v = (turned ? side : level).v;
+            corner.q = side.q;
+        }
+    }
+    const PlaneMaker maker(v);
+    out.from_right = maker.from_right();
+    const std::array<std::array<float, 3>, 3> values{{{v[0].u, v[1].u, v[2].u}, {v[0].v, v[1].v, v[2].v}, {v[0].q, v[1].q, v[2].q}}};
+    for (size_t i = 0; i < 3; ++i) {
+        const SharedSteps<3> steps(values[i]);
+        std::array<int64_t, 2> slope{};
+        out.planes[i] = maker.make(steps.value, &slope);
+        out.unit[i] = steps.unit;
+        if (i == 2) break;
+        for (size_t k = 0; k < 2; ++k) out.gradient[k * 2 + i] = static_cast<float>(static_cast<double>(slope[k]) / 1024.0 * steps.unit);
+    }
+    return out;
 }
 
 /// Which pixels a line lights and how its values change along it, as the author of PPSSPP's software renderer measured it
@@ -327,7 +408,7 @@ void line_pixels(const Shape& shape, int32_t first, int32_t last, std::vector<Li
         return distance < 8 || (distance == 8 && point[1] < y); // of its border, one half belongs to it
     };
     const bool smooth = (s.regs[0x25] & 1u) != 0u;
-    const float one_by_length = 1.0f / static_cast<float>(length);
+    const SharedSteps<2> u({a.u, b.u}), v({a.v, b.v}), q({a.q, b.q});
 
     const int64_t low = wide ? shape.x0 : first, high = wide ? shape.x1 : last;
     int64_t step = std::max(divide(std::min(from[0], to[0]), 16) - 1, low);
@@ -340,19 +421,17 @@ void line_pixels(const Shape& shape, int32_t first, int32_t last, std::vector<Li
         LinePixel pixel{static_cast<int32_t>(wide ? step : row), static_cast<int32_t>(wide ? row : step)};
         if (pixel.x < shape.x0 || pixel.x > shape.x1 || pixel.y < first || pixel.y > last) continue;
 
-        // Whole numbers change like on a triangle, see PlaneMaker. What the texture reads is not exact.
-        const auto between = [&](int64_t v0, int64_t v1, int64_t most) {
-            return std::clamp<int64_t>((v0 * 16384 + (((v1 - v0) * reciprocal) >> (power + 2)) * walk) >> 14, 0, most);
-        };
+        // All values change like on a triangle, see PlaneMaker.
+        const auto at = [&](int64_t v0, int64_t v1) { return (v0 * 16384 + (((v1 - v0) * reciprocal) >> (power + 2)) * walk) >> 14; };
+        const auto between = [&](int64_t v0, int64_t v1, int64_t most) { return std::clamp<int64_t>(at(v0, v1), 0, most); };
         const auto byte = [&](float v0, float v1) { return static_cast<float>(between(clamp_u8(v0), clamp_u8(v1), 255)); };
-        const float t = static_cast<float>(walk) * one_by_length;
         PixelValues& f = pixel.values;
         for (size_t i = 0; i < 4; ++i) f[kColor + i] = byte(a.color[i], b.color[i]);
         for (size_t i = 0; i < 3; ++i) f[kSpecular + i] = byte(a.specular[i], b.specular[i]);
         f[kFog] = byte(a.fog * 256.0f, b.fog * 256.0f) / 256.0f;
-        f[kU] = a.u + (b.u - a.u) * t;
-        f[kV] = a.v + (b.v - a.v) * t;
-        f[kQ] = a.q + (b.q - a.q) * t;
+        f[kU] = static_cast<float>(at(u.value[0], u.value[1])) * u.unit;
+        f[kV] = static_cast<float>(at(v.value[0], v.value[1])) * v.unit;
+        f[kQ] = static_cast<float>(at(q.value[0], q.value[1])) * q.unit;
         const auto depth = [](float v) { return static_cast<int64_t>(std::floor(std::clamp(v, 0.0f, 65535.0f))); };
         f[kZ] = static_cast<float>(between(depth(a.z), depth(b.z), 65535));
         if (smooth) { // the distance from the line becomes the alpha
@@ -366,7 +445,7 @@ void line_pixels(const Shape& shape, int32_t first, int32_t last, std::vector<Li
 
 bool make_triangle(const DrawState& s, const ScreenVertex& a, const ScreenVertex& in_b, const ScreenVertex& in_c,
                    bool cull, Shape& out) {
-    float area = edge_fn(a.x, a.y, in_b.x, in_b.y, in_c.x, in_c.y);
+    const float area = edge_fn(a.x, a.y, in_b.x, in_b.y, in_c.x, in_c.y);
     if (!std::isfinite(area) || area == 0.0f) return false;
     if (cull && (s.regs[0x1D] & 1u) && !s.clearing) {
         // Negative areas are clockwise on screen. Mode 0 drops them, mode 1 the others.
@@ -381,21 +460,9 @@ bool make_triangle(const DrawState& s, const ScreenVertex& a, const ScreenVertex
     const bool swap = area < 0.0f;
     const ScreenVertex& b = swap ? in_c : in_b;
     const ScreenVertex& c = swap ? in_b : in_c;
-    area = std::fabs(area);
     out.v = {a, b, c};
     if (!limit(s, out)) return false;
-    out.sampling = {};
-    // Without mip levels and with one filter for all sizes the level does not matter.
-    const uint32_t filter = s.regs[0xC6];
-    out.sampling.per_pixel = s.textured && ((filter & 4u) != 0u || (filter & 1u) != ((filter >> 8) & 1u));
-    if (out.sampling.per_pixel) {
-        const float inv_area = 1.0f / area;
-        const std::array<float, 3> dx{c.y - b.y, a.y - c.y, b.y - a.y}, dy{b.x - c.x, c.x - a.x, a.x - b.x};
-        const auto gradient = [&](const std::array<float, 3>& k, float p, float q, float r) {
-            return (k[0] * p + k[1] * q + k[2] * r) * inv_area;
-        };
-        out.sampling.gradient = {gradient(dx, a.u, b.u, c.u), gradient(dx, a.v, b.v, c.v), gradient(dy, a.u, b.u, c.u), gradient(dy, a.v, b.v, c.v)};
-    }
+    sample_by_planes(out);
     return true;
 }
 
@@ -409,13 +476,13 @@ PixelWriter::Values PixelWriter::values_of(const ScreenVertex& v) {
 }
 
 void PixelWriter::draw(const Shape& shape, int32_t first, int32_t last) {
-    first = std::max(first, shape.y0);
-    last = std::min(last, shape.y1);
+    first = std::max(first - shape.rows_down, shape.y0);
+    last = std::min(last - shape.rows_down, shape.y1);
     if (first > last) return;
     switch (shape.kind) {
     case Shape::Kind::Point: {
         const Values f = values_of(shape.v[0]);
-        draw_fragment(shape, shape.x0, shape.y0, f, color_of(f));
+        draw_fragment(shape, shape.x0, shape.y0, f, color_of(f), f[kQ]);
         break;
     }
     case Shape::Kind::Line: draw_line(shape, first, last); break;
@@ -426,34 +493,21 @@ void PixelWriter::draw(const Shape& shape, int32_t first, int32_t last) {
 
 void PixelWriter::draw_line(const Shape& shape, int32_t first, int32_t last) {
     line_pixels(shape, first, last, m_line);
-    for (const LinePixel& pixel : m_line) draw_fragment(shape, pixel.x, pixel.y, pixel.values, color_of(pixel.values));
+    for (const LinePixel& pixel : m_line) draw_fragment(shape, pixel.x, pixel.y, pixel.values, color_of(pixel.values), pixel.values[kQ]);
 }
 
 void PixelWriter::draw_sprite(const Shape& shape, int32_t first, int32_t last) {
-    const DrawState& s = *shape.state;
-    const ScreenVertex &a = shape.v[0], &b = shape.v[1];
-    // Sprites are flat: color, depth and fog come from the second vertex. When
-    // exactly one axis runs backwards the GE rotates the texture by 90 degrees.
-    const bool rotated = (a.x < b.x) != (a.y < b.y);
-    Values f = values_of(b);
-    f[kQ] = 1.0f;
+    // Sprites are flat: color, depth and fog come from the second vertex.
+    Values f = values_of(shape.v[1]);
     const uint32_t color = color_of(f);
-    const float au = a.u / a.q, av = a.v / a.q, bu = b.u / b.q, bv = b.v / b.q;
-    // With a texture matrix, Q changes from left to right.
-    const bool projected = !s.through && (s.regs[0xC0] & 3u) == 1u;
+    const bool textured = shape.state->textured && !shape.state->clearing;
+    const TexturePlanes texture = textured ? texture_planes_of(shape) : TexturePlanes{};
     for (int32_t y = first; y <= last; ++y) {
-        const float ty = (static_cast<float>(y) + 0.5f - a.y) / (b.y - a.y);
         for (int32_t x = shape.x0; x <= shape.x1; ++x) {
-            const float tx = (static_cast<float>(x) + 0.5f - a.x) / (b.x - a.x);
-            if (projected) {
-                f[kU] = a.u + (b.u - a.u) * (rotated ? ty : tx);
-                f[kV] = a.v + (b.v - a.v) * (rotated ? tx : ty);
-                f[kQ] = a.q + (b.q - a.q) * tx;
-            } else {
-                f[kU] = au + (bu - au) * (rotated ? ty : tx);
-                f[kV] = av + (bv - av) * (rotated ? tx : ty);
+            if (textured) {
+                for (size_t i = 0; i < 3; ++i) f[kU + i] = static_cast<float>(texture.planes[i].at(x * 16 + 8, y * 16 + 8)) * texture.unit[i];
             }
-            draw_fragment(shape, x, y, f, color);
+            draw_fragment(shape, x, y, f, color, f[kQ]);
         }
     }
 }
@@ -503,8 +557,8 @@ struct Edge {
 
 void PixelWriter::draw_triangle(const Shape& shape, int32_t first, int32_t last) {
     const ScreenVertex &a = shape.v[0], &b = shape.v[1], &c = shape.v[2];
-    const Values va = values_of(a), vb = values_of(b), vc = values_of(c);
-    const float inv_area = 1.0f / edge_fn(a.x, a.y, b.x, b.y, c.x, c.y);
+    const bool textured = shape.state->textured && !shape.state->clearing;
+    const TexturePlanes texture = textured ? texture_planes_of(shape) : TexturePlanes{};
     const Edge e0(b, c), e1(c, a), e2(a, b);
     const auto planes = planes_of(shape);
     for (int32_t y = first; y <= last; ++y) {
@@ -514,11 +568,28 @@ void PixelWriter::draw_triangle(const Shape& shape, int32_t first, int32_t last)
         e0.cut(r0, from, to);
         e1.cut(r1, from, to);
         e2.cut(r2, from, to);
+        // The GE chooses mip levels for four pixels at a time, by the second one that it comes to, or by the first when that one
+        // is outside of the triangle (probes 93 and 103 to 106 of PPSSPP's author).
+        int32_t whole_from = 0, whole_to = 4095;
+        if (textured && shape.sampling.per_pixel && from <= to) {
+            e0.cut(r0, whole_from, whole_to);
+            e1.cut(r1, whole_from, whole_to);
+            e2.cut(r2, whole_from, whole_to);
+        }
+        const auto level_q = [&](int32_t x) {
+            const int32_t block = x & ~3, begin = std::max(block, whole_from), end = std::min(block + 3, whole_to);
+            int32_t chosen = block + (texture.from_right ? 2 : 1);
+            if (chosen < begin || chosen > end) chosen = texture.from_right ? end : begin;
+            return static_cast<float>(texture.planes[2].at(chosen * 16 + 8, y * 16 + 8)) * texture.unit[2];
+        };
+        float chosen_q = 1.0f;
         for (int32_t x = from; x <= to; ++x) {
-            const float wa = e0.at(x, r0) * inv_area, wb = e1.at(x, r1) * inv_area, wc = e2.at(x, r2) * inv_area;
             Values f;
-            for (size_t k = kU; k <= kQ; ++k) f[k] = va[k] * wa + vb[k] * wb + vc[k] * wc;
             const int32_t column = x * 16 + 8, row = y * 16 + 8;
+            if (textured) {
+                for (size_t i = 0; i < 3; ++i) f[kU + i] = static_cast<float>(texture.planes[i].at(column, row)) * texture.unit[i];
+                if (shape.sampling.per_pixel && (x == from || (x & 3) == 0)) chosen_q = level_q(x);
+            }
             const auto value = [&](size_t i) { return planes[i].at(column, row); };
             uint32_t color = 0;
             for (uint32_t i = 0; i < 4u; ++i) color |= static_cast<uint32_t>(std::clamp(value(i), 0, 255)) << (i * 8u);
@@ -527,7 +598,7 @@ void PixelWriter::draw_triangle(const Shape& shape, int32_t first, int32_t last)
                 f[kFog] = static_cast<float>(std::clamp(value(7), 0, 255)) / 256.0f;
             }
             f[kZ] = static_cast<float>(value(8));
-            draw_fragment(shape, x, y, f, color);
+            draw_fragment(shape, x, y, f, color, chosen_q);
         }
     }
 }
@@ -753,24 +824,25 @@ void PixelWriter::write_plain(const DrawState& s, int32_t x, int32_t y, float z,
 }
 
 /// Textures, fogs and writes one interpolated fragment.
-void PixelWriter::draw_fragment(const Shape& shape, int32_t x, int32_t y, const Values& f, uint32_t col) {
+void PixelWriter::draw_fragment(const Shape& shape, int32_t x, int32_t y, const Values& f, uint32_t col, float level_q) {
     const DrawState& s = *shape.state;
     const Sampling& sampling = shape.sampling;
     if (!s.clearing && s.textured) {
-        const float inv_q = f[kQ] != 0.0f ? 1.0f / f[kQ] : 0.0f;
-        const float u = f[kU] * inv_q, v = f[kV] * inv_q;
+        if (f[kQ] != m_q) {
+            m_q = f[kQ];
+            m_one_by_q = ge_reciprocal(m_q);
+        }
+        // Projected coordinates behind the projector always read the last texel.
+        const float u = m_q > 0.0f ? texture_coordinate(f[kU], m_one_by_q) : 1.0f - 1.0f / 65536.0f;
+        const float v = m_q > 0.0f ? texture_coordinate(f[kV], m_one_by_q) : 1.0f - 1.0f / 65536.0f;
         int32_t level = sampling.level;
         if (sampling.per_pixel) {
             const auto& g = sampling.gradient;
             const float columns = s.mip_columns[0], rows = s.mip_rows[0];
             level = mip_level(s, std::max({std::fabs(g[0]) * columns, std::fabs(g[1]) * rows, std::fabs(g[2]) * columns,
-                                           std::fabs(g[3]) * rows}), f[kQ]);
+                                           std::fabs(g[3]) * rows}), level_q);
         }
-        // Projected coordinates behind the projector always read the last texel.
-        const MipLevel& base = *s.mips[0];
-        const bool behind = f[kQ] <= 0.0f && !s.through && (s.regs[0xC0] & 3u) == 1u;
-        const uint32_t texel = behind ? base.rgba[(base.height - 1u) * size_t{base.width} + base.width - 1u]
-                                      : texture_color(s, u, v, level);
+        const uint32_t texel = texture_color(s, u, v, level);
         const uint32_t func = s.regs[0xC9] & 7u;
         const bool use_alpha = (s.regs[0xC9] & 0x100u) != 0u;
         const uint32_t scale = (s.regs[0xC9] & 0x10000u) ? 2u : 1u;

@@ -3,6 +3,7 @@
 #ifdef _WIN32
 
 #include "gpu/d3d11_shader.hpp"
+#include "gpu/ge_math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,6 +53,9 @@ struct CardShape {
     std::array<std::array<float, 14>, 3> v{};
     // A triangle only needs the places and texture coordinates of its corners. Instead of their other values this has
     // the planes: the base in the first corner, the slopes in the others.
+    std::array<Plane, 3> texture{}; // of triangles and sprites, see TexturePlanes
+    std::array<float, 3> unit{};
+    int32_t rows_down = 0, columns_back = 0; // see Shape
 };
 struct CardState {
     uint32_t color_base = 0, color_stride = 0, format = 0;
@@ -278,14 +282,25 @@ bool D3d11Drawer::start(std::string& problem) {
     macros.push_back({nullptr, nullptr});
     macros.push_back({nullptr, nullptr});
     const std::string textures = std::string(kSmoothColors) + kTextureShader;
-    const std::string shapes = std::string(kSmoothColors) + kShapeShader + kShapePixels, pictures = std::string(kSmoothColors) + kPictureShader;
-    const std::string scene = "#define RasterizerOrderedBuffer RWBuffer\n" + std::string(kSmoothColors) + kShapeShader + kShapePixels +
+    std::string reciprocals = "static const uint reciprocals[128] = {";
+    for (const auto& [start, slope] : kReciprocal) reciprocals += std::to_string(start * 256 - slope) + "u,";
+    reciprocals += "};\n";
+    const std::string shapes = reciprocals + kSmoothColors + kShapeShader + kShapePixels, pictures = std::string(kSmoothColors) + kPictureShader;
+    const std::string scene = "#define RasterizerOrderedBuffer RWBuffer\n" + reciprocals + kSmoothColors + kShapeShader + kShapePixels +
                               kSceneConstants;
     const std::string shading = scene + kShadingShader, glowing = scene + kGlowShader;
     const auto compile = [&](std::string_view source, const char* entry, const char* target, ComPtr<ID3DBlob>& code) {
+        // Tests start many drawers.
+        static std::map<std::string, ComPtr<ID3DBlob>> compiled;
+        std::string key = std::string(entry) + (macros[macros.size() - 2u].Name ? " smooth " : " ") + std::string(source);
+        if (const auto found = compiled.find(key); found != compiled.end()) {
+            code = found->second;
+            return true;
+        }
         ComPtr<ID3DBlob> messages;
         if (SUCCEEDED(D3DCompile(source.data(), source.size(), "drawer", macros.data(), nullptr, entry, target,
                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &messages))) {
+            compiled.emplace(std::move(key), code);
             return true;
         }
         problem = messages ? static_cast<const char*>(messages->GetBufferPointer()) : "the shader does not compile";
@@ -886,11 +901,19 @@ void D3d11Drawer::add_shape(const Shape& shape) {
     c.y0 = shape.y0;
     c.x1 = shape.x1;
     c.y1 = shape.y1;
+    c.rows_down = shape.rows_down;
+    c.columns_back = shape.columns_back;
     c.flags = (shape.finish_color ? 1u : 0u) | (shape.sampling.per_pixel ? 2u : 0u);
     c.level = shape.sampling.level;
     c.gradient = shape.sampling.gradient;
     for (size_t i = 0; i < 3u; ++i) c.v[i] = values_of(shape.v[i]);
     const ScreenVertex &a = shape.v[0], &b = shape.v[1];
+    if (s.textured && !s.clearing && (shape.kind == Shape::Kind::Triangle || shape.kind == Shape::Kind::Sprite)) {
+        const TexturePlanes texture = texture_planes_of(shape);
+        c.texture = texture.planes;
+        c.unit = texture.unit;
+        if (texture.from_right) c.flags |= 4u;
+    }
     switch (shape.kind) {
     case Shape::Kind::Triangle:
         {
@@ -903,15 +926,6 @@ void D3d11Drawer::add_shape(const Shape& shape) {
             }
         }
         c.inv_area = 1.0f / ((shape.v[2].x - a.x) * (b.y - a.y) - (shape.v[2].y - a.y) * (b.x - a.x));
-        break;
-    case Shape::Kind::Sprite:
-        if (s.through || (s.regs[0xC0] & 3u) != 1u) {
-            for (size_t i = 0; i < 2u; ++i) {
-                c.v[i][4] = shape.v[i].u / shape.v[i].q;
-                c.v[i][5] = shape.v[i].v / shape.v[i].q;
-                c.v[i][6] = 1.0f;
-            }
-        }
         break;
     case Shape::Kind::Line: {
         c.kind = static_cast<uint32_t>(Shape::Kind::Point);
@@ -960,7 +974,7 @@ bool D3d11Drawer::draw_lists() {
 void D3d11Drawer::add_to_scene(const Shape& shape) {
     const DrawState& s = *shape.state;
     const bool writes_depth = s.target.depth && s.z_test && !s.clearing && (s.regs[0xE7] & 1u) == 0u;
-    if (m_was_shaded || shape.kind != Shape::Kind::Triangle || !writes_depth || s.eye.depth_part == 0.0f) return;
+    if (m_was_shaded || shape.rows_down != 0 || shape.kind != Shape::Kind::Triangle || !writes_depth || s.eye.depth_part == 0.0f) return;
     if (!m_scene.is_open) m_scene = {true, m_states.back(), s.eye, shape.x0, shape.y0, shape.x1, shape.y1};
     m_scene.x0 = std::min(m_scene.x0, shape.x0);
     m_scene.y0 = std::min(m_scene.y0, shape.y0);
@@ -1077,12 +1091,13 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
             m_sharp[b] = m_scale > 1u;
         }
     };
-    int32_t top = shapes[0].y0, bottom = shapes[0].y1, left = shapes[0].x0, right = shapes[0].x1;
+    int32_t top = shapes[0].first_row(), bottom = shapes[0].last_row();
+    int32_t left = shapes[0].x0 - shapes[0].columns_back, right = shapes[0].x1 - shapes[0].columns_back;
     for (const Shape& shape : std::span(shapes, count)) {
-        top = std::min(top, shape.y0);
-        bottom = std::max(bottom, shape.y1);
-        left = std::min(left, shape.x0);
-        right = std::max(right, shape.x1);
+        top = std::min(top, shape.first_row());
+        bottom = std::max(bottom, shape.last_row());
+        left = std::min(left, shape.x0 - shape.columns_back);
+        right = std::max(right, shape.x1 - shape.columns_back);
     }
     left = std::max(left, 0);
     top = std::max(top, 0);
@@ -1100,7 +1115,8 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
             // Depth is stored in another order, but stays inside of these blocks, see GuestMemory::vram_mirror_block().
             const uint32_t block = depth_width ? std::bit_ceil(depth_width * 16u) : 0x800u, base = state->regs[0x9E] & 0x1FFFF0u;
             const uint32_t start = (base + y0 * state->target.depth_stride) & ~(block - 1u);
-            const uint32_t end = (base + (y1 + 1u) * state->target.depth_stride + block - 1u) & ~(block - 1u);
+            const uint32_t row = std::max(state->target.depth_stride, 2048u); // columns past the width are in the next rows
+            const uint32_t end = (base + y1 * state->target.depth_stride + row + block - 1u) & ~(block - 1u);
             touch(start, end);
             add_drawn({0, 0, start, end, 0, 0});
             break;

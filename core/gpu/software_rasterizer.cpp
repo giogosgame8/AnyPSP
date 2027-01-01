@@ -122,15 +122,6 @@ Vec3 rotate(const float* m, const Vec3& v) {
             m[2] * v[0] + m[5] * v[1] + m[8] * v[2]};
 }
 
-/// The GE computes with 24-bit floats: the low 8 bits of the mantissa are missing.
-float ge_float(float v) {
-    uint32_t bits = 0;
-    std::memcpy(&bits, &v, sizeof(bits));
-    bits &= 0xFFFFFF00u;
-    std::memcpy(&v, &bits, sizeof(bits));
-    return v;
-}
-
 /// A product of two such numbers. In double, where nothing is rounded before the bits are cut off.
 float ge_product(float a, float b) {
     const double product = static_cast<double>(a) * static_cast<double>(b);
@@ -241,14 +232,6 @@ std::array<float, 4> ge_rows(const Factors& a, const std::array<Factors, 4>& b) 
     return out;
 }
 
-/// Two to the power of `exponent`, which must give a normal number.
-float power_of_two(int32_t exponent) {
-    const uint32_t bits = static_cast<uint32_t>(exponent + 127) << 23;
-    float v = 0.0f;
-    std::memcpy(&v, &bits, sizeof(v));
-    return v;
-}
-
 /// The exponent in the bits of a float: 0 for 1.0 to 2.0.
 int32_t exponent_of(float v) {
     uint32_t bits = 0;
@@ -271,40 +254,6 @@ float ge_add(float a, float b) {
     const int32_t exponent = exponent_of(larger) - 15;
     const float step = power_of_two(exponent), per_step = 1.0f / step;
     return static_cast<float>(static_cast<int32_t>(a * per_step) + static_cast<int32_t>(b * per_step)) * step;
-}
-
-/// How the GE works out 1 / w: 128 straight pieces, each with its start in steps of 1 / 2^17 and its slope. Every value was
-/// measured on a PSP by the author of PPSSPP's software renderer (GPU/Software/GEMath.cpp, GPL 2 or later).
-constexpr std::array<std::array<int32_t, 2>, 128> kReciprocal = {{
-    {131072, -254}, {130055, -250}, {129054, -246}, {128071, -243}, {127099, -239}, {126143, -235}, {125203, -232},
-    {124274, -228}, {123361, -225}, {122461, -222}, {121574, -219}, {120700, -216}, {119836, -212}, {118986, -209},
-    {118150, -207}, {117323, -204}, {116508, -201}, {115704, -198}, {114913, -196}, {114130, -193}, {113358, -190},
-    {112599, -188}, {111847, -185}, {111107, -183}, {110375, -180}, {109654, -178}, {108943, -176}, {108239, -173},
-    {107545, -171}, {106861, -169}, {106184, -167}, {105517, -165}, {104858, -163}, {104206, -161}, {103563, -159},
-    {102927, -157}, {102300, -155}, {101680, -153}, {101067, -151}, {100463, -150}, {99865, -148}, {99273, -146},
-    {98689, -144}, {98113, -143}, {97542, -141}, {96977, -139}, {96421, -138}, {95869, -136}, {95326, -135},
-    {94786, -133}, {94255, -132}, {93727, -130}, {93207, -129}, {92691, -127}, {92182, -126}, {91680, -125},
-    {91180, -123}, {90688, -122}, {90201, -121}, {89717, -119}, {89240, -118}, {88769, -117}, {88302, -116},
-    {87838, -114}, {87381, -113}, {86928, -112}, {86481, -111}, {86037, -110}, {85599, -109}, {85164, -108},
-    {84732, -106}, {84307, -105}, {83885, -104}, {83468, -103}, {83055, -102}, {82646, -101}, {82241, -100},
-    {81839, -99}, {81442, -98}, {81049, -97}, {80659, -96}, {80275, -96}, {79892, -95}, {79513, -94}, {79138, -93},
-    {78766, -92}, {78398, -91}, {78033, -90}, {77673, -90}, {77315, -89}, {76960, -88}, {76608, -87}, {76260, -86},
-    {75914, -85}, {75574, -85}, {75234, -84}, {74898, -83}, {74564, -82}, {74236, -82}, {73908, -81}, {73584, -80},
-    {73264, -80}, {72944, -79}, {72628, -78}, {72316, -78}, {72005, -77}, {71697, -76}, {71393, -76}, {71090, -75},
-    {70789, -74}, {70493, -74}, {70197, -73}, {69906, -73}, {69615, -72}, {69327, -71}, {69042, -71}, {68759, -70},
-    {68479, -70}, {68200, -69}, {67925, -69}, {67650, -68}, {67378, -67}, {67109, -67}, {66841, -66}, {66577, -66},
-    {66313, -65}, {66052, -65}, {65793, -64},
-}};
-
-float ge_reciprocal(float w) {
-    uint32_t bits = 0;
-    std::memcpy(&bits, &w, sizeof(bits));
-    const int32_t exponent = static_cast<int32_t>((bits >> 23) & 0xFFu) - 127;
-    if (exponent < -100 || exponent > 100) return 1.0f / w;
-    const uint32_t fraction = (bits >> 8) & 0x7FFFu;
-    const auto& [start, slope] = kReciprocal[fraction >> 8];
-    const int32_t steps = (64 * start + 63 + slope * static_cast<int32_t>(fraction & 255u)) >> 7;
-    return std::copysign(static_cast<float>(steps) * power_of_two(-16 - exponent), w);
 }
 
 /// How the GE works out 1 / sqrt(v), for v above 0: 128 straight pieces between each two powers of two. The values that the author
@@ -1304,18 +1253,17 @@ static float on_grid(float v) { return std::floor(v * 16.0f) / 16.0f; }
 
 ScreenVertex SoftwareGeBackend::to_screen(const ClipVertex& c) const {
     ScreenVertex s;
-    const float inv_w = 1.0f / c.w;
-    const float ge_inv_w = ge_reciprocal(ge_float(c.w));
+    const float inv_w = ge_reciprocal(ge_float(c.w));
     const auto place = [&](float v, float scale, float center) {
-        return ge_add(ge_product(ge_product(ge_float(v), ge_inv_w), scale), center);
+        return ge_add(ge_product(ge_product(ge_float(v), inv_w), scale), center);
     };
     s.x = on_grid(place(c.x, vp_x_scale_, vp_x_pos_)) - offset_x_;
     s.y = on_grid(place(c.y, vp_y_scale_, vp_y_pos_)) - offset_y_;
     s.z = std::floor(place(c.z, vp_z_scale_, vp_z_pos_));
     if ((regs_[0x1C] & 1u) != 0u) s.z = std::clamp(s.z, 0.0f, 65535.0f); // each corner, not each pixel
-    s.u = c.u * inv_w;
-    s.v = c.v * inv_w;
-    s.q = c.q * inv_w;
+    s.u = ge_product(ge_float(c.u), inv_w);
+    s.v = ge_product(ge_float(c.v), inv_w);
+    s.q = ge_product(ge_float(c.q), inv_w);
     s.color = c.color;
     s.specular = c.specular;
     s.fog = c.fog;
@@ -1702,7 +1650,7 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
         }
         ClipVertex t[3] = {clip[a], clip[b], clip[c]};
         if (flat) t[0].color = t[1].color = t[2].color = clip[last].color;
-        clip_triangle(t, flip);
+        clip_triangle(t);
     };
 
     const auto line = [&](size_t a, size_t b) {
@@ -1773,29 +1721,26 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::near_crossing(const ClipVertex&
     return r;
 }
 
-/// `flipped` tells that the first two corners changed places.
-void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3], bool flipped) {
+void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3]) {
     // The near plane is the only one that the GE cuts triangles at, and only while it clamps
     // depth. Everything else is either drawn as a whole or not at all.
     // Where a cut triangle is split in two was measured by the author of PPSSPP's software renderer (Clipper.cpp, probes 43 to 47).
     const auto add = [&](const ClipVertex& a, const ClipVertex& b, const ClipVertex& c) {
         const ScreenVertex s[3] = {to_screen(a), to_screen(b), to_screen(c)};
         if (!in_drawing_space(s[0]) || !in_drawing_space(s[1]) || !in_drawing_space(s[2])) return;
-        if (flipped) add_triangle(s[1], s[0], s[2], true);
-        else add_triangle(s[0], s[1], s[2], true);
+        add_triangle(s[0], s[1], s[2], true);
     };
-    const std::array<const ClipVertex*, 3> v = {&in[flipped ? 1 : 0], &in[flipped ? 0 : 1], &in[2]}; // as the program gave them
     std::array<bool, 3> outside{};
-    for (size_t i = 0; i < 3; ++i) outside[i] = v[i]->z < -v[i]->w;
+    for (size_t i = 0; i < 3; ++i) outside[i] = in[i].z < -in[i].w;
     const auto count = std::count(outside.begin(), outside.end(), true);
     for (size_t i = 0; i < 3; ++i) {
-        const ClipVertex &next = *v[(i + 1) % 3], &before = *v[(i + 2) % 3];
+        const ClipVertex &next = in[(i + 1) % 3], &before = in[(i + 2) % 3];
         if (count == 1 && outside[i]) {
-            const ClipVertex b = near_crossing(next, *v[i]);
-            add(before, near_crossing(before, *v[i]), b);
+            const ClipVertex b = near_crossing(next, in[i]);
+            add(before, near_crossing(before, in[i]), b);
             add(before, b, next);
         } else if (count == 2 && !outside[i]) {
-            add(*v[i], near_crossing(*v[i], next), near_crossing(*v[i], before));
+            add(in[i], near_crossing(in[i], next), near_crossing(in[i], before));
         }
     }
 }
@@ -1874,7 +1819,6 @@ Target SoftwareGeBackend::find_target() const {
         if (stride == 0u) return nullptr;
         // Only whole rows that fit behind the pointer are drawable.
         target.rows = std::min(target.rows, static_cast<int32_t>((kVramSize - offset) / stride));
-        target.columns = std::min(target.columns, static_cast<int32_t>(pixels));
         return host_(kVram + offset, kVramSize - offset);
     };
     target.rows = target.columns = 1024;
@@ -1897,7 +1841,9 @@ void SoftwareGeBackend::begin_draw(bool through) {
         // Rows of one target only belong to one thread. Rows of another may lie across them.
         const Target& last = states_.back()->target;
         const bool same_depth = !target.depth || !depth_ || (target.depth == depth_ && target.depth_stride == depth_stride_);
-        if (target.color != last.color || target.color_stride != last.color_stride || !same_depth) draw_waiting();
+        // With another size of pixels the same memory belongs to other places on the screen, which nobody keeps in order.
+        const bool same_pixels = (target.format == 3u) == (last.format == 3u);
+        if (target.color != last.color || target.color_stride != last.color_stride || !same_pixels || !same_depth) draw_waiting();
     }
     if (target.depth) {
         depth_ = target.depth;
@@ -1959,10 +1905,33 @@ void SoftwareGeBackend::end_draw() {
 }
 
 void SoftwareGeBackend::add(const Shape& shape) {
-    if (waiting_cost_ == 0) rows_ = {shape.y0, shape.y1};
-    rows_ = {std::min(rows_[0], shape.y0), std::max(rows_[1], shape.y1)};
-    waiting_cost_ += shape.cost();
     timing_.on_shape(shape);
+    const Target& target = shape.state->target;
+    const auto columns = target.color ? static_cast<int32_t>(target.color_stride / (target.format == 3u ? 4u : 2u)) : 0;
+    if (columns == 0 || shape.x1 < columns) {
+        add_piece(shape);
+        return;
+    }
+    // Where pieces meet in memory, the one further to the right belongs to an earlier row and comes first.
+    for (int32_t down = shape.x1 / columns; down >= shape.x0 / columns; --down) {
+        Shape piece = shape;
+        piece.rows_down = down;
+        piece.columns_back = down * columns;
+        piece.x0 = std::max(shape.x0, piece.columns_back);
+        piece.x1 = std::min(shape.x1, piece.columns_back + columns - 1);
+        piece.y1 = std::min(shape.y1, target.rows - 1 - down);
+        if (piece.y0 <= piece.y1) add_piece(piece);
+    }
+}
+
+void SoftwareGeBackend::add_piece(const Shape& shape) {
+    if (waiting_cost_ == 0) {
+        rows_ = {shape.first_row(), shape.last_row()};
+        right_ = 0;
+    }
+    right_ = std::max(right_, shape.x1);
+    rows_ = {std::min(rows_[0], shape.first_row()), std::max(rows_[1], shape.last_row())};
+    waiting_cost_ += shape.cost();
     shapes_.push_back(shape);
 }
 
@@ -1989,7 +1958,8 @@ SoftwareGeBackend::Range SoftwareGeBackend::color_range() const {
 SoftwareGeBackend::Range SoftwareGeBackend::depth_range() const {
     if (shapes_.empty() || !depth_) return {};
     const uint32_t start = depth_start_ + static_cast<uint32_t>(rows_[0]) * depth_stride_;
-    const uint32_t end = depth_start_ + static_cast<uint32_t>(rows_[1] + 1) * depth_stride_;
+    const uint32_t end = depth_start_ + static_cast<uint32_t>(rows_[1]) * depth_stride_ +
+                         std::max(depth_stride_, (static_cast<uint32_t>(right_) + 1u) * 2u);
     return {start & ~(depth_block_ - 1u), (end + depth_block_ - 1u) & ~(depth_block_ - 1u)};
 }
 
@@ -2051,12 +2021,16 @@ void SoftwareGeBackend::draw_waiting() {
         constexpr uint64_t kWorthSharing = 6000; // pixels
         const Range color = color_range(), depth = depth_range();
         const bool overlap = color.start < depth.end && depth.start < color.end;
+        // Rows of depth that reach into the next ones, see add(). The pieces only fit them when both have the same width.
+        const Target& target = states_.back()->target;
+        const bool mixed_depth = depth_ && (static_cast<uint32_t>(right_) + 1u) * 2u > depth_stride_ &&
+                                 depth_stride_ / 2u != target.color_stride / (target.format == 3u ? 4u : 2u);
         if (overlap || !draw_on_card()) {
             read_back(0, kVramSize);
             if (drawer_) drawer_->read_textures();
-            if (overlap || waiting_cost_ < kWorthSharing) {
+            if (overlap || mixed_depth || waiting_cost_ < kWorthSharing) {
                 PixelWriter writer;
-                for (const Shape& shape : shapes_) writer.draw(shape, shape.y0, shape.y1);
+                for (const Shape& shape : shapes_) writer.draw(shape, shape.first_row(), shape.last_row());
                 pixels_written_ += writer.written();
             } else {
                 draw_in_groups();
@@ -2080,7 +2054,7 @@ void SoftwareGeBackend::draw_in_groups() {
     const int32_t first = rows_[0] / kRows, last = rows_[1] / kRows;
     groups_.resize(std::max(groups_.size(), static_cast<size_t>(last - first + 1)));
     for (uint32_t i = 0; i < shapes_.size(); ++i) {
-        for (int32_t g = shapes_[i].y0 / kRows; g <= shapes_[i].y1 / kRows; ++g) {
+        for (int32_t g = shapes_[i].first_row() / kRows; g <= shapes_[i].last_row() / kRows; ++g) {
             groups_[static_cast<size_t>(g - first)].push_back(i);
         }
     }

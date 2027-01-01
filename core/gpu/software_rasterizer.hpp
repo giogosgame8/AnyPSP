@@ -215,6 +215,7 @@ private:
     bool draw_on_card();
     void read_back(uint32_t start, uint32_t end);
     void add(const Shape& shape);
+    void add_piece(const Shape& shape);
     void add_point(const ScreenVertex& a);
     void add_line(const ScreenVertex& a, const ScreenVertex& b);
     void add_sprite(const ScreenVertex& a, const ScreenVertex& b);
@@ -249,7 +250,7 @@ private:
     ScreenVertex to_screen(const ClipVertex& c) const;
     ScreenVertex from_through(const GeVertex& in) const;
     static ClipVertex near_crossing(const ClipVertex& inside, const ClipVertex& outside);
-    void clip_triangle(const ClipVertex (&in)[3], bool flipped);
+    void clip_triangle(const ClipVertex (&in)[3]);
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
     bool decode_texture();
     std::shared_ptr<const MipLevel> find_mip(uint32_t level);
@@ -272,6 +273,7 @@ private:
     std::array<float, 12> world_mtx_{};
     std::array<float, 12> view_mtx_{};
     std::array<float, 3> sun_{}; ///< the way to the last light like the sun, in the world of the program
+    int32_t right_ = 0;          ///< last column of the waiting shapes
     uint32_t sun_seen_ = 0;      ///< value of frames_finished_
     std::array<float, 12> texgen_mtx_{};
     std::array<float, 16> proj_mtx_{};

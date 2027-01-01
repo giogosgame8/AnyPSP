@@ -298,6 +298,44 @@ void test_line_pixels() {
 }
 
 /// Each step of the lights rounds like the GE.
+/// Pixels past the width of a row are in the memory of the next one.
+void test_wide_shapes() {
+    anypsp_test::Scene s(1);
+    s.set(0x9D, 64 | (0x04 << 16));
+    s.vertex(0, 0, 0xFF0000FF, 60, 10, 0);
+    s.vertex(1, 1, 0xFF0000FF, 70, 11, 0);
+    s.draw(6, true);
+    s.ge.on_finish();
+    s.ge.flush();
+    const auto pixel = [&](uint32_t x, uint32_t y) { return s.mem.read_u32(0x04000000u + (y * 64u + x) * 4u) & 0xFFFFFFu; }; // the rest is the stencil
+    EXPECT_EQ(pixel(59, 10), 0u);
+    EXPECT_EQ(pixel(60, 10), 0xFFu);
+    EXPECT_EQ(pixel(63, 10), 0xFFu);
+    EXPECT_EQ(pixel(0, 11), 0xFFu);
+    EXPECT_EQ(pixel(5, 11), 0xFFu);
+    EXPECT_EQ(pixel(6, 11), 0u);
+
+    // 64 pixels of 32 bits have as many bytes as 128 of 16 bits. What is drawn later still has to win.
+    s.ge.set_deferred(true);
+    s.ge.set_threads(4);
+    s.set(0xD2, 1);
+    s.set(0x9D, 128 | (0x04 << 16));
+    s.vertex(0, 0, 0xFFFFFFFF, 0, 0, 0);
+    s.vertex(1, 1, 0xFFFFFFFF, 128, 200, 0);
+    s.draw(6, true);
+    s.set(0xD2, 3);
+    s.set(0x9D, 64 | (0x04 << 16));
+    s.vertex(0, 0, 0xFF0000FF, 64, 0, 0);
+    s.vertex(1, 1, 0xFF0000FF, 128, 199, 0);
+    s.draw(6, true);
+    s.ge.on_finish();
+    s.ge.flush();
+    EXPECT_EQ(pixel(63, 0), 0xFF7FFFu);
+    uint32_t wrong = 0;
+    for (uint32_t i = 64; i < 64 * 200; ++i) wrong += pixel(i, 0) != 0xFFu;
+    EXPECT_EQ(wrong, 0u);
+}
+
 void test_light_steps(Fixture& f) {
     struct Vertex { float nx, ny, nz, x, y, z; };
     const Vertex corners[3] = {{0, 0, 2, -1, -1, 0}, {0, 0, 2, 3, -1, 0}, {0, 0, 2, -1, 3, 0}}; // normals of any length
@@ -408,7 +446,7 @@ void test_pixels(Fixture& f) {
 
 /// Shapes that wait and are drawn by several threads give the same picture as one after the other.
 void test_threads() {
-    for (uint32_t seed = 1; seed <= 40; ++seed) {
+    for (uint32_t seed = 1; seed <= 60; ++seed) {
         anypsp_test::Scene at_once(seed), shared(seed);
         shared.ge.set_deferred(true);
         shared.ge.set_threads(4);
@@ -1088,6 +1126,7 @@ void run_ge_tests() {
     test_short_rows();
     test_copy_waits_once();
     test_threads();
+    test_wide_shapes();
     Fixture f;
     test_calls(f);
     test_signals(f);

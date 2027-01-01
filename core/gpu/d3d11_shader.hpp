@@ -37,11 +37,14 @@ inline constexpr char kShapeShader[] = R"(
 struct Shape {
     uint kind, state;
     int x0, y0, x1, y1;
-    uint flags; // 1: fog or highlights, 2: mip level for each pixel
+    uint flags; // 1: fog or highlights, 2: mip level for each pixel, 4: drawn from the right
     int level;
     float inv_area;
     float g[4];
     uint v[42]; // three times color, u, v, q, z, highlight, fog, x, y; or the planes of a triangle, see CardShape
+    uint places[9]; // the planes of u, v and q, each with its base and its two slopes
+    float unit[3];
+    int rows_down, columns_back; // how far it lies from its place in memory
 };
 struct State {
     uint color_base, color_stride, format;
@@ -71,7 +74,7 @@ Corner vs_main(uint id : SV_VertexID, uint instance : SV_InstanceID) {
     o.shape = first_shape + instance;
     Shape h = shapes[o.shape];
     bool right = id == 1 || id == 2 || id == 4, low = id == 2 || id == 4 || id == 5;
-    float2 p = float2(right ? h.x1 + 1 : h.x0, low ? h.y1 + 1 : h.y0);
+    float2 p = float2(right ? h.x1 + 1 : h.x0, low ? h.y1 + 1 : h.y0) + float2(-h.columns_back, h.rows_down);
     o.pos = float4(p.x / view_width * 2.0 - 1.0, 1.0 - p.y / view_height * 2.0, 0.5, 1.0);
     return o;
 }
@@ -372,10 +375,49 @@ bool outside(float w, float2 p, float2 q) {
 /// The plane of one value at a place, see Plane in pixel_pipeline.hpp.
 int plane(Shape h, uint i, uint2 sub) { return (int)(h.v[i] + h.v[14u + i] * sub.x + h.v[28u + i] * sub.y) >> 14; }
 
+/// u, v or q of a triangle or a sprite, see TexturePlanes in pixel_pipeline.hpp.
+float texture_plane(Shape h, uint i, uint2 sub) {
+    return (float)((int)(h.places[i * 3u] + h.places[i * 3u + 1u] * sub.x + h.places[i * 3u + 2u] * sub.y) >> 14) * h.unit[i];
+}
+
+/// texture_coordinate() of pixel_pipeline.cpp with ge_reciprocal(q): v / q from 16 bits of each, cut to 24 bits.
+float texture_coordinate(float v, float q) {
+    uint v_bits = asuint(v), q_bits = asuint(q);
+    int v_exponent = (int)((v_bits >> 23) & 255u), exponent = v_exponent - (int)((q_bits >> 23) & 255u) - 31;
+    if (v_exponent == 0 || exponent < -126) return 0.0;
+    uint fraction = (q_bits >> 8) & 0x7FFFu, piece = reciprocals[fraction >> 8];
+    uint steps = (64u * (piece >> 8) + 63u - (piece & 255u) * (fraction & 255u)) >> 7;
+    uint product = (((v_bits >> 8) & 0x7FFFu) | 0x8000u) * steps;
+    product &= ~0u << (uint)max((int)firstbithigh(product) - 23, 0);
+    precise float result = (float)product * asfloat((uint)(min(exponent, 96) + 127) << 23);
+    return (v_bits & 0x80000000u) ? -result : result;
+}
+
+bool in_triangle(float2 p, float2 a, float2 b, float2 c) {
+    precise float e0 = (p.x - b.x) * (c.y - b.y) - (p.y - b.y) * (c.x - b.x);
+    precise float e1 = (p.x - c.x) * (a.y - c.y) - (p.y - c.y) * (a.x - c.x);
+    precise float e2 = (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x);
+    return !(outside(e0, b, c) || outside(e1, c, a) || outside(e2, a, b));
+}
+
+/// The q that chooses the mip level: one for four pixels, see PixelWriter::draw_triangle().
+float level_q(Shape h, uint2 at) {
+    float2 a = float2(asfloat(h.v[12]), asfloat(h.v[13])), b = float2(asfloat(h.v[26]), asfloat(h.v[27])), c = float2(asfloat(h.v[40]), asfloat(h.v[41]));
+    bool from_right = (h.flags & 4u) != 0u;
+    uint chosen = from_right ? 2u : 1u;
+    if (!in_triangle(float2((at.x & ~3u) + chosen, at.y) + 0.5, a, b, c)) {
+        for (uint i = 0; i < 4u; ++i) {
+            chosen = from_right ? 3u - i : i;
+            if (in_triangle(float2((at.x & ~3u) + chosen, at.y) + 0.5, a, b, c)) break;
+        }
+    }
+    return texture_plane(h, 2u, uint2((at.x & ~3u) + chosen, at.y) * 16u + 8u);
+}
+
 void ps_main(Corner i) {
     Shape h = shapes[i.shape];
     State s = states[h.state];
-    uint2 spot = (uint2)i.pos.xy, at = spot / scale, inside = spot % scale;
+    uint2 spot = (uint2)i.pos.xy + uint2((uint)h.columns_back, 0u - (uint)h.rows_down) * scale, at = spot / scale, inside = spot % scale;
     g_copy = (inside.y * scale + inside.x) * 0x100000u;
     g_dither = s.through ? at : spot;
     // Flat pictures stay as they are. Between their pixels they would mix with their neighbors in the texture.
@@ -383,6 +425,8 @@ void ps_main(Corner i) {
     float2 p = s.through && !(s.textured && s.mip_times[0] > 1u) ? float2(at) + 0.5 : (float2(spot) + 0.5) / (float)scale;
     precise float f[12];
     uint k;
+    // Without more places than a PSP has, the texture is read at the same spots.
+    bool exact = scale == 1u || (s.through && !(s.textured && s.mip_times[0] > 1u));
     [branch] if (h.kind == 2u) {
         float2 a = float2(asfloat(h.v[12]), asfloat(h.v[13])), b = float2(asfloat(h.v[26]), asfloat(h.v[27])), c = float2(asfloat(h.v[40]), asfloat(h.v[41]));
         precise float e0 = (p.x - b.x) * (c.y - b.y) - (p.y - b.y) * (c.x - b.x);
@@ -391,7 +435,7 @@ void ps_main(Corner i) {
         if (outside(e0, b, c) || outside(e1, c, a) || outside(e2, a, b)) return;
         precise float wa = e0 * h.inv_area, wb = e1 * h.inv_area, wc = e2 * h.inv_area;
         for (k = 4u; k < 7u; ++k) f[k] = asfloat(h.v[k]) * wa + asfloat(h.v[14u + k]) * wb + asfloat(h.v[28u + k]) * wc;
-        uint2 sub = s.through && !(s.textured && s.mip_times[0] > 1u) ? at * 16u + 8u : (spot * 16u + 8u) / scale;
+        uint2 sub = exact ? at * 16u + 8u : (spot * 16u + 8u) / scale;
         for (k = 0; k < 4u; ++k) f[k] = (float)clamp(plane(h, k, sub), 0, 255);
         for (k = 0; k < 3u; ++k) f[8u + k] = (float)clamp(plane(h, 8u + k, sub), 0, 255);
         f[11] = (float)clamp(plane(h, 11u, sub), 0, 255) / 256.0;
@@ -410,18 +454,24 @@ void ps_main(Corner i) {
     uint col = clamp_u8(f[0]) | (clamp_u8(f[1]) << 8) | (clamp_u8(f[2]) << 16) | (clamp_u8(f[3]) << 24);
     uint sh;
     [branch] if (s.textured && (s.rD3 & 1u) == 0u) {
+        if (exact && h.kind >= 2u) {
+            for (k = 0; k < 3u; ++k) f[4u + k] = texture_plane(h, k, at * 16u + 8u);
+        }
         precise float inv_q = f[6] != 0.0 ? 1.0 / f[6] : 0.0;
         precise float u = f[4] * inv_q, v = f[5] * inv_q;
+        if (exact || h.kind < 2u) {
+            u = texture_coordinate(f[4], f[6]);
+            v = texture_coordinate(f[5], f[6]);
+        }
+        if (!(f[6] > 0.0)) u = v = 1.0 - 1.0 / 65536.0; // behind the projector: always the last texel
         int level = h.level;
         if (h.flags & 2u) {
             float columns = s.mip_columns[0], rows = s.mip_rows[0];
             precise float gradient = max(max(abs(h.g[0]) * columns, abs(h.g[1]) * rows), max(abs(h.g[2]) * columns, abs(h.g[3]) * rows));
-            level = mip_level(s, gradient, f[6], s.through ? 1.0 : (float)scale);
+            level = mip_level(s, gradient, exact && h.kind == 2u ? level_q(h, at) : f[6], s.through ? 1.0 : (float)scale);
         }
         uint texel;
-        [branch] if (f[6] <= 0.0 && !s.through && (s.rC0 & 3u) == 1u) {
-            texel = texels[s.mip_at[0] + s.mip_width[0] * s.mip_height[0] - 1u]; // behind the projector
-        } else if (most_looks > 1u && h.kind == 2u && !s.through && (s.rC6 & 1u) != 0u) { // not where the game wants hard texels
+        [branch] if (most_looks > 1u && h.kind == 2u && !s.through && (s.rC6 & 1u) != 0u) { // not where the game wants hard texels
             texel = clear_texture(s, h, float2(u, v), inv_q, level);
         } else {
             texel = texture_color(s, u, v, level);

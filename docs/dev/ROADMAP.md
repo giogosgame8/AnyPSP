@@ -33,10 +33,15 @@ from start to end ([state of each game](../user/GAMES.md)).
     - Corners of shapes are placed on sixteenths of a pixel.
   - [ ] Family Guy runs slower than other games. Find out where the time goes. Known (2027-01-01): it moves most vertices with 8 bones
     and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu. How fast it ran on a PSP is not known
-  - [ ] Draw exactly like a PSP. 128 of 136 drawings of the `gpu/exact` recordings match to the last bit (62 before 2027-01-01). Done:
-    places on the screen, color, fog and depth along a triangle, cutting at the near side, smaller copies of textures, lights,
-    lines, curved surfaces. Still different in roundings: scaled pictures, and single cases of strips and smaller copies. The rules are those that the author of PPSSPP's
-    software renderer measured on a PSP
+  - [x] Draw exactly like a PSP (2027-01-01). All 136 drawings of the `gpu/exact` recordings match to the last bit, on the processor and on
+    the graphics card at the PSP's own sharpness (62 before): places on the screen, color, fog, depth and textures along a shape,
+    cutting at the near side, smaller copies of textures, lights, lines, curved surfaces, and pixels past the width of a row. The
+    rules are those that the author of PPSSPP's software renderer measured on a PSP. 1,000 random pictures are the same on both, too.
+    Four `gpu` tests are left: three need the 4 MB of video memory of later models, one shows a PSP's processor cache
+  - [x] Memory that a game uses with 16-bit and 32-bit pixels in turn (2027-01-01). Both were drawn in one go when their rows had the same
+    length, and the graphics card then mixed up what came first. 40 of 1,000 random pictures had wrong spots, now none
+  - [x] 16 games ran for 14,000 screen refreshes each, about 4 minutes, with sent key presses (2027-01-01). None stopped or complained.
+    That was before the exact lights, lines and textures
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
     distance and by the size of the texture on the triangle, no longer by the angle it is seen at. Mixing neighbouring texels drops
     the same remainders, and smaller copies can have their own palette. Both ways of drawing give the same bits
@@ -384,7 +389,7 @@ recorded on real hardware.
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
 | `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 26 | 11 | 2 | 0 |
 | `utility` | 28 | | | 24 | 4 | 0 | 0 |
-| `gpu` | 116 | | | 107 | 9 | 0 | 0 |
+| `gpu` | 116 | | | 112 | 4 | 0 | 0 |
 | `audio` | 79 | 2 | | 74 | 5 | 0 | 0 |
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |

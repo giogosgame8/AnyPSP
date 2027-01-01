@@ -98,9 +98,16 @@ struct Shape {
     Kind kind = Kind::Point;
     const DrawState* state = nullptr;
     int32_t x0 = 0, x1 = -1, y0 = 0, y1 = -1; // pixels that it can touch, inclusive
+    // Columns past the width of a row are in the memory of the next rows. Such a shape is drawn in pieces, one for each row that
+    // its columns reach, and this is how far a piece lies from its place in memory.
+    int32_t rows_down = 0, columns_back = 0;
     bool finish_color = false; // fog or highlights are added after the texture
     Sampling sampling;
     std::array<ScreenVertex, 3> v;
+
+    /// The rows in memory.
+    int32_t first_row() const { return y0 + rows_down; }
+    int32_t last_row() const { return y1 + rows_down; }
 
     /// Pixels to look at, roughly.
     uint64_t cost() const;
@@ -119,6 +126,15 @@ struct LinePixel {
 };
 /// Puts the pixels of a line into `out`, in the rows `first` to `last`.
 void line_pixels(const Shape& line, int32_t first, int32_t last, std::vector<LinePixel>& out);
+
+/// The planes of u and v times q, and of q, of a triangle or a sprite. Their values times `unit` are the numbers.
+struct TexturePlanes {
+    std::array<Plane, 3> planes;
+    std::array<float, 3> unit{};
+    std::array<float, 4> gradient{}; ///< see Sampling
+    bool from_right = false;         ///< the GE draws the rows of a triangle from its long side
+};
+TexturePlanes texture_planes_of(const Shape& shape);
 
 // Each of these returns false when the shape covers no pixel. Triangles are dropped by their
 // winding when `cull` is set and the program asked for it.
@@ -144,7 +160,8 @@ private:
     void draw_sprite(const Shape& shape, int32_t first, int32_t last);
     void draw_line(const Shape& shape, int32_t first, int32_t last);
     static uint32_t color_of(const Values& f);
-    void draw_fragment(const Shape& shape, int32_t x, int32_t y, const Values& f, uint32_t color);
+    /// `level_q`: the q that chooses the mip level.
+    void draw_fragment(const Shape& shape, int32_t x, int32_t y, const Values& f, uint32_t color, float level_q);
     void write_plain(const DrawState& s, int32_t x, int32_t y, float z, uint32_t rgba);
     uint8_t* depth_pixel(const DrawState& s, int32_t x, int32_t y);
 
@@ -152,6 +169,7 @@ private:
     uint8_t* m_depth_data = nullptr;
     uint32_t m_written = 0;
     std::vector<LinePixel> m_line;
+    float m_q = 1.0f, m_one_by_q = 1.0f; // of the last pixel
 };
 
 /// Reads one texel, or a mix of four, of a mip level.

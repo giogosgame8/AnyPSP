@@ -148,13 +148,14 @@ void typical() {
     });
 }
 
-int compare(int count, bool reflections) {
+/// Without the card: shapes that wait for each other and are shared between threads, against one after the other.
+int compare(int count, bool reflections, int first, bool with_card) {
     uint64_t total = 0, large = 0, scenes = 0;
-    for (int seed = 1; seed <= count; ++seed) {
+    for (int seed = first; seed < first + count; ++seed) {
         Scene cpu(static_cast<uint32_t>(seed)), card(static_cast<uint32_t>(seed));
         set_up(cpu);
         card.ge.set_deferred(true);
-        if (!use_card(card)) return 1;
+        if (with_card && !use_card(card)) return 1;
         for (Scene* scene : {&cpu, &card}) {
             if (reflections) anypsp_test::draw_reflections(*scene), scene->ge.on_finish(), scene->ge.flush();
             else anypsp_test::draw_random(*scene);
@@ -163,6 +164,7 @@ int compare(int count, bool reflections) {
         uint32_t differ = 0;
         for (uint32_t i = 0; i < 0x200000; ++i) {
             if (a[i] == b[i]) continue;
+            if (differ == 0) std::printf("first at %06X: %02X and %02X\n", i, a[i], b[i]);
             ++differ;
             if (std::abs(a[i] - b[i]) > 8) ++large;
         }
@@ -177,8 +179,9 @@ int compare(int count, bool reflections) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc >= 3 && std::string(argv[1]) == "compare") return compare(std::atoi(argv[2]), false);
-    if (argc >= 3 && std::string(argv[1]) == "reflections") return compare(std::atoi(argv[2]), true);
+    if (argc >= 3 && std::string(argv[1]) == "compare") return compare(std::atoi(argv[2]), false, argc >= 4 ? std::atoi(argv[3]) : 1, true);
+    if (argc >= 3 && std::string(argv[1]) == "threads") return compare(std::atoi(argv[2]), false, argc >= 4 ? std::atoi(argv[3]) : 1, false);
+    if (argc >= 3 && std::string(argv[1]) == "reflections") return compare(std::atoi(argv[2]), true, argc >= 4 ? std::atoi(argv[3]) : 1, true);
     const bool random = argc >= 3 && std::string(argv[1]) == "random";
     const int threads = random ? 3 : 1;
     if (argc > threads) g_threads = std::atoi(argv[threads]);
