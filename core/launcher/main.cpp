@@ -147,6 +147,7 @@ private:
     struct Button {
         D2D1_RECT_F place;
         std::function<void()> action;
+        bool is_command = false; ///< can be reached with the arrow keys after F6
     };
 
     ComPtr<IDWriteTextFormat> font(float size, DWRITE_FONT_WEIGHT weight) {
@@ -489,6 +490,7 @@ private:
     }
 
     void move(int x, int y) {
+        if (on_commands_) return move_command(x, y);
         if (show_settings_ && page_ == Page::Keys) {
             const auto count = static_cast<int>(key_settings().size());
             key_row_ = static_cast<size_t>((static_cast<int>(key_row_) + y + count) % count);
@@ -516,7 +518,49 @@ private:
         if (next >= 0 && next < static_cast<ptrdiff_t>(games_.size())) select(static_cast<size_t>(next));
     }
 
+    /// The buttons around the games, as they are read: the upper ones first, and from left to right.
+    std::vector<const Button*> commands() const {
+        std::vector<const Button*> out;
+        for (const Button& button : buttons_) {
+            if (button.is_command) out.push_back(&button);
+        }
+        std::sort(out.begin(), out.end(), [](const Button* a, const Button* b) {
+            return std::pair(a->place.top, a->place.left) < std::pair(b->place.top, b->place.left);
+        });
+        return out;
+    }
+
+    /// From the games to the buttons around them, or back.
+    void toggle_commands() {
+        if (show_settings_) return;
+        on_commands_ = !on_commands_;
+        command_ = commands().size() - 1; // the one that plays
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void move_command(int x, int y) {
+        const auto all = commands();
+        if (all.empty()) return;
+        command_ = std::min(command_, all.size() - 1);
+        if (x != 0) command_ = (command_ + all.size() + static_cast<size_t>(x)) % all.size();
+        if (y > 0) command_ = all.size() - 1;
+        if (y < 0) {
+            while (command_ > 0 && all[command_]->place.top > all.front()->place.top) --command_;
+        }
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void use_command() {
+        const auto all = commands();
+        on_commands_ = false;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        if (command_ >= all.size()) return;
+        const auto action = all[command_]->action; // it may draw again
+        action();
+    }
+
     void toggle_settings() {
+        on_commands_ = false;
         show_settings_ = !show_settings_ && !games_.empty();
         page_ = Page::Settings;
         waiting_ = sure_ = false;
@@ -526,6 +570,7 @@ private:
 
     /// Out of the list of keys, then out of the settings.
     void back() {
+        if (std::exchange(on_commands_, false)) return InvalidateRect(hwnd_, nullptr, FALSE), void();
         if (page_ == Page::Settings) return show_settings_ ? toggle_settings() : void();
         page_ = Page::Settings;
         waiting_ = false;
@@ -543,7 +588,7 @@ private:
         case VK_RIGHT: return move(1, 0);
         case VK_UP: return move(0, -1);
         case VK_DOWN: return move(0, 1);
-        case VK_RETURN: return show_settings_ && page_ == Page::Keys ? wait_for_key(key_row_) : show_settings_ ? move(1, 0) : play();
+        case VK_RETURN: return on_commands_ ? use_command() : show_settings_ && page_ == Page::Keys ? wait_for_key(key_row_) : show_settings_ ? move(1, 0) : play();
         case VK_DELETE:
             if (!show_settings_ || page_ != Page::Keys) return;
             settings_ = with_setting(settings_, key_settings()[key_row_], "None");
@@ -551,6 +596,7 @@ private:
         case VK_TAB: return toggle_settings();
         case VK_ESCAPE: return back();
         case VK_F5: return search();
+        case VK_F6: return toggle_commands();
         default: return;
         }
     }
@@ -572,9 +618,16 @@ private:
         // A button that is still held when the user comes back from a game does not count.
         if (!active || !was_active_) pad_before_.set();
         was_active_ = active;
-        const auto pressed = held & ~pad_before_;
+        auto pressed = held & ~pad_before_;
         pad_before_ = held;
         if (!active) return;
+        // A direction that is held goes on by itself, as with a keyboard.
+        const ULONGLONG now = GetTickCount64();
+        if (pressed.any()) repeat_at_ = now + 400;
+        else if (!waiting_ && now >= repeat_at_) {
+            for (const auto direction : {anypsp::kPadLeft, anypsp::kPadRight, anypsp::kPadUp, anypsp::kPadDown}) pressed[direction] = held[direction];
+            repeat_at_ = now + 100;
+        }
         if (waiting_) {
             for (uint16_t code = anypsp::kPadA; code < anypsp::kHostKeyCount; ++code) {
                 if (pressed.test(code)) return give_key(code);
@@ -583,7 +636,7 @@ private:
         }
         const std::pair<anypsp::HostKey, WPARAM> keys[] = {
             {anypsp::kPadLeft, VK_LEFT}, {anypsp::kPadRight, VK_RIGHT}, {anypsp::kPadUp, VK_UP}, {anypsp::kPadDown, VK_DOWN},
-            {anypsp::kPadA, VK_RETURN}, {anypsp::kPadB, VK_ESCAPE}, {anypsp::kPadY, VK_TAB}, {anypsp::kPadStart, VK_RETURN}};
+            {anypsp::kPadA, VK_RETURN}, {anypsp::kPadB, VK_ESCAPE}, {anypsp::kPadY, VK_TAB}, {anypsp::kPadX, VK_F6}, {anypsp::kPadStart, VK_RETURN}};
         for (const auto& [button, code] : keys) {
             if (pressed.test(button)) return key(code);
         }
@@ -631,7 +684,7 @@ private:
     void button(const std::wstring& label, const D2D1_RECT_F& place, uint32_t color, std::function<void()> action) {
         fill(place, color, 1.0f, 6.0f);
         text(label, place, font_.Get(), 0xFFFFFF, DWRITE_TEXT_ALIGNMENT_CENTER);
-        buttons_.push_back({place, std::move(action)});
+        buttons_.push_back({place, std::move(action), true});
     }
 
     void draw_games(const D2D1_RECT_F& area) {
@@ -838,6 +891,12 @@ private:
             if (show_settings_) draw_settings(D2D1::RectF(size.width - side, kTop - 12, size.width, end));
             draw_bar(D2D1::RectF(0, end, size.width, size.height));
         }
+        if (on_commands_) {
+            const auto all = commands();
+            const D2D1_RECT_F at = all[std::min(command_, all.size() - 1)]->place;
+            brush_->SetColor(D2D1::ColorF(0xFFFFFF));
+            target_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(at.left - 3, at.top - 3, at.right + 3, at.bottom + 3), 8, 8), brush_.Get(), 2.5f);
+        }
         if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
             target_.Reset();
             background_.Reset();
@@ -942,6 +1001,9 @@ private:
     anypsp::HostGamepad pad_;
     anypsp::HostKeys pad_before_;
     bool was_active_ = false;
+    ULONGLONG repeat_at_ = 0;
+    bool on_commands_ = false; ///< the arrow keys choose a button, not a game
+    size_t command_ = 0;
 };
 
 } // namespace

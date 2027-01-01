@@ -36,6 +36,7 @@ see why.
 | Settings | `Tab` | Triangle (Y) |
 | Back | `Escape` | Circle (B) |
 | Look for games again | `F5` | |
+| To the buttons around the games, like *Insert disc* and *Build again*, and back | `F6` | Square (X) |
 
 There are two ways to play. *Play* on a game starts it at once. *Play* on *PSP menu*, which needs the firmware of your own PSP (*Add PSP
 firmware*), starts the whole PSP: its Game column has the disc that you put in with *Insert disc* on a game, or *Change disc* on the

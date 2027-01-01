@@ -62,7 +62,7 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [ ] The two games that stop: PaRappa in its first lesson, and Avatar before its first picture. Both files seem to be damaged
   - [ ] An encrypted game with the program that its owner has decrypted
 - [ ] **3. Everyday use** (blocks 2 and 3)
-  - [ ] The launcher with a gamepad only
+  - [x] The launcher with a gamepad only (2027-01-01): Square goes to the buttons, held directions repeat. Only the window that chooses a folder is from Windows and needs a mouse or keyboard
   - [ ] Measure the delay between a button and the picture, then make it shorter
 - [ ] **4. Better than on a PSP** (block 4, and "NVIDIA, AMD and ray tracing")
   - [ ] Texture packs that load in the background
