@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <cstdlib>
 #include <string>
 
@@ -26,7 +27,7 @@ int g_threads = -1; // the renderer's own choice
 bool use_card(Scene& scene) {
     static bool told = false;
     std::string problem;
-    scene.ge.set_drawer(anypsp::gpu::make_shape_drawer(problem));
+    scene.ge.set_drawer(anypsp::gpu::make_shape_drawer(problem, std::filesystem::temp_directory_path() / "anypsp_bench_shaders.bin"));
     if (!scene.ge.has_drawer() && !std::exchange(told, true)) std::printf("No graphics card: %s\n", problem.c_str());
     return scene.ge.has_drawer();
 }

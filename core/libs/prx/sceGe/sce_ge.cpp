@@ -924,11 +924,11 @@ void set_ge_backend(gpu::GeBackend* backend) {
     g_active_backend = backend ? backend : &g_default_sw_backend;
 }
 
-void draw_with_graphics_card(bool wanted) {
+void draw_with_graphics_card(bool wanted, const std::filesystem::path& shaders) {
     if (const char* choice = std::getenv("ANYPSP_DRAW")) wanted = std::string_view(choice) == "card";
     if (wanted == g_default_sw_backend.has_drawer()) return;
     std::string problem;
-    g_default_sw_backend.set_drawer(wanted ? gpu::make_shape_drawer(problem) : nullptr);
+    g_default_sw_backend.set_drawer(wanted ? gpu::make_shape_drawer(problem, shaders) : nullptr);
     if (!problem.empty()) std::fprintf(stderr, "[AnyPSP] The CPU draws: %s\n", problem.c_str());
 }
 

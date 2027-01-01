@@ -43,6 +43,8 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] The vector unit, which games use for 3D math, gives a PSP's results to the last bit (2027-01-01): reciprocals, roots, sines,
     powers, logarithms and dot products. Two of five dot products were off by one in the last bit before. The rules were measured by
     the people of PPSSPP. Dot products take as long as before. Games have to be built again to get them
+  - [x] Games start about 3 seconds sooner from their second start on (2027-01-01). The graphics card's programs were compiled anew each
+    time. Now they are kept in `shaders.bin` beside `anypsp.ini`, which can be deleted at any time
   - [x] 16 games ran for 14,000 screen refreshes each, about 4 minutes, with sent key presses (2027-01-01). None stopped or complained.
     That was before the exact lights, lines and textures
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the

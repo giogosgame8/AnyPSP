@@ -11,7 +11,9 @@
 #include <bitset>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <map>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -142,7 +144,7 @@ private:
 
 class D3d11Drawer final : public ShapeDrawer {
 public:
-    bool start(std::string& problem);
+    bool start(std::string& problem, const std::filesystem::path& shaders);
     bool draw(const Shape* shapes, size_t count, uint32_t depth_width, const uint8_t* vram) override;
     void read_back(uint32_t start, uint32_t end, uint8_t* vram) override;
     std::shared_ptr<const MipLevel> copy_texture(const Picture& picture, const uint8_t* vram) override;
@@ -250,7 +252,71 @@ private:
     bool m_all_changed = true;
 };
 
-bool D3d11Drawer::start(std::string& problem) {
+/// What the compiler made of the shaders, by a number for their text. In a file each one has that number, its length, a number for
+/// its content, and the content.
+class CompiledShaders {
+public:
+    void load(const std::filesystem::path& file) {
+        std::ifstream in(file, std::ios::binary);
+        for (std::array<uint64_t, 3> head; in.read(reinterpret_cast<char*>(head.data()), sizeof(head)) && head[1] <= kLargest;) {
+            ComPtr<ID3DBlob> code;
+            if (FAILED(D3DCreateBlob(static_cast<SIZE_T>(head[1]), &code)) ||
+                !in.read(static_cast<char*>(code->GetBufferPointer()), static_cast<std::streamsize>(head[1]))) {
+                break;
+            }
+            if (number_for(content(code)) == head[2]) m_shaders.emplace(head[0], code);
+        }
+        m_has_news = false;
+    }
+    ComPtr<ID3DBlob> find(const std::string& text) {
+        const auto found = m_shaders.find(key_of(text));
+        if (found == m_shaders.end()) return nullptr;
+        m_used.insert(found->first);
+        return found->second;
+    }
+    void add(const std::string& text, const ComPtr<ID3DBlob>& code) {
+        m_shaders[key_of(text)] = code;
+        m_used.insert(key_of(text));
+        m_has_news = true;
+    }
+    void save(const std::filesystem::path& file) const {
+        if (!m_has_news || file.empty()) return;
+        std::filesystem::path unfinished = file;
+        unfinished += ".new";
+        std::error_code error;
+        {
+            std::ofstream out(unfinished, std::ios::binary);
+            for (const auto& [key, code] : m_shaders) {
+                if (!m_used.contains(key)) continue; // of another version
+                const std::array<uint64_t, 3> head{key, code->GetBufferSize(), number_for(content(code))};
+                out.write(reinterpret_cast<const char*>(head.data()), sizeof(head));
+                out.write(static_cast<const char*>(code->GetBufferPointer()), static_cast<std::streamsize>(code->GetBufferSize()));
+            }
+            if (!out) return;
+        }
+        std::filesystem::rename(unfinished, file, error);
+    }
+
+private:
+    static constexpr uint64_t kLargest = 1u << 24;
+
+    static std::string_view content(const ComPtr<ID3DBlob>& code) {
+        return {static_cast<const char*>(code->GetBufferPointer()), code->GetBufferSize()};
+    }
+    /// FNV-1a
+    static uint64_t number_for(std::string_view bytes) {
+        uint64_t number = 0xCBF29CE484222325u;
+        for (const char byte : bytes) number = (number ^ static_cast<uint8_t>(byte)) * 0x100000001B3u;
+        return number;
+    }
+    static uint64_t key_of(const std::string& text) { return number_for(std::to_string(D3D_COMPILER_VERSION) + text); }
+
+    std::map<uint64_t, ComPtr<ID3DBlob>> m_shaders;
+    std::set<uint64_t> m_used;
+    bool m_has_news = false;
+};
+
+bool D3d11Drawer::start(std::string& problem, const std::filesystem::path& shaders) {
     constexpr D3D_FEATURE_LEVEL kLevels[] = {D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_11_1};
     const auto fails = [&](HRESULT result, const char* what) {
         if (SUCCEEDED(result)) return false;
@@ -278,7 +344,11 @@ bool D3d11Drawer::start(std::string& problem) {
                            "r[" + std::to_string(i) + "]");
     }
     std::vector<D3D_SHADER_MACRO> macros;
-    for (const auto& [name, value] : names) macros.push_back({name.c_str(), value.c_str()});
+    std::string definitions;
+    for (const auto& [name, value] : names) {
+        macros.push_back({name.c_str(), value.c_str()});
+        definitions += name + "=" + value + " ";
+    }
     macros.push_back({nullptr, nullptr});
     macros.push_back({nullptr, nullptr});
     const std::string textures = std::string(kSmoothColors) + kTextureShader;
@@ -289,18 +359,15 @@ bool D3d11Drawer::start(std::string& problem) {
     const std::string scene = "#define RasterizerOrderedBuffer RWBuffer\n" + reciprocals + kSmoothColors + kShapeShader + kShapePixels +
                               kSceneConstants;
     const std::string shading = scene + kShadingShader, glowing = scene + kGlowShader;
+    static CompiledShaders compiled; // tests start many drawers
+    compiled.load(shaders);
     const auto compile = [&](std::string_view source, const char* entry, const char* target, ComPtr<ID3DBlob>& code) {
-        // Tests start many drawers.
-        static std::map<std::string, ComPtr<ID3DBlob>> compiled;
-        std::string key = std::string(entry) + (macros[macros.size() - 2u].Name ? " smooth " : " ") + std::string(source);
-        if (const auto found = compiled.find(key); found != compiled.end()) {
-            code = found->second;
-            return true;
-        }
+        const std::string name = definitions + entry + (macros[macros.size() - 2u].Name ? " smooth " : " ") + std::string(source);
+        if ((code = compiled.find(name))) return true;
         ComPtr<ID3DBlob> messages;
         if (SUCCEEDED(D3DCompile(source.data(), source.size(), "drawer", macros.data(), nullptr, entry, target,
                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &messages))) {
-            compiled.emplace(std::move(key), code);
+            compiled.add(name, code);
             return true;
         }
         problem = messages ? static_cast<const char*>(messages->GetBufferPointer()) : "the shader does not compile";
@@ -357,6 +424,7 @@ bool D3d11Drawer::start(std::string& problem) {
             return false;
         }
     }
+    compiled.save(shaders);
 
     D3D11_RASTERIZER_DESC raster{};
     raster.FillMode = D3D11_FILL_SOLID;
@@ -1127,9 +1195,9 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
 
 } // namespace
 
-std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem) {
+std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem, const std::filesystem::path& shaders) {
     auto drawer = std::make_unique<D3d11Drawer>();
-    if (!drawer->start(problem)) return nullptr;
+    if (!drawer->start(problem, shaders)) return nullptr;
     return drawer;
 }
 
@@ -1139,7 +1207,7 @@ std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem) {
 
 namespace anypsp::gpu {
 
-std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem) {
+std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem, const std::filesystem::path&) {
     problem = "only written for Windows so far";
     return nullptr;
 }

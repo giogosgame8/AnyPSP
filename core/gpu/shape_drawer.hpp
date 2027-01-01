@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -73,7 +74,8 @@ public:
     virtual bool show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) = 0;
 };
 
-/// A drawer for this computer, or nullptr with the reason.
-std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem);
+/// A drawer for this computer, or nullptr with the reason. Its compiled shaders are kept in the file `shaders`, if it has a name:
+/// compiling them takes seconds.
+std::unique_ptr<ShapeDrawer> make_shape_drawer(std::string& problem, const std::filesystem::path& shaders = {});
 
 } // namespace anypsp::gpu

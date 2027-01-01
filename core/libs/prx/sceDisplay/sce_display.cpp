@@ -732,10 +732,9 @@ void set_display_brightness(int32_t percent) { g_brightness_level = std::clamp(p
 void set_display_window(NativeWindow* window) {
     g_window = window;
     set_audio_output_enabled(window != nullptr); // whoever watches also wants to hear it
-    draw_with_graphics_card(window && window->settings().use_graphics_card);
-    if (window && !window->settings().folder.empty()) {
-        use_texture_files(std::filesystem::path(window->settings().folder) / "textures", window->settings().save_textures);
-    }
+    const std::filesystem::path folder = window ? window->settings().folder : std::string{};
+    draw_with_graphics_card(window && window->settings().use_graphics_card, folder.empty() ? folder : folder / "shaders.bin");
+    if (!folder.empty()) use_texture_files(folder / "textures", window->settings().save_textures);
 }
 uint32_t display_vblanks() { return g_display.vblank_count + g_pictures_beside; }
 bool display_window_closed() { return g_window_closed; }

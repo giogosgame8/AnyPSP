@@ -601,6 +601,20 @@ void test_copied_pictures() {
     }
 }
 
+/// A file of compiled shaders that is damaged or cannot be written changes nothing.
+void test_shader_file() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "anypsp_shader_test", file = folder / "shaders.bin";
+    std::filesystem::create_directories(folder);
+    std::ofstream(file, std::ios::binary) << "these are forty bytes but not any shaders";
+    std::string problem;
+    if (!anypsp::gpu::make_shape_drawer(problem, file)) return; // no graphics card here
+    EXPECT_TRUE(problem.empty());
+    EXPECT_TRUE(anypsp::gpu::make_shape_drawer(problem, folder / "no such folder" / "shaders.bin") != nullptr);
+    std::error_code error;
+    std::filesystem::remove(file, error);
+    std::filesystem::remove(folder, error);
+}
+
 /// The screenshot key also compares the textures on the card with what was sent there.
 void test_texture_check() {
     using namespace anypsp::gpu;
@@ -1126,6 +1140,7 @@ void run_ge_tests() {
     test_short_rows();
     test_copy_waits_once();
     test_threads();
+    test_shader_file();
     test_wide_shapes();
     Fixture f;
     test_calls(f);
