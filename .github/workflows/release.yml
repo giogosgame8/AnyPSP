@@ -66,5 +66,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $beta = if ($env:GITHUB_REF_NAME.Contains('-')) { @('--prerelease') } else { @() }
+          [array]$beta = if ($env:GITHUB_REF_NAME.Contains('-')) { '--prerelease' } # [array]: @beta would pass the letters of a text
           gh release create $env:GITHUB_REF_NAME $env:FILE --verify-tag --title "AnyPSP $($env:GITHUB_REF_NAME.Substring(1))" --notes-file docs/user/RELEASE.md @beta
