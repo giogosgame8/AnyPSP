@@ -30,7 +30,7 @@ struct MipLevel {
 struct Sampling {
     int32_t level = 0;
     bool per_pixel = false; // the level changes inside the primitive
-    std::array<float, 6> gradient{}; // of u, v and q in x, then in y
+    std::array<float, 4> gradient{}; // of u and v in x, then in y
 };
 
 struct Target {

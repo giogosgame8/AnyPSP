@@ -58,16 +58,17 @@ void encode_target_pixel(uint8_t* p, uint32_t format, uint32_t c) {
     std::memcpy(p, &raw, 2);
 }
 
-/// Mip level in sixteenths for a primitive that steps over this many texels per pixel.
-int32_t mip_level(const DrawState& s, float texels_per_pixel) {
+/// Mip level in sixteenths. `gradient` is by how many texels the coordinates change from one pixel to the next before they
+/// are divided by q, so an area that is seen at a slant gets the level of its distance. Measured by the author of
+/// PPSSPP's software renderer (Rasterizer.cpp, probes 58 to 60, 92 and 93).
+int32_t mip_level(const DrawState& s, float gradient, float q) {
     const int32_t bias = static_cast<int8_t>((s.regs[0xC8] >> 16) & 0xFFu);
-    float level = 0.0f;
+    const auto sixteenths = [](float v) { return static_cast<int32_t>(std::floor(ge_log2(std::clamp(std::fabs(v), 1.0e-9f, 1.0e9f)) * 16.0f)); };
     switch (s.regs[0xC8] & 3u) {
-    case 0: level = ge_log2(std::clamp(texels_per_pixel, 1.0e-6f, 1.0e6f)); break;
-    case 2: level = 1.0f + ge_log2(std::clamp(std::fabs(ge_f24_to_f32(s.regs[0xD0])), 1.0e-6f, 1.0e6f)); break;
-    default: break; // only the bias
+    case 0: return sixteenths(gradient) - sixteenths(q) + bias;
+    case 2: return 16 + sixteenths(ge_f24_to_f32(s.regs[0xD0])) - sixteenths(q) + bias;
+    default: return bias;
     }
-    return static_cast<int32_t>(std::floor(level * 16.0f)) + bias;
 }
 
 uint32_t texture_color(const DrawState& s, float u, float v, int32_t level) {
@@ -115,31 +116,29 @@ uint32_t sample_mip(const DrawState& s, uint32_t level, float u, float v, bool l
     const bool clamp_u = (s.regs[0xC7] & 1u) != 0u, clamp_v = (s.regs[0xC7] & 0x100u) != 0u;
     const auto to_texel = [](float t, float size) {
         if (!is_finite(t)) t = 0.0f;
-        return std::clamp(t * size, -1.0e6f, 1.0e6f);
+        return static_cast<int32_t>(std::clamp(t * size * 16.0f, -1.0e7f, 1.0e7f)); // sixteenths, rounded toward 0
     };
-    float tu = to_texel(u, s.mip_columns[level] * static_cast<float>(mip.times));
-    float tv = to_texel(v, s.mip_rows[level] * static_cast<float>(mip.times));
+    int32_t tu = to_texel(u, s.mip_columns[level] * static_cast<float>(mip.times));
+    int32_t tv = to_texel(v, s.mip_rows[level] * static_cast<float>(mip.times));
     const uint32_t* texels = mip.rgba.data();
     if (!linear) {
-        return texels[static_cast<size_t>(wrap(floor_int(tv), mip.height, clamp_v)) * mip.width +
-                      wrap(floor_int(tu), mip.width, clamp_u)];
+        return texels[static_cast<size_t>(wrap(tv >> 4, mip.height, clamp_v)) * mip.width + wrap(tu >> 4, mip.width, clamp_u)];
     }
-    tu -= 0.5f;
-    tv -= 0.5f;
-    const int32_t x = floor_int(tu), y = floor_int(tv);
-    const auto fx = static_cast<uint32_t>((tu - static_cast<float>(x)) * 16.0f);
-    const auto fy = static_cast<uint32_t>((tv - static_cast<float>(y)) * 16.0f);
+    tu -= 8;
+    tv -= 8;
+    const int32_t x = tu >> 4, y = tv >> 4;
+    const auto fx = static_cast<uint32_t>(tu & 15), fy = static_cast<uint32_t>(tv & 15);
     const uint32_t* upper = texels + static_cast<size_t>(wrap(y, mip.height, clamp_v)) * mip.width;
     const uint32_t* lower = texels + static_cast<size_t>(wrap(y + 1, mip.height, clamp_v)) * mip.width;
     const uint32_t left = wrap(x, mip.width, clamp_u), right = wrap(x + 1, mip.width, clamp_u);
-    // Two channels at a time, each with 16 bits of room: 255 * 16 * 16 fits.
-    const uint32_t wa = (16u - fx) * (16u - fy), wb = fx * (16u - fy), wc = (16u - fx) * fy, wd = fx * fy;
+    // Two channels at a time. Each of the three steps drops what is below a whole number (probe 52 of PPSSPP's author).
     constexpr uint32_t kEven = 0x00FF00FFu;
-    const uint32_t a = upper[left], b = upper[right], c = lower[left], d = lower[right];
-    const uint32_t even = (a & kEven) * wa + (b & kEven) * wb + (c & kEven) * wc + (d & kEven) * wd;
-    const uint32_t odd = ((a >> 8) & kEven) * wa + ((b >> 8) & kEven) * wb + ((c >> 8) & kEven) * wc +
-                         ((d >> 8) & kEven) * wd;
-    return ((even >> 8) & kEven) | (odd & ~kEven);
+    const auto mix = [](uint32_t a, uint32_t b, uint32_t part) {
+        const uint32_t even = ((a & kEven) * (16u - part) + (b & kEven) * part) >> 4;
+        const uint32_t odd = (((a >> 8) & kEven) * (16u - part) + ((b >> 8) & kEven) * part) << 4;
+        return (even & kEven) | (odd & ~kEven);
+    };
+    return mix(mix(upper[left], upper[right], fx), mix(lower[left], lower[right], fx), fy);
 }
 
 // ---------------------------------------------------------------------------
@@ -184,7 +183,7 @@ float edge_fn(float ax, float ay, float bx, float by, float px, float py) {
 bool make_point(const DrawState& s, const ScreenVertex& a, Shape& out) {
     out.kind = Shape::Kind::Point;
     out.v[0] = a;
-    out.sampling = {mip_level(s, 1.0f)};
+    out.sampling = {mip_level(s, a.q, a.q)};
     out.x0 = out.x1 = pixel_of(a.x);
     out.y0 = out.y1 = pixel_of(a.y);
     return limit(s, out);
@@ -195,7 +194,7 @@ bool make_line(const DrawState& s, const ScreenVertex& a, const ScreenVertex& b,
     out.kind = Shape::Kind::Line;
     out.v[0] = a;
     out.v[1] = b;
-    out.sampling = {mip_level(s, 1.0f)};
+    out.sampling = {mip_level(s, a.q, a.q)};
     // One more pixel around it for rounding.
     out.x0 = pixel_of(std::min(a.x, b.x)) - 1;
     out.x1 = pixel_of(std::max(a.x, b.x)) + 1;
@@ -221,8 +220,8 @@ bool make_sprite(const DrawState& s, const ScreenVertex& a, const ScreenVertex& 
     if (!limit(s, out)) return false;
     const bool rotated = (a.x < b.x) != (a.y < b.y);
     const float across = rotated ? bottom - top : right - left, down = rotated ? right - left : bottom - top;
-    out.sampling = {mip_level(s, std::max(std::fabs(b.u / b.q - a.u / a.q) * s.mip_columns[0] / across,
-                                          std::fabs(b.v / b.q - a.v / a.q) * s.mip_rows[0] / down))};
+    out.sampling = {mip_level(s, b.q * std::max(std::fabs(b.u / b.q - a.u / a.q) * s.mip_columns[0] / across,
+                                                std::fabs(b.v / b.q - a.v / a.q) * s.mip_rows[0] / down), b.q)};
     return true;
 }
 
@@ -256,8 +255,7 @@ bool make_triangle(const DrawState& s, const ScreenVertex& a, const ScreenVertex
         const auto gradient = [&](const std::array<float, 3>& k, float p, float q, float r) {
             return (k[0] * p + k[1] * q + k[2] * r) * inv_area;
         };
-        out.sampling.gradient = {gradient(dx, a.u, b.u, c.u), gradient(dx, a.v, b.v, c.v), gradient(dx, a.q, b.q, c.q),
-                                 gradient(dy, a.u, b.u, c.u), gradient(dy, a.v, b.v, c.v), gradient(dy, a.q, b.q, c.q)};
+        out.sampling.gradient = {gradient(dx, a.u, b.u, c.u), gradient(dx, a.v, b.v, c.v), gradient(dy, a.u, b.u, c.u), gradient(dy, a.v, b.v, c.v)};
     }
     return true;
 }
@@ -631,9 +629,8 @@ void PixelWriter::draw_fragment(const Shape& shape, int32_t x, int32_t y, const 
         if (sampling.per_pixel) {
             const auto& g = sampling.gradient;
             const float columns = s.mip_columns[0], rows = s.mip_rows[0];
-            const float steps = std::max({std::fabs(g[0] - u * g[2]) * columns, std::fabs(g[1] - v * g[2]) * rows,
-                                          std::fabs(g[3] - u * g[5]) * columns, std::fabs(g[4] - v * g[5]) * rows});
-            level = mip_level(s, steps * std::fabs(inv_q));
+            level = mip_level(s, std::max({std::fabs(g[0]) * columns, std::fabs(g[1]) * rows, std::fabs(g[2]) * columns,
+                                           std::fabs(g[3]) * rows}), f[kQ]);
         }
         // Projected coordinates behind the projector always read the last texel.
         const MipLevel& base = *s.mips[0];

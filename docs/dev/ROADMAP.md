@@ -33,11 +33,12 @@ from start to end ([state of each game](../user/GAMES.md)).
     - Corners of shapes are placed on sixteenths of a pixel.
   - [ ] Family Guy runs slower than other games. Find out where the time goes. Known (2027-01-01): it moves most vertices with 8 bones
     and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu. How fast it ran on a PSP is not known
-  - [ ] Draw exactly like a PSP. 62 of 136 drawings of the `gpu/exact` recordings match to the last bit, the others differ in
+  - [ ] Draw exactly like a PSP. 72 of 136 drawings of the `gpu/exact` recordings match to the last bit, the others differ in
     roundings: lighting, depth and color along a triangle, curves, cutting at the near side, and dividing for perspective. PPSSPP's
     software renderer documents what was measured on a PSP
-  - [ ] Which smaller copy of a texture is drawn. AnyPSP goes by the texels per pixel. PSPBench measured that a PSP goes by the
-    distance and by the size of the texture on the triangle, which is blurrier. To be checked against the recordings first
+  - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
+    distance and by the size of the texture on the triangle, no longer by the angle it is seen at. Mixing neighbouring texels drops
+    the same remainders, and smaller copies can have their own palette. Both ways of drawing give the same bits
   - [x] How long the graphics chip needs (2027-01-01). Drawing itself is still done at once, but a game learns of its end when a
     PSP would be done, and sees the chip at work until then. The times come from measurements on real PSPs: vertices of each format,
     light, bones, curves, filling, textures and palettes ([PSPBench](https://github.com/SandstoneDev/PSPBench)), full-screen pictures,

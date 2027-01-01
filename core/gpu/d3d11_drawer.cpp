@@ -48,7 +48,7 @@ struct CardShape {
     uint32_t flags = 0;
     int32_t level = 0;
     float inv_area = 0;
-    std::array<float, 6> gradient{};
+    std::array<float, 4> gradient{};
     std::array<std::array<float, 14>, 3> v{};
 };
 struct CardState {

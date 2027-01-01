@@ -626,8 +626,11 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
 
     const uint32_t clut_format = regs_[0xC5];
     const uint32_t pal_fmt = clut_format & 3u;
+    // Each smaller copy can have its own palette behind that of the one before (probe 90 of PPSSPP's author).
+    const bool own_palettes = (regs_[0xC2] & 0x100u) != 0u && (regs_[0xC6] & 4u) != 0u;
+    const uint32_t behind = !own_palettes ? 0u : fmt == 4u ? level * 16u : fmt == 5u && pal_fmt != 3u ? level * 256u : 0u;
     const auto palette_entry = [&](uint32_t index) -> uint32_t {
-        const uint32_t slot = transform_clut_index(index, clut_format);
+        const uint32_t slot = (transform_clut_index(index, clut_format) + behind) & (pal_fmt == 3u ? 0xFFu : 0x1FFu);
         const uint32_t size = pal_fmt == 3u ? 4u : 2u;
         uint32_t raw = 0;
         if (clut_loaded_) {

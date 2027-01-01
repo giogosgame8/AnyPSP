@@ -40,7 +40,7 @@ struct Shape {
     uint flags; // 1: fog or highlights, 2: mip level for each pixel
     int level;
     float inv_area;
-    float g[6];
+    float g[4];
     float v[42]; // three times: color, u, v, q, z, highlight, fog, x, y
 };
 struct State {
@@ -99,34 +99,40 @@ float ge_log2(float v) {
     return (float)((int)(bits >> 23) - 127) + (asfloat((bits & 0x7FFFFFu) | 0x3F800000u) - 1.0);
 }
 
-int mip_level(State s, float step) {
+int sixteenths(float v) { return (int)floor(ge_log2(clamp(abs(v), 1.0e-9, 1.0e9)) * 16.0); }
+
+/// As mip_level() in pixel_pipeline.cpp. `finer` is how many places a pixel has in each direction.
+int mip_level(State s, float gradient, float q, float finer) {
     int bias = (int)(s.rC8 << 8) >> 24;
-    float level = 0.0;
-    if ((s.rC8 & 3u) == 0u) level = ge_log2(clamp(step, 1.0e-6, 1.0e6));
-    else if ((s.rC8 & 3u) == 2u) level = 1.0 + ge_log2(clamp(abs(asfloat(s.rD0 << 8)), 1.0e-6, 1.0e6));
-    return (int)floor(level * 16.0) + bias;
+    if ((s.rC8 & 3u) == 0u) return sixteenths(gradient / finer) - sixteenths(q) + bias;
+    if ((s.rC8 & 3u) == 2u) return 16 + sixteenths(asfloat(s.rD0 << 8) / finer) - sixteenths(q) + bias;
+    return bias;
 }
 
 uint wrap(int i, uint size, bool hold) { return hold ? (uint)clamp(i, 0, (int)size - 1) : (uint)i & (size - 1u); }
 
+uint mix(uint a, uint b, uint part) {
+    const uint kEven = 0x00FF00FFu;
+    uint even = ((a & kEven) * (16u - part) + (b & kEven) * part) >> 4;
+    uint odd = (((a >> 8) & kEven) * (16u - part) + ((b >> 8) & kEven) * part) << 4;
+    return (even & kEven) | (odd & ~kEven);
+}
+
 uint sample_mip(State s, uint level, float u, float v, bool blur) {
     uint at = s.mip_at[level], width = s.mip_width[level], height = s.mip_height[level];
     bool hold_u = (s.rC7 & 1u) != 0u, hold_v = (s.rC7 & 0x100u) != 0u;
-    precise float tu = clamp((finite(u) ? u : 0.0) * s.mip_columns[level] * (float)s.mip_times[level], -1.0e6, 1.0e6);
-    precise float tv = clamp((finite(v) ? v : 0.0) * s.mip_rows[level] * (float)s.mip_times[level], -1.0e6, 1.0e6);
-    if (!blur) return texels[at + wrap((int)floor(tv), height, hold_v) * width + wrap((int)floor(tu), width, hold_u)];
-    tu -= 0.5;
-    tv -= 0.5;
-    int x = (int)floor(tu), y = (int)floor(tv);
-    uint fx = (uint)((tu - (float)x) * 16.0), fy = (uint)((tv - (float)y) * 16.0);
+    // In sixteenths, rounded toward 0.
+    precise float column = (finite(u) ? u : 0.0) * s.mip_columns[level] * (float)s.mip_times[level] * 16.0;
+    precise float row = (finite(v) ? v : 0.0) * s.mip_rows[level] * (float)s.mip_times[level] * 16.0;
+    int tu = (int)clamp(column, -1.0e7, 1.0e7), tv = (int)clamp(row, -1.0e7, 1.0e7);
+    if (!blur) return texels[at + wrap(tv >> 4, height, hold_v) * width + wrap(tu >> 4, width, hold_u)];
+    tu -= 8;
+    tv -= 8;
+    int x = tu >> 4, y = tv >> 4;
+    uint fx = (uint)tu & 15u, fy = (uint)tv & 15u;
     uint upper = at + wrap(y, height, hold_v) * width, lower = at + wrap(y + 1, height, hold_v) * width;
     uint left = wrap(x, width, hold_u), right = wrap(x + 1, width, hold_u);
-    uint a = texels[upper + left], b = texels[upper + right], c = texels[lower + left], d = texels[lower + right];
-    uint wa = (16u - fx) * (16u - fy), wb = fx * (16u - fy), wc = (16u - fx) * fy, wd = fx * fy;
-    const uint kEven = 0x00FF00FFu;
-    uint even = (a & kEven) * wa + (b & kEven) * wb + (c & kEven) * wc + (d & kEven) * wd;
-    uint odd = ((a >> 8) & kEven) * wa + ((b >> 8) & kEven) * wb + ((c >> 8) & kEven) * wc + ((d >> 8) & kEven) * wd;
-    return ((even >> 8) & kEven) | (odd & ~kEven);
+    return mix(mix(texels[upper + left], texels[upper + right], fx), mix(texels[lower + left], texels[lower + right], fx), fy);
 }
 
 uint texture_color(State s, float u, float v, int level) {
@@ -172,7 +178,7 @@ uint clear_texture(State s, Shape h, float2 at, float inv_q, int level) {
     float wanted = levels ? longer / max(shorter, 1.0) : longer;
     if (!(wanted > 1.0)) return texture_color(s, at.x, at.y, level);
     uint looks = (uint)ceil(min(wanted, (float)most_looks));
-    if (levels) level = mip_level(s, longer / (float)looks);
+    if (levels) level = mip_level(s, longer / ((float)looks * inv_q), 1.0 / inv_q, 1.0);
     uint4 sum = 0u;
     for (uint i = 0; i < looks; ++i) {
         float2 place = at + way * (((float)i + 0.5) / (float)looks - 0.5);
@@ -402,9 +408,8 @@ void ps_main(Corner i) {
         int level = h.level;
         if (h.flags & 2u) {
             float columns = s.mip_columns[0], rows = s.mip_rows[0];
-            precise float steps = max(max(abs(h.g[0] - u * h.g[2]) * columns, abs(h.g[1] - v * h.g[2]) * rows),
-                                      max(abs(h.g[3] - u * h.g[5]) * columns, abs(h.g[4] - v * h.g[5]) * rows));
-            level = mip_level(s, steps * abs(inv_q) / (s.through ? 1.0 : (float)scale));
+            precise float gradient = max(max(abs(h.g[0]) * columns, abs(h.g[1]) * rows), max(abs(h.g[2]) * columns, abs(h.g[3]) * rows));
+            level = mip_level(s, gradient, f[6], s.through ? 1.0 : (float)scale);
         }
         uint texel;
         [branch] if (f[6] <= 0.0 && !s.through && (s.rC0 & 3u) == 1u) {
