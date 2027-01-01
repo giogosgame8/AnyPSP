@@ -358,7 +358,7 @@ private:
         if (!share_memory_stick()) return; // before the firmware brings settings that are not the user's
         message_.clear();
         build_start_ = GetTickCount64();
-        job_.start(games_[index], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)),
+        job_.start(games_[index], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)), own_compiler(own_folder()),
                    [](void* window) { PostMessageW(static_cast<HWND>(window), kBuildFinished, 0, 0); }, hwnd_);
         SetTimer(hwnd_, kProgressTimer, 500, nullptr);
         InvalidateRect(hwnd_, nullptr, FALSE);

@@ -1,0 +1,31 @@
+AnyPSP @VERSION@ for Windows 10 and 11 (64 bit)
+This is a beta: many games still have errors. https://github.com/giogosgame8/AnyPSP
+
+HOW TO START
+1. Unpack the whole ZIP file into a folder of your own, for example C:\AnyPSP.
+   It does not work from inside the ZIP file.
+2. Start anypsp-launcher.exe. Windows may warn you, because the program is new and not signed.
+   Then choose "More info" and "Run anyway", if you got it from the page above.
+3. Choose "Add a folder" and the folder with your games (ISO or CSO files).
+4. Choose a game and "Build". AnyPSP translates it into a Windows program. That takes one to a few minutes,
+   and is needed only once. After that it starts at once.
+
+WHAT YOU NEED
+- Your own games. There are none in here, and no files from Sony.
+- Most discs are encrypted, and AnyPSP has no keys. Such a game needs a decrypted copy of its program (EBOOT.BIN), made from
+  your own game, beside the disc image and with the same name: "My Game.iso" and "My Game.elf". The launcher tells you.
+- A graphics card with DirectX 11.3. Without one, the processor draws, which is slower.
+- About 500 MB of space for each game, beside the game itself.
+Visual Studio or other programs are not needed.
+
+MORE
+- All keys and settings:  https://github.com/giogosgame8/AnyPSP/blob/main/docs/user/USAGE.md
+- Which games were tried: https://github.com/giogosgame8/AnyPSP/blob/main/docs/user/GAMES.md
+- Something goes wrong:   https://github.com/giogosgame8/AnyPSP/issues
+- Built games, settings and saved games are in %LOCALAPPDATA%\AnyPSP.
+
+LICENSES
+AnyPSP is free software under the GNU General Public License, version 2. Its source is on the page above, under the
+tag v@VERSION@. The folder "licenses" has the terms of everything in here, also of the compiler in the folder "compiler"
+(LLVM and mingw-w64, from https://github.com/mstorsjo/llvm-mingw).
+AnyPSP has nothing to do with Sony. PSP is a trademark of Sony Interactive Entertainment.

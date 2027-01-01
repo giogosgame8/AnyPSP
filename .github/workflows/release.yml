@@ -1,0 +1,70 @@
+name: Release
+
+# A tag such as v0.1.0-beta.1 publishes the download for Windows. Started by hand, it only makes the file.
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Download for Windows
+    runs-on: windows-latest
+    env:
+      LLVM_MINGW: llvm-mingw-20261215-ucrt-x86_64
+      LLVM_MINGW_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Get the compiler
+        run: |
+          $release = $env:LLVM_MINGW.Split('-')[2]
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/$release/$env:LLVM_MINGW.zip" -OutFile compiler.zip
+          if ((Get-FileHash compiler.zip -Algorithm SHA256).Hash -ne $env:LLVM_MINGW_SHA256) { throw "This is another file than expected." }
+          Expand-Archive compiler.zip -DestinationPath ..
+          Move-Item "../$env:LLVM_MINGW" ../llvm-mingw
+
+      - name: Build
+        run: |
+          $bin = (Resolve-Path ../llvm-mingw/bin).Path
+          $env:PATH = "$bin;$env:PATH"
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_C_COMPILER=$bin/x86_64-w64-mingw32-clang.exe" "-DCMAKE_CXX_COMPILER=$bin/x86_64-w64-mingw32-clang++.exe" `
+            "-DCMAKE_MAKE_PROGRAM=$bin/mingw32-make.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --parallel
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Run unit tests
+        run: ./build/anypsp_unit_tests.exe
+
+      - name: Pack
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.Substring(1) } else { 'test' }
+          "FILE=AnyPSP-$version-windows-x64.zip" >> $env:GITHUB_ENV
+          python tools/pack_release.py --build build --llvm-mingw ../llvm-mingw --version $version --folder ../pack --out "AnyPSP-$version-windows-x64.zip"
+
+      - name: Build and run programs with the packed files
+        run: python tests/integration/run_e2e.py --recomp ../pack/anypsp-recomp.exe --source-dir . --build-dir e2e --compiler ../pack/compiler
+
+      - name: Keep the file
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: ${{ env.FILE }}
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $beta = if ($env:GITHUB_REF_NAME.Contains('-')) { @('--prerelease') } else { @() }
+          gh release create $env:GITHUB_REF_NAME $env:FILE --verify-tag --title "AnyPSP $($env:GITHUB_REF_NAME.Substring(1))" --notes-file docs/user/RELEASE.md @beta

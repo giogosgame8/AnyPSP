@@ -78,7 +78,15 @@ flowchart LR
 
 ---
 
-## Quickstart
+## Just play (Windows)
+
+Get the ZIP file from the [releases](https://github.com/giogosgame8/AnyPSP/releases), unpack it and start `anypsp-launcher.exe`. Nothing
+has to be installed, and Visual Studio is not needed. You need your own games. This is a beta; see the [list of games](docs/user/GAMES.md)
+and the [usage guide](docs/user/USAGE.md#the-launcher-windows).
+
+---
+
+## Quickstart for developers
 
 ### Prerequisites
 - **CMake 3.22+**

@@ -37,3 +37,10 @@ improvement, write the results of all groups with `--json` and update the stored
 `python tests/bench/cpu_bench.py` writes small programs to recompile; each prints a checksum that must not change. The target
 `anypsp_ge_bench` measures drawing, with `ANYPSP_GPU=1` on the graphics card, and `compare 60` checks the card against the CPU. With the environment variable `ANYPSP_SKIP_WAITS=1` a recompiled program does not sleep, so
 its run time is the time it computes. Add `--max-vblanks <n>` to end it after a fixed number of pictures.
+
+## The download for Windows
+
+It is built with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) and has parts of that compiler in it, so that players need nothing
+else. `.github/workflows/release.yml` has all steps: it builds and tests AnyPSP, packs it with `tools/pack_release.py`, and builds and runs
+programs with the packed files. Pushing a tag such as `v0.1.0-beta.1` publishes the result; one with a hyphen becomes a beta. The text of
+the release is `docs/user/RELEASE.md`.

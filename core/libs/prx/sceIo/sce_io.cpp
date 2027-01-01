@@ -263,7 +263,7 @@ fs::path find_entry(const fs::path& directory, const std::string& name) {
     fs::path exact = directory;
     try {
         exact /= fs::path(std::u8string(name.begin(), name.end()));
-    } catch (const std::system_error&) {
+    } catch (const std::runtime_error&) { // compilers differ in the type, but all derive from this
         exact /= "?"; // not text, so there is no such file
     }
     std::error_code ec;

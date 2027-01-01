@@ -71,7 +71,7 @@ from start to end ([state of each game](../user/GAMES.md)).
 - [ ] **5. Playing over the internet** (block 5)
 - [ ] **6. Linux and Steam Deck**: window, sound, gamepads, and drawing with Vulkan (task 14)
 - [ ] **7. Last: the download** (block 8)
-  - [ ] Building games without Visual Studio, or else nobody can use a download
+  - [x] Building games without Visual Studio, or else nobody can use a download
   - [ ] The release, together with a short video
 
 **Telling people about it** (wish of the project owner: a post and a video with real recordings). First a devlog that shows how far it is
@@ -325,7 +325,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 **8. Last: a download** (decided by the project owner: when the rest is done)
 - [ ] A short video that shows the project, at the same time: games, the launcher, pictures before and after.
 - [ ] **A download.** There is no release on GitHub yet; today everybody has to build AnyPSP first.
-- [ ] **No Visual Studio needed.** Building a game needs a C++ compiler and CMake. Look for a small one that may be shipped or fetched.
+- [x] **No Visual Studio needed.** The download (79 MB) has parts of llvm-mingw and AnyPSP's finished libraries. Games run as fast as with Visual Studio, and build faster: LocoRoco in 18 seconds. `tools/pack_release.py` puts it together, and a tag `v*` publishes it (`.github/workflows/release.yml`).
 
 ### NVIDIA, AMD and ray tracing
 

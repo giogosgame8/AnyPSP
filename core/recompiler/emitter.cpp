@@ -364,7 +364,14 @@ std::string branch_condition(const mips::DecodedInsn& d) {
     }
 }
 
+/// Leaves a file alone that is already so, because then it need not be compiled again.
 void write_text_file(const fs::path& path, const std::string& content) {
+    std::error_code ignored;
+    if (fs::file_size(path, ignored) == content.size()) {
+        std::ifstream in(path, std::ios::binary);
+        std::string before(content.size(), '\0');
+        if (in.read(before.data(), static_cast<std::streamsize>(before.size())) && before == content) return;
+    }
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs) {
         throw std::runtime_error("Failed to write output file: " + path.string());
@@ -397,8 +404,6 @@ public:
     /// `space` is the namespace of the code, or empty.
     SourceFiles(fs::path folder, std::string base, std::string space)
         : folder_(std::move(folder)), base_(std::move(base)), space_(std::move(space)) {
-        // An earlier run may have left more of them than this one writes.
-        for (int i = 2; fs::remove(folder_ / name(i)); ++i) {}
         begin();
     }
 
@@ -783,12 +788,6 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
                              const EmitOptions& options) {
     const fs::path out_dir(options.output_dir);
     fs::create_directories(out_dir);
-    // An earlier run may have had other modules.
-    std::vector<fs::path> old;
-    for (const auto& entry : fs::directory_iterator(out_dir)) {
-        if (entry.path().filename().string().starts_with("recomp_module")) old.push_back(entry.path());
-    }
-    for (const auto& path : old) fs::remove(path);
 
     EmitSummary summary;
     SourceFiles files(out_dir, "recomp_funcs", "");
@@ -970,6 +969,15 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
           << "target_include_directories(recompiled_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})\n"
           << "target_link_libraries(recompiled_app PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp_gpu anypsp_mips)\n";
     write_text_file(out_dir / "CMakeLists.txt", cmake.str());
+
+    // An earlier run may have had other modules, or more files.
+    std::vector<fs::path> old;
+    for (const auto& entry : fs::directory_iterator(out_dir)) {
+        const fs::path file = entry.path().filename();
+        if (!file.string().starts_with("recomp_") || (file.extension() != ".cpp" && file.extension() != ".hpp")) continue;
+        if (std::find(sources.begin(), sources.end(), fs::path(file).replace_extension(".cpp").string()) == sources.end()) old.push_back(entry.path());
+    }
+    for (const auto& path : old) fs::remove(path);
 
     // 5. Optional JSON report
     if (options.emit_report) {

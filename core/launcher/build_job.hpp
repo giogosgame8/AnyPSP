@@ -15,6 +15,9 @@ std::filesystem::path find_program(const std::filesystem::path& name);
 void* start_program(const std::filesystem::path& program, const std::vector<std::wstring>& arguments,
                     const std::filesystem::path& folder, const std::filesystem::path& output, bool in_background);
 
+/// How many files are compiled at the same time: half of what the processor can do, and no more than fit into the memory.
+size_t compilers_at_once();
+
 /// Builds a game while the window goes on. The computer stays usable: the build runs with low priority.
 class BuildJob {
 public:
@@ -22,7 +25,7 @@ public:
 
     /// Starts to build. `finished` is called from another thread.
     void start(const Game& game, const std::filesystem::path& recompiler, const std::filesystem::path& source,
-               void (*finished)(void*), void* context);
+               const std::filesystem::path& compiler, void (*finished)(void*), void* context);
     void cancel();
 
     bool running() const { return running_; }
@@ -31,7 +34,9 @@ public:
     std::filesystem::path file() const { return file_; }
 
 private:
-    void run(const Game& game, const std::vector<BuildStep>& steps);
+    void run(const Game& game, const std::vector<BuildStep>& steps, const std::filesystem::path& compiler);
+    void run_together(const Game& game, const std::vector<BuildStep>& steps, size_t at_once);
+    void show(const std::string& step);
 
     std::thread thread_;
     std::atomic<bool> running_{false}, cancelled_{false};

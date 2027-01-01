@@ -13,6 +13,11 @@ if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
+    if(WIN32) # MinGW
+        add_link_options(-static) # the programs need no other files
+        add_compile_options(-Wno-unknown-pragmas)
+        add_compile_definitions(_WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006 NOMINMAX WIN32_LEAN_AND_MEAN)
+    endif()
 endif()
 
 # Core libraries
@@ -289,6 +294,9 @@ if(WIN32)
     target_compile_definitions(anypsp-launcher PRIVATE UNICODE _UNICODE
         ANYPSP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(anypsp-launcher PRIVATE anypsp_library d2d1 dwrite windowscodecs ole32 shell32)
+    if(MINGW)
+        target_link_options(anypsp-launcher PRIVATE -municode) # starts at wWinMain()
+    endif()
 endif()
 
 if(ANYPSP_BUILD_TESTS)

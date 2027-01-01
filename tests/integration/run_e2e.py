@@ -404,6 +404,7 @@ def main() -> int:
     parser.add_argument("--source-dir", required=True)
     parser.add_argument("--build-dir", required=True)
     parser.add_argument("--config", default="Release")
+    parser.add_argument("--compiler", type=Path, help="build with this folder of the download instead of CMake")
     parser.add_argument("--keep-picture", type=Path, help="copy the picture to this BMP file")
     args = parser.parse_args()
 
@@ -430,9 +431,23 @@ target_include_directories({name} PRIVATE "${{CMAKE_CURRENT_SOURCE_DIR}}/{name}"
 target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp_gpu anypsp_mips)
 """
         (tmp / "CMakeLists.txt").write_text(cmake_txt, encoding="utf-8")
-        subprocess.run(["cmake", "-S", str(tmp), "-B", str(build_dir)], check=True)
-        subprocess.run(["cmake", "--build", str(build_dir), "--config", args.config, "--target", *programs,
-                        "--parallel"], check=True)
+
+        def build(*names: str) -> None:
+            if not args.compiler:
+                subprocess.run(["cmake", "-S", str(tmp), "-B", str(build_dir)], check=True)
+                subprocess.run(["cmake", "--build", str(build_dir), "--config", args.config, "--target", *names,
+                                "--parallel"], check=True)
+                return
+            build_dir.mkdir(exist_ok=True)
+            parts = args.compiler.resolve() / "anypsp"
+            for name in names:
+                # Without the user's PATH, so that nothing else is needed.
+                subprocess.run([str(args.compiler.resolve() / "bin" / "clang-23.exe"), f"@{parts / 'options.txt'}", "-I",
+                                str(parts / "include"), *map(str, (tmp / name).glob("*.cpp")), "-o",
+                                str(build_dir / f"{name}.exe"), "-L", str(parts / "lib"), f"@{parts / 'libraries.txt'}"],
+                               check=True, env={key: os.environ[key] for key in ("SystemRoot", "TEMP", "TMP")})
+
+        build(*programs)
 
         def find(name: str) -> Path:
             places = [build_dir / args.config, build_dir]
@@ -486,9 +501,7 @@ target_link_libraries({name} PRIVATE anypsp_prx anypsp_runtime anypsp_nid anypsp
             if step == "first":
                 subprocess.run([args.recomp, str(tmp / "overlay.elf"), "--out", str(tmp / "overlay"), "--modules",
                                 str(tmp / "kept")], check=True)
-                subprocess.run(["cmake", "-S", str(tmp), "-B", str(build_dir)], check=True)
-                subprocess.run(["cmake", "--build", str(build_dir), "--config", args.config, "--target", "overlay",
-                                "--parallel"], check=True)
+                build("overlay")
         for error in errors:
             print(f"Error: {error}", file=sys.stderr)
         return 1 if errors else 0

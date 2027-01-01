@@ -347,6 +347,31 @@ void test_builds_and_starts(const fs::path& top) {
     EXPECT_TRUE(has(steps[1], L"-DANYPSP_SOURCE_DIR=source"));
     EXPECT_TRUE(has(steps[2], L"recompiled_app"));
 
+    // The download has a compiler of its own, which only compiles what is new.
+    EXPECT_TRUE(own_compiler(top).empty());
+    write(top / "compiler" / "anypsp" / "version.txt", "0.1/../beta\n");
+    EXPECT_TRUE(own_compiler(top) == top / "compiler");
+    const fs::path code = game.folder() / "code", objects = code / "objects-0.1..beta";
+    write(code / "main.cpp", "a longer file");
+    write(code / "recomp_funcs.cpp", "short");
+    write(code / "recomp_funcs.hpp", "shared");
+    write(code / "objects-0.0.9" / "main.o", "of another version");
+    auto compiler = compiler_steps(game, top / "compiler");
+    EXPECT_EQ(compiler.files.size(), size_t{2});
+    EXPECT_TRUE(has(compiler.files[0], (code / "main.cpp").wstring()) && has(compiler.files[0], (objects / "main.o").wstring()));
+    EXPECT_TRUE(has(compiler.link, build_result(game).wstring()));
+    EXPECT_TRUE(!fs::exists(code / "objects-0.0.9") && fs::exists(objects / "all.txt"));
+    const auto later = fs::last_write_time(code / "recomp_funcs.hpp") + std::chrono::seconds(5);
+    for (const char* name : {"main.o", "recomp_funcs.o"}) {
+        write(objects / name, "compiled");
+        fs::last_write_time(objects / name, later);
+    }
+    EXPECT_TRUE(compiler_steps(game, top / "compiler").files.empty());
+    fs::last_write_time(code / "main.cpp", later + std::chrono::seconds(5));
+    EXPECT_EQ(compiler_steps(game, top / "compiler").files.size(), size_t{1});
+    fs::last_write_time(code / "recomp_funcs.hpp", later + std::chrono::seconds(5));
+    EXPECT_EQ(compiler_steps(game, top / "compiler").files.size(), size_t{2});
+
     // What earlier runs saved makes the next build faster.
     write(game.folder() / "modules" / "08900000_1.prx", "x");
     write(game.folder() / "runs" / "1.json", "{}");

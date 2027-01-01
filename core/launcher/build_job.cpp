@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <fstream>
 #include <stdexcept>
 
@@ -70,8 +71,17 @@ void* start_program(const fs::path& program, const std::vector<std::wstring>& ar
     return process.hProcess;
 }
 
-void BuildJob::start(const Game& game, const fs::path& recompiler, const fs::path& source, void (*finished)(void*),
-                     void* context) {
+size_t compilers_at_once() {
+    constexpr uint64_t kMemoryOfOne = 1000u << 20;
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    const uint64_t fit = GlobalMemoryStatusEx(&memory) ? memory.ullAvailPhys / kMemoryOfOne : 1u;
+    const uint64_t most = std::min<uint64_t>(MAXIMUM_WAIT_OBJECTS, std::thread::hardware_concurrency() / 2u);
+    return static_cast<size_t>(std::max<uint64_t>(1u, std::min(fit, most)));
+}
+
+void BuildJob::start(const Game& game, const fs::path& recompiler, const fs::path& source, const fs::path& compiler,
+                     void (*finished)(void*), void* context) {
     if (running_) return;
     if (thread_.joinable()) thread_.join();
     running_ = true;
@@ -82,9 +92,9 @@ void BuildJob::start(const Game& game, const fs::path& recompiler, const fs::pat
         error_.clear();
         step_.clear();
     }
-    thread_ = std::thread([this, game, steps = build_steps(game, recompiler, source), finished, context] {
+    thread_ = std::thread([this, game, steps = build_steps(game, recompiler, source), compiler, finished, context] {
         try {
-            run(game, steps);
+            run(game, steps, compiler);
         } catch (const std::exception& problem) {
             const std::lock_guard lock(mutex_);
             error_ = problem.what();
@@ -99,36 +109,71 @@ void BuildJob::cancel() {
     if (thread_.joinable()) thread_.join();
 }
 
-void BuildJob::run(const Game& game, const std::vector<BuildStep>& steps) {
+void BuildJob::show(const std::string& step) {
+    const std::lock_guard lock(mutex_);
+    step_ = step;
+}
+
+/// Ends when all are done, or with an exception after the first that fails.
+void BuildJob::run_together(const Game& game, const std::vector<BuildStep>& steps, size_t at_once) {
+    struct Running {
+        HANDLE process;
+        const BuildStep* step;
+    };
+    std::vector<Running> running;
+    size_t next = 0;
+    std::string problem;
+    while (!running.empty() || next < steps.size()) {
+        while (problem.empty() && !cancelled_ && next < steps.size() && running.size() < at_once) {
+            const BuildStep& step = steps[next++];
+            const fs::path program = find_program(step.program);
+            const fs::path output = step.output.empty() ? game.folder() / "build.txt" : step.output;
+            const HANDLE process = program.empty() ? nullptr : start_program(program, step.arguments, game.folder(), output, true);
+            if (process) running.push_back({process, &step});
+            else problem = step.program.filename().string() + (program.empty() ? " is missing. It is needed to build games." : " cannot be started.");
+        }
+        if (running.empty()) break;
+        if (steps.size() > 1) show(steps.front().what + ", " + std::to_string((next - running.size()) * 100u / steps.size()) + " %");
+        std::vector<HANDLE> processes;
+        for (const auto& one : running) processes.push_back(one.process);
+        WaitForMultipleObjects(static_cast<DWORD>(processes.size()), processes.data(), FALSE, 100);
+        for (size_t i = running.size(); i-- > 0;) {
+            const auto [process, step] = running[i];
+            if (cancelled_ || !problem.empty()) TerminateProcess(process, 1); // what it started ends with the launcher
+            if (WaitForSingleObject(process, 0) != WAIT_OBJECT_0) continue;
+            DWORD code = 1;
+            GetExitCodeProcess(process, &code);
+            CloseHandle(process);
+            running.erase(running.begin() + static_cast<std::ptrdiff_t>(i));
+            if (code == 0 || cancelled_ || !problem.empty()) continue;
+            const fs::path all = game.folder() / "build.txt";
+            if (!step->output.empty()) fs::copy_file(step->output, all, fs::copy_options::overwrite_existing);
+            problem = recompiler_error(all);
+            if (problem.empty()) problem = step->what + " did not work. The reason is in build.txt in the game's folder.";
+        }
+    }
+    if (!problem.empty() && !cancelled_) throw std::runtime_error(problem);
+}
+
+void BuildJob::run(const Game& game, const std::vector<BuildStep>& steps, const fs::path& compiler) {
     fs::create_directories(game.folder());
     forget_moved_build(game);
     if (!game.has_disc()) {
-        {
-            const std::lock_guard lock(mutex_);
-            step_ = "Copying the game's files";
-        }
+        show("Copying the game's files");
         copy_files(game);
     }
     for (const auto& step : steps) {
-        {
-            const std::lock_guard lock(mutex_);
-            step_ = step.what;
-        }
-        const fs::path program = find_program(step.program);
-        if (program.empty()) throw std::runtime_error(step.program.filename().string() + " is missing. It is needed to build games.");
-        const HANDLE process = start_program(program, step.arguments, game.folder(), game.folder() / "build.txt", true);
-        if (!process) throw std::runtime_error(step.program.filename().string() + " cannot be started.");
-        while (WaitForSingleObject(process, 100) == WAIT_TIMEOUT) {
-            if (cancelled_) TerminateProcess(process, 1); // what it started ends with the launcher
-        }
-        DWORD code = 1;
-        GetExitCodeProcess(process, &code);
-        CloseHandle(process);
+        show(step.what);
+        run_together(game, {step}, 1);
         if (cancelled_) return;
-        if (code != 0) {
-            const std::string reason = recompiler_error(game.folder() / "build.txt");
-            throw std::runtime_error(!reason.empty() ? reason : step.what + " did not work. The reason is in build.txt in the game's folder.");
-        }
+        if (compiler.empty()) continue;
+        const CompilerSteps rest = compiler_steps(game, compiler); // the other steps are for CMake
+        run_together(game, rest.files, compilers_at_once());
+        if (cancelled_) return;
+        show(rest.link.what);
+        run_together(game, {rest.link}, 1);
+        if (cancelled_) return;
+        break;
     }
     fs::copy_file(build_result(game), game.program, fs::copy_options::overwrite_existing);
 }

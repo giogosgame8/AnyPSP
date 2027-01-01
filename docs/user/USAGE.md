@@ -13,9 +13,10 @@ Homebrew is found, too: every folder in yours that has an `EBOOT.PBP`, and with 
 such a game copies the files of its folder, because it may change them; *Build again* also takes over files that are newer in your
 folder.
 
-*Play* starts a game. The first time it has to be built, which takes some minutes; other programs keep priority over that. It needs
-the source code of AnyPSP where the launcher was built from it, `anypsp-recomp` beside the launcher, CMake and Visual Studio 2022
-with the C++ tools. A game remembers the code that it loaded while you played, and *Build again* makes that code fast, too.
+*Play* starts a game. The first time it has to be built, which takes from half a minute to a few minutes; other programs keep priority
+over that. The [download](https://github.com/giogosgame8/AnyPSP/releases) has all that is needed, in its folder `compiler`. A launcher
+that you built yourself has no such folder. It needs the source code of AnyPSP where it was built from it, `anypsp-recomp` beside it,
+CMake and Visual Studio 2022 with the C++ tools. A game remembers the code that it loaded while you played, and *Build again* makes that code fast, too.
 
 *Settings* are for one game each. They are the ones of `anypsp.ini`, see [Playing](#playing). *Use these settings for all games*, chosen
 twice, gives them to every game in the window and to those that you add later. *Keys and buttons* shows what does what: choose a line

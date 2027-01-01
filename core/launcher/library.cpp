@@ -372,6 +372,54 @@ std::vector<BuildStep> build_steps(const Game& game, const fs::path& recompiler,
              {L"--build", build.wstring(), L"--config", L"Release", L"--target", L"recompiled_app", L"--parallel"}}};
 }
 
+fs::path own_compiler(const fs::path& launcher_folder) {
+    std::error_code ignored;
+    const fs::path folder = launcher_folder / "compiler";
+    return fs::is_regular_file(folder / "anypsp" / "version.txt", ignored) ? folder : fs::path();
+}
+
+CompilerSteps compiler_steps(const Game& game, const fs::path& compiler) {
+    const fs::path code = game.folder() / "code", result = build_result(game), parts = compiler / "anypsp";
+    // What another version of AnyPSP compiled does not fit.
+    std::string version;
+    std::getline(std::ifstream(parts / "version.txt"), version);
+    std::erase_if(version, [](char c) { return !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '.' || c == '-'); });
+    const fs::path objects = code / ("objects-" + version);
+    std::error_code ignored;
+    for (const auto& entry : fs::directory_iterator(code)) {
+        const fs::path& path = entry.path();
+        if (entry.is_directory() && path.filename().native().starts_with(L"objects-") && path != objects) fs::remove_all(path, ignored);
+    }
+    fs::create_directories(objects);
+    fs::create_directories(result.parent_path());
+
+    const fs::path program = compiler / "bin" / "clang-23.exe";
+    const std::wstring options = L"@" + (parts / "options.txt").wstring();
+    CompilerSteps steps;
+    std::vector<std::pair<uintmax_t, BuildStep>> files;
+    std::ofstream list(objects / "all.txt", std::ios::binary); // a command line has no room for the names of all files
+    fs::file_time_type shared = fs::file_time_type::min();
+    for (const auto& entry : fs::directory_iterator(code)) {
+        if (has_type(entry.path(), ".hpp")) shared = std::max(shared, entry.last_write_time());
+    }
+    for (const auto& entry : fs::directory_iterator(code)) {
+        if (!has_type(entry.path(), ".cpp")) continue;
+        const fs::path object = objects / entry.path().filename().replace_extension(".o");
+        list << "code/" << objects.filename().string() << "/" << object.filename().string() << "\n";
+        if (fs::is_regular_file(object, ignored) && fs::last_write_time(object) > std::max(shared, entry.last_write_time())) continue;
+        files.push_back({entry.file_size(), {"Building the game", program,
+                                             {options, L"-I", (parts / "include").wstring(), L"-c", entry.path().wstring(), L"-o", object.wstring()},
+                                             fs::path(object).replace_extension(".txt")}});
+    }
+    // Large ones first, so that in the end none is waited for alone.
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (auto& file : files) steps.files.push_back(std::move(file.second));
+    steps.link = {"Putting the game together", program,
+                  {options, L"-o", result.wstring(), L"@" + fs::relative(objects / "all.txt", game.folder()).wstring(),
+                   L"-L", (parts / "lib").wstring(), L"@" + (parts / "libraries.txt").wstring()}};
+    return steps;
+}
+
 void forget_moved_build(const Game& game) {
     constexpr std::string_view kFrom = "CMAKE_HOME_DIRECTORY:INTERNAL=";
     const fs::path code = game.folder() / "code", build = code / "build";

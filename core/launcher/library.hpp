@@ -88,11 +88,23 @@ struct BuildStep {
     std::string what;                    ///< for the user
     std::filesystem::path program;
     std::vector<std::wstring> arguments;
+    std::filesystem::path output = {}; ///< for its messages, if not the same file as for the others
 };
 
 /// How to build a game. Uses the code that the game loaded in earlier runs, if start_arguments() let it be saved.
 std::vector<BuildStep> build_steps(const Game& game, const std::filesystem::path& recompiler,
                                    const std::filesystem::path& source);
+
+/// The download of AnyPSP has a compiler in this folder beside the launcher, with the finished parts of AnyPSP that
+/// every game needs. Without it, games are built with CMake and the compiler of the user.
+std::filesystem::path own_compiler(const std::filesystem::path& launcher_folder);
+
+/// What to do with the compiler of the download once the game is translated.
+struct CompilerSteps {
+    std::vector<BuildStep> files; ///< in any order, also at the same time; those that did not change are left out
+    BuildStep link;
+};
+CompilerSteps compiler_steps(const Game& game, const std::filesystem::path& compiler);
 
 /// CMake refuses to go on with a build whose folder was moved or copied, so that one is removed and made again.
 void forget_moved_build(const Game& game);
