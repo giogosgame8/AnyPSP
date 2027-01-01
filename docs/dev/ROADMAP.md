@@ -49,8 +49,8 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] Crackling sound (2027-01-01). A long list of drawing commands kept the computer busy for 18 to 30 ms in one go, and threads that
     play sound got no turn. Lists are now drawn in turns of 0.4 ms, and more important threads go first. Missing sound in 15 seconds at
     normal speed: Spider-Man 3 from 6.3 seconds to 0.03, Midnight Club 3 from 5.6 seconds to none. Measured by counting, not by ear.
-    Running as fast as the computer can, without waiting for the clock, LEGO Batman still had gaps of 0.9 seconds in 19. Not
-    measured at normal speed yet
+    Running as fast as the computer can, without waiting for the clock, LEGO Batman still had gaps of 0.9 seconds in 19. At normal speed
+    it has none in 15 seconds, and neither has LEGO Indiana Jones
   - [ ] Try the games that need this time. None of them has been played yet: the Gundam Battle games, Rewrite, Patapon 2
   - [ ] Fix what stops them, in general and never for a single game. Missing functions (tasks 27, 28, 30, 31) are done when a game asks
     for them
@@ -72,7 +72,9 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] The launcher with a gamepad only (2027-01-01): Square goes to the buttons, held directions repeat. Only the window that chooses a folder is from Windows and needs a mouse or keyboard
   - [ ] Measure the delay between a button and the picture, then make it shorter
 - [ ] **4. Better than on a PSP** (block 4, and "NVIDIA, AMD and ray tracing")
-  - [ ] Texture packs that load in the background
+  - [x] Texture packs that load in the background (2027-01-01): two threads read the files, and the game's own texture is drawn until
+    then. In 98 seconds of Midnight Club 3 with 862 detailed pictures of 4 times the size, 2 and 4 pictures of the game came late
+    instead of 12 and 7; without a pack it was 4
   - [ ] 60 pictures a second for games made for 30, and wider screens
   - [ ] DLSS, reflections, ray tracing: only what works without changing every single game
 - [ ] **5. Playing over the internet** (block 5)
@@ -244,7 +246,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 **2. Easier to use**
 - [x] Front page of the project: says what works today and shows the measured results.
 - [x] Launcher: homebrew (`EBOOT.PBP`), keys and gamepad buttons in the window, one setting for all games.
-- [ ] Launcher: use with a gamepad only (adding a folder needs the mouse).
+- [x] Launcher: use with a gamepad only (2027-01-01). Adding a folder still needs the mouse or keyboard.
 - Copying saves from and to a real PSP will not work: a PSP encrypts them with Sony's keys, and AnyPSP has none.
 - [ ] Linux: programs build and run there, but the window, sound, gamepads and the graphics card drawing only exist for Windows. Needs
   the SDL part of task 14 and a Vulkan version of the drawing. That would also be the way to the Steam Deck.
@@ -269,7 +271,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
   keeps its speed. That is more general than changing every game, and gives the motion that other techniques need.
 - [ ] Mods: replacing functions of a game with own code, as N64: Recompiled does. This is a strength of a recompiler, and the base for
   changes to single games, which stay outside of the engine.
-- [ ] Texture packs: read pictures in the background, and more file formats.
+- [x] Texture packs: pictures are read in the background, also JPEG and DDS with BC1 to BC3 (2027-01-01). Left: BC7, which Windows does not read.
 
 **5. Playing together**
 - [x] Ad hoc between programs on one computer (2026-12-29, task 29).
@@ -344,7 +346,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 
 **8. Last: a download** (decided by the project owner: when the rest is done)
 - [ ] A short video that shows the project, at the same time: games, the launcher, pictures before and after.
-- [ ] **A download.** There is no release on GitHub yet; today everybody has to build AnyPSP first.
+- [ ] **A download.** A first beta is on GitHub since 2027-01-01. The full release comes when the rest is done.
 - [x] **No Visual Studio needed.** The download (79 MB) has parts of llvm-mingw and AnyPSP's finished libraries. Games run as fast as with Visual Studio, and build faster: LocoRoco in 18 seconds. `tools/pack_release.py` puts it together, and a tag `v*` publishes it (`.github/workflows/release.yml`).
 
 ### NVIDIA, AMD and ray tracing

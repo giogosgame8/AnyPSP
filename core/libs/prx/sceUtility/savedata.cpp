@@ -585,7 +585,7 @@ void SavedataDialog::describe(CpuContext* ctx, Slot& slot) {
         slot.entry.time = time_text(number(48), number(50), number(52), number(54), number(56));
         slot.entry.size = utf16_of(std::to_string(used_clusters(folder) * kClusterSize / 1024) + " KB");
         gpu::TextureImage image;
-        if (!slot.entry.broken && gpu::read_png(folder / kPictureNames[0], image)) slot.entry.icon = picture_of(std::move(image));
+        if (!slot.entry.broken && gpu::read_picture(folder / kPictureNames[0], image)) slot.entry.icon = picture_of(std::move(image));
         return;
     }
     GuestMemory& mem = request.mem;

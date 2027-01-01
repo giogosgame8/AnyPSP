@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
@@ -731,7 +732,14 @@ void test_texture_files() {
                                           0xC6000000u, 0xC7000101u, 0xC9000103u, 0xCB000000u, 0x12800102u, 0x10080000u,
                                           0x01000000u | (kVertices & 0xFFFFFFu), 0x04060002u, kFinish, kEnd}});
         const auto draw = [&](bool save) {
-            f.ge.set_texture_files(std::make_unique<anypsp::gpu::TextureFiles>(folder, save));
+            auto files = std::make_unique<anypsp::gpu::TextureFiles>(folder, save);
+            auto* const reader = files.get();
+            f.ge.set_texture_files(std::move(files));
+            f.run(list, f.ge);
+            // A file is read while the game goes on with its own texture.
+            f.ge.flush();
+            if (!card) EXPECT_EQ(f.mem.read_u32(kColor + (3u * 512u + 5u) * 4u) & 0xFFFFFFu, 0x0000FFu);
+            reader->wait();
             f.run(list, f.ge);
             if (!card) f.ge.flush();
         };
@@ -746,7 +754,7 @@ void test_texture_files() {
         EXPECT_EQ(saved.size(), 1u);
         if (saved.size() != 1u) break;
         anypsp::gpu::TextureImage image;
-        EXPECT_TRUE(anypsp::gpu::read_png(saved[0], image));
+        EXPECT_TRUE(anypsp::gpu::read_picture(saved[0], image));
         EXPECT_TRUE(image.width == 8u && image.height == 8u && image.rgba == texels);
 
         // What was saved is not used, only what somebody puts beside it. Twice the size: green and blue columns.
@@ -773,6 +781,28 @@ void test_texture_files() {
             draw(false);
             EXPECT_TRUE(pixel(5) == 0x00FF00u || pixel(5) == 0xFF0000u);
         }
+        // The same as a DDS file with one green block (BC1). A PNG file with the same name goes first.
+        const fs::path png = folder / "pack" / saved[0].filename();
+        const fs::path dds = fs::path(png).replace_extension(".DDS");
+        std::vector<uint32_t> block(32 + 2 * 4);
+        block[0] = 0x20534444u; // "DDS "
+        block[1] = 124u;
+        block[2] = 0x1007u; // size and format are given
+        block[3] = block[4] = 8u;
+        block[19] = 32u;
+        block[20] = 4u;
+        block[21] = 0x31545844u; // "DXT1"
+        block[27] = 0x1000u;
+        for (size_t i = 32; i < block.size(); i += 2) block[i] = 0x07E007E0u; // two colors of 16 bits, then which one
+        std::ofstream(dds, std::ios::binary).write(reinterpret_cast<const char*>(block.data()), static_cast<std::streamsize>(block.size() * 4u));
+        image = {8, 8, std::vector<uint32_t>(64, 0xFFFF0000u)};
+        EXPECT_TRUE(anypsp::gpu::write_png(png, image));
+        draw(false);
+        EXPECT_EQ(pixel(5), 0xFF0000u);
+        fs::remove(png);
+        draw(false);
+        EXPECT_EQ(pixel(5), 0x00FF00u);
+        fs::remove(dds);
         // Not a size that fits: the program's own texture.
         image = {12, 12, std::vector<uint32_t>(144, 0xFF00FF00u)};
         EXPECT_TRUE(anypsp::gpu::write_png(folder / "pack" / saved[0].filename(), image));

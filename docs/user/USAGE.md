@@ -165,8 +165,9 @@ Xbox controllers and others that Windows offers through XInput work, and so does
 Bluetooth: its buttons are the ones of the PSP, with Options as Start and Create as Select. Others need a program that translates them.
 
 ### Texture Packs
-PNG files in the folder `textures` in the root folder take the place of the game's textures (Windows only). A file has the name of
-the texture that it replaces, and 1, 2 or 4 times its size in both directions; folders inside of `textures` are fine. To make a
+PNG, JPEG or DDS (BC1 to BC3) files in the folder `textures` in the root folder take the place of the game's textures (Windows only). A file has the name of
+the texture that it replaces, and 1, 2 or 4 times its size in both directions; folders inside of `textures` are fine.
+They are read while the game goes on, so a texture can show as the game's own for a moment first. To make a
 pack, set `save_textures = yes`, play, and find the game's textures with their names in `textures/saved`. Nothing in `saved` is used
 for playing, so copy what you change to another place in `textures`. The first 5000 textures of a run are saved; videos can use that
 up. A texture that the game draws itself, such as a mirror, cannot be replaced.

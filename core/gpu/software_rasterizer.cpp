@@ -650,8 +650,6 @@ uint32_t SoftwareGeBackend::clut_address() const {
 
 namespace {
 
-constexpr size_t kTextureCacheBytes = 128u << 20;
-
 /// Fingerprint of a block of memory, 32 bytes per step.
 std::array<uint64_t, 2> hash_bytes(const uint8_t* p, size_t size) {
     constexpr uint64_t kA = 0x9E3779B97F4A7C15u, kB = 0xC2B2AE3D27D4EB4Fu;
@@ -770,21 +768,30 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
                              : hash_bytes(reinterpret_cast<const uint8_t*>(palette.data()), palette.size() * 4u);
     const bool cacheable = !wide_index || clut_loaded_;
     if (const auto known = textures_.find(key); cacheable && known != textures_.end()) {
-        known->second.last_use = frames_finished_;
-        return known->second.mip;
+        CachedMip& cached = known->second;
+        cached.last_use = frames_finished_;
+        if (cached.file && cached.file->done.load(std::memory_order_acquire)) {
+            const auto file = std::move(cached.file);
+            if (file->mip) {
+                texture_bytes_ += file->mip->rgba.size() * 4u;
+                texture_bytes_ -= cached.mip->rgba.size() * 4u;
+                cached.mip = file->mip;
+                if (texture_bytes_ > most_texture_bytes()) {
+                    drop_old_textures();
+                    return file->mip;
+                }
+            }
+        }
+        return cached.mip;
     }
     std::string file_name;
+    std::shared_ptr<const TextureFiles::Picture> file;
     if (texture_files_ && cacheable) {
         char name[64];
         std::snprintf(name, sizeof(name), "%016llx-%016llx-%ux%u-%u", static_cast<unsigned long long>(key.data[0]),
                       static_cast<unsigned long long>(key.palette[0]), w, h, fmt);
         file_name = name;
-        if (auto mip = texture_files_->find(file_name, w, h)) {
-            texture_bytes_ += mip->rgba.size() * 4u;
-            textures_[key] = {mip, frames_finished_};
-            if (texture_bytes_ > kTextureCacheBytes) drop_old_textures();
-            return mip;
-        }
+        file = texture_files_->find(file_name, w, h); // until it is read, the program's own texture is drawn
     }
     if (swizzled) {
         copy = unswizzle_16x8(data, row_bytes, stored_rows, wide_bytes);
@@ -826,11 +833,11 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     mip->rgba = std::move(rgba);
     mip->width = w;
     mip->height = h;
-    if (!file_name.empty() && texture_files_->saves()) texture_files_->save(file_name, *mip);
+    if (!file_name.empty() && !file && texture_files_->saves()) texture_files_->save(file_name, *mip);
     if (cacheable) {
         texture_bytes_ += mip->rgba.size() * 4u;
-        textures_[key] = {mip, frames_finished_};
-        if (texture_bytes_ > kTextureCacheBytes) drop_old_textures();
+        textures_[key] = {mip, frames_finished_, std::move(file)};
+        if (texture_bytes_ > most_texture_bytes()) drop_old_textures();
     }
     return mip;
 }
@@ -862,7 +869,7 @@ void SoftwareGeBackend::drop_old_textures() {
             texture_bytes_ -= entry.second.mip->rgba.size() * 4u;
             return true;
         });
-        if (texture_bytes_ <= kTextureCacheBytes / 2u) return;
+        if (texture_bytes_ <= most_texture_bytes() / 2u) return;
     }
 }
 
@@ -1545,6 +1552,7 @@ void SoftwareGeBackend::on_finish() {
     draw_waiting();
     fingerprints_.clear();
     ++frames_finished_;
+    if (texture_files_) texture_dirty_ = true; // a picture may have been read in the meantime
 }
 
 void SoftwareGeBackend::clear(uint32_t rgba, float depth) {

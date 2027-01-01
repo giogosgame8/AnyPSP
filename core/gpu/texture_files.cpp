@@ -28,6 +28,31 @@ std::string lower(std::string text) {
     return text;
 }
 constexpr uint32_t kMostSize = 512u * TextureFiles::kMostTimes;
+constexpr size_t kReaders = 2;
+
+/// The smaller, the better if there are several files for a texture. 0: not a picture.
+int kind_of(const fs::path& path) {
+    const std::string extension = lower(path.extension().string());
+    return extension == ".png" ? 1 : extension == ".dds" ? 2 : extension == ".jpg" || extension == ".jpeg" ? 3 : 0;
+}
+
+std::shared_ptr<const MipLevel> read_mip(const TextureFiles::Picture& picture) {
+    TextureImage image;
+    const bool is_read = read_picture(picture.path, image);
+    const uint32_t times = image.width / picture.width;
+    if (!is_read || (times != 1u && times != 2u && times != TextureFiles::kMostTimes) || image.width != picture.width * times ||
+        image.height != picture.height * times) {
+        std::fprintf(stderr, "[anypsp] %s is not used: it has to be a PNG, JPEG or DDS (BC1 to BC3) file with 1, 2 or 4 times %u x %u pixels\n",
+                     picture.path.filename().string().c_str(), picture.width, picture.height);
+        return nullptr;
+    }
+    auto mip = std::make_shared<MipLevel>();
+    mip->width = image.width;
+    mip->height = image.height;
+    mip->times = times;
+    mip->rgba = std::move(image.rgba);
+    return mip;
+}
 } // namespace
 
 #ifdef _WIN32
@@ -55,7 +80,7 @@ static bool read_first_picture(IWICImagingFactory& factory, IWICBitmapDecoder& d
                                            reinterpret_cast<BYTE*>(out.rgba.data())));
 }
 
-bool read_png(const fs::path& path, TextureImage& out) {
+bool read_picture(const fs::path& path, TextureImage& out) {
     const auto factory = image_factory();
     ComPtr<IWICBitmapDecoder> decoder;
     return factory && SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
@@ -93,7 +118,7 @@ bool write_png(const fs::path& path, const TextureImage& image) {
            SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
 }
 #else
-bool read_png(const fs::path&, TextureImage&) { return false; }
+bool read_picture(const fs::path&, TextureImage&) { return false; }
 bool read_png(std::span<const uint8_t>, TextureImage&) { return false; }
 bool write_png(const fs::path&, const TextureImage&) { return false; }
 #endif
@@ -102,28 +127,62 @@ TextureFiles::TextureFiles(const fs::path& folder, bool save) : m_saved(folder /
     std::error_code error;
     for (fs::recursive_directory_iterator at(folder, fs::directory_options::skip_permission_denied, error), end; !error && at != end; at.increment(error)) {
         if (at->path() == m_saved) at.disable_recursion_pending();
-        else if (lower(at->path().extension().string()) == ".png") m_files[lower(at->path().stem().string())] = at->path();
+        else if (const int kind = kind_of(at->path())) {
+            fs::path& file = m_files[lower(at->path().stem().string())];
+            if (file.empty() || kind < kind_of(file)) file = at->path();
+        }
     }
     if (m_save) fs::create_directories(m_saved, error);
 }
 
-std::shared_ptr<const MipLevel> TextureFiles::find(const std::string& name, uint32_t width, uint32_t height) {
+TextureFiles::~TextureFiles() {
+    {
+        const std::lock_guard lock(m_mutex);
+        m_stop = true;
+    }
+    m_news.notify_all();
+    for (auto& reader : m_readers) reader.join();
+}
+
+std::shared_ptr<const TextureFiles::Picture> TextureFiles::find(const std::string& name, uint32_t width, uint32_t height) {
     const auto file = m_files.find(name);
     if (file == m_files.end()) return nullptr;
-    TextureImage image;
-    const bool is_read = read_png(file->second, image);
-    const uint32_t times = image.width / width;
-    if (!is_read || (times != 1u && times != 2u && times != kMostTimes) || image.width != width * times || image.height != height * times) {
-        std::fprintf(stderr, "[anypsp] %s.png is not used: it has to be a PNG file with 1, 2 or 4 times %u x %u pixels\n", name.c_str(), width, height);
-        m_files.erase(file);
-        return nullptr;
+    auto picture = std::make_shared<Picture>();
+    picture->name = name;
+    picture->path = file->second;
+    picture->width = width;
+    picture->height = height;
+    {
+        const std::lock_guard lock(m_mutex);
+        m_waiting.push_back(picture);
     }
-    auto mip = std::make_shared<MipLevel>();
-    mip->width = image.width;
-    mip->height = image.height;
-    mip->times = times;
-    mip->rgba = std::move(image.rgba);
-    return mip;
+    while (m_readers.size() < kReaders) m_readers.emplace_back([this] { read_files(); });
+    m_news.notify_all();
+    return picture;
+}
+
+void TextureFiles::wait() {
+    std::unique_lock lock(m_mutex);
+    m_news.wait(lock, [this] { return m_waiting.empty() && m_in_work == 0u; });
+}
+
+void TextureFiles::read_files() {
+    std::unique_lock lock(m_mutex);
+    while (true) {
+        m_news.wait(lock, [this] { return m_stop || !m_waiting.empty(); });
+        if (m_stop) return;
+        const auto picture = m_waiting.front().lock();
+        m_waiting.pop_front();
+        if (picture) {
+            ++m_in_work;
+            lock.unlock();
+            picture->mip = read_mip(*picture);
+            picture->done.store(true, std::memory_order_release);
+            lock.lock();
+            --m_in_work;
+        }
+        if (m_waiting.empty() && m_in_work == 0u) m_news.notify_all();
+    }
 }
 
 void TextureFiles::save(const std::string& name, const MipLevel& texture) {

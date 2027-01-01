@@ -191,6 +191,7 @@ private:
     struct CachedMip {
         std::shared_ptr<const MipLevel> mip;
         uint32_t last_use = 0; // value of frames_finished_
+        std::shared_ptr<const TextureFiles::Picture> file; // takes the place of the mip once it is read
     };
 
     bool fetch(uint32_t addr, void* dst, size_t size);
@@ -313,6 +314,7 @@ private:
     std::map<std::pair<uint32_t, size_t>, Fingerprint> fingerprints_; // by address and size
     uint32_t mip_count_ = 0;
     std::unique_ptr<TextureFiles> texture_files_;
+    size_t most_texture_bytes() const { return texture_files_ && !texture_files_->empty() ? 512u << 20 : 128u << 20; }
     // Vertices without texture coordinates or normals use the last ones that were read.
     std::array<float, 2> last_uv_{};
     std::array<float, 3> last_normal_{0.0f, 0.0f, 1.0f};
