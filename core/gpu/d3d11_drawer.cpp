@@ -214,6 +214,7 @@ private:
     std::vector<uint32_t> m_pixels;
     std::vector<Piece> m_pieces;
     std::vector<CardShape> m_shapes;
+    std::vector<LinePixel> m_line;
     std::vector<CardState> m_states;
 
     // Places of decoded textures. Holding them keeps their addresses from being used again.
@@ -913,17 +914,12 @@ void D3d11Drawer::add_shape(const Shape& shape) {
         }
         break;
     case Shape::Kind::Line: {
-        // One point for each step, as PixelWriter::draw_line() does.
         c.kind = static_cast<uint32_t>(Shape::Kind::Point);
-        const std::array<float, 14> va = c.v[0], vb = c.v[1];
-        const float length = std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y));
-        const int32_t steps = std::max(1, static_cast<int32_t>(std::ceil(length)));
-        for (int32_t i = 0; i <= steps; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(steps), n = 1.0f - t;
-            c.x0 = c.x1 = static_cast<int32_t>(std::floor(a.x * n + b.x * t));
-            c.y0 = c.y1 = static_cast<int32_t>(std::floor(a.y * n + b.y * t));
-            if (c.x0 < shape.x0 || c.x0 > shape.x1 || c.y0 < shape.y0 || c.y0 > shape.y1) continue;
-            for (size_t k = 0; k < va.size(); ++k) c.v[0][k] = va[k] * n + vb[k] * t;
+        line_pixels(shape, shape.y0, shape.y1, m_line);
+        for (const LinePixel& pixel : m_line) {
+            c.x0 = c.x1 = pixel.x;
+            c.y0 = c.y1 = pixel.y;
+            std::copy(pixel.values.begin(), pixel.values.end(), c.v[0].begin());
             m_shapes.push_back(c);
         }
         return;

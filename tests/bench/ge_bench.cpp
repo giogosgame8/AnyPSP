@@ -111,6 +111,41 @@ void typical() {
         mesh(s, 100);
         s.set(0x23, 0);
     });
+    time_scene("20,000 corners, 4 near lights", [](Scene& s) {
+        s.set(0x17, 1);
+        for (uint32_t light = 0; light < 4; ++light) {
+            s.set(0x18 + light, 1);
+            s.set(0x5F + light, 0x101); // near, with highlights
+            for (uint32_t i = 0; i < 3; ++i) s.set_float(0x63 + light * 3 + i, static_cast<float>((light + i) % 3) - 1.0f);
+            s.set_float(0x7B + light * 3, 1.0f);
+            s.set(0x90 + light * 3, 0x604020);
+            s.set(0x91 + light * 3, 0x204060);
+        }
+        s.set(0x56, 0xFFFFFF);
+        s.set(0x57, 0xFFFFFF);
+        s.set_float(0x5B, 8.0f);
+        mesh(s, 100);
+        s.set(0x17, 0);
+    });
+    time_scene("100 curved surfaces", [](Scene& s) {
+        s.set(0x36, 0x0808);
+        for (uint32_t patch = 0; patch < 100; ++patch) {
+            for (uint32_t i = 0; i < 16; ++i) {
+                const auto x = static_cast<float>(patch % 10 * 3 + i % 4), y = static_cast<float>(patch / 10 * 3 + i / 4);
+                s.vertex(x, y, 0xFF000000u | (i * 0x0F0E0Du), x * 0.25f - 4.0f, y * 0.15f - 2.0f, -5.0f - static_cast<float>(i % 3));
+            }
+            s.set(0x12, 3u | (7u << 2) | (3u << 7));
+            s.ge.on_curve(false, 0x404, s.start, 0);
+            s.start = s.at;
+        }
+        s.start = s.at = anypsp_test::kVertices;
+    });
+    time_scene("5,000 lines", [](Scene& s) {
+        for (uint32_t i = 0; i < 10000; ++i) {
+            s.vertex(0, 0, 0xFF000000u | (i * 0x030201u), static_cast<float>(i * 37 % 480), static_cast<float>(i * 53 % 272), 0);
+        }
+        s.draw(1, true);
+    });
 }
 
 int compare(int count, bool reflections) {

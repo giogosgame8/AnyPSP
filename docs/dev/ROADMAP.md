@@ -33,9 +33,9 @@ from start to end ([state of each game](../user/GAMES.md)).
     - Corners of shapes are placed on sixteenths of a pixel.
   - [ ] Family Guy runs slower than other games. Find out where the time goes. Known (2027-01-01): it moves most vertices with 8 bones
     and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu. How fast it ran on a PSP is not known
-  - [ ] Draw exactly like a PSP. 97 of 136 drawings of the `gpu/exact` recordings match to the last bit (62 before 2027-01-01). Done:
-    places on the screen, color, fog and depth along a triangle, cutting at the near side, smaller copies of textures. Still
-    different in roundings: lines, curves, scaled pictures, one of the lights. The rules are those that the author of PPSSPP's
+  - [ ] Draw exactly like a PSP. 128 of 136 drawings of the `gpu/exact` recordings match to the last bit (62 before 2027-01-01). Done:
+    places on the screen, color, fog and depth along a triangle, cutting at the near side, smaller copies of textures, lights,
+    lines, curved surfaces. Still different in roundings: scaled pictures, and single cases of strips and smaller copies. The rules are those that the author of PPSSPP's
     software renderer measured on a PSP
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
     distance and by the size of the texture on the triangle, no longer by the angle it is seen at. Mixing neighbouring texels drops
@@ -70,7 +70,9 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [ ] An encrypted game with the program that its owner has decrypted
 - [ ] **3. Everyday use** (blocks 2 and 3)
   - [x] The launcher with a gamepad only (2027-01-01): Square goes to the buttons, held directions repeat. Only the window that chooses a folder is from Windows and needs a mouse or keyboard
-  - [ ] Measure the delay between a button and the picture, then make it shorter
+  - [x] Measure the delay between a button and the picture (2027-01-01). Buttons are read at every vertical blank, and the next sample the
+    game gets has them, as on a PSP. A finished picture was on a 160 Hz screen after 5 ms (middle of 816 pictures, 12 ms at most), by
+    the times that Windows records. Nothing waits in between, so there is little left to win. The gamepad's own delay is not in it
 - [ ] **4. Better than on a PSP** (block 4, and "NVIDIA, AMD and ray tracing")
   - [x] Texture packs that load in the background (2027-01-01): two threads read the files, and the game's own texture is drawn until
     then. In 98 seconds of Midnight Club 3 with 862 detailed pictures of 4 times the size, 2 and 4 pictures of the game came late
@@ -257,7 +259,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
 - [x] The right stick as four buttons that can be chosen, for games that turn the view with buttons (2026-12-29, not tried with a real
   gamepad). Really analog only with work for a game.
 - [ ] Tilting the gamepad. A PSP has no rumble, so no game asks for it.
-- [ ] Less delay between a button and the picture: measure it first.
+- [x] Less delay between a button and the picture: measured, see step 3 of "What is next". Little left to win.
 - [x] Cheats in the CWCheat format, which players already have files for, with a list in the launcher (2026-12-29). Codes that change the
   program work too: the runtime notices that the code is another one and interprets it. Pointer codes with repeated writes are refused, because
   the public description is not sure what they do.
@@ -382,7 +384,7 @@ recorded on real hardware.
 | `sysmem`, `ctrl`, `power`, `dmac` | 23 | | | 21 | 2 | 0 | 0 |
 | `io`, `rtc`, `string`, `hash`, `ccc`, `misc`, `umd` | 39 | | | 26 | 11 | 2 | 0 |
 | `utility` | 28 | | | 24 | 4 | 0 | 0 |
-| `gpu` | 116 | | | 100 | 16 | 0 | 0 |
+| `gpu` | 116 | | | 107 | 9 | 0 | 0 |
 | `audio` | 79 | 2 | | 74 | 5 | 0 | 0 |
 | `video` | 38 | | | 26 | 12 | 0 | 0 |
 | `jpeg` | 11 | | | 8 | 3 | 0 | 0 |

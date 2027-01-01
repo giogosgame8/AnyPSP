@@ -2,6 +2,7 @@
 // that need more than a rectangle. The values were compared with recordings of a PSP.
 #include "bench/ge_scenes.hpp"
 #include "gpu/ge_parser.hpp"
+#include "gpu/pixel_pipeline.hpp"
 #include "gpu/shape_drawer.hpp"
 #include "gpu/software_rasterizer.hpp"
 #include "gpu/texture_check.hpp"
@@ -260,6 +261,58 @@ std::vector<uint32_t> identity_matrices() {
             words.push_back(float_command(command + 1u, i % columns == i / columns ? 1.0f : 0.0f));
     }
     return words;
+}
+
+/// The GE lights a pixel where a line leaves the diamond around its center.
+void test_line_pixels() {
+    anypsp::gpu::DrawState state;
+    state.target.columns = state.target.rows = 16;
+    state.scissor_x1 = state.scissor_y1 = 15;
+    state.surface_width = 16;
+    const auto line = [&](float x0, float y0, float x1, float y1) {
+        anypsp::gpu::ScreenVertex a, b;
+        a.x = x0, a.y = y0, b.x = x1, b.y = y1;
+        a.color = {0.0f, 0.0f, 0.0f, 255.0f};
+        b.color = {160.0f, 0.0f, 0.0f, 255.0f};
+        anypsp::gpu::Shape shape;
+        std::vector<anypsp::gpu::LinePixel> pixels;
+        if (anypsp::gpu::make_line(state, a, b, shape)) anypsp::gpu::line_pixels(shape, 0, 15, pixels);
+        return pixels;
+    };
+    const auto across = line(1.5f, 2.5f, 5.5f, 2.5f); // it ends inside the last diamond
+    EXPECT_EQ(across.size(), 4u);
+    for (size_t i = 0; i < across.size(); ++i) {
+        EXPECT_EQ(across[i].x, static_cast<int32_t>(i) + 1);
+        EXPECT_EQ(across[i].y, 2);
+        EXPECT_EQ(across[i].values[0], static_cast<float>(i) * 40.0f);
+    }
+    EXPECT_EQ(line(5.5f, 2.5f, 1.5f, 2.5f).size(), 4u); // the other way it leaves out the other end
+    EXPECT_EQ(line(5.5f, 2.5f, 1.5f, 2.5f)[0].x + line(5.5f, 2.5f, 1.5f, 2.5f)[3].x, 7); // in any order: 2 to 5
+    EXPECT_EQ(line(3.25f, 3.5f, 3.75f, 3.5f).size(), 0u); // never leaves the diamond
+    EXPECT_EQ(line(3.5f, 3.5f, 4.0f, 3.5f).size(), 1u);   // its border is outside on the right
+    EXPECT_EQ(line(2.0f, 2.0f, 2.0f, 2.0f).size(), 0u);
+
+    state.regs[0x25] = 1; // smooth lines: the distance from the center becomes the alpha
+    EXPECT_EQ(line(1.5f, 2.5f, 5.5f, 2.5f)[1].values[3], 128.0f);
+    EXPECT_EQ(line(1.5f, 2.75f, 5.5f, 2.75f)[1].values[3], 64.0f);
+}
+
+/// Each step of the lights rounds like the GE.
+void test_light_steps(Fixture& f) {
+    struct Vertex { float nx, ny, nz, x, y, z; };
+    const Vertex corners[3] = {{0, 0, 2, -1, -1, 0}, {0, 0, 2, 3, -1, 0}, {0, 0, 2, -1, 3, 0}}; // normals of any length
+    f.mem.write_block(kVertices, corners, sizeof(corners));
+    const auto color = [&](uint32_t type, float falloff) {
+        f.run(join({kTarget, kSmallView, identity_matrices(),
+                    {0x120001E0u, 0x10080000u, 0x01920000u, 0x17000001u, 0x18000001u, 0x5F000000u | type, float_command(0x63, 0.0f),
+                     float_command(0x64, 0.0f), float_command(0x65, 1000.0f), float_command(0x7B, falloff), float_command(0x7C, 0.0f),
+                     float_command(0x7D, 0.0f), 0x53000000u, 0x54000000u, 0x550000FFu, 0x56FFFFFFu, 0x5C000000u, 0x8F000000u, 0x90804020u,
+                     0x04030003u, 0x17000000u, 0x18000000u, kFinish, kEnd}}), f.ge);
+        return f.mem.read_u32(kColor + (4u * 512u + 4u) * 4u) & 0xFFFFFFu;
+    };
+    EXPECT_EQ(color(0u, 1.0f), 0x804020u);      // far away, straight above
+    EXPECT_EQ(color(0x100u, 1.0f), 0x804020u);  // near
+    EXPECT_EQ(color(0x100u, 2.0f), 0x402010u);  // half as bright
 }
 
 void test_curves_and_bounds(Fixture& f) {
@@ -1041,6 +1094,8 @@ void run_ge_tests() {
     test_queue(f);
     test_context(f);
     test_curves_and_bounds(f);
+    test_line_pixels();
+    test_light_steps(f);
     test_pixels(f);
     test_drawing_time(f);
     test_waiting_shapes(f);

@@ -109,6 +109,17 @@ struct Shape {
 /// Of a triangle: color, highlight, fog, depth.
 std::array<Plane, 9> planes_of(const Shape& triangle);
 
+/// Color, texture coordinates with q and depth, highlight and fog of one pixel.
+using PixelValues = std::array<float, 12>;
+
+/// A pixel of a line.
+struct LinePixel {
+    int32_t x = 0, y = 0;
+    PixelValues values{};
+};
+/// Puts the pixels of a line into `out`, in the rows `first` to `last`.
+void line_pixels(const Shape& line, int32_t first, int32_t last, std::vector<LinePixel>& out);
+
 // Each of these returns false when the shape covers no pixel. Triangles are dropped by their
 // winding when `cull` is set and the program asked for it.
 bool make_point(const DrawState& state, const ScreenVertex& a, Shape& out);
@@ -126,8 +137,7 @@ public:
     uint32_t written() const { return m_written; }
 
 private:
-    /// Color, texture coordinates with q and depth, highlight and fog of one pixel.
-    using Values = std::array<float, 12>;
+    using Values = PixelValues;
     static Values values_of(const ScreenVertex& v);
 
     void draw_triangle(const Shape& shape, int32_t first, int32_t last);
@@ -141,6 +151,7 @@ private:
     uint32_t m_depth_block = 0; // address of the 32 bytes of depth used last
     uint8_t* m_depth_data = nullptr;
     uint32_t m_written = 0;
+    std::vector<LinePixel> m_line;
 };
 
 /// Reads one texel, or a mix of four, of a mip level.

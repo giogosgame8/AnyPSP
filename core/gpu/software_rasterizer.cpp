@@ -122,15 +122,6 @@ Vec3 rotate(const float* m, const Vec3& v) {
             m[2] * v[0] + m[5] * v[1] + m[8] * v[2]};
 }
 
-/// Powers of lights.
-float ge_pow(float base, float exponent) {
-    if (exponent <= 0.0f) return 1.0f;
-    if (!(base > 0.0f)) return 0.0f;
-    const float log = ge_log2(base) * exponent;
-    const float whole = std::floor(log);
-    return std::ldexp(1.0f + log - whole, static_cast<int>(std::max(whole, -64.0f)));
-}
-
 /// The GE computes with 24-bit floats: the low 8 bits of the mantissa are missing.
 float ge_float(float v) {
     uint32_t bits = 0;
@@ -157,6 +148,16 @@ using Factors = SoftwareGeBackend::Factors;
 /// Gets four numbers ready for ge_row().
 Factors factors(const std::array<float, 4>& v) {
     Factors f;
+#if ANYPSP_GPU_SSE2
+    const __m128 numbers = _mm_loadu_ps(v.data());
+    const __m128i exponent = _mm_srli_epi32(_mm_slli_epi32(_mm_castps_si128(numbers), 1), 24);
+    const __m128i none = _mm_cmpeq_epi32(exponent, _mm_setzero_si128()); // counts as 0
+    const __m128 values = _mm_andnot_ps(_mm_castsi128_ps(none), numbers);
+    _mm_storeu_pd(f.value.data(), _mm_cvtps_pd(values));
+    _mm_storeu_pd(f.value.data() + 2, _mm_cvtps_pd(_mm_movehl_ps(values, values)));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(f.exponent.data()), _mm_or_si128(exponent, _mm_and_si128(none, _mm_set1_epi32(-1000))));
+    return f;
+#endif
     for (size_t i = 0; i < 4; ++i) {
         uint32_t bits = 0;
         std::memcpy(&bits, &v[i], sizeof(bits));
@@ -179,6 +180,21 @@ double double_power_of_two(int32_t exponent) {
 /// probes 32, 34, 35 and 42): every product keeps 16 or 17 bits, all are cut to the steps of the one with the largest
 /// exponents, and the exact sum of that is cut to 16 bits.
 float ge_row(const Factors& a, const Factors& b) {
+#if ANYPSP_GPU_SSE2
+    __m128i most = _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a.exponent.data())),
+                                 _mm_loadu_si128(reinterpret_cast<const __m128i*>(b.exponent.data())));
+    most = _mm_max_epi16(most, _mm_shuffle_epi32(most, 0x4E)); // they fit into 16 bits
+    const int32_t largest = static_cast<int16_t>(_mm_cvtsi128_si32(_mm_max_epi16(most, _mm_shuffle_epi32(most, 0xB1))));
+    if (largest <= 0) return 0.0f;
+    const int32_t step = largest - 2 * 127 - 15;
+    const __m128d steps = _mm_set1_pd(double_power_of_two(-step)); // in one
+    const auto two = [&](size_t i) {
+        return _mm_cvttpd_epi32(_mm_mul_pd(_mm_mul_pd(_mm_loadu_pd(a.value.data() + i), _mm_loadu_pd(b.value.data() + i)), steps));
+    };
+    const __m128i parts = _mm_add_epi32(two(0), two(2));
+    const int32_t sum = _mm_cvtsi128_si32(_mm_add_epi32(parts, _mm_shuffle_epi32(parts, 0xB1)));
+    return sum == 0 ? 0.0f : ge_float(static_cast<float>(sum * double_power_of_two(step)));
+#else
     const int32_t largest = std::max(std::max(a.exponent[0] + b.exponent[0], a.exponent[1] + b.exponent[1]),
                                      std::max(a.exponent[2] + b.exponent[2], a.exponent[3] + b.exponent[3]));
     if (largest <= 0) return 0.0f;
@@ -187,6 +203,7 @@ float ge_row(const Factors& a, const Factors& b) {
     int32_t sum = 0;
     for (size_t i = 0; i < 4; ++i) sum += static_cast<int32_t>(a.value[i] * b.value[i] * steps);
     return sum == 0 ? 0.0f : ge_float(static_cast<float>(sum * double_power_of_two(step)));
+#endif
 }
 
 /// Four rows with the same first factors: ge_row() of `a` with each of `b`.
@@ -289,6 +306,139 @@ float ge_reciprocal(float w) {
     const int32_t steps = (64 * start + 63 + slope * static_cast<int32_t>(fraction & 255u)) >> 7;
     return std::copysign(static_cast<float>(steps) * power_of_two(-16 - exponent), w);
 }
+
+/// How the GE works out 1 / sqrt(v), for v above 0: 128 straight pieces between each two powers of two. The values that the author
+/// of PPSSPP's software renderer measured on a PSP (GPU/Software/GEMath.cpp) are exactly what these formulas give: the start
+/// in steps of 1 / 2^17 is rounded down and the slope up.
+float ge_inverse_root(float v) {
+    static const auto pieces = [] {
+        std::array<std::array<std::array<int32_t, 2>, 128>, 2> all{};
+        for (size_t odd = 0; odd < 2; ++odd) {
+            const auto at = [&](size_t i) {
+                return 131072.0 / std::sqrt((1.0 + static_cast<double>(i) / 128.0) * (odd != 0 ? 2.0 : 1.0));
+            };
+            for (size_t i = 0; i < 128; ++i) {
+                all[odd][i] = {static_cast<int32_t>(std::floor(at(i))), static_cast<int32_t>(std::ceil((at(i + 1) - at(i)) / 4.0))};
+            }
+        }
+        return all;
+    }();
+    uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    const int32_t exponent = static_cast<int32_t>((bits >> 23) & 0xFFu) - 127;
+    const uint32_t fraction = (bits >> 8) & 0x7FFFu;
+    const auto& [start, slope] = pieces[static_cast<size_t>(exponent & 1)][fraction >> 8];
+    const int32_t steps = (64 * start + 63 + slope * static_cast<int32_t>(fraction & 255u)) >> 7;
+    return static_cast<float>(steps) * power_of_two(-16 - (exponent >> 1));
+}
+
+Factors factors(const Vec3& v) { return factors({ge_float(v[0]), ge_float(v[1]), ge_float(v[2]), 0.0f}); }
+
+/// Gives a direction the length 1, like the GE. Returns how long it was; 0 leaves it alone.
+float ge_normalize(Vec3& v, float square) {
+    if (!(square > 0.0f) || !is_finite(square)) return 0.0f;
+    const float root = ge_inverse_root(square);
+#if ANYPSP_GPU_SSE2
+    // ge_product() of all four, which are no infinities here.
+    const __m128 parts = _mm_and_ps(_mm_setr_ps(v[0], v[1], v[2], square), _mm_castsi128_ps(_mm_set1_epi32(~0xFF)));
+    const __m128i keep = _mm_set_epi32(~0x1F, 0, ~0x1F, 0); // without the low 37 bits
+    const auto times = [&](const __m128& two) {
+        const __m128d product = _mm_mul_pd(_mm_cvtps_pd(two), _mm_set1_pd(static_cast<double>(root)));
+        return _mm_cvtpd_ps(_mm_and_pd(product, _mm_castsi128_pd(keep)));
+    };
+    std::array<float, 4> out;
+    _mm_storeu_ps(out.data(), _mm_movelh_ps(times(parts), times(_mm_movehl_ps(parts, parts))));
+    v = {out[0], out[1], out[2]};
+    return out[3];
+#else
+    for (float& part : v) part = ge_product(ge_float(part), root);
+    return ge_product(square, root);
+#endif
+}
+float ge_normalize(Vec3& v) {
+    const Factors f = factors(v);
+    return ge_normalize(v, ge_row(f, f));
+}
+
+Vec3 ge_sum(const Vec3& a, const Vec3& b) {
+    return {ge_float(ge_add(a[0], b[0])), ge_float(ge_add(a[1], b[1])), ge_float(ge_add(a[2], b[2]))};
+}
+
+/// Exponents of lights keep four bits after the first and end at 496.
+float light_exponent(float v) {
+    if (std::isnan(v)) return std::signbit(v) ? 0.0f : 496.0f;
+    if (v >= 512.0f) return 496.0f;
+    uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    bits &= 0xFFF80000u;
+    std::memcpy(&v, &bits, sizeof(v));
+    return std::max(v, 0.0f);
+}
+
+/// Powers of lights: the bits of the float, counted from those of 1, times the exponent. Cut to steps of 16 (probes 98 and 102).
+float ge_pow(float base, float exponent) {
+    if (exponent <= 0.0f) return 1.0f;
+    if (!(base > 0.0f)) return base;
+    constexpr int32_t kOne = 0x3F800000;
+    int32_t bits = 0;
+    std::memcpy(&bits, &base, sizeof(bits));
+    // At most 496 times 2^30, so it fits.
+    const double product = static_cast<double>(static_cast<int64_t>(static_cast<double>(exponent) * (bits - kOne) / 16.0)) * 16.0 + kOne;
+    bits = static_cast<int32_t>(std::clamp(product, 0.0, 2139095039.0)); // the largest float
+    std::memcpy(&base, &bits, sizeof(base));
+    return base;
+}
+
+/// Red, green and blue from 0 to 255 in the sums of lights.
+struct LightColor {
+#if ANYPSP_GPU_SSE2
+    __m128i parts = _mm_setzero_si128();
+
+    LightColor() = default;
+    explicit LightColor(const __m128i& v) : parts(v) {}
+    explicit LightColor(uint32_t color) {
+        const __m128i zero = _mm_setzero_si128();
+        parts = _mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128(static_cast<int>(color & 0xFFFFFFu)), zero), zero);
+    }
+    std::array<uint32_t, 4> values() const {
+        std::array<uint32_t, 4> out;
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out.data()), parts);
+        return out;
+    }
+    void add(const LightColor& other) { parts = _mm_add_epi32(parts, other.parts); }
+    /// mul_channel() of each.
+    LightColor times(const LightColor& other) const {
+        const __m128i one = _mm_set1_epi32(1);
+        return LightColor(_mm_srli_epi32(_mm_madd_epi16(_mm_add_epi32(_mm_slli_epi32(parts, 1), one),
+                                                        _mm_add_epi32(_mm_slli_epi32(other.parts, 1), one)), 10));
+    }
+    static LightColor gray(uint32_t v) { return LightColor(_mm_set1_epi32(static_cast<int>(v))); }
+#else
+    std::array<uint32_t, 4> parts{};
+
+    LightColor() = default;
+    explicit LightColor(uint32_t color) : parts{channel(color, 0), channel(color, 8), channel(color, 16), 0u} {}
+    const std::array<uint32_t, 4>& values() const { return parts; }
+    void add(const LightColor& other) {
+        for (size_t i = 0; i < 3; ++i) parts[i] += other.parts[i];
+    }
+    LightColor times(const LightColor& other) const {
+        LightColor out;
+        for (size_t i = 0; i < 3; ++i) out.parts[i] = mul_channel(parts[i], other.parts[i]);
+        return out;
+    }
+    static LightColor gray(uint32_t v) {
+        LightColor out;
+        out.parts.fill(v);
+        return out;
+    }
+#endif
+    /// Times a strength, which counts in steps of 1/256.
+    LightColor scaled(float strength) const {
+        const float steps = 256.0f * strength;
+        return times(gray(steps > 0.0f ? static_cast<uint32_t>(std::min(steps, 256.0f)) : 0u));
+    }
+};
 
 /// A NaN counts as an infinity with its sign.
 float nan_to_infinity(float v) { return std::isnan(v) ? std::copysign(INFINITY, v) : v; }
@@ -940,66 +1090,69 @@ void SoftwareGeBackend::decode_vertex(const VertexLayout& l, const uint8_t* raw,
     }
 }
 
-void SoftwareGeBackend::light_vertex(const GeVertex& in, const Vec3& world, const Vec3& normal,
-                                     ClipVertex& out) const {
+/// From a vertex to a light, with the length 1. For one that is not infinitely far away also the length before, and its square.
+Vec3 SoftwareGeBackend::light_direction(const Light& light, const Factors& place, float& distance, float& square) const {
+    if (light.far) return light.direction;
+    const auto way = ge_rows(place, light.way);
+    Vec3 direction{way[0], way[1], way[2]};
+    const Factors f = factors(direction);
+    square = ge_row(f, f);
+    distance = ge_normalize(direction, square);
+    return direction;
+}
+
+/// The colors of a vertex, step by step as the author of PPSSPP's software renderer measured them (GPU/Software/Lighting.cpp).
+void SoftwareGeBackend::light_vertex(const GeVertex& in, const Factors& place, const Facing& facing, ClipVertex& out) const {
     const auto material = [&](uint32_t reg, uint32_t update_bit) {
         return (in.has_color && (regs_[0x53] & update_bit)) ? in.color : regs_[reg];
     };
     const uint32_t ambient = material(0x55, 1u), diffuse = material(0x56, 2u), specular = material(0x57, 4u);
     const uint32_t alpha_material = (in.has_color && (regs_[0x53] & 1u)) ? channel(in.color, 24) : regs_[0x58] & 0xFFu;
-    // One light's part of a channel. The strength counts in steps of 1/256.
-    const auto lit = [](uint32_t light, uint32_t surface, uint32_t shift, float strength) {
-        const float product = static_cast<float>(mul_channel(channel(light, shift), channel(surface, shift)));
-        return static_cast<uint32_t>(std::clamp(product * strength * (256.0f / 255.0f) + 0.001f, 0.0f, 255.0f));
-    };
-    std::array<uint32_t, 3> primary{}, secondary{};
-    for (uint32_t i = 0; i < 3u; ++i) {
-        primary[i] = channel(regs_[0x54], i * 8u) + mul_channel(channel(regs_[0x5C], i * 8u), channel(ambient, i * 8u));
-    }
+    LightColor primary(regs_[0x54]), secondary;
+    primary.add(LightColor(regs_[0x5C]).times(LightColor(ambient)));
+    const Factors normal = factors(facing.normal);
+    const auto toward_normal = [&](const Vec3& v) { return ge_product(ge_row(factors(v), normal), facing.one_by_length); };
 
-    for (uint32_t light = 0; light < 4u; ++light) {
-        if (!(regs_[0x18u + light] & 1u)) continue;
-        const uint32_t mode = regs_[0x5Fu + light];
-        const uint32_t component = mode & 3u, type = (mode >> 8) & 3u;
-        Vec3 to_light{reg_float(0x63u + light * 3u), reg_float(0x64u + light * 3u), reg_float(0x65u + light * 3u)};
-        float scale = 1.0f;
-        if (type != 0u) {
-            for (uint32_t i = 0; i < 3u; ++i) to_light[i] -= world[i];
-            const float d2 = dot3(to_light, to_light);
-            const float falloff = reg_float(0x7Bu + light * 3u) +
-                                  reg_float(0x7Cu + light * 3u) * ge_float(std::sqrt(d2)) +
-                                  reg_float(0x7Du + light * 3u) * d2;
-            scale = falloff == 0.0f ? 1.0f : std::clamp(1.0f / falloff, 0.0f, 1.0f);
+    for (const Light& light : lights_) {
+        if (!light.on) continue;
+        const uint32_t highlight = light.component == 1u ? light.specular : 0u;
+        if (((light.ambient | light.diffuse | highlight) & 0xFFFFFFu) == 0u) continue; // adds nothing
+        float distance = 0.0f, square = 0.0f, near = 1.0f, spot = 1.0f;
+        Vec3 to_light = light_direction(light, place, distance, square);
+        if (!light.far) {
+            if (distance == 0.0f) to_light = {0.0f, 0.0f, 1.0f};
+            const float falloff = ge_row(light.falloff, factors(Vec3{1.0f, distance, square}));
+            near = falloff > 0.0f ? std::clamp(ge_reciprocal(falloff), 0.0f, 1.0f) : 0.0f;
         }
-        to_light = normalized(to_light);
-        if (type == 2u) {
-            // Infinite directions behave like very long ones.
-            const auto axis = [&](uint32_t reg) { return std::clamp(nan_to_infinity(reg_float(reg)), -1.0e15f, 1.0e15f); };
-            const Vec3 dir = normalized({axis(0x6Fu + light * 3u), axis(0x70u + light * 3u), axis(0x71u + light * 3u)});
-            const float angle = dot3(dir, to_light);
-            const float cutoff = nan_to_infinity(reg_float(0x8Bu + light));
-            scale *= angle >= cutoff ? ge_pow(angle, nan_to_infinity(reg_float(0x87u + light))) : 0.0f;
+        if (light.is_spot) {
+            float angle = ge_product(ge_row(light.axis, factors(to_light)), light.axis_one_by_length);
+            if (std::isnan(angle)) angle = std::signbit(angle) ? 0.0f : 1.0f;
+            spot = angle >= light.cutoff ? ge_pow(angle, light.exponent) : 0.0f;
         }
-        const uint32_t la = regs_[0x8Fu + light * 3u], ld = regs_[0x90u + light * 3u], ls = regs_[0x91u + light * 3u];
-        const float toward = dot3(to_light, normal);
-        float facing = std::max(0.0f, toward);
-        if (component == 2u) facing = ge_pow(facing, reg_float(0x5B));
-        float shine = 0.0f;
-        if (component == 1u && toward >= 0.0f) {
-            const Vec3 half = normalized({to_light[0] + view_mtx_[2], to_light[1] + view_mtx_[5],
-                                          to_light[2] + view_mtx_[8]});
-            shine = ge_pow(dot3(half, normal), reg_float(0x5B));
-        }
-        for (uint32_t i = 0; i < 3u; ++i) {
-            primary[i] += lit(la, ambient, i * 8u, scale) + lit(ld, diffuse, i * 8u, scale * facing);
-            secondary[i] += lit(ls, specular, i * 8u, scale * shine);
+        // Both make the color darker on their own, with a rounding each.
+        const auto add = [&](LightColor& sum, uint32_t color, uint32_t surface, float strength) {
+            LightColor value = LightColor(color).times(LightColor(surface));
+            if (strength != 1.0f) value = value.scaled(strength);
+            if (near < 1.0f) value = value.scaled(near);
+            if (spot < 1.0f) value = value.scaled(spot);
+            sum.add(value);
+        };
+        add(primary, light.ambient, ambient, 1.0f);
+        float toward = toward_normal(to_light);
+        if (light.component == 2u) toward = ge_pow(toward, shine_exponent_);
+        add(primary, light.diffuse, diffuse, toward);
+        if (light.component == 1u && toward >= 0.0f) {
+            Vec3 half = ge_sum(to_light, viewer_);
+            if (ge_normalize(half) == 0.0f) half = {0.0f, 0.0f, 1.0f};
+            add(secondary, light.specular, specular, ge_pow(toward_normal(half), shine_exponent_));
         }
     }
     const bool separate = (regs_[0x5E] & 1u) != 0u;
+    if (!separate) primary.add(secondary);
+    const auto first = primary.values(), second = secondary.values();
     for (uint32_t i = 0; i < 3u; ++i) {
-        const uint32_t c = separate ? primary[i] : primary[i] + secondary[i];
-        out.color[i] = static_cast<float>(std::min(c, 255u));
-        out.specular[i] = separate ? static_cast<float>(std::min(secondary[i], 255u)) : 0.0f;
+        out.color[i] = static_cast<float>(std::min(first[i], 255u));
+        out.specular[i] = separate ? static_cast<float>(std::min(second[i], 255u)) : 0.0f;
     }
     out.color[3] = static_cast<float>(mul_channel(regs_[0x5D] & 0xFFu, alpha_material));
 }
@@ -1019,27 +1172,40 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
     if (regs_[0x51] & 1u) normal = {-normal[0], -normal[1], -normal[2]};
     const uint32_t map_mode = regs_[0xC0] & 3u;
     const bool lit = (regs_[0x17] & 1u) != 0u;
-    const Vec3 world_normal = lit || map_mode == 2u ? normalized(rotate(world_mtx_.data(), normal)) : Vec3{};
+    Facing facing;
+    if (lit || map_mode == 2u) {
+        const auto turned = ge_rows(factors(normal), normal_mtx_);
+        facing.normal = {turned[0], turned[1], turned[2]};
+        const Factors f = factors(facing.normal);
+        const float square = ge_row(f, f);
+        if (square > 0.0f && is_finite(square)) facing.one_by_length = ge_inverse_root(square);
+        else if (square != 0.0f) facing.normal = {0.0f, 0.0f, 1.0f};
+    }
     if (map_mode == 1u) { // texture matrix
         Vec3 source = model;
         switch ((regs_[0xC0] >> 8) & 3u) {
         case 1: source = {in.u, in.v, 0.0f}; break;
-        case 2: source = normalized(normal); break;
+        case 2:
+            source = normal;
+            ge_normalize(source);
+            break;
         case 3: source = normal; break;
         default: break;
         }
-        const Vec3 uvq = transform_point(texgen_mtx_.data(), source);
+        const auto uvq = ge_rows(factors({ge_float(source[0]), ge_float(source[1]), ge_float(source[2]), 1.0f}), texgen_rows_);
         out.u = uvq[0];
         out.v = uvq[1];
         out.q = uvq[2];
     } else if (map_mode == 2u) { // environment map: two lights act as the S and T axes
-        const auto axis = [&](uint32_t light) {
-            Vec3 dir = normalized({reg_float(0x63u + light * 3u), reg_float(0x64u + light * 3u),
-                                   reg_float(0x65u + light * 3u)});
-            if ((regs_[0x5Fu + light] & 3u) == 1u) { // lights with highlights use the half vector
-                dir = normalized({dir[0] + view_mtx_[2], dir[1] + view_mtx_[5], dir[2] + view_mtx_[8]});
+        const Factors normal_factors = factors(facing.normal);
+        const auto axis = [&](uint32_t index) {
+            float distance = 0.0f, square = 0.0f;
+            Vec3 direction = light_direction(lights_[index], place, distance, square);
+            if (lights_[index].component == 1u) { // lights with highlights use the half vector
+                direction = ge_sum(direction, viewer_);
+                ge_normalize(direction);
             }
-            return (1.0f + dot3(dir, world_normal)) * 0.5f;
+            return ge_float(ge_add(ge_product(ge_row(factors(direction), normal_factors), facing.one_by_length), 1.0f)) * 0.5f;
         };
         out.u = axis(regs_[0xC1] & 3u);
         out.v = axis((regs_[0xC1] >> 8) & 3u);
@@ -1049,7 +1215,7 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
     }
 
     if (lit) {
-        light_vertex(in, transform_point(world_mtx_.data(), model), world_normal, out);
+        light_vertex(in, place, facing, out);
     } else {
         const uint32_t c = in.has_color ? in.color : (regs_[0x55] | (regs_[0x58] << 24));
         for (uint32_t i = 0; i < 4u; ++i) out.color[i] = static_cast<float>(channel(c, i * 8u));
@@ -1085,6 +1251,52 @@ void SoftwareGeBackend::combine_matrices() {
     eye_depth_ = factors(to_eye[2]);
     const Columns all = multiply(to_eye, projection);
     for (size_t column = 0; column < 4; ++column) to_clip_mtx_[column] = factors(all[column]);
+
+    const Columns texgen = columns(texgen_mtx_);
+    for (size_t column = 0; column < 3; ++column) texgen_rows_[column] = factors(texgen[column]);
+    if ((regs_[0x17] & 1u) != 0u || (regs_[0xC0] & 3u) == 2u) prepare_lights();
+}
+
+void SoftwareGeBackend::prepare_lights() {
+    const auto vector = [this](uint32_t reg) { return Vec3{reg_float(reg), reg_float(reg + 1u), reg_float(reg + 2u)}; };
+    for (size_t i = 0; i < 3; ++i) normal_mtx_[i] = factors({world_mtx_[i], world_mtx_[3 + i], world_mtx_[6 + i], 0.0f});
+    viewer_ = {view_mtx_[2], view_mtx_[5], view_mtx_[8]};
+    if (ge_normalize(viewer_) == 0.0f) viewer_ = {0.0f, 0.0f, 1.0f};
+    shine_exponent_ = light_exponent(reg_float(0x5B));
+    for (uint32_t index = 0; index < 4u; ++index) {
+        Light& light = lights_[index];
+        const uint32_t type = (regs_[0x5Fu + index] >> 8) & 3u;
+        light.on = (regs_[0x18u + index] & 1u) != 0u;
+        light.component = regs_[0x5Fu + index] & 3u;
+        light.far = type == 0u;
+        light.is_spot = type == 2u;
+        light.ambient = regs_[0x8Fu + index * 3u];
+        light.diffuse = regs_[0x90u + index * 3u];
+        light.specular = regs_[0x91u + index * 3u];
+        const Vec3 position = vector(0x63u + index * 3u);
+        if (light.far) {
+            light.direction = position;
+            ge_normalize(light.direction);
+            continue;
+        }
+        // The GE does not work out where the vertex is in the world. It subtracts the matrix from the light (probes 153 to 158).
+        for (size_t i = 0; i < 3; ++i) {
+            light.way[i] = factors({-world_mtx_[i], -world_mtx_[3 + i], -world_mtx_[6 + i],
+                                    ge_float(ge_add(position[i], -ge_float(world_mtx_[9 + i])))});
+        }
+        light.falloff = factors(vector(0x7Bu + index * 3u));
+        if (!light.is_spot) continue;
+        Vec3 axis = vector(0x6Fu + index * 3u);
+        if (!is_finite(axis[0]) || !is_finite(axis[1]) || !is_finite(axis[2])) { // these are much longer than the others
+            for (float& part : axis) part = is_finite(part) ? 0.0f : std::copysign(1.0f, part);
+        }
+        light.axis = factors(axis);
+        const float square = ge_row(light.axis, light.axis);
+        light.axis_one_by_length = square > 0.0f && is_finite(square) ? ge_inverse_root(square) : 0.0f;
+        light.cutoff = reg_float(0x8Bu + index);
+        if (std::isnan(light.cutoff) && std::signbit(light.cutoff)) light.cutoff = 0.0f;
+        light.exponent = light_exponent(reg_float(0x87u + index));
+    }
 }
 
 /// The GE only knows places to a sixteenth of a pixel.
@@ -1172,130 +1384,204 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
     timing_.on_vertices(regs_, vertex_type_, ge_vertex_size(vertex_type_), vertex_count, vaddr);
 }
 
-namespace {
-
-/// Weights of the four control points around one step along a curve.
-struct CurveStep {
+/// One step along a curve. The GE takes straight lines between the four control points around it, then between the three points that
+/// gives, then between the last two. Each of these six counts in steps of 1/256.
+struct SoftwareGeBackend::CurveStep {
     uint32_t first = 0; // control point
-    std::array<float, 4> weight{};
-    std::array<float, 4> slope{};
+    std::array<int32_t, 6> part{};
     float at = 0.0f; // position, counted in patches
 };
 
-std::vector<CurveStep> bezier_steps(uint32_t points, uint32_t division) {
-    const uint32_t patches = (points - 1u) / 3u;
+namespace {
+
+using CurveStep = SoftwareGeBackend::CurveStep;
+
+/// Where the steps of a patch are, rounded toward its middle.
+int32_t curve_part(uint32_t step, uint32_t division) {
+    return static_cast<int32_t>(2u * step <= division ? 256u * step / division : 256u - 256u * (division - step) / division);
+}
+
+/// Bezier curves. Each patch has its own first and last step.
+std::vector<CurveStep> bezier_steps(uint32_t patch, uint32_t division) {
     std::vector<CurveStep> steps;
-    for (uint32_t i = 0; i <= patches * division; ++i) {
-        const uint32_t patch = std::min(i / division, patches - 1u);
-        const float t = static_cast<float>(i - patch * division) / static_cast<float>(division), n = 1.0f - t;
-        steps.push_back({patch * 3u,
-                         {n * n * n, 3.0f * t * n * n, 3.0f * t * t * n, t * t * t},
-                         {-n * n, n * n - 2.0f * t * n, 2.0f * t * n - t * t, t * t},
-                         static_cast<float>(patch) + t});
+    for (uint32_t i = 0; i <= division; ++i) {
+        CurveStep step{patch * 3u, {}, 0.0f};
+        step.part.fill(curve_part(i, division));
+        step.at = static_cast<float>(patch) + static_cast<float>(step.part[0]) / 256.0f;
+        steps.push_back(step);
     }
     return steps;
 }
 
 /// Cubic B-spline. Bits 0 and 1 of `type` make the curve reach its first and last control point.
 std::vector<CurveStep> spline_steps(uint32_t points, uint32_t division, uint32_t type) {
-    const uint32_t patches = points - 3u;
-    std::vector<float> knots(points + 4u);
-    for (uint32_t i = 0; i < knots.size(); ++i) {
-        float knot = static_cast<float>(i) - 3.0f;
-        if (type & 1u) knot = std::max(knot, 0.0f);
-        if (type & 2u) knot = std::min(knot, static_cast<float>(patches));
-        knots[i] = knot;
-    }
+    const auto patches = static_cast<int32_t>(points - 3u);
+    const auto knot = [&](int32_t i) {
+        if (i < 3 && (type & 1u) != 0u) return 0;
+        if (i > patches + 3 && (type & 2u) != 0u) return patches;
+        return i - 3;
+    };
     std::vector<CurveStep> steps;
-    for (uint32_t i = 0; i <= patches * division; ++i) {
-        const uint32_t patch = std::min(i / division, patches - 1u);
-        const float t = static_cast<float>(patch) + static_cast<float>(i - patch * division) / static_cast<float>(division);
-        const uint32_t span = patch + 3u;
-        CurveStep step{patch, {1.0f}, {}, t};
-        for (uint32_t degree = 1; degree <= 3u; ++degree) {
-            std::array<float, 4> next{};
-            for (uint32_t k = 0; k < degree; ++k) {
-                const float low = knots[span + 1u + k - degree], high = knots[span + 1u + k];
-                const float part = step.weight[k] / (high - low);
-                next[k] += part * (high - t);
-                next[k + 1u] += part * (t - low);
-                if (degree == 3u) {
-                    step.slope[k] -= part;
-                    step.slope[k + 1u] += part;
-                }
+    for (uint32_t i = 0; i <= static_cast<uint32_t>(patches) * division; ++i) {
+        auto patch = static_cast<int32_t>(i / division);
+        int32_t within = curve_part(i % division, division);
+        if (patch == patches) {
+            --patch;
+            within = 256;
+        }
+        CurveStep step{static_cast<uint32_t>(patch), {}, static_cast<float>(patch) + static_cast<float>(within) / 256.0f};
+        size_t next = 0;
+        for (int32_t level = 1; level <= 3; ++level) {
+            for (int32_t k = patch + level; k <= patch + 3; ++k) { // counted from the nearer knot
+                const int32_t span = knot(k + 4 - level) - knot(k);
+                const int32_t left = 256 * (patch - knot(k)) + within, right = 256 * span - left;
+                step.part[next++] = span == 0 ? 0 : left <= right ? left / span : 256 - right / span;
             }
-            step.weight = next;
         }
         steps.push_back(step);
     }
     return steps;
 }
 
+/// Between two numbers, both cut to 16 bits at the exponent of the larger one.
+float curve_between(float a, float b, int32_t part) {
+    if (part == 0) return a;
+    if (part == 256) return b;
+    uint32_t a_bits = 0, b_bits = 0;
+    std::memcpy(&a_bits, &a, sizeof(a_bits));
+    std::memcpy(&b_bits, &b, sizeof(b_bits));
+    const auto exponent_of = [](uint32_t bits) { return static_cast<int32_t>((bits >> 23) & 0xFFu); };
+    const int32_t exponent = std::max(exponent_of(a_bits), exponent_of(b_bits));
+    if (exponent == 0) return 0.0f;
+    const auto fixed = [&](uint32_t bits) {
+        const int32_t own = exponent_of(bits);
+        if (own == 0 || exponent - own >= 16) return 0;
+        const auto value = static_cast<int32_t>(((bits & 0x7FFFFFu) | 0x800000u) >> (exponent - own + 8));
+        return (bits >> 31) != 0u ? -value : value;
+    };
+    const int32_t from = fixed(a_bits), to = fixed(b_bits);
+    return std::ldexp(static_cast<float>(from + (((to - from) * part) >> 8)), exponent - 142);
+}
+int32_t curve_between(int32_t a, int32_t b, int32_t part) { return a + (((b - a) * part) >> 8); }
+
+/// The point of a curve. `before` and `after` are the last two it lies between.
+template <typename T>
+T curve_point(const std::array<T, 4>& p, const std::array<int32_t, 6>& part, T* before = nullptr, T* after = nullptr) {
+    const T a = curve_between(p[0], p[1], part[0]), b = curve_between(p[1], p[2], part[1]), c = curve_between(p[2], p[3], part[2]);
+    const T low = curve_between(a, b, part[3]), high = curve_between(b, c, part[4]);
+    if (before) {
+        *before = low;
+        *after = high;
+    }
+    return curve_between(low, high, part[5]);
+}
+
+/// A column of control points at one step down the surface: a single control point is left of it.
+struct CurveColumn {
+    std::array<float, 5> value{}; // place and texture coordinates
+    Vec3 before{}, after{};       // the last two points of the place, for the slope
+    std::array<int32_t, 4> color{};
+};
+
 } // namespace
 
+/// Curved surfaces as the author of PPSSPP measured them (GPU/Common/SplineCommon.cpp): down the surface first, then across.
 void SoftwareGeBackend::on_curve(bool spline, uint32_t data, uint32_t vaddr, uint32_t iaddr) {
     ++prims_received_;
     const uint32_t columns = data & 0xFFu, rows = (data >> 8) & 0xFFu;
     std::vector<GeVertex> points;
     if (columns < 4u || rows < 4u || !read_vertices(columns * rows, vaddr, iaddr, points)) return;
     const uint32_t across = std::max(1u, regs_[0x36] & 0x7Fu), down = std::max(1u, (regs_[0x36] >> 8) & 0x7Fu);
-    const auto u_steps = spline ? spline_steps(columns, across, (data >> 16) & 3u) : bezier_steps(columns, across);
-    const auto v_steps = spline ? spline_steps(rows, down, (data >> 18) & 3u) : bezier_steps(rows, down);
+    if (spline) {
+        draw_surface(points, columns, spline_steps(columns, across, (data >> 16) & 3u), spline_steps(rows, down, (data >> 18) & 3u), across);
+        timing_.on_patches(regs_, (columns - 3u) * (rows - 3u));
+        return;
+    }
+    const uint32_t wide = (columns - 1u) / 3u, high = (rows - 1u) / 3u;
+    for (uint32_t x = 0; x < wide; ++x) {
+        for (uint32_t y = 0; y < high; ++y) draw_surface(points, columns, bezier_steps(x, across), bezier_steps(y, down), across);
+    }
+    timing_.on_patches(regs_, wide * high);
+}
+
+void SoftwareGeBackend::draw_surface(const std::vector<GeVertex>& points, uint32_t columns, const std::vector<CurveStep>& u_steps,
+                                     const std::vector<CurveStep>& v_steps, uint32_t patch_width) {
     const bool has_uv = (vertex_type_ & 3u) != 0u;
     const float facing = (regs_[0x38] & 1u) != 0u ? -1.0f : 1.0f;
-
     const auto width = static_cast<uint32_t>(u_steps.size()), height = static_cast<uint32_t>(v_steps.size());
+    std::vector<CurveColumn> line(columns);
     std::vector<GeVertex> grid;
     grid.reserve(static_cast<size_t>(width) * height);
     for (const CurveStep& sv : v_steps) {
+        for (uint32_t x = u_steps.front().first; x < u_steps.back().first + 4u; ++x) {
+            std::array<const GeVertex*, 4> p{};
+            for (uint32_t i = 0; i < 4u; ++i) p[i] = &points[static_cast<size_t>(sv.first + i) * columns + x];
+            CurveColumn& column = line[x];
+            const auto down = [&](float GeVertex::*member) { return std::array{p[0]->*member, p[1]->*member, p[2]->*member, p[3]->*member}; };
+            constexpr std::array kPlace{&GeVertex::x, &GeVertex::y, &GeVertex::z};
+            for (uint32_t i = 0; i < 3u; ++i) {
+                column.value[i] = curve_point(down(kPlace[i]), sv.part, &column.before[i], &column.after[i]);
+            }
+            if (has_uv) {
+                column.value[3] = curve_point(down(&GeVertex::u), sv.part);
+                column.value[4] = curve_point(down(&GeVertex::v), sv.part);
+            }
+            for (uint32_t c = 0; c < 4u; ++c) {
+                std::array<int32_t, 4> color{};
+                for (uint32_t i = 0; i < 4u; ++i) color[i] = static_cast<int32_t>((channel(p[i]->color, c * 8u) << 7) | 0x7Fu);
+                column.color[c] = curve_point(color, sv.part);
+            }
+        }
         for (const CurveStep& su : u_steps) {
+            const CurveColumn* p = &line[su.first];
+            const auto value = [&](uint32_t i, float* before = nullptr, float* after = nullptr) {
+                return curve_point(std::array{p[0].value[i], p[1].value[i], p[2].value[i], p[3].value[i]}, su.part, before, after);
+            };
             GeVertex out;
-            out.u = out.v = 0.0f;
             out.has_color = points[0].has_color;
-            Vec3 along_u{}, along_v{};
-            std::array<float, 4> color{};
-            for (uint32_t j = 0; j < 4u; ++j) {
-                for (uint32_t i = 0; i < 4u; ++i) {
-                    const GeVertex& p = points[static_cast<size_t>(sv.first + j) * columns + su.first + i];
-                    const Vec3 at{p.x, p.y, p.z};
-                    const float k = su.weight[i] * sv.weight[j];
-                    out.x += k * p.x;
-                    out.y += k * p.y;
-                    out.z += k * p.z;
-                    out.u += k * p.u;
-                    out.v += k * p.v;
-                    for (uint32_t c = 0; c < 4u; ++c) color[c] += k * static_cast<float>(channel(p.color, c * 8u));
-                    for (uint32_t c = 0; c < 3u; ++c) {
-                        along_u[c] += su.slope[i] * sv.weight[j] * at[c];
-                        along_v[c] += su.weight[i] * sv.slope[j] * at[c];
-                    }
-                }
+            Vec3 place{}, along_u{}, along_v{};
+            for (uint32_t i = 0; i < 3u; ++i) {
+                float before = 0.0f, after = 0.0f;
+                place[i] = value(i, &before, &after);
+                along_u[i] = ge_float(ge_add(after, -before));
+                before = curve_point(std::array{p[0].before[i], p[1].before[i], p[2].before[i], p[3].before[i]}, su.part);
+                after = curve_point(std::array{p[0].after[i], p[1].after[i], p[2].after[i], p[3].after[i]}, su.part);
+                along_v[i] = ge_float(ge_add(after, -before));
             }
-            out.color = pack_rgba(clamp_u8(color[0]), clamp_u8(color[1]), clamp_u8(color[2]), clamp_u8(color[3]));
-            if (!has_uv) {
-                out.u = su.at;
-                out.v = sv.at;
+            out.x = place[0];
+            out.y = place[1];
+            out.z = place[2];
+            out.u = has_uv ? value(3) : su.at;
+            out.v = has_uv ? value(4) : sv.at;
+            out.color = 0;
+            for (uint32_t c = 0; c < 4u; ++c) {
+                const int32_t color = curve_point(std::array{p[0].color[c], p[1].color[c], p[2].color[c], p[3].color[c]}, su.part);
+                out.color |= (static_cast<uint32_t>(color >> 7) & 0xFFu) << (c * 8u);
             }
-            const Vec3 normal = normalized({along_u[1] * along_v[2] - along_u[2] * along_v[1],
-                                            along_u[2] * along_v[0] - along_u[0] * along_v[2],
-                                            along_u[0] * along_v[1] - along_u[1] * along_v[0]});
-            out.nx = normal[0] * facing;
-            out.ny = normal[1] * facing;
-            out.nz = normal[2] * facing;
+            // The normals of the control points are not used.
+            const auto cross = [&](size_t a, size_t b) {
+                return facing * ge_row(factors(Vec3{along_u[a], -along_u[b], 0.0f}), factors(Vec3{along_v[b], along_v[a], 0.0f}));
+            };
+            out.nx = cross(1, 2);
+            out.ny = cross(2, 0);
+            out.nz = cross(0, 1);
             grid.push_back(out);
         }
     }
 
-    const auto draw_line = [&](uint32_t start, uint32_t count, uint32_t step) {
-        std::vector<GeVertex> line;
-        for (uint32_t i = 0; i < count; ++i) line.push_back(grid[start + i * step]);
-        draw_vertices(2u, line);
-    };
     switch (regs_[0x37] & 3u) {
-    case 1:
-        for (uint32_t y = 0; y < height; ++y) draw_line(y * width, width, 1u);
-        for (uint32_t x = 0; x < width; ++x) draw_line(x, height, width);
+    case 1: { // in each part down the left side and up to the other corner; the right side only where a patch ends
+        std::vector<GeVertex> lines;
+        for (uint32_t y = 0; y + 1u < height; ++y) {
+            for (uint32_t x = 0; x + 1u < width; ++x) {
+                const GeVertex* top = &grid[static_cast<size_t>(y) * width + x];
+                lines.insert(lines.end(), {top[0], top[width], top[width], top[1]});
+                if ((x + 1u) % patch_width == 0u) lines.insert(lines.end(), {top[1], top[width + 1u]});
+            }
+        }
+        draw_vertices(1u, lines);
         break;
+    }
     case 2: draw_vertices(0u, grid); break;
     default:
         for (uint32_t y = 0; y + 1u < height; ++y) {
@@ -1308,7 +1594,6 @@ void SoftwareGeBackend::on_curve(bool spline, uint32_t data, uint32_t vaddr, uin
         }
         break;
     }
-    timing_.on_patches(regs_, spline ? (columns - 3u) * (rows - 3u) : (columns - 1u) / 3u * ((rows - 1u) / 3u));
 }
 
 bool SoftwareGeBackend::on_bounding_box(uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) {
@@ -1420,6 +1705,20 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
         clip_triangle(t, flip);
     };
 
+    const auto line = [&](size_t a, size_t b) {
+        if (!through_ && beyond_one_side({a, b})) return;
+        ScreenVertex from = screen(a), to = screen(b);
+        if (!through_ && depth_clamp && (corners[a].behind || corners[b].behind)) {
+            if (corners[a].behind) from = to_screen(near_crossing(clip[b], clip[a]));
+            else to = to_screen(near_crossing(clip[a], clip[b]));
+            if (!in_drawing_space(from) || !in_drawing_space(to)) return;
+        } else if (!visible({a, b})) {
+            return;
+        }
+        if ((regs_[0x50] & 1u) == 0u && shade_mode_set()) from.color = to.color;
+        add_line(from, to);
+    };
+
     const size_t n = verts.size();
     switch (prim_type) {
     case 0: // GU_POINTS
@@ -1428,10 +1727,10 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
         }
         break;
     case 1: // GU_LINES
-        for (size_t i = 0; i + 1 < n; i += 2) if (visible({i, i + 1})) add_line(screen(i), screen(i + 1));
+        for (size_t i = 0; i + 1 < n; i += 2) line(i, i + 1);
         break;
     case 2: // GU_LINE_STRIP
-        for (size_t i = 0; i + 1 < n; ++i) if (visible({i, i + 1})) add_line(screen(i), screen(i + 1));
+        for (size_t i = 0; i + 1 < n; ++i) line(i, i + 1);
         break;
     case 3: // GU_TRIANGLES
         for (size_t i = 0; i + 2 < n; i += 3) triangle(i, i + 1, i + 2, false);
@@ -1451,33 +1750,34 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
     end_draw();
 }
 
+/// Where a side passes the near plane, as the author of PPSSPP's software renderer measured it (Clipper.cpp, probes 43 to 47 and 136).
+SoftwareGeBackend::ClipVertex SoftwareGeBackend::near_crossing(const ClipVertex& inside, const ClipVertex& outside) {
+    const float to_inside = ge_float(ge_add(ge_float(inside.z), ge_float(inside.w)));
+    const float to_outside = ge_float(ge_add(ge_float(outside.z), ge_float(outside.w)));
+    const float t = ge_product(to_inside, ge_reciprocal(ge_float(ge_add(to_inside, -to_outside))));
+    const auto mix = [t](float a, float b) {
+        a = ge_float(a);
+        return ge_float(ge_add(ge_product(t, ge_float(ge_add(ge_float(b), -a))), a));
+    };
+    ClipVertex r;
+    r.x = mix(inside.x, outside.x); r.y = mix(inside.y, outside.y); r.z = mix(inside.z, outside.z); r.w = mix(inside.w, outside.w);
+    r.u = mix(inside.u, outside.u); r.v = mix(inside.v, outside.v); r.q = mix(inside.q, outside.q);
+    const int32_t part = static_cast<int32_t>(t * 256.0f + 0.5f);
+    const auto mix_bytes = [part](float a, float b) {
+        const auto byte = [](float v) { return static_cast<int32_t>(clamp_u8(v)); };
+        return static_cast<float>((byte(a) * (256 - part) + byte(b) * part) >> 8);
+    };
+    r.fog = mix_bytes(inside.fog * 256.0f, outside.fog * 256.0f) / 256.0f;
+    for (size_t i = 0; i < 4; ++i) r.color[i] = mix_bytes(inside.color[i], outside.color[i]);
+    for (size_t i = 0; i < 3; ++i) r.specular[i] = mix_bytes(inside.specular[i], outside.specular[i]);
+    return r;
+}
+
 /// `flipped` tells that the first two corners changed places.
 void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3], bool flipped) {
     // The near plane is the only one that the GE cuts triangles at, and only while it clamps
     // depth. Everything else is either drawn as a whole or not at all.
-    // The numbers, and where a cut triangle is split in two, were measured by the author of PPSSPP's software
-    // renderer (Clipper.cpp, probes 43 to 47 and 136).
-    const auto crossing = [](const ClipVertex& inside, const ClipVertex& outside) {
-        const float to_inside = ge_float(ge_add(ge_float(inside.z), ge_float(inside.w)));
-        const float to_outside = ge_float(ge_add(ge_float(outside.z), ge_float(outside.w)));
-        const float t = ge_product(to_inside, ge_reciprocal(ge_float(ge_add(to_inside, -to_outside))));
-        const auto mix = [t](float a, float b) {
-            a = ge_float(a);
-            return ge_float(ge_add(ge_product(t, ge_float(ge_add(ge_float(b), -a))), a));
-        };
-        ClipVertex r;
-        r.x = mix(inside.x, outside.x); r.y = mix(inside.y, outside.y); r.z = mix(inside.z, outside.z); r.w = mix(inside.w, outside.w);
-        r.u = mix(inside.u, outside.u); r.v = mix(inside.v, outside.v); r.q = mix(inside.q, outside.q);
-        const int32_t part = static_cast<int32_t>(t * 256.0f + 0.5f);
-        const auto mix_bytes = [part](float a, float b) {
-            const auto byte = [](float v) { return static_cast<int32_t>(clamp_u8(v)); };
-            return static_cast<float>((byte(a) * (256 - part) + byte(b) * part) >> 8);
-        };
-        r.fog = mix_bytes(inside.fog * 256.0f, outside.fog * 256.0f) / 256.0f;
-        for (size_t i = 0; i < 4; ++i) r.color[i] = mix_bytes(inside.color[i], outside.color[i]);
-        for (size_t i = 0; i < 3; ++i) r.specular[i] = mix_bytes(inside.specular[i], outside.specular[i]);
-        return r;
-    };
+    // Where a cut triangle is split in two was measured by the author of PPSSPP's software renderer (Clipper.cpp, probes 43 to 47).
     const auto add = [&](const ClipVertex& a, const ClipVertex& b, const ClipVertex& c) {
         const ScreenVertex s[3] = {to_screen(a), to_screen(b), to_screen(c)};
         if (!in_drawing_space(s[0]) || !in_drawing_space(s[1]) || !in_drawing_space(s[2])) return;
@@ -1491,11 +1791,11 @@ void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3], bool flipped) {
     for (size_t i = 0; i < 3; ++i) {
         const ClipVertex &next = *v[(i + 1) % 3], &before = *v[(i + 2) % 3];
         if (count == 1 && outside[i]) {
-            const ClipVertex b = crossing(next, *v[i]);
-            add(before, crossing(before, *v[i]), b);
+            const ClipVertex b = near_crossing(next, *v[i]);
+            add(before, near_crossing(before, *v[i]), b);
             add(before, b, next);
         } else if (count == 2 && !outside[i]) {
-            add(*v[i], crossing(*v[i], next), crossing(*v[i], before));
+            add(*v[i], near_crossing(*v[i], next), near_crossing(*v[i], before));
         }
     }
 }

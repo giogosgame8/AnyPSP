@@ -302,6 +302,68 @@ std::array<Plane, 9> planes_of(const Shape& shape) {
     return planes;
 }
 
+/// Which pixels a line lights and how its values change along it, as the author of PPSSPP's software renderer measured it
+/// (Rasterizer.cpp, probes 72, 112, 137, 149 and 150). Each pixel has a diamond around its center that reaches half a pixel up, down, left
+/// and right. The pixel is lit when the line leaves that diamond. In each step along its longer direction a line can only enter the
+/// diamond that lies around it at the center of the step, so there is one pixel to look at.
+void line_pixels(const Shape& shape, int32_t first, int32_t last, std::vector<LinePixel>& out) {
+    out.clear();
+    const DrawState& s = *shape.state;
+    const ScreenVertex &a = shape.v[0], &b = shape.v[1];
+    const auto place = [](float v) { return static_cast<int64_t>(std::floor(v * 16.0f)); };
+    std::array<int64_t, 2> from{place(a.x), place(a.y)}, to{place(b.x), place(b.y)}; // the longer direction comes first
+    const bool wide = std::abs(to[0] - from[0]) > std::abs(to[1] - from[1]);
+    if (!wide) {
+        std::swap(from[0], from[1]);
+        std::swap(to[0], to[1]);
+    }
+    const int64_t length = std::abs(to[0] - from[0]), direction = to[0] < from[0] ? -1 : 1, across = to[1] - from[1];
+    if (length == 0) return;
+    int power = 0;
+    const int64_t reciprocal = setup_reciprocal(static_cast<uint64_t>(length), power);
+    const auto divide = [](int64_t n, int64_t d) { return n / d - (n % d < 0 ? 1 : 0); }; // rounds down
+    const auto in_diamond = [](const std::array<int64_t, 2>& point, int64_t x, int64_t y) {
+        const int64_t distance = std::abs(point[0] - x) + std::abs(point[1] - y);
+        return distance < 8 || (distance == 8 && point[1] < y); // of its border, one half belongs to it
+    };
+    const bool smooth = (s.regs[0x25] & 1u) != 0u;
+    const float one_by_length = 1.0f / static_cast<float>(length);
+
+    const int64_t low = wide ? shape.x0 : first, high = wide ? shape.x1 : last;
+    int64_t step = std::max(divide(std::min(from[0], to[0]), 16) - 1, low);
+    const int64_t end = std::min(divide(std::max(from[0], to[0]), 16) + 1, high);
+    for (; step <= end; ++step) {
+        const int64_t center = step * 16 + 8, walk = (center - from[0]) * direction;
+        const int64_t row = divide(from[1] * length + walk * across, 16 * length), row_center = row * 16 + 8;
+        if (in_diamond(to, center, row_center)) continue;
+        if ((walk < 0 || walk > length) && !in_diamond(from, center, row_center)) continue;
+        LinePixel pixel{static_cast<int32_t>(wide ? step : row), static_cast<int32_t>(wide ? row : step)};
+        if (pixel.x < shape.x0 || pixel.x > shape.x1 || pixel.y < first || pixel.y > last) continue;
+
+        // Whole numbers change like on a triangle, see PlaneMaker. What the texture reads is not exact.
+        const auto between = [&](int64_t v0, int64_t v1, int64_t most) {
+            return std::clamp<int64_t>((v0 * 16384 + (((v1 - v0) * reciprocal) >> (power + 2)) * walk) >> 14, 0, most);
+        };
+        const auto byte = [&](float v0, float v1) { return static_cast<float>(between(clamp_u8(v0), clamp_u8(v1), 255)); };
+        const float t = static_cast<float>(walk) * one_by_length;
+        PixelValues& f = pixel.values;
+        for (size_t i = 0; i < 4; ++i) f[kColor + i] = byte(a.color[i], b.color[i]);
+        for (size_t i = 0; i < 3; ++i) f[kSpecular + i] = byte(a.specular[i], b.specular[i]);
+        f[kFog] = byte(a.fog * 256.0f, b.fog * 256.0f) / 256.0f;
+        f[kU] = a.u + (b.u - a.u) * t;
+        f[kV] = a.v + (b.v - a.v) * t;
+        f[kQ] = a.q + (b.q - a.q) * t;
+        const auto depth = [](float v) { return static_cast<int64_t>(std::floor(std::clamp(v, 0.0f, 65535.0f))); };
+        f[kZ] = static_cast<float>(between(depth(a.z), depth(b.z), 65535));
+        if (smooth) { // the distance from the line becomes the alpha
+            const int64_t slope = (-16 * across * reciprocal) >> (power + 2);
+            const int64_t away = (16 * (row_center - from[1]) * 16384 + slope * walk) >> 14;
+            f[kColor + 3] = static_cast<float>(std::clamp<int64_t>(128 - std::abs(away), 0, 255));
+        }
+        out.push_back(pixel);
+    }
+}
+
 bool make_triangle(const DrawState& s, const ScreenVertex& a, const ScreenVertex& in_b, const ScreenVertex& in_c,
                    bool cull, Shape& out) {
     float area = edge_fn(a.x, a.y, in_b.x, in_b.y, in_c.x, in_c.y);
@@ -363,20 +425,8 @@ void PixelWriter::draw(const Shape& shape, int32_t first, int32_t last) {
 }
 
 void PixelWriter::draw_line(const Shape& shape, int32_t first, int32_t last) {
-    const ScreenVertex &a = shape.v[0], &b = shape.v[1];
-    const Values va = values_of(a), vb = values_of(b);
-    const float length = std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y));
-    const int32_t steps = std::max(1, static_cast<int32_t>(std::ceil(length)));
-    for (int32_t i = 0; i <= steps; ++i) {
-        const float t = static_cast<float>(i) / static_cast<float>(steps), n = 1.0f - t;
-        const auto y = static_cast<int32_t>(std::floor(a.y * n + b.y * t));
-        if (y < first || y > last) continue;
-        const auto x = static_cast<int32_t>(std::floor(a.x * n + b.x * t));
-        Values f;
-        for (size_t k = 0; k < f.size(); ++k) f[k] = va[k] * n + vb[k] * t;
-        f[kZ] = a.z + (b.z - a.z) * t;
-        draw_fragment(shape, x, y, f, color_of(f));
-    }
+    line_pixels(shape, first, last, m_line);
+    for (const LinePixel& pixel : m_line) draw_fragment(shape, pixel.x, pixel.y, pixel.values, color_of(pixel.values));
 }
 
 void PixelWriter::draw_sprite(const Shape& shape, int32_t first, int32_t last) {
