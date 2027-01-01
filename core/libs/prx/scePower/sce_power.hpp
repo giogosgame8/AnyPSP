@@ -26,4 +26,7 @@ uint32_t battery_percent();
 bool battery_charging();
 void reset_power_idle_timer();
 
+/// Clock of the PLL. The graphics chip and the memory run at a fixed part of it.
+float pll_clock_mhz();
+
 } // namespace anypsp::prx

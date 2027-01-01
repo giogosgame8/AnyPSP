@@ -17,6 +17,7 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <initializer_list>
 #include <iostream>
@@ -383,6 +384,65 @@ void test_threads() {
     EXPECT_EQ(first_texel(), 0x778899u);
     s.mem.write_u8(anypsp_test::kTextures, 0);
     EXPECT_EQ(first_texel(), 0x112233u);
+}
+
+/// Microseconds that a PSP at 222 MHz would need for full-screen pictures, compared with what was measured on one
+/// (pspautotests gpu/timing), and for vertices (PSPBench, 333 MHz).
+void test_drawing_time(Fixture& f) {
+    const auto close = [](double value, double measured, double part) { return std::fabs(value - measured) <= measured * part; };
+    constexpr uint32_t kTexture = 0x08A00000u;
+    const auto picture = [&](uint32_t format, uint32_t target, uint32_t width, bool in_vram, uint32_t clear) {
+        std::vector<uint16_t> corners;
+        for (uint32_t x = 0; x < 480u; x += width) {
+            const auto left = static_cast<uint16_t>(x), right = static_cast<uint16_t>(std::min(480u, x + width));
+            corners.insert(corners.end(), {left, 0, left, 0, 0, right, 272, right, 272, 0});
+        }
+        f.mem.write_block(kVertices, corners.data(), corners.size() * 2u);
+        const uint32_t texture = in_vram ? 0x04110000u : kTexture;
+        std::vector<uint32_t> list{0x9C000000u, 0x9D040200u, 0x9E198000u, 0x9F040200u, 0xD2000000u | target, 0xD4000000u,
+                                   0xD5000000u | (271u << 10) | 479u, 0xD3000000u | clear, clear != 0u ? 0x1E000000u : 0x1E000001u,
+                                   0xA0000000u | (texture & 0xFFFFFFu), 0xA8000200u | ((texture >> 8) & 0xF0000u),
+                                   0xB8000909u, 0xC2000000u, 0xC3000000u | format, 0xC6000000u, 0xCB000000u,
+                                   0x12000000u | 2u | (2u << 7) | (1u << 23), 0x10080000u,
+                                   0x01000000u | (kVertices & 0xFFFFFFu)};
+        for (uint32_t x = 0; x < 480u; x += width) list.push_back(0x04060002u);
+        list.insert(list.end(), {kFinish, kEnd});
+        f.ge.take_time();
+        f.run(list, f.ge);
+        return f.ge.take_time() * 1.5 / 1000.0;
+    };
+    EXPECT_TRUE(close(picture(3, 3, 32, false, 0), 8650.0, 0.05));
+    EXPECT_TRUE(close(picture(3, 3, 480, false, 0), 65700.0, 0.05));
+    EXPECT_TRUE(close(picture(0, 0, 32, false, 0), 4560.0, 0.05));
+    EXPECT_TRUE(close(picture(0, 0, 480, true, 0), 5000.0, 0.05));
+    EXPECT_TRUE(close(picture(0, 0, 480, false, 0x101), 490.0, 0.05));
+    EXPECT_TRUE(close(picture(3, 3, 480, false, 0x101), 690.0, 0.05));
+    EXPECT_TRUE(close(picture(3, 3, 480, false, 0x501), 1020.0, 0.05));
+
+    const auto vertices = [&](uint32_t type, uint32_t count, const std::vector<uint32_t>& state = {}) {
+        std::vector<uint32_t> list{0x17000000u, 0x1E000000u, 0xD3000000u, 0x12000000u | type, 0x10080000u,
+                                   0x01000000u | (kTexture & 0xFFFFFFu)};
+        list.insert(list.end(), state.begin(), state.end());
+        list.insert(list.end(), {0x04040000u | count, kFinish, kEnd}); // all at the same place: nothing to fill
+        f.ge.take_time();
+        f.run(list, f.ge);
+        return count / (f.ge.take_time() / 1000.0); // million a second
+    };
+    constexpr uint32_t kShort = 2u << 7, kFloat = 3u << 7;
+    EXPECT_TRUE(close(vertices(kShort, 20000), 33.0, 0.02));
+    EXPECT_TRUE(close(vertices(kFloat, 20000), 31.1, 0.05));
+    EXPECT_TRUE(close(vertices(kFloat | 3u | (3u << 5), 20000), 15.7, 0.03));
+    EXPECT_TRUE(close(vertices(kShort | (1u << 9), 20000), 16.1, 0.25));             // one bone
+    EXPECT_TRUE(close(vertices(kShort | (1u << 9) | (3u << 14), 20000), 5.3, 0.1)); // four
+    const double sun = 1000.0 / vertices(kShort, 20000, {0x17000001u, 0x18000001u, 0x5F000000u}) -
+                       1000.0 / vertices(kShort, 20000);
+    EXPECT_TRUE(close(sun, 17.0, 0.05));
+
+    // Full-screen copies from main memory to video memory at 222 MHz.
+    f.ge.take_time();
+    f.run({0xB2000000u | (kTexture & 0xFFFFFFu), 0xB3080200u, 0xB4000000u, 0xB5040200u, 0xEB000000u, 0xEC000000u,
+           0xEE000000u | (271u << 10) | 479u, 0xEA000001u, kFinish, kEnd}, f.ge);
+    EXPECT_TRUE(close(f.ge.take_time() * 1.5 / 1000.0, 1.695 + 272.0 * 30.0 * 0.355, 0.02));
 }
 
 /// Shapes wait for each other, until somebody looks at video memory.
@@ -913,6 +973,7 @@ void run_ge_tests() {
     test_context(f);
     test_curves_and_bounds(f);
     test_pixels(f);
+    test_drawing_time(f);
     test_waiting_shapes(f);
     test_equal_depth(f);
 }

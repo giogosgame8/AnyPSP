@@ -1,5 +1,6 @@
 #include "libs/prx/sceGe/sce_ge.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 #include "gpu/ge_parser.hpp"
 #include "gpu/shape_drawer.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -86,6 +88,9 @@ struct GeHardware {
     bool running = false;    // also while it waits at the stall address
     bool interrupt = false;  // stopped at a signal or the end of a list
     bool unfinished = false; // a very long list, continued at the next opportunity
+    // Drawing is done at once, but the program learns of it when a PSP would be done. As in host_now_us().
+    double busy_until = 0.0;
+    double interrupt_time = 0.0;
 };
 GeHardware g_ge;
 
@@ -98,7 +103,7 @@ std::deque<int32_t> g_free_lists;
 uint32_t g_list_serial = 0;
 uint32_t g_queue_drained = 0; // times the last list has ended, for threads in sceGeDrawSync
 bool g_handling_interrupt = false;
-uint64_t g_unwaited_work = 0; // vertices and pixels since a thread last waited for the GE
+double g_unwaited_work = 0.0; // microseconds that the GE of a PSP needed since a thread last waited for it
 
 int32_t list_id(int32_t slot) { return slot + 1; }
 
@@ -120,7 +125,22 @@ void free_all_lists() {
 void stop_ge() {
     g_ge.running = g_ge.interrupt = g_ge.unfinished = false;
     g_ge.position = g_ge.stall = 0;
+    g_ge.busy_until = g_ge.interrupt_time = 0.0;
 }
+
+/// A call to the PSP's system takes some time, in which short lists end: recordings show those done as soon as the
+/// call returns. How much was not measured, only that a list with every command once (counted as 4 to 7 us) is done by then and 256 vertices of a
+/// bounding box (9 us) are not.
+constexpr double kCallTime = 7.0;
+
+/// A signal or the end of a list that the GE of a PSP has reached by now.
+bool interrupt_is_due() {
+    return g_ge.interrupt &&
+           (!guest_runtime_active() || static_cast<double>(host_now_us()) + kCallTime >= g_ge.interrupt_time);
+}
+
+/// True while the GE has a list to work on, be it that it waits for more commands.
+bool ge_is_busy() { return g_ge.running || (g_ge.interrupt && !interrupt_is_due()); }
 
 std::unordered_map<int32_t, GeCallbacks> g_ge_callbacks;
 int32_t g_next_callback_id = 0;
@@ -170,36 +190,26 @@ bool is_ignored_command(uint8_t opcode) {
 class TrackedGeBackend final : public gpu::GeBackend {
 public:
     explicit TrackedGeBackend(gpu::GeBackend& backend) : backend_(backend) {}
-    /// Vertices read and pixels copied.
-    uint64_t work() const { return work_; }
     void on_command(const gpu::GeCommand& cmd) override {
         g_command_registers[cmd.opcode] = (static_cast<uint32_t>(cmd.opcode) << 24) | cmd.data;
         track_matrix(cmd.opcode, cmd.data);
         // Programs set all registers to 0 at their start, which asks for nothing.
         if (cmd.data != 0u && is_ignored_command(cmd.opcode)) count_ignored_ge_command(cmd.opcode);
         backend_.on_command(cmd);
-        if (static_cast<gpu::GeCmd>(cmd.opcode) == gpu::GeCmd::TransferStart) {
-            const uint32_t size = g_command_registers[0xEE];
-            work_ += ((size & 0x3FFu) + 1ull) * (((size >> 10) & 0x3FFu) + 1ull);
-        }
     }
     void on_prim(uint32_t type, uint32_t count, uint32_t vaddr, uint32_t iaddr) override {
-        work_ += count;
         backend_.on_prim(type, count, vaddr, iaddr);
     }
     void on_curve(bool spline, uint32_t data, uint32_t vaddr, uint32_t iaddr) override {
-        work_ += (data & 0xFFu) * ((data >> 8) & 0xFFu);
         backend_.on_curve(spline, data, vaddr, iaddr);
     }
     bool on_bounding_box(uint32_t count, uint32_t vaddr, uint32_t iaddr) override {
-        work_ += count;
         return backend_.on_bounding_box(count, vaddr, iaddr);
     }
     void on_finish() override { backend_.on_finish(); }
     void flush() override { backend_.flush(); }
 private:
     gpu::GeBackend& backend_;
-    uint64_t work_ = 0;
 };
 
 void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
@@ -248,16 +258,32 @@ void flush_sw_backend_to_vram(CpuContext* ctx, uint32_t prev_written) {
 
 /// True when the GE has nothing left to do before the stall address of `list`.
 bool at_stall(const GeList& list) {
+    if (g_ge.interrupt) return false; // it has passed the last command
     return g_ge.position == 0 ? list.stall == 0 : gpu::reached_stall(g_ge.position, list.stall);
 }
 
-/// Lets the GE work until it stalls or needs the CPU. Drawing takes no guest time.
+/// Works out when a PSP would be done with what the GE has just done.
+void count_ge_time(double begin) {
+    const double needed = g_default_sw_backend.take_time() / 1000.0 * (333.0 / static_cast<double>(pll_clock_mhz()));
+    if (g_ge.unfinished) { // the list waits for the program, which does not make the GE late
+        g_ge.busy_until = begin;
+        return;
+    }
+    g_ge.busy_until = std::max(begin, g_ge.busy_until) + needed;
+    g_unwaited_work += needed;
+    // The end of a list is announced when everything is drawn, but a signal when it is read. The GE
+    // reads up to this far ahead (measured by PSPBench at 333 MHz).
+    constexpr double kReadsAhead = 1350.0;
+    g_ge.interrupt_time = g_ge.parser.signaled ? std::max(begin, g_ge.busy_until - kReadsAhead) : g_ge.busy_until;
+}
+
+/// Lets the GE work until it stalls or needs the CPU.
 void run_ge(CpuContext* ctx) {
     if (!g_ge.running || g_ge.interrupt || !ctx || !ctx->mem || !g_active_backend) return;
     // More than any list for one picture. Only a list that waits for the program in a loop gets there.
     constexpr uint32_t kMostCommands = 1u << 22, kMoreCommands = 1u << 14;
+    const auto begin = static_cast<double>(host_now_us());
     const uint32_t prev_written = g_default_sw_backend.pixels_written();
-    const uint64_t prev_planned = g_default_sw_backend.pixels_planned();
     auto reader = [mem = ctx->mem](uint32_t addr) { return mem->read_u32(addr); };
     if (g_active_backend == &g_default_sw_backend) {
         static const GuestMemory* memory = nullptr;
@@ -289,13 +315,11 @@ void run_ge(CpuContext* ctx) {
     } else {
         g_default_sw_backend.flush(); // only tells the card that programs may write now
     }
-    // The GE fills about this many pixels in the time that one vertex takes.
-    constexpr uint32_t kPixelsPerVertex = 32;
-    g_unwaited_work += tracked.work() + (g_default_sw_backend.pixels_planned() - prev_planned) / kPixelsPerVertex;
     g_ge.position = parser.next_pc;
     g_ge.interrupt = parser.finished || parser.signaled;
     g_ge.running = !g_ge.interrupt;
     g_ge.unfinished = g_ge.running && !gpu::reached_stall(parser.next_pc, g_ge.stall);
+    count_ge_time(begin);
     static const bool kTrace = (std::getenv("ANYPSP_TRACE_GFX") != nullptr);
     if (kTrace) {
         std::fprintf(stderr, "[TRACE_GFX]   GE pc->0x%08X finished=%d signal=%d delta=%u total=%u prims=%u\n",
@@ -372,6 +396,7 @@ bool restore_context(CpuContext* ctx, uint32_t address) {
     parser.finished = false;
     gpu::resume_ge_display_list(parser, kStart + static_cast<uint32_t>(commands.size()) * 4u,
                                 [&](uint32_t at) { return commands[(at - kStart) / 4u]; }, tracked);
+    g_default_sw_backend.take_time(); // the driver did this, not the list
     parser.next_pc = g_ge.parser.next_pc;
     parser.finished = g_ge.parser.finished;
     parser.vaddr = saved[kContextAddresses];
@@ -459,7 +484,7 @@ void enqueue_ge_list(CpuContext* ctx, bool at_head) {
     }
     if (g_queue.empty() && g_free_lists.empty()) free_all_lists(); // the first call
     if (g_free_lists.empty()) { ctx->r[2] = kOutOfMemory; return; }
-    if (at_head && !g_queue.empty() && (g_lists[g_queue.front()].state != ListState::Paused || g_ge.running)) {
+    if (at_head && !g_queue.empty() && (g_lists[g_queue.front()].state != ListState::Paused || ge_is_busy())) {
         ctx->r[2] = kInvalidValue; // only a paused list lets another one pass
         return;
     }
@@ -525,12 +550,11 @@ void list_wait_try(CpuContext* ctx) {
     ctx->r[2] = g_lists[ctx->r[6]].completions == ctx->r[5] ? kGuestWouldBlock : 0u;
 }
 
-/// Drawing takes no guest time here, but on the PSP a program that waits for it gives other
-/// threads a turn, unless there was next to nothing to do.
+/// A program that waits for work of the GE gives other threads a turn. On this computer the work may be over by
+/// then, because the program took longer to get here than on a PSP.
 void wait_for_work(CpuContext* ctx) {
-    constexpr uint64_t kNoticeableWork = 64;
     constexpr uint64_t kTurn = 20;
-    if (std::exchange(g_unwaited_work, 0) >= kNoticeableWork && guest_runtime_active())
+    if (std::exchange(g_unwaited_work, 0.0) > kCallTime && guest_runtime_active())
         guest_wait_until(ctx, host_now_us() + kTurn);
 }
 
@@ -543,6 +567,7 @@ void sceGeListSync(CpuContext* ctx) {
     if (mode == 0) {
         if (const uint32_t error = guest_wait_error()) { ctx->r[2] = error; return; }
         if (list->state != ListState::Completed && guest_runtime_active()) {
+            g_unwaited_work = 0.0;
             ctx->r[4] = kListWaiters;
             ctx->r[5] = list->completions;
             ctx->r[6] = static_cast<uint32_t>(list - g_lists.data());
@@ -564,6 +589,7 @@ void sceGeDrawSync(CpuContext* ctx) {
     if (const uint32_t error = guest_wait_error()) { ctx->r[2] = error; return; }
     if (!g_queue.empty()) {
         if (!guest_runtime_active()) { ctx->r[2] = queue_status(); return; }
+        g_unwaited_work = 0.0;
         ctx->r[4] = kDrawWaiters;
         ctx->r[5] = g_queue_drained;
         guest_wait_for(ctx, &draw_wait_try);
@@ -604,7 +630,7 @@ void sceGeContinue(CpuContext* ctx) {
         ctx->r[2] = compiled_sdk_version() >= kSdkStrictQueue ? kAlready : kFailed;
         return;
     }
-    if (g_ge.running) { ctx->r[2] = kBusy; return; } // still on its way to the FINISH after a PAUSE signal
+    if (ge_is_busy()) { ctx->r[2] = kBusy; return; } // still on its way to the FINISH after a PAUSE signal
     start_list(ctx, list);
     run_ge_interrupts(ctx);
     ctx->r[2] = 0;
@@ -704,11 +730,11 @@ void sceGeListDeQueue(CpuContext* ctx) {
 }
 void sceGeSaveContext(CpuContext* ctx) {
     if (!ctx->mem || !ctx->r[4] || (ctx->r[4] & 3u)) { ctx->r[2] = kInvalidPointer; return; }
-    ctx->r[2] = g_ge.running ? kFailed : save_context(ctx, ctx->r[4]) ? 0u : kInvalidPointer;
+    ctx->r[2] = ge_is_busy() ? kFailed : save_context(ctx, ctx->r[4]) ? 0u : kInvalidPointer;
 }
 void sceGeRestoreContext(CpuContext* ctx) {
     if (!ctx->mem || !ctx->r[4] || (ctx->r[4] & 3u)) { ctx->r[2] = kInvalidPointer; return; }
-    ctx->r[2] = g_ge.running ? kBusy : restore_context(ctx, ctx->r[4]) ? 0u : kInvalidPointer;
+    ctx->r[2] = ge_is_busy() ? kBusy : restore_context(ctx, ctx->r[4]) ? 0u : kInvalidPointer;
 }
 void sceGeEdramSetAddrTranslation(CpuContext* ctx) {
     const uint32_t width = ctx->r[4];
@@ -733,7 +759,12 @@ void sceGeListEnQueueHead(CpuContext* ctx) { enqueue_ge_list(ctx, true); }
 
 } // namespace
 
-bool ge_interrupt_pending() { return g_ge.interrupt || g_ge.unfinished; }
+bool ge_interrupt_pending() { return g_ge.unfinished || interrupt_is_due(); }
+
+std::optional<uint64_t> next_ge_interrupt_time() {
+    if (!g_ge.interrupt || !cpu_interrupts_enabled()) return std::nullopt;
+    return static_cast<uint64_t>(std::ceil(g_ge.interrupt_time));
+}
 
 /// Handles a signal or the end of a list, and starts the next one.
 static void handle_ge_interrupt(CpuContext* ctx) {
@@ -818,7 +849,7 @@ void run_ge_interrupts(CpuContext* ctx) {
         ~Guard() { g_handling_interrupt = false; }
     } guard;
     if (g_ge.unfinished) run_ge(ctx);
-    while (g_ge.interrupt) handle_ge_interrupt(ctx);
+    while (interrupt_is_due()) handle_ge_interrupt(ctx);
 }
 
 void reset_ge() {
@@ -830,7 +861,7 @@ void reset_ge() {
     g_next_callback_id = 0;
     g_command_registers.fill(0);
     g_matrices = {};
-    g_unwaited_work = 0;
+    g_unwaited_work = 0.0;
 }
 
 void update_ge_callback(int32_t id, uint32_t signal_func, uint32_t finish_func) {

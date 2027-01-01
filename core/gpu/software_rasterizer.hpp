@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/ge_backend.hpp"
+#include "gpu/ge_timing.hpp"
 #include "gpu/pixel_pipeline.hpp"
 #include "gpu/texture_files.hpp"
 
@@ -116,8 +117,8 @@ public:
         texture_dirty_ = true;
         if (data_changed) fingerprints_.clear();
     }
-    /// Roughly how many pixels all shapes so far have, those that wait included.
-    uint64_t pixels_planned() const { return pixels_planned_; }
+    /// How long a PSP would need for what came since the last call, see GeTiming::take().
+    double take_time() { return timing_.take(); }
     /// Threads that draw, the caller included. By default half of the processors, at most 8.
     void set_threads(uint32_t threads);
 
@@ -266,7 +267,8 @@ private:
     std::vector<std::unique_ptr<DrawState>> states_;
     bool state_changed_ = true;
     bool deferred_ = false;
-    uint64_t waiting_cost_ = 0, pixels_planned_ = 0;
+    GeTiming timing_;
+    uint64_t waiting_cost_ = 0;
     std::array<int32_t, 2> rows_{}; // first and last
     const uint8_t* depth_ = nullptr;
     uint32_t depth_start_ = 0;

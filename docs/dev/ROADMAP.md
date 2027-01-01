@@ -31,16 +31,20 @@ from start to end ([state of each game](../user/GAMES.md)).
       grain of Silent Hill Origins showed as stripes. Rows also begin every 16 bytes or a multiple of it, as in PPSSPP.
     - The saving window tells when it is done or found nothing, and is closed with the back button.
     - Corners of shapes are placed on sixteenths of a pixel.
-  - [ ] Family Guy runs slower than other games. Find out where the time goes
+  - [ ] Family Guy runs slower than other games. Find out where the time goes. Known (2027-01-01): it moves most vertices with 8 bones
+    and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu. How fast it ran on a PSP is not known
   - [ ] Draw exactly like a PSP. 62 of 136 drawings of the `gpu/exact` recordings match to the last bit, the others differ in
     roundings: lighting, depth and color along a triangle, curves, cutting at the near side, and dividing for perspective. PPSSPP's
     software renderer documents what was measured on a PSP
   - [ ] Which smaller copy of a texture is drawn. AnyPSP goes by the texels per pixel. PSPBench measured that a PSP goes by the
     distance and by the size of the texture on the triangle, which is blurrier. To be checked against the recordings first
-  - [ ] How long the graphics chip needs. AnyPSP finishes drawings at once, and some games count on waiting: PPSSPP's compatibility
-    list names the Gundam Battle games, Rewrite, Patapon 2 and games that then run too fast. Measured on a real PSP: copies of memory
-    and full-screen pictures (`gpu/timing` of pspautotests); vertices of each format, light, bones, textures, filling and palettes
-    ([PSPBench](https://github.com/SandstoneDev/PSPBench), a PSP-3000 and a PSP-1000)
+  - [x] How long the graphics chip needs (2027-01-01). Drawing itself is still done at once, but a game learns of its end when a
+    PSP would be done, and sees the chip at work until then. The times come from measurements on real PSPs: vertices of each format,
+    light, bones, curves, filling, textures and palettes ([PSPBench](https://github.com/SandstoneDev/PSPBench)), full-screen pictures,
+    clearing and copies of memory (pspautotests, with results that [PPSSPP](https://github.com/hrydgard/ppsspp) documents). The film
+    picture of Star Wars: Lethal Alliance takes 8.71 ms here and 8.65 ms on a PSP. Not in it, for want of measurements: main memory that
+    is slower while the processor and the sound use it, very small triangles with textures, and several lamps at once (estimated)
+  - [ ] Try the games that need this time. None of them has been played yet: the Gundam Battle games, Rewrite, Patapon 2
   - [ ] Fix what stops them, in general and never for a single game. Missing functions (tasks 27, 28, 30, 31) are done when a game asks
     for them
   - [ ] Compare pictures and sound with recordings of a real PSP. Wrong pictures seldom come from missing functions; the causes are
@@ -437,6 +441,11 @@ details; the tasks below are ordered by what stops programs from running, not by
     one they confirm themselves (see USAGE.md). 24 of the 28 `utility` tests pass. What is still open:
     - Protected files are not encrypted, because that needs Sony's keys. Saves cannot be exchanged with a real PSP.
     - The message and save dialogs look nothing like Sony's. They show English text in ASCII only: other characters appear as `?`.
+    - [ ] **All system dialogs the same as on a PSP** (wished for on 2027-01-01): saving and loading first, then messages, the
+      network and the others. Done like the keyboard: AnyPSP's own code draws them with the pictures, places, font and words of the
+      user's firmware copy (`savedata_utility.rco`, 12 languages). Nothing of them comes with AnyPSP; without the files its own
+      dialogs stay. What the files do not say, such as the distance between two saves in the list, is measured in the
+      saved data screen of the PSP menu, which runs here
     - **On-screen keyboard** (2026-12-29). Keys, buttons and steps follow Sony's instruction manuals (PSP-1000 to PSP go, English
       and Japanese); places, sizes and colours were measured in pictures of a real one. It has the telephone layout, numbers
       only, web addresses and the full-size layout of system software 5.00, offers the input modes that the program asks for, and shows its

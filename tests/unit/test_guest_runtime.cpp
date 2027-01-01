@@ -774,6 +774,57 @@ void ge_signal_tests() {
     }
 }
 
+uint64_t g_finished_at = 0;
+void on_ge_finish(CpuContext*) { g_finished_at = anypsp::host_now_us(); }
+
+/// Drawing takes the time of a PSP: the program sees the GE at work and learns of the end later.
+void busy_ge_main(CpuContext* ctx) {
+    const auto ge = [&](const char* name, std::vector<uint32_t> args) {
+        return call(ctx, "sceGe_user", name, std::move(args));
+    };
+    anypsp::host_clock_only_waits();
+    const uint32_t callbacks[4] = {0u, 0u, kCallback, 0u};
+    ctx->mem->write_block(kScratch, callbacks, sizeof(callbacks));
+    const uint32_t id = ge("sceGeSetCallback", {kScratch});
+    // 50000 vertices of 6 bytes take 1.5 ms at 333 MHz and 2.3 ms at 222 MHz.
+    constexpr uint32_t start_address = kScratch + 0x100u;
+    const uint32_t list[] = {0x12000000u | (2u << 7), 0x10080000u, 0x01A00000u, 0x0400C350u, 0x0F000000u, 0x0C000000u};
+    ctx->mem->write_block(start_address, list, sizeof(list));
+    for (const bool stalled : {false, true}) {
+        g_finished_at = 0;
+        const uint64_t begin = anypsp::host_now_us();
+        const uint32_t end = stalled ? start_address + sizeof(list) : 0u; // as libgu does, after the END
+        const uint32_t number = ge("sceGeListEnQueue", {start_address, end, id, 0u});
+        EXPECT_EQ(ge("sceGeListSync", {number, 1u}), 2u);
+        EXPECT_EQ(ge("sceGeDrawSync", {1u}), 2u);
+        EXPECT_EQ(g_finished_at, uint64_t{0});
+        kernel(ctx, "sceKernelDelayThread", {1000u});
+        EXPECT_EQ(ge("sceGeDrawSync", {1u}), 2u);
+        // A second list waits for the first.
+        const uint32_t second = ge("sceGeListEnQueue", {start_address + 16u, 0u, 0xFFFFFFFFu, 0u});
+        EXPECT_EQ(ge("sceGeListSync", {second, 1u}), 1u);
+        EXPECT_EQ(ge("sceGeListSync", {number, 0u}), 0u);
+        EXPECT_TRUE(g_finished_at - begin >= 2250u && g_finished_at - begin <= 2400u);
+        EXPECT_EQ(ge("sceGeDrawSync", {0u}), 0u);
+        EXPECT_EQ(ge("sceGeDrawSync", {1u}), 0u);
+    }
+    anypsp::host_clock_resume();
+    call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {3u});
+}
+
+void busy_ge_tests() {
+    anypsp::GuestMemory mem;
+    anypsp::DispatchTable table;
+    table.register_function(kRoot, &busy_ge_main);
+    table.register_function(kCallback, &on_ge_finish);
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.nids = g_nids;
+    ctx.dispatch_table = &table;
+    ctx.r[29] = 0x09FFFF00u;
+    EXPECT_EQ(anypsp::prx::run_guest_main(&ctx, kRoot, {.image_end = 0x08A00000u}), 3);
+}
+
 /// The thread that runs module_start gets the stack and priority that the program declares.
 void small_start_stack_main(CpuContext* ctx) {
     EXPECT_EQ(call(ctx, "SysMemUserForUser", "sceKernelTotalFreeMemSize", {}), 0x0A000000u - 0x08A00000u - 0x1000u);
@@ -1522,6 +1573,7 @@ void run_guest_runtime_tests() {
     anypsp::prx::register_all_prx_modules(nids);
     g_nids = &nids;
     ge_signal_tests();
+    busy_ge_tests();
     own_stack_tests();
     memory_size_tests();
     home_button_tests();

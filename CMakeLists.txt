@@ -86,6 +86,7 @@ target_include_directories(anypsp_mips PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 
 add_library(anypsp_gpu STATIC
     core/gpu/ge_parser.cpp
+    core/gpu/ge_timing.cpp
     core/gpu/ge_backend.cpp
     core/gpu/pixel_pipeline.cpp
     core/gpu/software_rasterizer.cpp

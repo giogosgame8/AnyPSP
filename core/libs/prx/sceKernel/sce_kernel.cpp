@@ -580,6 +580,7 @@ int32_t wait_for_guest_thread() {
         run_due_interrupts();
         if (const int32_t uid = pick_guest_thread()) return uid;
         std::optional<uint64_t> next = next_alarm_time();
+        if (const auto ge = next_ge_interrupt_time(); ge && (!next || *ge < *next)) next = ge;
         bool vblank = has_sub_interrupt_handler(kVblankInterrupt);
         for (const auto& [uid, task] : guest_tasks()) {
             const auto info = g_threads.find(uid);

@@ -381,6 +381,8 @@ void sceKernelPowerUnlock(CpuContext* ctx) {
 
 } // namespace
 
+float pll_clock_mhz() { return g_pll_mhz; }
+
 void reset_power_idle_timer() {
     g_last_tick = IdleClock::now();
 }

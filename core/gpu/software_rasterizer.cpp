@@ -419,6 +419,7 @@ bool trace_commands() {
 void SoftwareGeBackend::on_command(const GeCommand& cmd) {
     if (trace_commands()) std::fprintf(stderr, "[TRACE_GFX]     %02X %06X\n", cmd.opcode, cmd.data);
     if (std::exchange(regs_[cmd.opcode], cmd.data) != cmd.data) state_changed_ = true;
+    timing_.on_command(cmd.opcode, regs_);
     const auto matrix = [&](auto& m, uint32_t& index, bool transform = true) {
         if (index < m.size()) m[index++] = ge_f24_to_f32(cmd.data);
         if (transform) has_3d_transform_ = true;
@@ -1013,6 +1014,7 @@ void SoftwareGeBackend::on_prim(uint32_t prim_type, uint32_t vertex_count, uint3
     ++prims_received_;
     std::vector<GeVertex> verts;
     if (read_vertices(vertex_count, vaddr, iaddr, verts)) draw_vertices(prim_type, verts);
+    timing_.on_vertices(regs_, vertex_type_, ge_vertex_size(vertex_type_), vertex_count, vaddr);
 }
 
 namespace {
@@ -1151,9 +1153,11 @@ void SoftwareGeBackend::on_curve(bool spline, uint32_t data, uint32_t vaddr, uin
         }
         break;
     }
+    timing_.on_patches(regs_, spline ? (columns - 3u) * (rows - 3u) : (columns - 1u) / 3u * ((rows - 1u) / 3u));
 }
 
 bool SoftwareGeBackend::on_bounding_box(uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) {
+    timing_.on_bounding_box(vertex_type_, ge_vertex_size(vertex_type_), vertex_count, vaddr);
     // The GE works in blocks of 256 vertices after a first, shorter one. Only the last block but
     // one decides, or the only one.
     const uint32_t rest = vertex_count & 0xFFu;
@@ -1482,7 +1486,7 @@ void SoftwareGeBackend::add(const Shape& shape) {
     if (waiting_cost_ == 0) rows_ = {shape.y0, shape.y1};
     rows_ = {std::min(rows_[0], shape.y0), std::max(rows_[1], shape.y1)};
     waiting_cost_ += shape.cost();
-    pixels_planned_ += shape.cost();
+    timing_.on_shape(shape);
     shapes_.push_back(shape);
 }
 
