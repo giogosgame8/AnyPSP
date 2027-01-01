@@ -264,6 +264,11 @@ void save_requested_frame(CpuContext* ctx) {
         }
         return;
     }
+    // The program's time stands still meanwhile, or pictures that are wanted soon after would all show the same moment.
+    struct Pause {
+        Pause() { host_clock_stop(); }
+        ~Pause() { host_clock_resume(); }
+    } pause;
     try {
         if (dialog_shown() || !read_sharp_frame()) read_frame(ctx);
     } catch (const MemoryAccessError&) {
@@ -276,12 +281,13 @@ void save_requested_frame(CpuContext* ctx) {
     if (std::FILE* file = std::fopen(path.c_str(), "wb")) {
         std::fwrite("BM", 1, 2, file);
         std::fwrite(header, 4, 13, file);
+        std::vector<uint32_t> row(w);
         for (uint32_t y = height; y-- > 0;) {
             for (uint32_t x = 0; x < w; ++x) {
                 const uint32_t p = g_present_buf[static_cast<size_t>(y) * w + x];
-                const uint32_t bgra = (p & 0xFF00FF00u) | ((p & 0xFFu) << 16) | ((p >> 16) & 0xFFu);
-                std::fwrite(&bgra, 4, 1, file);
+                row[x] = (p & 0xFF00FF00u) | ((p & 0xFFu) << 16) | ((p >> 16) & 0xFFu);
             }
+            std::fwrite(row.data(), 4, w, file);
         }
         std::fclose(file);
     }

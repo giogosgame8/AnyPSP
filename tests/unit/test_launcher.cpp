@@ -51,7 +51,7 @@ void test_finds_games(const fs::path& top) {
     EXPECT_EQ(found.size(), size_t{4});
     if (found.size() != 4) return;
     EXPECT_TRUE(!found[3].built_elsewhere && found[3].folder() == built / "TEST00005"); // is built anew
-    EXPECT_TRUE(found[3].root == games / "Older" / "anypsp_root" && found[3].system == top);
+    EXPECT_TRUE(found[3].root == games / "Older" / "anypsp_root" && found[3].system == top / "anypsp_shared");
     EXPECT_EQ(found[0].title, std::string("apple"));
     EXPECT_EQ(found[1].title, std::string("Mine"));
     EXPECT_EQ(found[2].title, std::string("Zebra Run"));
@@ -107,6 +107,21 @@ void test_finds_menu(const fs::path& top) {
     fs::last_write_time(settings, fs::last_write_time(settings) + std::chrono::seconds(10));
     copy_files(found[0]);
     EXPECT_EQ(fs::file_size(settings), 7u); // what the menu has saved stays
+    // A file that came from a PSP is read-only, and a newer one still takes its place.
+    const fs::path module = found[0].system / "flash0" / program;
+    fs::permissions(module, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::remove);
+    write(top / "firmware" / "dump" / "F0" / program, "\x7F""ELF and more than that");
+    fs::last_write_time(top / "firmware" / "dump" / "F0" / program, fs::last_write_time(module) + std::chrono::seconds(10));
+    copy_files(found[0]);
+    EXPECT_EQ(fs::file_size(module), 23u);
+    // The user's own copy of their PSP beside the launcher is neither changed nor taken for AnyPSP's folder.
+    const fs::path own = built.parent_path() / "flash0" / program;
+    write(own, "~PSP");
+    copy_files(found[0]);
+    EXPECT_EQ(fs::file_size(own), 4u);
+    const auto beside = find_games(built.parent_path(), built);
+    EXPECT_TRUE(std::count_if(beside.begin(), beside.end(), [](const Game& game) { return game.menu; }) == 1);
+    fs::remove_all(built.parent_path() / "flash0");
     auto itself = find_games(found[0].system, built); // the shared folder is one with firmware, too
     std::erase_if(itself, [](const Game& game) { return !game.menu; });
     EXPECT_EQ(itself.size(), size_t{1});

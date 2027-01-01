@@ -256,8 +256,8 @@ no code was looked at. The order inside a block is the order to do them. Things 
   drivers below.
 - [x] In the launcher (2026-12-29): a folder with the decrypted firmware shows an entry "PSP menu", which is built and started like a
   game. Tried with the launcher's own functions and a real firmware: about 40 seconds to build. Not tried by clicking.
-- [x] One PSP for everything (2027-01-01). The menu and all games share one memory stick and one set of system files in the launcher's
-  folder; before, each game had its own. Saves that existed are copied there once, and the originals stay. *Insert disc* in the launcher
+- [x] One PSP for everything (2027-01-01). The menu and all games share one memory stick and one set of system files in the
+  launcher's folder `anypsp_shared`; before, each game had its own. Saves that existed are copied there once, and the originals stay. *Insert disc* in the launcher
   puts a game into the menu's Game column, and it runs there as its built program instead of in the slow interpreter. Tried with
   Spider-Man 3 and a 6.61 firmware: started from the menu, loaded its save, left with HOME, back in the menu. Saves of five games stood
   together in the list of saved data, and the same save loaded when the game was started directly. Not tried: changing the disc while the menu runs, which AnyPSP

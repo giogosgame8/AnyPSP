@@ -180,8 +180,13 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     std::vector<fs::path> ignored_files;
     list(folder / "PSP" / "GAME", ignored_files, &folders);
     std::sort(folders.begin(), folders.end());
-    for (const auto& inner : folders) search(inner, nullptr);
-    for (Game& game : games) game.system = built.parent_path();
+    // A folder of its own: a "flash0" or "ms0" that is already there may be the user's copy of their PSP, which is not to be changed.
+    const fs::path system = built.parent_path() / "anypsp_shared";
+    for (const auto& inner : folders) {
+        std::error_code ignored;
+        if (!fs::equivalent(inner, system, ignored)) search(inner, nullptr);
+    }
+    for (Game& game : games) game.system = system;
     keep_one_menu(games);
     std::stable_sort(games.begin(), games.end(), [](const Game& a, const Game& b) { return lower(a.title) < lower(b.title); });
     return games;
@@ -384,15 +389,34 @@ void forget_moved_build(const Game& game) {
     if (moved) fs::remove_all(build, ignored);
 }
 
+/// Copies what is missing or older there. Files that were copied from a PSP are often read-only and hidden, and such
+/// files cannot be overwritten on Windows, only replaced.
+static void copy_newer(const fs::path& from, const fs::path& to) {
+    fs::create_directories(to);
+    for (const auto& entry : fs::recursive_directory_iterator(from)) {
+        const fs::path target = to / entry.path().lexically_relative(from);
+        if (entry.is_symlink()) continue;
+        if (entry.is_directory()) {
+            fs::create_directories(target);
+        } else if (entry.is_regular_file()) {
+            if (fs::exists(target)) {
+                if (entry.last_write_time() <= fs::last_write_time(target)) continue;
+                fs::permissions(target, fs::perms::owner_write, fs::perm_options::add);
+                fs::remove(target);
+            }
+            fs::copy_file(entry.path(), target);
+        }
+    }
+}
+
 void copy_files(const Game& game) {
-    constexpr auto kNewer = fs::copy_options::recursive | fs::copy_options::update_existing | fs::copy_options::skip_symlinks;
     if (game.menu) {
         const fs::path flash0 = game.file.parent_path().parent_path().parent_path();
         const fs::path flash1 = flash0.parent_path() / (flash0.filename() == "F0" ? "F1" : "flash1");
         for (const auto& [from, to] : {std::pair(flash0, game.system / "flash0"), std::pair(flash1, game.system / "flash1")}) {
             fs::create_directories(to);
             std::error_code ignored;
-            if (fs::is_directory(from, ignored) && !fs::equivalent(from, to, ignored)) fs::copy(from, to, kNewer); // the menu makes new settings when there are none
+            if (fs::is_directory(from, ignored) && !fs::equivalent(from, to, ignored)) copy_newer(from, to); // the menu makes new settings when there are none
         }
         return;
     }
@@ -400,8 +424,7 @@ void copy_files(const Game& game) {
     if (std::mismatch(from.begin(), from.end(), to.begin(), to.end()).first == from.end()) {
         throw fs::filesystem_error("AnyPSP's own folder is inside that of the game", from, to, std::make_error_code(std::errc::invalid_argument));
     }
-    fs::create_directories(to);
-    fs::copy(from, to, kNewer);
+    copy_newer(from, to);
 }
 
 fs::path build_result(const Game& game) {

@@ -47,8 +47,8 @@ old files where they are (`anypsp_root/ms0`). Games that were built earlier have
 When a game stops because AnyPSP lacks one of the PSP's functions, the launcher shows its name.
 
 Nothing is written into the folders with your games. Built games, the list of folders and the PSP that all games share are in `%LOCALAPPDATA%\AnyPSP`, or
-beside the launcher if there is a file `folders.txt`, with one folder in each line: `ms0` is the memory stick, and `flash0` and `flash1` are
-the PSP's own files and settings. One exception: a folder with a single disc, a
+beside the launcher if there is a file `folders.txt`, with one folder in each line. The PSP is its folder `anypsp_shared`: `ms0` is the memory stick, and `flash0` and `flash1` are
+the PSP's own files and settings. Folders of these names that lie elsewhere, like a copy of your real PSP, are never changed. One exception: a folder with a single disc, a
 single program and an `anypsp_root` is taken as a game that was built by hand, and keeps its settings there.
 
 ## Inspecting an ELF / PRX
