@@ -215,6 +215,19 @@ void savedata_tests(Fixture& f) {
     EXPECT_EQ(m.read_cstr(kData), std::string("second"));
     EXPECT_EQ(m.read_cstr(kParam + 76), std::string("A2"));
 
+    // Without a save the dialog says so, until the user goes back.
+    f.save_param(2, "B");
+    EXPECT_EQ(f.call("SavedataInitStart", kParam), 0u);
+    EXPECT_EQ(f.call("SavedataGetStatus"), kRunning);
+    for (const uint32_t button : {0u, uint32_t{PSP_CTRL_CROSS}, 0u}) {
+        set_ctrl_state(button);
+        f.call("SavedataUpdate", 1);
+        EXPECT_EQ(f.call("SavedataGetStatus"), kRunning);
+        EXPECT_TRUE(dialog_shown());
+    }
+    EXPECT_EQ(f.finish("Savedata", PSP_CTRL_CIRCLE), 0x80110307u);
+    EXPECT_TRUE(!dialog_shown());
+
     // Leaving the question changes nothing.
     f.save_param(3, "A", "newer");
     EXPECT_EQ(f.run_save(PSP_CTRL_CIRCLE), 1u);

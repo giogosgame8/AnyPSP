@@ -85,8 +85,10 @@ std::string emit_non_branch(const mips::DecodedInsn& d, bool exact_fpu) {
     switch (d.op) {
     case mips::Op::Nop:
     case mips::Op::Sync:
-    case mips::Op::Cache:
         o << "/* " << mips::op_name(d.op) << " */";
+        break;
+    case mips::Op::Cache:
+        o << "anypsp::run_cache_instruction(ctx, " << rt << "u, ctx->r[" << rs << "] + static_cast<uint32_t>(" << d.simm << "));";
         break;
     case mips::Op::Add:
     case mips::Op::Addu:

@@ -48,6 +48,9 @@ public:
     /// Looks for functions whose code the program has replaced, as games do that load parts of
     /// their code over others. New code that was not recompiled runs in the interpreter.
     void check_code(const GuestMemory& mem, uint32_t start = 0, uint32_t size = UINT32_MAX);
+    /// The same for one line of the instruction cache. Programs that change their own code say so line by line, some
+    /// for every picture.
+    void check_line(const GuestMemory& mem, uint32_t address);
     /// Whether functions were recompiled from this place in memory.
     bool has_code(uint32_t start, uint32_t size) const;
     /// Forgets the recompiled functions of a module that leaves memory.
@@ -83,7 +86,11 @@ private:
         bool replaced;
     };
     static void set_replaced(Code& code, bool replaced);
+    /// Compares this function with memory. True when it has come back and has to be registered again.
+    bool has_come_back(Code& code, const GuestMemory& mem);
     std::vector<Code> code_;
+    static constexpr uint32_t kPageSize = 4096;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> pages_; ///< which of code_ are in each page, empty until needed
     std::unordered_map<uint32_t, GuestFunc> table_;
     std::map<std::pair<std::string, uint32_t>, uint32_t> exports_;
     bool go_on_ = false;
@@ -97,6 +104,9 @@ void dispatch(CpuContext* ctx, uint32_t guest_addr);
 /// The same for a function that was called earlier and has to return to `back`, or 0 when that is not known. Functions
 /// can return with another register than $ra, which only this tells from a jump.
 void dispatch(CpuContext* ctx, uint32_t guest_addr, uint32_t back);
+
+/// The CPU's `cache` instruction. Only what it does to code matters here: memory never differs from the data cache.
+void run_cache_instruction(CpuContext* ctx, uint32_t operation, uint32_t address);
 
 /// Called at the start of a recompiled function when its code has been replaced: functions also call
 /// each other directly. Runs the new code.

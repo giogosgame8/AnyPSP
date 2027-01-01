@@ -742,7 +742,11 @@ void run_runtime_and_gpu_tests() {
     {
         // 2x2 RGBA8888 texture: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=white
         const uint32_t tex_rgba[4] = {0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u, 0xFFFFFFFFu};
-        mem.write_block(0x08907000u, tex_rgba, sizeof(tex_rgba));
+        // The GE begins rows of a texture every 16 bytes or a multiple of it.
+        const auto write_rows = [&](uint32_t addr, const void* data, size_t row) {
+            for (uint32_t y = 0; y < 2u; ++y) mem.write_block(addr + y * 16u, static_cast<const uint8_t*>(data) + y * row, row);
+        };
+        write_rows(0x08907000u, tex_rgba, 8);
 
         // 2x2 GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF = 0x3 | (7<<2) | (3<<7)
         struct TexVert {
@@ -768,9 +772,9 @@ void run_runtime_and_gpu_tests() {
 
         // CLUT4 indices: (0,0)=0, (1,0)=1, (0,1)=2, (1,1)=3 (low nibble first)
         const uint8_t clut4_idx[2] = {0x10u, 0x32u};
-        mem.write_block(0x08907010u, clut4_idx, sizeof(clut4_idx));
+        write_rows(0x089070A0u, clut4_idx, 1);
         const uint8_t clut8_idx[4] = {0u, 1u, 2u, 3u};
-        mem.write_block(0x08907020u, clut8_idx, sizeof(clut8_idx));
+        write_rows(0x08907020u, clut8_idx, 2);
         uint32_t clut4_pal[16] = {};
         for (int i = 0; i < 4; ++i) clut4_pal[i] = tex_rgba[i];
         mem.write_block(0x08907300u, clut4_pal, sizeof(clut4_pal));
@@ -877,7 +881,7 @@ void run_runtime_and_gpu_tests() {
         // TEXBUFWIDTH0 bits 16-19 supply texture address bits 24-27: a second copy of
         // the texture lives at 0x09807000, whose upper nibble 9 comes only from
         // TEXBUFWIDTH0 (TEXADDR0 carries the low 24 bits 0x807000).
-        mem.write_block(0x09807000u, tex_rgba, sizeof(tex_rgba));
+        write_rows(0x09807000u, tex_rgba, 8);
         tex_state = run_tex_dl(0x08907A80u, 0x00907100u, 0x19Fu, 0x00807000u, 0x00090002u,
                                0x00000101u, 3u, 0u, 0u, 0u, 0u);
         EXPECT_EQ(tex_state.tex_addr, 0x09807000u);
@@ -886,9 +890,9 @@ void run_runtime_and_gpu_tests() {
 
         // CLUT4 (GU_PSM_T4) with a 16-entry RGBA8888 palette at CLUTADDR 0x08907300.
         // CLUTFORMAT 0x00FF03: palette format 3 (RGBA8888), mask 0xFF, shift 0, start 0.
-        tex_state = run_tex_dl(0x08907B00u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+        tex_state = run_tex_dl(0x08907B00u, 0x00907100u, 0x19Fu, 0x009070A0u, 0x00080002u,
                                0x00000101u, 4u, 0x00907300u, 0x00080000u, 0x0000FF03u, 0u);
-        EXPECT_EQ(tex_state.tex_addr, 0x08907010u);
+        EXPECT_EQ(tex_state.tex_addr, 0x089070A0u);
         EXPECT_EQ(tex_state.clut_addr, 0x08907300u);
         EXPECT_EQ(tex_state.clut_format, 0x0000FF03u);
         EXPECT_EQ(tex_state.clut_shift, 0u);
@@ -938,9 +942,9 @@ void run_runtime_and_gpu_tests() {
         const uint16_t rgb565_px[4] = {0x001Fu, 0x07E0u, 0xF800u, 0xFFFFu};
         const uint16_t rgba5551_px[4] = {0x801Fu, 0x83E0u, 0xFC00u, 0xFFFFu};
         const uint16_t rgba4444_px[4] = {0xF00Fu, 0xF0F0u, 0xFF00u, 0xFFFFu};
-        mem.write_block(0x08907040u, rgb565_px, sizeof(rgb565_px));
-        mem.write_block(0x08907050u, rgba5551_px, sizeof(rgba5551_px));
-        mem.write_block(0x08907060u, rgba4444_px, sizeof(rgba4444_px));
+        write_rows(0x08907040u, rgb565_px, 4);
+        write_rows(0x08907060u, rgba5551_px, 4);
+        write_rows(0x08907080u, rgba4444_px, 4);
 
         struct Fmt16Case {
             uint32_t dl_addr;
@@ -949,8 +953,8 @@ void run_runtime_and_gpu_tests() {
         };
         const Fmt16Case fmt16_cases[3] = {
             {0x08907D00u, 0x00907040u, 0u}, // GU_PSM_5650 (RGB565)
-            {0x08907D80u, 0x00907050u, 1u}, // GU_PSM_5551
-            {0x08907E00u, 0x00907060u, 2u}, // GU_PSM_4444
+            {0x08907D80u, 0x00907060u, 1u}, // GU_PSM_5551
+            {0x08907E00u, 0x00907080u, 2u}, // GU_PSM_4444
         };
         for (const auto& c : fmt16_cases) {
             tex_state = run_tex_dl(c.dl_addr, 0x00907100u, 0x19Fu, c.addr_data, 0x00080002u,
@@ -970,7 +974,7 @@ void run_runtime_and_gpu_tests() {
         const uint16_t pal5650[4] = {0x001Fu, 0x07E0u, 0xF800u, 0xFFFFu};
         std::memcpy(pal16, pal5650, sizeof(pal5650));
         mem.write_block(0x08907300u, pal16, sizeof(pal16));
-        tex_state = run_tex_dl(0x08907E80u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+        tex_state = run_tex_dl(0x08907E80u, 0x00907100u, 0x19Fu, 0x009070A0u, 0x00080002u,
                                0x00000101u, 4u, 0x00907300u, 0x00080000u, 0x0000FF00u, 0u);
         EXPECT_EQ(tex_state.clut_format, 0x0000FF00u);
         EXPECT_EQ(tex_state.clut_mask, 0xFFu);
@@ -987,7 +991,7 @@ void run_runtime_and_gpu_tests() {
         const uint16_t pal5551[4] = {0x801Fu, 0x83E0u, 0xFC00u, 0xFFFFu};
         std::memcpy(pal16, pal5551, sizeof(pal5551));
         mem.write_block(0x08907300u, pal16, sizeof(pal16));
-        run_tex_dl(0x08907F00u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+        run_tex_dl(0x08907F00u, 0x00907100u, 0x19Fu, 0x009070A0u, 0x00080002u,
                    0x00000101u, 4u, 0x00907300u, 0x00080000u, 0x0000FF01u, 0u);
         EXPECT_TRUE(tex_rast.texture_valid());
         for (int i = 0; i < 4; ++i) EXPECT_EQ(tex_rast.texture_rgba()[i], tex_rgba[i]);
@@ -1033,7 +1037,7 @@ void run_runtime_and_gpu_tests() {
         std::vector<uint32_t> t4_transform_pal(256, 0u);
         for (int i = 0; i < 4; ++i) t4_transform_pal[32 + i] = tex_rgba[i];
         mem.write_block(0x08907400u, t4_transform_pal.data(), t4_transform_pal.size() * sizeof(uint32_t));
-        tex_state = run_tex_dl(0x08908080u, 0x00907100u, 0x19Fu, 0x00907010u, 0x00080002u,
+        tex_state = run_tex_dl(0x08908080u, 0x00907100u, 0x19Fu, 0x009070A0u, 0x00080002u,
                                0x00000101u, 4u, 0x00907400u, 0x00080000u, 0x00020F03u, 0u);
         EXPECT_EQ(tex_state.clut_start_index, 32u);
         EXPECT_EQ(tex_state.clut_mask, 0x0Fu);
@@ -2291,7 +2295,7 @@ void run_runtime_and_gpu_tests() {
         EXPECT_EQ(sr.get_pixel(12, 12), 0xFF000000u);
 
         // 2. Textured GU_SPRITES with vertex-color modulation (2x2 RGBA8888 texture)
-        const uint32_t tex[4] = {0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u, 0xFFFFFFFFu};
+        const uint32_t tex[6] = {0xFF0000FFu, 0xFF00FF00u, 0, 0, 0xFFFF0000u, 0xFFFFFFFFu};
         mem.write_block(0x0890F400u, tex, sizeof(tex));
         struct TexSpriteVert { float u, v; uint32_t color; float x, y, z; };
         const TexSpriteVert sverts[2] = {
@@ -2303,7 +2307,7 @@ void run_runtime_and_gpu_tests() {
             0x10080000u, // BASE = 0x08000000
             0x1200019Fu, // VTYPE = f32 UV + 8888 color + f32 pos
             0xA090F400u, // TEXADDR0
-            0xA8080002u, // TEXBUFWIDTH0 (high nibble 8, width 2)
+            0xA8080002u, // TEXBUFWIDTH0 (high nibble 8, width 2, but rows take at least 16 bytes)
             0xB8000101u, // TEXSIZE0 (2x2)
             0xC3000003u, // TEXFORMAT = RGBA8888
             0xC7000101u, // TEXWRAP = clamp S & T

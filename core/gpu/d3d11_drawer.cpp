@@ -673,7 +673,9 @@ bool D3d11Drawer::was_drawn(uint32_t start, uint32_t end) const {
 }
 
 std::shared_ptr<const MipLevel> D3d11Drawer::copy_texture(const Picture& picture, const uint8_t* vram) {
-    const uint32_t size = picture.width * picture.height, end = picture.start + picture.stride * picture.height;
+    const uint32_t size = picture.width * picture.height;
+    const uint32_t end = picture.start + picture.stride * (picture.height - 1u) +
+                         std::max(picture.stride, picture.width * (picture.format == 3u ? 4u : 2u));
     if (size == 0u || end > kVramSize || !was_drawn(picture.start, end)) return nullptr;
     bool news = false;
     for (uint32_t block = picture.start / kBlock; block <= (end - 1u) / kBlock; ++block) news |= m_news[block];
@@ -696,8 +698,7 @@ std::shared_ptr<const MipLevel> D3d11Drawer::copy_texture(const Picture& picture
     upload_changes(vram);
     CardPicture info = info_of(picture);
     info.start += (m_scale / 2u * m_scale + m_scale / 2u) * (kVramSize / 2u);
-    info.scale = std::min(picture.width, picture.stride / (picture.format == 3u ? 4u : 2u)); // columns
-    info.from_pixels = place;                                                              // target
+    info.from_pixels = place; // target
     m_context->UpdateSubresource(m_picture_info.Get(), 0, nullptr, &info, 0, 0);
     // What is read must not be bound for writing, and the other way around.
     ID3D11ShaderResourceView* const nothing[3]{};

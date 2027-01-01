@@ -16,7 +16,8 @@
 namespace anypsp::gpu {
 
 /// Unswizzles a PSP 16-byte x 8-row block texture into linear row-major layout.
-std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint32_t height);
+/// `wide_bytes`, a multiple of 16, is for textures wider than their rows, which go on in the next ones.
+std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint32_t height, uint32_t wide_bytes = 0);
 
 /// Decodes a 4-bit paletted (GU_PSM_T4) texture to RGBA8888 using a 16-entry RGBA8888 CLUT.
 std::vector<uint32_t> decode_clut_t4(const uint8_t* indices, uint32_t width, uint32_t height,

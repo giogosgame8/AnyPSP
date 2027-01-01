@@ -47,6 +47,8 @@ public:
     void saw(uint32_t address);
     /// The program may have replaced code.
     void code_changed();
+    /// The same for a few bytes in one page, which costs nothing when they are as before.
+    void line_changed(uint32_t start, uint32_t size);
     /// Leaves out the code of a loaded module, which is saved as a file of its own.
     void add_module(uint32_t start, uint32_t size) { modules_[start] = size; }
     void remove_module(uint32_t start) { modules_.erase(start); }

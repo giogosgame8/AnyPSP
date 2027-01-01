@@ -23,19 +23,20 @@ uint32_t expand6(uint32_t v) { v &= 0x3Fu; return (v << 2) | (v >> 4); }
 
 } // namespace
 
-std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint32_t height) {
+std::vector<uint8_t> unswizzle_16x8(const uint8_t* src, uint32_t row_bytes, uint32_t height, uint32_t wide_bytes) {
     if (!src || row_bytes < 16u || (row_bytes % 16u) != 0u || height == 0u) {
         return {};
     }
-    std::vector<uint8_t> dst(static_cast<size_t>(row_bytes) * height, 0);
+    if (wide_bytes == 0u) wide_bytes = row_bytes;
+    std::vector<uint8_t> dst(static_cast<size_t>(wide_bytes) * height, 0);
     const uint32_t row_blocks = row_bytes / 16u;
     for (uint32_t y = 0; y < height; ++y) {
         const uint32_t block_y = y / 8u;
         const uint32_t in_block_y = y % 8u;
-        for (uint32_t bx = 0; bx < row_blocks; ++bx) {
+        for (uint32_t bx = 0; bx < wide_bytes / 16u; ++bx) {
             const uint32_t block_idx = block_y * row_blocks + bx;
             const size_t src_off = static_cast<size_t>(block_idx) * 128u + in_block_y * 16u;
-            const size_t dst_off = static_cast<size_t>(y) * row_bytes + bx * 16u;
+            const size_t dst_off = static_cast<size_t>(y) * wide_bytes + bx * 16u;
             std::memcpy(dst.data() + dst_off, src + src_off, 16u);
         }
     }
@@ -586,19 +587,21 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     const uint32_t fmt = regs_[0xC3] & 0xFu;
     const uint32_t addr = (regs_[0xA0u + level] & 0x00FFFFF0u) | ((regs_[0xA8u + level] << 8) & 0x0F000000u);
     if (addr == 0 || fmt > 10u) return nullptr;
-    uint32_t buf_width = regs_[0xA8u + level] & 0x7FFu;
-    if (buf_width == 0u) buf_width = w;
-
     constexpr uint32_t kBits[11] = {16, 16, 16, 32, 4, 8, 16, 32, 4, 8, 8};
     const bool dxt = fmt >= 8u;
     const uint32_t rows = dxt ? (h + 3u) / 4u : h;
     const bool swizzled = (regs_[0xC2] & 1u) != 0u && !dxt;
-    uint32_t row_bytes = dxt ? ((buf_width + 3u) / 4u) * (fmt == 8u ? 8u : 16u)
-                             : (buf_width * kBits[fmt] + 7u) / 8u;
-    if (swizzled) row_bytes = std::max(16u, (row_bytes + 15u) & ~15u);
+    // Rows begin every 16 bytes or a multiple of it. A texture that is wider than they are goes on in the following memory.
+    const auto bytes_of = [&](uint32_t texels) {
+        return dxt ? ((texels + 3u) / 4u) * (fmt == 8u ? 8u : 16u) : (texels * kBits[fmt] + 7u) / 8u;
+    };
+    const uint32_t buf_width = regs_[0xA8u + level] & 0x7FFu;
+    const uint32_t row_bytes = std::max(16u, dxt ? bytes_of(buf_width) : bytes_of(buf_width) & ~15u);
+    const uint32_t wide_bytes = std::max(row_bytes, (bytes_of(w) + 15u) & ~15u);
     const uint32_t stored_rows = swizzled ? (rows + 7u) & ~7u : rows;
     // The last rows may run past mapped memory when the size is rounded up.
-    const size_t size = static_cast<size_t>(row_bytes) * stored_rows;
+    const uint32_t last_rows = swizzled ? 8u : 1u;
+    const size_t size = static_cast<size_t>(row_bytes) * (stored_rows - last_rows) + size_t{wide_bytes} * last_rows;
     if (drawer_ && host_ && fmt <= 3u && !swizzled && (addr & 0x0F000000u) == 0x04000000u) {
         const uint32_t start = addr & 0x007FFFFFu;
         const uint8_t* vram = start + size <= kVramSize ? host_(0x04000000u, kVramSize) : nullptr;
@@ -611,9 +614,9 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     std::vector<uint8_t> copy;
     if (!data) {
         copy.resize(size);
-        for (uint32_t y = 0; y < stored_rows; ++y) {
-            if (!fetch(addr + y * row_bytes, copy.data() + static_cast<size_t>(y) * row_bytes, row_bytes)) {
-                if (y == 0) return nullptr;
+        for (size_t at = 0; at < size; at += row_bytes) {
+            if (!fetch(addr + static_cast<uint32_t>(at), copy.data() + at, std::min<size_t>(row_bytes, size - at))) {
+                if (at == 0) return nullptr;
                 break;
             }
         }
@@ -665,15 +668,16 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
         }
     }
     if (swizzled) {
-        copy = unswizzle_16x8(data, row_bytes, stored_rows);
+        copy = unswizzle_16x8(data, row_bytes, stored_rows, wide_bytes);
         data = copy.data();
     }
+    const size_t next_row = swizzled ? wide_bytes : row_bytes;
 
     std::vector<uint32_t> rgba(static_cast<size_t>(w) * h, 0);
     if (dxt) {
         const uint32_t block = fmt == 8u ? 8u : 16u;
         for (uint32_t by = 0; by < rows; ++by) {
-            for (uint32_t bx = 0; bx < (w + 3u) / 4u && (bx + 1u) * block <= row_bytes; ++bx) {
+            for (uint32_t bx = 0; bx < (w + 3u) / 4u; ++bx) {
                 uint32_t texels[16];
                 decode_dxt_block(data + static_cast<size_t>(by) * row_bytes + bx * block, fmt, texels);
                 for (uint32_t i = 0; i < 16u; ++i) {
@@ -684,10 +688,9 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
         }
     } else {
         for (uint32_t y = 0; y < h; ++y) {
-            const uint8_t* row = data + static_cast<size_t>(y) * row_bytes;
+            const uint8_t* row = data + y * next_row;
             uint32_t* out = rgba.data() + static_cast<size_t>(y) * w;
-            const uint32_t texels = std::min(w, row_bytes * 8u / kBits[fmt]);
-            for (uint32_t x = 0; x < texels; ++x) {
+            for (uint32_t x = 0; x < w; ++x) {
                 uint32_t raw = 0;
                 switch (fmt) {
                 case 3: std::memcpy(&out[x], row + x * 4u, 4); break;
@@ -929,6 +932,9 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
     return out;
 }
 
+/// The GE only knows places to a sixteenth of a pixel.
+static float on_grid(float v) { return std::floor(v * 16.0f) / 16.0f; }
+
 ScreenVertex SoftwareGeBackend::to_screen(const ClipVertex& c) const {
     ScreenVertex s;
     const float inv_w = 1.0f / c.w;
@@ -936,8 +942,8 @@ ScreenVertex SoftwareGeBackend::to_screen(const ClipVertex& c) const {
     const auto place = [&](float v, float scale, float center) {
         return ge_add(ge_float(ge_float(ge_float(v) * ge_inv_w) * scale), center);
     };
-    s.x = place(c.x, vp_x_scale_, vp_x_pos_) - offset_x_;
-    s.y = place(c.y, vp_y_scale_, vp_y_pos_) - offset_y_;
+    s.x = on_grid(place(c.x, vp_x_scale_, vp_x_pos_)) - offset_x_;
+    s.y = on_grid(place(c.y, vp_y_scale_, vp_y_pos_)) - offset_y_;
     s.z = std::floor(place(c.z, vp_z_scale_, vp_z_pos_));
     s.u = c.u * inv_w;
     s.v = c.v * inv_w;
@@ -950,8 +956,8 @@ ScreenVertex SoftwareGeBackend::to_screen(const ClipVertex& c) const {
 
 ScreenVertex SoftwareGeBackend::from_through(const GeVertex& in) const {
     ScreenVertex s;
-    s.x = in.x;
-    s.y = in.y;
+    s.x = on_grid(in.x);
+    s.y = on_grid(in.y);
     s.z = in.z;
     s.u = in.u * in.inv_w;
     s.v = in.v * in.inv_w;

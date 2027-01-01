@@ -33,7 +33,37 @@ void DispatchTable::register_code(uint32_t guest_addr, uint32_t size, uint64_t c
                                   bool loaded) {
     if (loaded) register_function(guest_addr, fn);
     code_.push_back({guest_addr, size, checksum, fn, replaced, false});
+    pages_.clear();
     set_replaced(code_.back(), !loaded);
+}
+
+bool DispatchTable::has_come_back(Code& code, const GuestMemory& mem) {
+    const bool replaced = code_checksum({mem.host_ptr(code.address, code.size), code.size}) != code.checksum;
+    if (replaced == code.replaced) return false;
+    set_replaced(code, replaced);
+    if (replaced && lookup(code.address) == code.function) remove_function(code.address);
+    return !replaced;
+}
+
+void DispatchTable::check_line(const GuestMemory& mem, uint32_t address) {
+    constexpr uint32_t kLine = 64;
+    const uint32_t start = address & 0x1FFFFFFFu & ~(kLine - 1u);
+    if (recorder_) recorder_->line_changed(start, kLine);
+    if (pages_.empty()) {
+        for (uint32_t i = 0; i < code_.size(); ++i) {
+            const uint32_t first = code_[i].address & 0x1FFFFFFFu, last = first + std::max(code_[i].size, 1u) - 1u;
+            for (uint32_t page = first / kPageSize; page <= last / kPageSize; ++page) pages_[page].push_back(i);
+        }
+    }
+    const auto page = pages_.find(start / kPageSize);
+    if (page == pages_.end()) return;
+    std::vector<const Code*> back;
+    for (const uint32_t i : page->second) {
+        Code& code = code_[i];
+        const uint32_t first = code.address & 0x1FFFFFFFu;
+        if (first < start + kLine && first + code.size > start && has_come_back(code, mem)) back.push_back(&code);
+    }
+    for (const Code* code : back) register_function(code->address, code->function);
 }
 
 void DispatchTable::check_code(const GuestMemory& mem, uint32_t start, uint32_t size) {
@@ -44,11 +74,7 @@ void DispatchTable::check_code(const GuestMemory& mem, uint32_t start, uint32_t 
     for (auto& code : code_) {
         const uint32_t address = code.address & 0x1FFFFFFFu;
         if (address >= end || uint64_t{address} + code.size <= start) continue;
-        const bool replaced = code_checksum({mem.host_ptr(code.address, code.size), code.size}) != code.checksum;
-        if (replaced == code.replaced) continue;
-        set_replaced(code, replaced);
-        if (!replaced) back.push_back(&code);
-        else if (lookup(code.address) == code.function) remove_function(code.address);
+        if (has_come_back(code, mem)) back.push_back(&code);
     }
     for (const Code* code : back) register_function(code->address, code->function);
 }
@@ -62,6 +88,7 @@ bool DispatchTable::has_code(uint32_t start, uint32_t size) const {
 }
 
 void DispatchTable::remove_code(uint32_t start, uint32_t size) {
+    pages_.clear();
     std::erase_if(code_, [&](Code& code) {
         if (code.address - start >= size) return false;
         set_replaced(code, true);
@@ -190,6 +217,11 @@ LongjmpFrame::LongjmpFrame(CpuContext* ctx, std::initializer_list<uint32_t> targ
 
 LongjmpFrame::~LongjmpFrame() {
     if (GuestStacks* stacks = stacks_of(ctx_)) stacks->leave(*this);
+}
+
+void run_cache_instruction(CpuContext* ctx, uint32_t operation, uint32_t address) {
+    constexpr uint32_t kForgetCode = 0x08; // of this address
+    if (operation == kForgetCode && ctx->dispatch_table && ctx->mem) ctx->dispatch_table->check_line(*ctx->mem, address);
 }
 
 void run_replaced_code(CpuContext* ctx, uint32_t guest_addr) {

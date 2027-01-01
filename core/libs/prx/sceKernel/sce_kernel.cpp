@@ -3876,7 +3876,13 @@ void sceKernelIcacheInvalidateAll(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceKernelIcacheInvalidateRange(CpuContext* ctx) {
-    if (ctx->dispatch_table && ctx->mem) ctx->dispatch_table->check_code(*ctx->mem, ctx->r[4], ctx->r[5]);
+    // Other old code cannot be in the cache any more either when as much as it holds goes through it. A game unpacks
+    // 218 KB of code and only names the first 16 KB (https://github.com/hrydgard/ppsspp/pull/23053).
+    constexpr uint32_t kCacheSize = 16u * 1024u;
+    if (ctx->dispatch_table && ctx->mem) {
+        if (ctx->r[5] >= kCacheSize) ctx->dispatch_table->check_code(*ctx->mem);
+        else ctx->dispatch_table->check_code(*ctx->mem, ctx->r[4], ctx->r[5]);
+    }
     ctx->r[2] = 0;
 }
 

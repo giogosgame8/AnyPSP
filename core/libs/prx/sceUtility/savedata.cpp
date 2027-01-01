@@ -628,53 +628,89 @@ std::optional<uint32_t> SavedataDialog::confirmed(CpuContext* ctx) {
         }
         return run(ctx);
     }
-    if (screen_.selected != 0) return kCancelled;
-    const uint32_t result = run(ctx);
-    if (mode_ != ListDelete || result != 0) return result;
-    // The list comes back until the user leaves it or nothing is left.
-    if (!ask_list(ctx)) return error_code(mode_, Problem::NoData);
+    return screen_.selected == 0 ? run(ctx) : kCancelled;
+}
+
+/// The first question. Returns a result when there is nothing to ask.
+std::optional<uint32_t> SavedataDialog::begin(CpuContext* ctx) {
+    const Request request(*ctx->mem, param_);
+    const fs::path folder = request.folder();
+    const bool exists = !folder.empty() && is_folder(folder);
+    screen_.hint = std::string(cross_confirms_ ? "X" : "O") + ": confirm    " + (cross_confirms_ ? "O" : "X") + ": cancel";
+    if (mode_ == ListLoad || mode_ == ListSave || mode_ == ListDelete) {
+        if (!ask_list(ctx)) return error_code(mode_, Problem::NoData);
+    } else if (mode_ == ListAllDelete) {
+        find_slots(ctx);
+        if (slots_.empty()) return error_code(mode_, Problem::NoData);
+        ask("Delete all " + std::to_string(slots_.size()) + " saves of this game?");
+    } else {
+        if (mode_ != Save && !exists) return error_code(mode_, Problem::NoData);
+        ask(mode_ == Load ? "Load this save?" : (mode_ == Delete ? "Delete this save?"
+                                                 : (exists ? "Overwrite the existing save?" : "Save the game?")));
+    }
+    return std::nullopt;
+}
+
+/// Tells the user how it went. As on a PSP only the button for going back closes this.
+void SavedataDialog::tell(uint32_t result) {
+    const bool loads = mode_ == Load || mode_ == ListLoad, saves = mode_ == Save || mode_ == ListSave;
+    stage_ = Stage::Message;
+    result_ = result;
+    screen_.title = loads ? "Load" : (saves ? "Save" : "Delete");
+    if (result == 0) screen_.text = screen_.title + " completed";
+    else if (result == error_code(mode_, Problem::NoData)) screen_.text = "There is no data";
+    else screen_.text = loads ? "Load failed" : (saves ? "Unable to save data." : "Unable to delete data.");
+    screen_.choices.clear();
+    screen_.selected = 0;
+    screen_.hint = std::string(cross_confirms_ ? "O" : "X") + ": back";
+}
+
+/// The result after a message, or nothing when the list of saves comes back.
+std::optional<uint32_t> SavedataDialog::told(CpuContext* ctx) {
+    if (mode_ != ListDelete || result_ != 0) return result_;
+    // The user can delete more until leaving the list or until nothing is left.
+    if (const auto result = begin(ctx)) tell(*result);
     return std::nullopt;
 }
 
 std::optional<uint32_t> SavedataDialog::update(CpuContext* ctx, uint32_t pressed) {
     if (!visible()) return run(ctx);
+    std::optional<uint32_t> result;
     try {
-        if (stage_ == Stage::Start) {
-            const Request request(*ctx->mem, param_);
-            const fs::path folder = request.folder();
-            const bool exists = !folder.empty() && is_folder(folder);
-            screen_.hint = std::string(cross_confirms_ ? "X" : "O") + ": confirm    " + (cross_confirms_ ? "O" : "X") + ": cancel";
-            if (mode_ == ListLoad || mode_ == ListSave || mode_ == ListDelete) {
-                if (!ask_list(ctx)) return error_code(mode_, Problem::NoData);
-            } else if (mode_ == ListAllDelete) {
-                find_slots(ctx);
-                if (slots_.empty()) return error_code(mode_, Problem::NoData);
-                ask("Delete all " + std::to_string(slots_.size()) + " saves of this game?");
+        if (stage_ == Stage::Start) result = begin(ctx);
+        if (!result) {
+            auto answer = answer_dialog(screen_, pressed, cross_confirms_);
+            if (stage_ == Stage::Message && answer == DialogAnswer::Confirm) answer = DialogAnswer::Pending;
+            if (unattended_ != Unattended::Wait && ++updates_ >= kAutomaticUpdates) {
+                updates_ = 0;
+                const bool deletes = mode_ == ListDelete || mode_ == ListAllDelete || mode_ == Delete;
+                const bool refuses = deletes && unattended_ != Unattended::ConfirmDeletes;
+                answer = stage_ == Stage::Message || refuses ? DialogAnswer::Cancel : DialogAnswer::Confirm;
+            }
+            if (stage_ == Stage::Message) {
+                if (answer == DialogAnswer::Cancel) result = told(ctx);
+                if (result) {
+                    hide_dialog();
+                    return result;
+                }
             } else {
-                if (mode_ != Save && !exists) return error_code(mode_, Problem::NoData);
-                ask(mode_ == Load ? "Load this save?" : (mode_ == Delete ? "Delete this save?"
-                                                         : (exists ? "Overwrite the existing save?" : "Save the game?")));
+                if (answer == DialogAnswer::Cancel) result = kCancelled;
+                if (answer == DialogAnswer::Confirm) result = confirmed(ctx);
             }
         }
-        auto answer = answer_dialog(screen_, pressed, cross_confirms_);
-        if (unattended_ != Unattended::Wait && ++updates_ >= kAutomaticUpdates) {
-            updates_ = 0;
-            const bool deletes = mode_ == ListDelete || mode_ == ListAllDelete || mode_ == Delete;
-            answer = deletes && unattended_ != Unattended::ConfirmDeletes ? DialogAnswer::Cancel : DialogAnswer::Confirm;
-        }
-        std::optional<uint32_t> result;
-        if (answer == DialogAnswer::Cancel) result = kCancelled;
-        if (answer == DialogAnswer::Confirm) result = confirmed(ctx);
-        if (result) hide_dialog();
-        else show_dialog(screen_);
-        return result;
     } catch (const Problem& problem) {
-        hide_dialog();
-        return error_code(mode_, problem);
+        result = error_code(mode_, problem);
     } catch (const MemoryAccessError&) {
         hide_dialog();
         return error_code(mode_, Problem::Parameter);
     }
+    if (result == kCancelled) {
+        hide_dialog();
+        return result;
+    }
+    if (result) tell(*result);
+    show_dialog(screen_);
+    return std::nullopt;
 }
 
 } // namespace anypsp::prx

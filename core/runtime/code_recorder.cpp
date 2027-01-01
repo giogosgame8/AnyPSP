@@ -179,7 +179,16 @@ void CodeRecorder::code_changed() {
     for (auto& other : done_) {
         if (other.merge(code)) return;
     }
-    done_.push_back(code);
+    // Code that changes all the time has no end of versions.
+    constexpr size_t kMostVersions = 64;
+    if (done_.size() < kMostVersions) done_.push_back(code);
+}
+
+void CodeRecorder::line_changed(uint32_t start, uint32_t size) {
+    const auto found = current_.pages.find(start & kPageMask);
+    if (found == current_.pages.end()) return;
+    const uint8_t* const now = mem_.main_memory(start, size);
+    if (now && std::memcmp(now, found->second.bytes.data() + (start & ~kPageMask), size) != 0) code_changed();
 }
 
 const std::vector<RecordedCode>& CodeRecorder::recorded() {

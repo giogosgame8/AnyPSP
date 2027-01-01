@@ -39,13 +39,16 @@ private:
         bool exists = false;
         std::string label;
     };
-    enum class Stage { Start, List, Question };
+    enum class Stage { Start, List, Question, Message };
 
     uint32_t run(CpuContext* ctx);
     void find_slots(CpuContext* ctx);
     bool ask_list(CpuContext* ctx);
     void ask(const std::string& question);
     std::optional<uint32_t> confirmed(CpuContext* ctx);
+    std::optional<uint32_t> begin(CpuContext* ctx);
+    void tell(uint32_t result);
+    std::optional<uint32_t> told(CpuContext* ctx);
 
     uint32_t param_;
     uint32_t mode_ = 0;
@@ -56,6 +59,7 @@ private:
     DialogScreen screen_;
     std::vector<Slot> slots_;
     size_t chosen_ = 0;
+    uint32_t result_ = 0; // what the message on screen is about
 };
 
 } // namespace anypsp::prx

@@ -5,7 +5,7 @@
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
 
-## What is next (2026-12-30)
+## What is next (2027-01-01)
 
 The plan in one list, in this order. Steps 1 and 2 come first because everything after them only makes something nicer that already
 works. The details are in the sections below.
@@ -20,7 +20,27 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] UMD videos are recognized and the menu's player opens (2026-12-30). Playing one is untested without a film
   - [x] The functions that the menu asked for, where public sources explain them (2026-12-30)
 - [ ] **2. Games from start to end** (block 1, the most important one)
-  - [ ] Play all 19 further than their first scenes, and write down for each one where it stops
+  - [ ] Play all 19 further than their first scenes, and write down for each one where it stops. Done once for 17 of them
+    (2027-01-01), for a few minutes each with sent key presses: 15 reach the game itself. Left:
+    LEGO Batman (after its opening scenes), Lucky Star (a new game), Ridge Racer 2 (winning, the replay, later races)
+  - [x] What that showed, fixed for all games (2027-01-01):
+    - Programs that rewrite their own code tell only the processor, with its `cache` instruction. AnyPSP ignored it, so Tony Hawk's
+      Underground 2 drew no floors and walls. Changed code is now noticed line by line, and everywhere when a program invalidates
+      as much as the PSP's whole code cache (16 KB).
+    - Textures that are wider than their rows in memory: a PSP reads on in the following memory, AnyPSP left that part empty. The film
+      grain of Silent Hill Origins showed as stripes. Rows also begin every 16 bytes or a multiple of it, as in PPSSPP.
+    - The saving window tells when it is done or found nothing, and is closed with the back button.
+    - Corners of shapes are placed on sixteenths of a pixel.
+  - [ ] Family Guy runs slower than other games. Find out where the time goes
+  - [ ] Draw exactly like a PSP. 62 of 136 drawings of the `gpu/exact` recordings match to the last bit, the others differ in
+    roundings: lighting, depth and color along a triangle, curves, cutting at the near side, and dividing for perspective. PPSSPP's
+    software renderer documents what was measured on a PSP
+  - [ ] Which smaller copy of a texture is drawn. AnyPSP goes by the texels per pixel. PSPBench measured that a PSP goes by the
+    distance and by the size of the texture on the triangle, which is blurrier. To be checked against the recordings first
+  - [ ] How long the graphics chip needs. AnyPSP finishes drawings at once, and some games count on waiting: PPSSPP's compatibility
+    list names the Gundam Battle games, Rewrite, Patapon 2 and games that then run too fast. Measured on a real PSP: copies of memory
+    and full-screen pictures (`gpu/timing` of pspautotests); vertices of each format, light, bones, textures, filling and palettes
+    ([PSPBench](https://github.com/SandstoneDev/PSPBench), a PSP-3000 and a PSP-1000)
   - [ ] Fix what stops them, in general and never for a single game. Missing functions (tasks 27, 28, 30, 31) are done when a game asks
     for them
   - [ ] Compare pictures and sound with recordings of a real PSP. Wrong pictures seldom come from missing functions; the causes are
@@ -49,6 +69,11 @@ from start to end ([state of each game](../user/GAMES.md)).
 - [ ] **7. Last: the download** (block 8)
   - [ ] Building games without Visual Studio, or else nobody can use a download
   - [ ] The release, together with a short video
+
+**Telling people about it** (wish of the project owner: a post and a video with real recordings). First a progress report, when one
+game was finished from start to end and a few people played without visible faults. Then the announcement, when the download works
+without Visual Studio. The posts say openly that much of AnyPSP was written with the help of an AI, and that it needs your own games.
+The rules of each forum are read before posting.
 
 **Needs the project owner**, because a program cannot check it or a file is missing:
 

@@ -238,7 +238,10 @@ def build_test(name: str, args: argparse.Namespace, recomp: Path, libs: list[Pat
                 return "COMPILE"
             partial = args.cache / f"{name.replace('/', '_')}-{generated}.partial"
             shutil.copyfile(built, partial)
-            os.replace(partial, cached)
+            try:
+                os.replace(partial, cached)
+            except PermissionError:  # Windows: another test with the same code is storing or reading it right now
+                remove(partial)
         else:
             shutil.copyfile(cached, built)
             os.utime(cached)

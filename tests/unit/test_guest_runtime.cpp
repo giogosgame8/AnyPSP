@@ -1132,6 +1132,42 @@ void replaced_code_tests() {
     EXPECT_EQ(run(true), 11u);
     EXPECT_TRUE(!replaced);
 
+    // Programs that change their own code tell only the CPU: `cache 0x08, 4($a0); jr $ra; nop`.
+    constexpr uint32_t flush = code + 0x200u;
+    mem.write_u32(flush, 0xBC880004u);
+    mem.write_u32(flush + 4u, 0x03E00008u);
+    mem.write_u32(flush + 8u, 0u);
+    const auto forget = [&](uint32_t address) {
+        ctx.r[4] = address;
+        ctx.r[31] = 0x08980000u;
+        anypsp::dispatch(&ctx, flush);
+    };
+    mem.write_u32(code + 4u, 0x24020002u);
+    forget(code + 64u); // the next line
+    EXPECT_EQ(run(true), 11u);
+    forget(code);
+    EXPECT_EQ(run(true), 20u);
+    EXPECT_EQ(run(false), 20u);
+    mem.write_u32(code + 4u, 0x24020001u);
+    forget(code | 0x40000000u);
+    EXPECT_EQ(run(true), 11u);
+    EXPECT_EQ(run(false), 11u);
+
+    // A range elsewhere: a small one leaves this code in the cache, one of the size of the cache does not.
+    const auto forget_range = [&](uint32_t size) {
+        ctx.r[4] = code + 0x10000u;
+        ctx.r[5] = size;
+        anypsp::prx::sceKernelIcacheInvalidateRange(&ctx);
+    };
+    mem.write_u32(code + 4u, 0x24020002u);
+    forget_range(0x3FC0u);
+    EXPECT_EQ(run(true), 11u);
+    forget_range(0x4000u);
+    EXPECT_EQ(run(true), 20u);
+    mem.write_u32(code + 4u, 0x24020001u);
+    forget_range(0x4000u);
+    EXPECT_EQ(run(true), 11u);
+
     // While other code is there, it is saved, and then runs as native code as well.
     const auto folder = std::filesystem::temp_directory_path() / "anypsp_recorded_code";
     anypsp::RecordedCode recorded;

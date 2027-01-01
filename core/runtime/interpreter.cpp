@@ -48,7 +48,9 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     switch (d.op) {
     case mips::Op::Nop:
     case mips::Op::Sync:
+        break;
     case mips::Op::Cache:
+        run_cache_instruction(ctx, d.rt, ctx->r[d.rs] + static_cast<uint32_t>(d.simm));
         break;
     case mips::Op::Movz:
         if (ctx->r[d.rt] == 0) ctx->r[d.rd] = ctx->r[d.rs];

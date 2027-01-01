@@ -16,23 +16,23 @@ in. AnyPSP contains no games: you need your own copy, with a program that is not
 |------|-------|------|
 | Ridge Racer 2 (Europe) | Playable | Menus, saving, a whole race up to its result at 60 pictures a second. Two copies race each other over ad hoc (only the first minute seen). Not seen: winning, the replay |
 | PaRappa the Rapper (Europe) | Stops | First lesson with 3D figures, lyrics and voices, then it waits forever for a part of the music that cannot be decoded. The disc image that was used is probably damaged |
-| LocoRoco (Europe) | In the game | New game, the first talk |
-| Tony Hawk's Underground 2 Remix | In the game | Menus, a new story, the first 3D skate park |
-| Initial D Street Stage (fan translation) | In the game | Logos, opening scene, title |
-| LEGO Batman | In the game | Title, opening scene |
-| LEGO Indiana Jones | In the game | Title, opening scene |
-| Family Guy | Menus | Opening videos, title |
-| LEGO Star Wars II | Menus | Choice of language, title, main menu |
-| Lucky Star (fan translation) | Menus | Video with subtitles, title |
-| Midnight Club 3 | Menus | Logo, opening video, title |
-| Need for Speed: Most Wanted 5-1-0 | Menus | Video, title, entering a name |
-| Neon Genesis Evangelion: Girlfriend of Steel | Menus | Title, main menu |
-| Neon Genesis Evangelion 2 (fan translation) | Menus | Logos, title, main menu |
-| Silent Hill Origins | Menus | Logos, title, main menu |
-| Spider-Man 3 (Europe) | Menus | Logos, loading, start screen |
-| Test Drive Unlimited | Menus | Start screens and warnings |
-| The Simpsons Game | Menus | Logos, title, choice of a profile |
-| WRC (Europe) | Menus | Choice of language, logos, profile menu |
+| LocoRoco (Europe) | In the game | Several minutes of the first level |
+| Tony Hawk's Underground 2 Remix | In the game | Menus, a new story, moving around in the first skate park. Its missing floors and walls were fixed on 2027-01-01 |
+| Initial D Street Stage (fan translation) | In the game | Logos, opening scene, title, the start of a race |
+| LEGO Batman | In the game | Title, the long opening scenes up to the one before the first level |
+| LEGO Indiana Jones | In the game | Title, opening scene, first level. Small colored specks: 1,024 bytes of the disc image that was used are damaged |
+| Family Guy | In the game | Videos, saving, first level. Runs slower here than other games; the cause is not known |
+| LEGO Star Wars II | In the game | Choice of language, title, main menu, walking around in the cantina |
+| Lucky Star (fan translation) | Menus | Opening video with subtitles, title, the page for loading |
+| Midnight Club 3 | In the game | Opening video, title, creating a profile, the first 25 seconds of the first race without driving |
+| Need for Speed: Most Wanted 5-1-0 | In the game | Video, entering a name, the first car, a stretch of a race |
+| Neon Genesis Evangelion: Girlfriend of Steel | In the game | Title, main menu, story scenes |
+| Neon Genesis Evangelion 2 (fan translation) | In the game | Logos, title, main menu, story scenes |
+| Silent Hill Origins | In the game | Settings, the opening films, the first place beside the truck. Its film grain showed as stripes until 2027-01-01. One film has broken blocks where its file is damaged |
+| Spider-Man 3 (Europe) | In the game | Story scene, the first fights with their lessons, saving |
+| Test Drive Unlimited | In the game | Autosave, a profile, renting a car and driving on Hawaii, by day and at sunset |
+| The Simpsons Game | In the game | Title, entering a name with the keyboard, scenes, the start of the first level |
+| WRC (Europe) | In the game | Playing as a guest, the first seconds of a quick rally |
 | Avatar: The Last Airbender | Stops | Before its first picture. The unencrypted program on the disc seems to be damaged |
 
 25 of 45 disc images that were looked at only have an encrypted program. AnyPSP has no keys and cannot decrypt them; their owner has

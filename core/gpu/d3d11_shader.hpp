@@ -647,25 +647,22 @@ void cs_main(uint3 group : SV_GroupID, uint word : SV_GroupIndex) {
 
 /// Makes a texture of something that was drawn, from the copy that programs see.
 inline constexpr char kTextureShader[] = R"(
-cbuffer Copy : register(b0) { uint start, stride, format, width, height, columns, target, unused; };
+cbuffer Copy : register(b0) { uint start, stride, format, width, height, scale, target, unused; };
 Buffer<uint> vram : register(t0);
 Buffer<uint> full_colors : register(t1);
 RWBuffer<uint> texels : register(u0);
 [numthreads(8, 8, 1)]
 void cs_main(uint3 at : SV_DispatchThreadID) {
     if (at.x >= width || at.y >= height) return;
-    uint c = 0u;
-    if (at.x < columns) {
-        uint place = start + at.y * stride + at.x * (format == 3u ? 2u : 1u), raw = vram[place];
-        if (format == 3u) {
-            c = raw | (vram[place + 1u] << 16);
-        } else {
-            c = expand_color(format, raw);
+    uint c = 0u, place = start + at.y * stride + at.x * (format == 3u ? 2u : 1u), raw = vram[place];
+    if (format == 3u) {
+        c = raw | (vram[place + 1u] << 16);
+    } else {
+        c = expand_color(format, raw);
 #ifdef SMOOTH
-            c = smooth_color(full_colors[place], c, raw);
+        c = smooth_color(full_colors[place], c, raw);
 #endif
-            if (format == 0u) c |= 0xFF000000u;
-        }
+        if (format == 0u) c |= 0xFF000000u;
     }
     texels[target + at.y * width + at.x] = c;
 }

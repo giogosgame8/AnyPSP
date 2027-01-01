@@ -609,6 +609,37 @@ void test_clear_textures() {
     EXPECT_EQ(red_at(16, 0x000u), red_at(1, 0x000u)); // the program wants single texels
 }
 
+/// A texture of 128 x 8 texels with rows that are too short for it, as the film grain of a game. It goes on in the
+/// following memory. Each 16 bytes have one color.
+void test_short_rows() {
+    for (const uint32_t width : {4u, 32u, 60u, 64u}) {
+        for (const bool swizzled : {false, true}) {
+            Fixture f;
+            std::vector<uint32_t> indices(4u * 64u), palette(16);
+            for (size_t i = 0; i < indices.size(); ++i) indices[i] = static_cast<uint32_t>(i / 4u % 15u + 1u) * 0x11111111u;
+            for (uint32_t i = 0; i < 16u; ++i) palette[i] = i;
+            f.write(anypsp_test::kTextures, indices);
+            f.write(anypsp_test::kTextures + 0x8000u, palette);
+            f.write(kVertices, {0u, 0u, 0x00800000u, 0x00800008u, 8u}); // 128 x 8 texels on as many pixels
+            const uint32_t palette_at = anypsp_test::kTextures + 0x8000u;
+            f.run(join({kTarget, {0x1E000001u, 0xA0000000u | (anypsp_test::kTextures & 0xFFFFFFu),
+                                  0xA8000000u | ((anypsp_test::kTextures >> 8) & 0xF0000u) | width, 0xB8000307u,
+                                  0xC2000000u | (swizzled ? 1u : 0u), 0xC3000004u, 0xC500FF03u, 0xB0000000u | (palette_at & 0xFFFFFFu),
+                                  0xB1000000u | ((palette_at >> 8) & 0xF0000u), 0xC4000002u, 0xC6000000u, 0xC7000101u, 0xC9000103u,
+                                  0xCB000000u, 0x12800102u, 0x10080000u, 0x01000000u | (kVertices & 0xFFFFFFu), 0x04060002u, kFinish,
+                                  kEnd}}), f.ge);
+            f.ge.flush();
+            const uint32_t blocks = std::max(1u, width / 32u); // of 16 bytes in a row
+            for (const uint32_t y : {0u, 5u}) {
+                for (uint32_t x = 16; x < 128u; x += 32u) {
+                    const uint32_t part = swizzled ? x / 32u * 8u + y : y * blocks + x / 32u;
+                    EXPECT_EQ(f.mem.read_u32(kColor + (y * 512u + x) * 4u) & 0xFFFFFFu, part % 15u + 1u);
+                }
+            }
+        }
+    }
+}
+
 /// The textures of a program as files, and a finer picture in the place of one.
 void test_texture_files() {
 #ifdef _WIN32
@@ -872,6 +903,7 @@ void run_ge_tests() {
     test_clear_textures();
     test_shaded_corners();
     test_texture_files();
+    test_short_rows();
     test_copy_waits_once();
     test_threads();
     Fixture f;
