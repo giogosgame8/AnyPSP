@@ -618,7 +618,7 @@ void set_system_settings_folder(const std::string& folder) {
 }
 
 std::filesystem::path system_settings_folder() {
-    return g_settings_folder.empty() ? std::filesystem::path(get_vfs_root()) / "flash1" / "registry"
+    return g_settings_folder.empty() ? vfs_system_folder() / "flash1" / "registry"
                                      : std::filesystem::path(g_settings_folder);
 }
 

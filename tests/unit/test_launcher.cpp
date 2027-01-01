@@ -3,6 +3,7 @@
 #include "loader/param_sfo.hpp"
 #include "recompiler/cfg.hpp"
 #include "libs/nid/nid_registry.hpp"
+#include "libs/prx/sceKernel/load_exec.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/run_report.hpp"
 #include "runtime/host_settings.hpp"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 using namespace anypsp::launcher;
@@ -38,13 +40,18 @@ void test_finds_games(const fs::path& top) {
     write(games / "broken.iso", "not a disc");
     write(games / "song.mp3", "x");
     write(games / "Own" / "own.iso", disc("Mine", "../X:1"));
-    write(games / "Own" / "Own.exe", "x");
+    write(games / "Own" / "Own.exe", "..--system-folder..");
+    write(games / "Older" / "older.iso", disc("~Older", "TEST00005"));
+    write(games / "Older" / "Older.exe", "knows nothing of a shared memory stick");
+    fs::create_directories(games / "Older" / "anypsp_root");
     fs::create_directories(games / "Own" / "anypsp_root");
     write(games / "far" / "away" / "c.iso", disc("Too deep", "TEST00004"));
 
     const auto found = find_games(games, built);
-    EXPECT_EQ(found.size(), size_t{3});
-    if (found.size() != 3) return;
+    EXPECT_EQ(found.size(), size_t{4});
+    if (found.size() != 4) return;
+    EXPECT_TRUE(!found[3].built_elsewhere && found[3].folder() == built / "TEST00005"); // is built anew
+    EXPECT_TRUE(found[3].root == games / "Older" / "anypsp_root" && found[3].system == top);
     EXPECT_EQ(found[0].title, std::string("apple"));
     EXPECT_EQ(found[1].title, std::string("Mine"));
     EXPECT_EQ(found[2].title, std::string("Zebra Run"));
@@ -92,14 +99,19 @@ void test_finds_menu(const fs::path& top) {
     EXPECT_TRUE(found[0].folder() == built / "psp-menu");
     const auto start = start_arguments(found[0]);
     EXPECT_TRUE(std::find(start.begin(), start.end(), L"--disc") == start.end());
-    const fs::path settings = found[0].root / "flash1" / "registry" / "system.dreg";
+    const fs::path settings = found[0].system / "flash1" / "registry" / "system.dreg";
     copy_files(found[0]);
-    EXPECT_TRUE(fs::is_regular_file(found[0].root / "flash0" / program));
+    EXPECT_TRUE(fs::is_regular_file(found[0].system / "flash0" / program));
     EXPECT_EQ(fs::file_size(settings), 8u);
     write(settings, "changed");
     fs::last_write_time(settings, fs::last_write_time(settings) + std::chrono::seconds(10));
     copy_files(found[0]);
     EXPECT_EQ(fs::file_size(settings), 7u); // what the menu has saved stays
+    auto itself = find_games(found[0].system, built); // the shared folder is one with firmware, too
+    std::erase_if(itself, [](const Game& game) { return !game.menu; });
+    EXPECT_EQ(itself.size(), size_t{1});
+    for (const auto& game : itself) copy_files(game);
+    EXPECT_EQ(fs::file_size(settings), 7u);
 
     found = find_games(top / "firmware" / "a_locked_one", built);
     EXPECT_TRUE(found.size() == 1 && found[0].menu && found[0].encrypted);
@@ -339,23 +351,77 @@ void test_builds_and_starts(const fs::path& top) {
     forget_moved_build(game);
     EXPECT_TRUE(!fs::exists(cache) && fs::exists(game.folder() / "code"));
 
-    const fs::path chosen = game.folder().parent_path() / "psp-menu" / "anypsp_root" / "flash1" / "registry";
-    const auto knows_menu = [&](const Game& of) {
-        const auto all = start_arguments(of);
-        return std::find(all.begin(), all.end(), chosen.wstring()) != all.end();
-    };
-    EXPECT_TRUE(!knows_menu(game));
-    write(chosen / "system.dreg", "x");
-    EXPECT_TRUE(knows_menu(game));
-
+    // All games share the folder with the memory stick.
+    game.system = top;
     const auto start = start_arguments(game);
     EXPECT_TRUE(std::find(start.begin(), start.end(), L"--keep-modules") != start.end());
+    const auto shared = std::find(start.begin(), start.end(), L"--system-folder");
+    EXPECT_TRUE(shared != start.end() && *(shared + 1) == top.wstring());
+
+    // The PSP's menu starts the program of the disc with the same arguments.
+    write(top / "disc-game.txt", disc_game_file(game));
+    const auto lines = anypsp::prx::read_disc_game((top / "disc-game.txt").string());
+    EXPECT_EQ(lines.size(), start.size() + 1);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        EXPECT_TRUE(fs::path(std::u8string(lines[i].begin(), lines[i].end())) == fs::path(i == 0 ? game.program.wstring() : start[i - 1]));
+    }
+    write(top / "disc-game.txt", "a.exe\nx\" --other");
+    EXPECT_TRUE(anypsp::prx::read_disc_game((top / "disc-game.txt").string()).empty());
+    EXPECT_TRUE(anypsp::prx::read_disc_game((top / "missing.txt").string()).empty());
     game.built_elsewhere = true;
     const auto plain = start_arguments(game);
     EXPECT_TRUE(std::find(plain.begin(), plain.end(), L"--keep-modules") == plain.end());
 
     EXPECT_TRUE(command_line("a.exe", {L"b", L"c d", L"", L"e\\", L"f g\\", L"h\"i"}) ==
                L"\"a.exe\" b \"c d\" \"\" e\\ \"f g\\\\\" \"h\\\"i\"");
+}
+
+void test_shares_memory_stick(const fs::path& top) {
+    const auto read = [](const fs::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    Game game;
+    game.system = top / "psp";
+    game.root = top / "one" / "anypsp_root";
+    copy_to_shared_folder(game); // nothing there yet
+    EXPECT_TRUE(!fs::exists(game.root));
+    const fs::path saves = fs::path("ms0") / "PSP" / "SAVEDATA";
+    write(game.root / saves / "A" / "PARAM.SFO", "old");
+    write(game.root / saves / "A" / "MORE.BIN", "old");
+    write(game.root / saves / "B" / "PARAM.SFO", "b");
+    write(game.root / "ms0" / "PSP" / "GAME" / "HOMEBREW" / "EBOOT.PBP", "x");
+    write(game.root / "ms0" / "PSP" / "GAME" / "MORE00001" / "data.edat", "more");
+    write(game.root / "flash1" / "registry" / "system.dreg", "not of the menu");
+    write(game.system / saves / "A" / "PARAM.SFO", "newer");
+    copy_to_shared_folder(game);
+    EXPECT_EQ(read(game.system / saves / "A" / "PARAM.SFO"), std::string("newer"));
+    EXPECT_TRUE(!fs::exists(game.system / saves / "A" / "MORE.BIN")); // never a mixture of two saves
+    EXPECT_EQ(read(game.system / saves / "B" / "PARAM.SFO"), std::string("b"));
+    EXPECT_EQ(read(game.system / "ms0" / "PSP" / "GAME" / "MORE00001" / "data.edat"), std::string("more"));
+    EXPECT_TRUE(!fs::exists(game.system / "ms0" / "PSP" / "GAME" / "HOMEBREW") && !fs::exists(game.system / "flash1"));
+    EXPECT_EQ(read(game.root / saves / "B" / "PARAM.SFO"), std::string("b")); // the old one stays
+
+    fs::remove_all(game.system / saves / "B"); // what the user deletes does not come back
+    copy_to_shared_folder(game);
+    EXPECT_TRUE(!fs::exists(game.system / saves / "B"));
+
+    Game same; // has nothing but a save that the shared one has too
+    same.system = game.system;
+    same.root = top / "two" / "anypsp_root";
+    write(same.root / saves / "A" / "PARAM.SFO", "old");
+    copy_to_shared_folder(same);
+    fs::remove_all(game.system / saves / "A");
+    copy_to_shared_folder(same);
+    EXPECT_TRUE(!fs::exists(game.system / saves / "A"));
+
+    Game menu;
+    menu.menu = true;
+    menu.system = game.system;
+    menu.root = top / "menu" / "anypsp_root";
+    write(menu.root / "flash1" / "registry" / "system.dreg", "chosen");
+    copy_to_shared_folder(menu);
+    EXPECT_EQ(read(game.system / "flash1" / "registry" / "system.dreg"), std::string("chosen"));
 }
 
 void test_stop_reason() {
@@ -409,6 +475,7 @@ void run_launcher_tests() {
     test_presets();
     test_stop_reason();
     test_builds_and_starts(top);
+    test_shares_memory_stick(top / "sharing");
     test_knows_code_from_data();
     std::error_code ignored;
     fs::remove_all(top, ignored);

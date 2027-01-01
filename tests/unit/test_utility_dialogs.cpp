@@ -329,6 +329,36 @@ void save_menu_tests(Fixture& f) {
     EXPECT_EQ(f.run_save(), 0u);
 }
 
+/// Two programs with one memory stick, as on a PSP.
+void shared_stick_tests(Fixture& f) {
+    const auto write = [](const fs::path& path) {
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << path.filename().string();
+    };
+    const fs::path shared = f.root / "shared", other = f.root / "other";
+    write(shared / "flash0" / "font" / "x.pgf");
+    write(other / "ms0" / "PSP" / "GAME" / "HOMEBREW" / "own.txt");
+    set_system_folder(shared.string());
+    set_vfs_root(f.root.string());
+    f.save_param(1, "S", "shared");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_TRUE(fs::exists(shared / "ms0" / "PSP" / "SAVEDATA" / "TEST00001S" / "PARAM.SFO") && !fs::exists(f.folder("S")));
+
+    set_vfs_root(other.string());
+    f.save_param(0, "S");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_EQ(f.mem.read_cstr(kData), std::string("shared"));
+    std::vector<uint8_t> data;
+    EXPECT_EQ(vfs_read_file("flash0:/font/x.pgf", data), 0u);
+    EXPECT_EQ(vfs_read_file("ms0:/PSP/SAVEDATA/TEST00001S/PARAM.SFO", data), 0u);
+    EXPECT_EQ(vfs_read_file("ms0:/psp/game/homebrew/own.txt", data), 0u); // stays the program's own
+    EXPECT_EQ(vfs_read_file("own.txt", data), 0u);
+    EXPECT_TRUE(vfs_read_file("ms0:/PSP/GAME/HOMEBREW/../../SAVEDATA/TEST00001S/PARAM.SFO", data) == 0u);
+    EXPECT_TRUE(vfs_read_file("ms0:/../font/x.pgf", data) != 0u);
+    set_system_folder("");
+    set_vfs_root(f.root.string());
+}
+
 void message_param(Fixture& f, uint32_t options) {
     f.clear(kParam, 708);
     f.mem.write_u32(kParam, 708);
@@ -673,6 +703,7 @@ void run_utility_dialog_tests() {
     dialog_tests(f);
     savedata_tests(f);
     save_menu_tests(f);
+    shared_stick_tests(f);
     keyboard_tests();
     resource_tests();
     original_screen_tests();

@@ -31,6 +31,13 @@ struct StartRequest {
 /// Runs `run`, which is all of a recompiled program, and then the programs that it starts.
 int run_programs(int argc, char** argv, int (*run)(int argc, char** argv));
 
+/// The option for the program that belongs to the disc, when another one such as the PSP's menu can start it. It is followed by
+/// a file (UTF-8) with a line for the program and one for each of its arguments, which count more than those of the other one.
+constexpr const char* kDiscGameOption = "--disc-game";
+
+/// What such a file says: the program first. Empty when it cannot be read.
+std::vector<std::string> read_disc_game(const std::string& file);
+
 /// The option with which run_programs() starts a program, followed by a file with the request.
 constexpr const char* kStartOption = "--start-request";
 

@@ -182,6 +182,8 @@ private:
         for (size_t i = 0; i < games_.size(); ++i) {
             if (games_[i].file == before) selected_ = i;
         }
+        const std::string disc = read_text(data_ / "disc.txt");
+        disc_ = disc.empty() ? fs::path() : fs::path(std::u8string(disc.begin(), disc.end()));
         select(selected_);
     }
 
@@ -245,13 +247,57 @@ private:
             if (settings_.empty()) settings_ = read_text(data_ / "anypsp.ini"); // the choice for all games
             if (settings_.empty()) settings_ = anypsp::default_settings_text();
         }
+        look_at_program();
         reveal_ = true;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
-    bool built() const {
+    void look_at_program() {
         std::error_code ignored;
-        return !games_.empty() && fs::is_regular_file(games_[selected_].program, ignored);
+        exists_ = !games_.empty() && fs::is_regular_file(games_[selected_].program, ignored);
+        ready_ = exists_ && uses_shared_folder(games_[selected_].program);
+    }
+
+    /// Programs that are too old for the shared memory stick do not count.
+    bool built() const { return ready_; }
+
+    // ---- The disc in the PSP ----
+
+    /// The game whose disc the PSP's menu shows, or null.
+    const Game* disc_game() const {
+        const auto disc = std::find_if(games_.begin(), games_.end(), [&](const Game& game) { return game.has_disc() && game.file == disc_; });
+        return disc == games_.end() ? nullptr : &*disc;
+    }
+
+    void insert_disc(const fs::path& file) {
+        disc_ = file;
+        const auto name = file.u8string();
+        std::error_code ignored;
+        fs::create_directories(data_, ignored);
+        std::ofstream(data_ / "disc.txt", std::ios::binary) << std::string(name.begin(), name.end());
+        message_ = game_ && games_[selected_].menu ? L"The disc counts from the next start." : L"";
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    /// The next game that can be played, and after the last one no disc.
+    void change_disc() {
+        const Game* now = disc_game();
+        for (size_t i = now ? static_cast<size_t>(now - games_.data()) + 1 : 0; i < games_.size(); ++i) {
+            if (games_[i].has_disc() && !games_[i].encrypted) return insert_disc(games_[i].file);
+        }
+        insert_disc({});
+    }
+
+    /// Every game had a memory stick of its own before. False when its files cannot be copied to the one for all games.
+    bool share_memory_stick() {
+        try {
+            for (const Game& game : games_) copy_to_shared_folder(game);
+            return true;
+        } catch (const fs::filesystem_error& error) {
+            message_ = L"The saves of earlier versions cannot be copied to the shared memory stick: " + error.path1().wstring();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return false;
+        }
     }
 
     /// A built game contains the AnyPSP of its time and knows nothing of newer settings.
@@ -262,32 +308,42 @@ private:
                fs::last_write_time(games_[selected_].program, ignored) < fs::last_write_time(recompiler, ignored);
     }
 
-    /// Copies the files for the PSP's own keyboard, if the user has put them beside the built games.
-    void copy_keyboard_files(const Game& game) {
-        for (const char* name : {"font/ltn0.pgf", "font/jpn0.pgf", "font/kr0.pgf", "vsh/resource/osk_plugin.rco"}) {
-            const fs::path from = data_ / "flash0" / name, to = game.root / "flash0" / name;
-            std::error_code ignored;
-            if (!fs::is_regular_file(from, ignored) || fs::exists(to, ignored)) continue;
-            fs::create_directories(to.parent_path(), ignored);
-            fs::copy_file(from, to, ignored);
-        }
+    /// Makes the folders that a game needs, and its settings from the choice for all games.
+    void prepare(const Game& game) {
+        std::error_code ignored;
+        fs::create_directories(game.root, ignored);
+        if (!game.built_elsewhere) fs::create_directories(game.folder() / "runs", ignored);
+        if (fs::exists(game.root / "anypsp.ini", ignored)) return;
+        const std::string all = read_text(data_ / "anypsp.ini");
+        write_settings(game.root, all.empty() ? anypsp::default_settings_text() : all);
     }
 
     void play() {
         if (games_.empty() || game_ || job_.running()) return;
-        if (!built()) return build();
+        if (!built()) return build(selected_);
         const Game& game = games_[selected_];
+        const Game* const disc = game.menu ? disc_game() : nullptr;
+        if (disc && !uses_shared_folder(disc->program)) {
+            build(static_cast<size_t>(disc - games_.data()));
+            message_ = L"The game on the disc is built first. Then choose \u201CPlay\u201D again.";
+            return;
+        }
+        if (!share_memory_stick()) return;
         std::error_code ignored;
-        fs::create_directories(game.root, ignored);
         fs::create_directories(data_ / "logs", ignored);
-        if (!game.built_elsewhere) fs::create_directories(game.folder() / "runs", ignored);
-        copy_keyboard_files(game);
-        if (!fs::exists(game.root / "anypsp.ini", ignored)) save_settings(); // the choice for all games
+        prepare(game);
         const auto log = data_ / "logs" / (game.name().wstring() + L".txt");
         std::vector<std::wstring> arguments = start_arguments(game);
         if (game.built_elsewhere) arguments.insert(arguments.end(), {L"--report", fs::path(log).replace_extension(L".json").wstring()});
-        report_ = arguments.back();
-        fs::remove(report_, ignored);
+        reports_ = {arguments.back()};
+        if (disc) {
+            prepare(*disc);
+            const auto disc_arguments = start_arguments(*disc);
+            if (!disc->built_elsewhere) reports_.push_back(disc_arguments.back());
+            std::ofstream(data_ / "disc-game.txt", std::ios::binary) << disc_game_file(*disc);
+            arguments.insert(arguments.end(), {L"--disc", disc->file.wstring(), L"--disc-game", (data_ / "disc-game.txt").wstring()});
+        }
+        for (const auto& report : reports_) fs::remove(report, ignored);
         game_ = start_program(game.program, arguments, game.folder(), log, false);
         message_ = game_ ? L"" : L"The game cannot be started.";
         if (game_) {
@@ -297,11 +353,12 @@ private:
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
-    void build() {
-        if (games_.empty() || game_ || job_.running() || games_[selected_].built_elsewhere || games_[selected_].encrypted) return;
+    void build(size_t index) {
+        if (index >= games_.size() || game_ || job_.running() || games_[index].built_elsewhere || games_[index].encrypted) return;
+        if (!share_memory_stick()) return; // before the firmware brings settings that are not the user's
         message_.clear();
         build_start_ = GetTickCount64();
-        job_.start(games_[selected_], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)),
+        job_.start(games_[index], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)),
                    [](void* window) { PostMessageW(static_cast<HWND>(window), kBuildFinished, 0, 0); }, hwnd_);
         SetTimer(hwnd_, kProgressTimer, 500, nullptr);
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -313,7 +370,8 @@ private:
             GetExitCodeProcess(game_, &code);
             CloseHandle(game_);
             game_ = nullptr;
-            const std::string reason = stop_reason(read_text(report_));
+            std::string reason;
+            for (const auto& report : reports_) reason = reason.empty() ? stop_reason(read_text(report)) : reason;
             message_ = !reason.empty() ? wide(reason)
                        : code == 0     ? L""
                                        : L"The game stopped with an error. Its last messages are in the folder \"logs\".";
@@ -709,7 +767,10 @@ private:
                              : game.encrypted && !built() ? needed
                              : outdated() ? L"Ready to play. It was built with an older AnyPSP: \u201CBuild again\u201D gives it what is new."
                              : built()    ? L"Ready to play"
+                             : exists_    ? L"It was built with an AnyPSP that did not have one memory stick for all games. Build it once more."
                                           : L"Not built yet. The first start builds the game, which takes some minutes.";
+        const Game* const disc = disc_game();
+        if (game.menu && built()) state = (disc ? L"Disc in the PSP: " + wide(disc->title) : std::wstring(L"No disc in the PSP")) + L". " + state;
         if (!message_.empty()) state = message_;
         if (job_.running()) {
             const ULONGLONG seconds = (GetTickCount64() - build_start_) / 1000;
@@ -720,14 +781,21 @@ private:
         }
         const float right = area.right - kLeft;
         const bool again = built() && !game.built_elsewhere && !game.encrypted;
-        const float buttons = right - (again ? 460.0f : 320.0f);
+        const bool can_insert = game.menu || (game.has_disc() && !game.encrypted);
+        const float next = right - (again ? 474.0f : 324.0f), buttons = can_insert ? next - 136 : next + 4;
         text(wide(game.title), D2D1::RectF(kLeft, area.top + 16, buttons - 16, area.top + 56), title_font_.Get(), 0xFFFFFF);
         text(state, D2D1::RectF(kLeft, area.top + 58, buttons - 16, area.bottom - 4), state_font_.Get(), 0xB8C0CC);
         const float top = area.top + 30, bottom = area.top + 78;
         const bool busy = game_ || job_.running() || (game.encrypted && !built());
         button(built() ? L"Play" : L"Build", D2D1::RectF(right - 160, top, right, bottom), busy ? 0x3A4558 : 0x2F7DF6, [this] { play(); });
         button(L"Settings", D2D1::RectF(right - 310, top, right - 174, bottom), 0x27364D, [this] { toggle_settings(); });
-        if (again) button(L"Build again", D2D1::RectF(right - 460, top, right - 324, bottom), 0x27364D, [this] { build(); });
+        if (again) button(L"Build again", D2D1::RectF(right - 460, top, right - 324, bottom), 0x27364D, [this] { build(selected_); });
+        if (game.menu) button(L"Change disc", D2D1::RectF(next - 136, top, next, bottom), 0x27364D, [this] { change_disc(); });
+        else if (can_insert) {
+            const bool inside = disc == &game;
+            button(inside ? L"Take disc out" : L"Insert disc", D2D1::RectF(next - 136, top, next, bottom), 0x27364D,
+                   [this, inside, file = game.file] { insert_disc(inside ? fs::path() : file); });
+        }
     }
 
     void draw() {
@@ -817,6 +885,7 @@ private:
             return 0;
         case kBuildFinished:
             message_ = wide(job_.error());
+            look_at_program();
             look_at_game();
             return 0;
         case WM_ERASEBKGND: return 1;
@@ -863,7 +932,9 @@ private:
     ULONGLONG wait_end_ = 0;
     float scroll_ = 0.0f;
     std::wstring message_;
-    fs::path report_; // of the running game
+    std::vector<fs::path> reports_; // of the running game, and of the one on the disc
+    fs::path disc_; ///< in the PSP, for its menu
+    bool exists_ = false, ready_ = false; ///< the program of the selected game
     std::vector<Button> buttons_;
     HANDLE game_ = nullptr;
     BuildJob job_;

@@ -85,9 +85,9 @@ bool safe_name(const std::string& name) {
 }
 
 fs::path save_root() {
-    const std::string root = get_vfs_root();
-    if (root.empty()) throw Problem::NoMemoryStick;
-    return fs::path(root) / "ms0" / "PSP" / "SAVEDATA";
+    const fs::path system = vfs_system_folder();
+    if (system.empty()) throw Problem::NoMemoryStick;
+    return system / "ms0" / "PSP" / "SAVEDATA";
 }
 
 std::vector<uint8_t> read_host_file(const fs::path& path, Problem missing) {
@@ -426,7 +426,7 @@ void write_size(GuestMemory& mem, uint32_t addr, uint64_t kb) {
 /// Writes the free space: cluster size, free clusters, KB and text. Returns the free clusters.
 uint64_t write_free_space(GuestMemory& mem, uint32_t addr) {
     std::error_code ec;
-    const auto space = fs::space(get_vfs_root(), ec);
+    const auto space = fs::space(vfs_system_folder(), ec);
     if (ec) throw Problem::NoMemoryStick;
     const uint64_t free = std::min<uint64_t>(space.available / kClusterSize, kMaxFreeClusters);
     mem.write_u32(addr, kClusterSize);

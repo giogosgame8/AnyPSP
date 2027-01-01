@@ -119,6 +119,7 @@ using loader::DiscImage;
 constexpr const char* kProgramFolder = "PSP/GAME/HOMEBREW";
 constexpr const char* kDiscFolder = "PSP_GAME/USRDIR"; // where programs on a disc start
 std::string g_vfs_root;
+std::string g_system_folder; // instead of the root, for what all programs share
 std::unique_ptr<DiscImage> g_disc;
 std::string g_disc_file; // the image it reads
 std::string g_current_device = "ms0";
@@ -282,6 +283,17 @@ fs::path find_entry(const fs::path& directory, const std::string& name) {
     return exact;
 }
 
+/// The folder of the host that has a device. The program's own folder is not shared with other programs.
+fs::path device_folder(const Location& location) {
+    const auto is_own = [&] {
+        const std::string_view own = kProgramFolder, inside = location.inside;
+        return inside.size() >= own.size() && (inside.size() == own.size() || inside[own.size()] == '/') &&
+               std::equal(own.begin(), own.end(), inside.begin(), [](char a, char b) { return a == (b >= 'a' && b <= 'z' ? b - 32 : b); });
+    };
+    const bool shared = location.device.starts_with("flash") || (location.device == "ms0" && !is_own());
+    return (shared ? vfs_system_folder() : fs::path(g_vfs_root)) / location.device;
+}
+
 /// Finds out what a guest path stands for. Returns 0 or an error.
 uint32_t locate(std::string guest_path, Location& location) {
     if (g_vfs_root.empty()) return SCE_ERRNO_EACCES;
@@ -317,7 +329,7 @@ uint32_t locate(std::string guest_path, Location& location) {
 
     // The path must stay in the device's folder, also when there are links.
     std::error_code ec;
-    const auto root = fs::weakly_canonical(fs::path(g_vfs_root) / location.device, ec);
+    const auto root = fs::weakly_canonical(device_folder(location), ec);
     if (ec) return SCE_ERRNO_EACCES;
     try {
         fs::path path = root;
@@ -1259,7 +1271,7 @@ uint32_t free_space_command(CpuContext* ctx, const ControlArguments& a) {
     constexpr uint64_t kCluster = uint64_t{kSector} * kSectorsPerCluster;
     constexpr uint64_t kLargest = 0x80000000ull; // programs count bytes in 32 bits
     std::error_code ec;
-    const auto space = fs::space(fs::path(g_vfs_root) / "ms0", ec);
+    const auto space = fs::space(vfs_system_folder() / "ms0", ec);
     const uint64_t available = ec ? 0u : std::min<uint64_t>(space.available, kLargest - kCluster);
     const uint32_t free = static_cast<uint32_t>(available / kCluster);
     put_output(ctx, out, static_cast<uint32_t>(kLargest / kCluster));
@@ -1518,7 +1530,7 @@ void set_vfs_root(const std::string& host_dir) {
     if (host_dir.empty()) return;
     // The folders every formatted memory stick has, and the one the program starts from.
     std::error_code ec;
-    fs::create_directories(fs::path(host_dir) / "ms0" / "PSP" / "SAVEDATA", ec);
+    fs::create_directories(vfs_system_folder() / "ms0" / "PSP" / "SAVEDATA", ec);
     fs::create_directories(fs::path(host_dir) / "ms0" / kProgramFolder, ec);
     for (const char* name : {"disc0.iso", "disc0.cso"}) {
         const auto image = fs::path(host_dir) / name;
@@ -1526,6 +1538,8 @@ void set_vfs_root(const std::string& host_dir) {
     }
 }
 std::string get_vfs_root() { return g_vfs_root; }
+void set_system_folder(const std::string& host_dir) { g_system_folder = host_dir; }
+fs::path vfs_system_folder() { return g_system_folder.empty() || g_vfs_root.empty() ? g_vfs_root : g_system_folder; }
 std::string vfs_disc_image() { return g_disc ? g_disc_file : std::string(); }
 void set_disc_image(const std::string& image) {
     g_disc_file = image;

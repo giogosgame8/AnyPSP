@@ -74,7 +74,8 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [ ] Building games without Visual Studio, or else nobody can use a download
   - [ ] The release, together with a short video
 
-**Telling people about it** (wish of the project owner: a post and a video with real recordings). First a progress report, when one
+**Telling people about it** (wish of the project owner: a post and a video with real recordings). First a devlog that shows how far it is
+and looks for people who help (wished for on 2027-01-01; it does not wait for the rest). Then a progress report, when one
 game was finished from start to end and a few people played without visible faults. Then the announcement, when the download works
 without Visual Studio. The posts say openly that much of AnyPSP was written with the help of an AI, and that it needs your own games.
 The rules of each forum are read before posting.
@@ -255,6 +256,12 @@ no code was looked at. The order inside a block is the order to do them. Things 
   drivers below.
 - [x] In the launcher (2026-12-29): a folder with the decrypted firmware shows an entry "PSP menu", which is built and started like a
   game. Tried with the launcher's own functions and a real firmware: about 40 seconds to build. Not tried by clicking.
+- [x] One PSP for everything (2027-01-01). The menu and all games share one memory stick and one set of system files in the launcher's
+  folder; before, each game had its own. Saves that existed are copied there once, and the originals stay. *Insert disc* in the launcher
+  puts a game into the menu's Game column, and it runs there as its built program instead of in the slow interpreter. Tried with
+  Spider-Man 3 and a 6.61 firmware: started from the menu, loaded its save, left with HOME, back in the menu. Saves of five games stood
+  together in the list of saved data, and the same save loaded when the game was started directly. Not tried: changing the disc while the menu runs, which AnyPSP
+  cannot do, and a game with more than one disc
 - [x] *Add PSP firmware* in the launcher (2026-12-29): it checks the chosen folder and says in plain words what is missing, still
   encrypted or unreadable ([guide](../user/USAGE.md#adding-your-firmware)). Clicked through in the window with a real decrypted firmware, a
   made-up encrypted one, and a folder without any.

@@ -850,6 +850,7 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "        if (std::strcmp(argv[i], \"--window\") == 0) use_window = true;\n"
              << "        else if (std::strcmp(argv[i], \"--full-screen\") == 0) use_window = full_screen = true;\n"
              << "        else if (std::strcmp(argv[i], \"--root\") == 0 && i + 1 < argc) vfs_root = argv[++i];\n"
+             << "        else if (std::strcmp(argv[i], \"--system-folder\") == 0 && i + 1 < argc) anypsp::prx::set_system_folder(argv[++i]);\n"
              << "        else if (std::strcmp(argv[i], \"--disc\") == 0 && i + 1 < argc) disc_image = argv[++i];\n"
              << "        else if (std::strcmp(argv[i], \"--confirm-deletes\") == 0) anypsp::prx::set_confirm_deletes(true);\n"
              << "        else if (std::strcmp(argv[i], \"--system-settings\") == 0 && i + 1 < argc) anypsp::prx::set_system_settings_folder(argv[++i]);\n"

@@ -12,6 +12,13 @@ namespace anypsp::prx {
 /// `disc0.iso` or `disc0.cso` in it takes the place of the `disc0` folder.
 void set_vfs_root(const std::string& host_dir);
 
+/// Takes the memory stick and the PSP's own files (`ms0`, `flash0` and `flash1`) from another folder, which all programs
+/// share as on a PSP. Only a program's own folder on the memory stick stays in the root. Call before set_vfs_root(). An
+/// empty text takes everything from the root.
+void set_system_folder(const std::string& host_dir);
+/// Where `ms0`, `flash0` and `flash1` are. Empty without a root.
+std::filesystem::path vfs_system_folder();
+
 /// Returns the current sandboxed host root directory.
 std::string get_vfs_root();
 

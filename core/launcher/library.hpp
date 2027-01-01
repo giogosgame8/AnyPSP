@@ -17,7 +17,8 @@ struct Game {
     std::vector<uint8_t> icon;       ///< a PNG file, or empty
     std::vector<uint8_t> background; ///< the same, as large as the PSP's screen
     std::filesystem::path program;   ///< the built game. The file may not exist yet
-    std::filesystem::path root;      ///< its root folder with saves and settings
+    std::filesystem::path root;      ///< its root folder with settings, and the files of homebrew
+    std::filesystem::path system;    ///< has the memory stick `ms0` and the PSP's files `flash0` and `flash1`, for all games
     bool homebrew = false;           ///< has no disc, but files of its own beside the EBOOT.PBP
     bool menu = false;               ///< the PSP's own menu, from the user's firmware
     bool built_elsewhere = false;    ///< the program was found beside the disc
@@ -35,9 +36,19 @@ std::optional<Game> read_game(const std::filesystem::path& file);
 /// The games in a folder and in the folders directly in it, by title. Homebrew has to be in a folder of its own, as on
 /// a memory stick; when `folder` is a whole memory stick, that in its PSP/GAME is found too. A game goes into its own folder in `built`, so
 /// that nothing is written beside the discs. Only when a folder has one disc, one program and an `anypsp_root`, that
-/// program is taken as the built game. A folder with the decrypted firmware of a PSP, in `flash0` and `flash1` or `F0` and
+/// program is taken as the built game, unless it is too old (see uses_shared_folder()). A folder with the decrypted firmware of a PSP, in `flash0` and `flash1` or `F0` and
 /// `F1`, gives the PSP's menu.
 std::vector<Game> find_games(const std::filesystem::path& folder, const std::filesystem::path& built);
+
+/// Whether a built program knows the folder with the memory stick for all games. Older ones only look into their own root.
+bool uses_shared_folder(const std::filesystem::path& program);
+
+/// Earlier every game had a memory stick of its own, and the menu its own settings. Copies what is there to the shared ones, once for each
+/// game and without replacing anything. The old files stay. Throws std::filesystem::filesystem_error.
+void copy_to_shared_folder(const Game& game);
+
+/// What the PSP's menu needs to start the game on the disc as its built program: the file for the option `--disc-game`.
+std::string disc_game_file(const Game& game);
 
 /// Several folders can have firmware. Leaves one menu, if possible one that can be built.
 void keep_one_menu(std::vector<Game>& games);

@@ -36,11 +36,20 @@ see why.
 | Back | `Escape` | Circle (B) |
 | Look for games again | `F5` | |
 
+There are two ways to play. *Play* on a game starts it at once. *Play* on *PSP menu*, which needs the firmware of your own PSP (*Add PSP
+firmware*), starts the whole PSP: its Game column has the disc that you put in with *Insert disc* on a game, or *Change disc* on the
+menu, and the menu comes back when you leave the game. As in a PSP, one disc is in it at a time, and a change counts from the next start.
+
+Both ways use one memory stick: a save from either is in the other, and *Saved Data Utility* in the PSP's menu lists, copies and deletes them all.
+Before this, each game had a memory stick of its own. The launcher copies what is on those to the shared one, once, and leaves the
+old files where they are (`anypsp_root/ms0`). Games that were built earlier have to be built once more.
+
 When a game stops because AnyPSP lacks one of the PSP's functions, the launcher shows its name.
 
-Nothing is written into the folders with your games. Built games, saves and the list of folders are in `%LOCALAPPDATA%\AnyPSP`, or
-beside the launcher if there is a file `folders.txt`, with one folder in each line. One exception: a folder with a single disc, a
-single program and an `anypsp_root` is taken as a game that was built by hand, and keeps its saves and settings there.
+Nothing is written into the folders with your games. Built games, the list of folders and the PSP that all games share are in `%LOCALAPPDATA%\AnyPSP`, or
+beside the launcher if there is a file `folders.txt`, with one folder in each line: `ms0` is the memory stick, and `flash0` and `flash1` are
+the PSP's own files and settings. One exception: a folder with a single disc, a
+single program and an `anypsp_root` is taken as a game that was built by hand, and keeps its settings there.
 
 ## Inspecting an ELF / PRX
 
@@ -90,6 +99,8 @@ Options of the generated program:
 | Option | Effect |
 |--------|--------|
 | `--root <dir>` | Folder that holds `ms0/` and `disc0/` (default: `anypsp_root`, created if missing) |
+| `--system-folder <dir>` | Takes `ms0/`, `flash0/` and `flash1/` from this folder, so that several programs share them. `ms0/PSP/GAME/HOMEBREW` and the settings stay in the root |
+| `--disc-game <file>` | For the PSP's menu: the built program of the disc. The file has the program in its first line and one of its arguments in each further line |
 | `--disc <file>` | Use an ISO or CSO image of your own disc as `disc0:`. `disc0.iso` or `disc0.cso` in the root folder is used without this option |
 | `--window` | Show the screen in a window (Windows only). Keys and other settings: see [Playing](#playing) |
 | `--full-screen` | The same, filling the whole screen |
@@ -167,7 +178,7 @@ letters, numbers, web addresses and the full-size keyboard), or on the
 computer's keyboard and confirm with `Enter`, or cancel with `Escape`. Without a window a dialog confirms
 itself after about two seconds, except when it asks to delete something.
 
-The keyboard is drawn with the PSP's own pictures and font when the root folder has these files from your own console: `flash0/font/ltn0.pgf` (also
+The keyboard is drawn with the PSP's own pictures and font when the shared folder (without the launcher: the root folder) has these files from your own console: `flash0/font/ltn0.pgf` (also
 `jpn0.pgf` and `kr0.pgf` for Japanese and Korean names) and `flash0/vsh/resource/osk_plugin.rco`. AnyPSP comes without them and
 then draws a similar keyboard.
 
@@ -278,13 +289,13 @@ What you choose in the menu's settings also counts for your games: language, nic
 built with an older AnyPSP need *Build again* for that.
 
 Setting the clock there does not change that of your computer. To go back to the computer's time, delete `anypsp_clock.txt` in
-`flash1/registry` of the menu's `anypsp_root`.
+`flash1/registry` of the shared folder (without the launcher: of the menu's `anypsp_root`).
 
-Give the menu a disc with `--disc <image>` and start the game from the Game column. A game runs in the interpreter, which is slow,
-until its recompiled program is in `programs`; the console window shows the file name it needs. HOME (the key Home, see `anypsp.ini`) asks
+With the launcher, *Insert disc* is all you need: the game runs as its built program. Without the launcher, give the menu a disc with `--disc <image>` and start the game from the Game column. A game runs in the interpreter, which is slow,
+until its recompiled program is given with `--disc-game` or is in `programs`; the console window shows the file name it needs. HOME (the key Home, see `anypsp.ini`) asks
 whether to quit the game, and the menu comes back.
 
-What works: the columns, choosing a color in the theme settings, photos, music, videos, the list of saved games, and starting a game and
+What works: the columns, choosing a color in the theme settings, photos, music, videos, the list of saved games with those of all games, and starting a game and
 leaving it. What does not: homebrew is shown but refused by the menu, so start it from the launcher; files with copy protection; UMD
 videos and music; formatting the memory stick, which would delete the files in your folder. The internet browser works for pages on the memory stick (`file:/page.html`) and, when you allow the internet (see
 "Internet"), for web sites, with `https` on Windows only. Many sites of today are too much for a browser of 2005. Functions that AnyPSP does not have are named once in the

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <iterator>
 #include <set>
 
 namespace anypsp::launcher {
@@ -16,6 +17,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr uint32_t kLargestPicture = 4u << 20;
+constexpr const char* kSystemOption = "--system-folder";
 
 std::vector<uint8_t> read_file(loader::DiscImage& disc, const std::string& path) {
     const auto entry = disc.find(path);
@@ -168,9 +170,9 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
         }
         std::error_code ignored;
         if (games.size() == first + 1 && programs.size() == 1 && fs::is_directory(where / "anypsp_root", ignored)) {
-            games.back().program = programs[0];
             games.back().root = where / "anypsp_root";
-            games.back().built_elsewhere = true;
+            games.back().built_elsewhere = uses_shared_folder(programs[0]);
+            if (games.back().built_elsewhere) games.back().program = programs[0];
         }
     };
     std::vector<fs::path> folders;
@@ -179,9 +181,56 @@ std::vector<Game> find_games(const fs::path& folder, const fs::path& built) {
     list(folder / "PSP" / "GAME", ignored_files, &folders);
     std::sort(folders.begin(), folders.end());
     for (const auto& inner : folders) search(inner, nullptr);
+    for (Game& game : games) game.system = built.parent_path();
     keep_one_menu(games);
     std::stable_sort(games.begin(), games.end(), [](const Game& a, const Game& b) { return lower(a.title) < lower(b.title); });
     return games;
+}
+
+bool uses_shared_folder(const fs::path& program) {
+    std::ifstream in(program, std::ios::binary);
+    const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return data.find(kSystemOption) != std::string::npos;
+}
+
+void copy_to_shared_folder(const Game& game) {
+    const fs::path note = game.root / "shared.txt";
+    const bool anything = fs::is_directory(game.root / "ms0") || (game.menu && fs::is_directory(game.root / "flash1"));
+    if (game.system.empty() || fs::exists(note) || !anything) return;
+    const auto copy = [&](const fs::path& from, const fs::path& to) {
+        if (fs::exists(to)) return;
+        fs::create_directories(to.parent_path());
+        // Under another name first, so that a copy that was interrupted is not taken for a whole one.
+        const fs::path part = fs::path(to).concat(".part");
+        fs::remove_all(part);
+        fs::copy(from, part, fs::copy_options::recursive | fs::copy_options::skip_symlinks);
+        fs::rename(part, to);
+    };
+    const fs::path stick = game.root / "ms0", saves = stick / "PSP" / "SAVEDATA", own = stick / "PSP" / "GAME" / "HOMEBREW";
+    const auto merge = [&](const fs::path& folder) {
+        if (!fs::is_directory(folder)) return;
+        for (fs::recursive_directory_iterator it(folder), end; it != end; ++it) {
+            // A save is only copied as a whole, and the files of homebrew stay with it.
+            const bool save = it->path().parent_path() == saves, is_folder = it->is_directory();
+            if (it->path() == own || save) it.disable_recursion_pending();
+            if (it->path() == own || (is_folder && !save)) continue;
+            copy(it->path(), game.system / it->path().lexically_relative(game.root));
+        }
+    };
+    merge(stick);
+    if (game.menu) merge(game.root / "flash1");
+    // Once only, even if there was nothing to copy: what is deleted from the shared one later must not come back.
+    std::ofstream(note) << "What was in ms0 here has been copied to the memory stick that all games share:\n" << (game.system / "ms0").string() << "\n";
+}
+
+std::string disc_game_file(const Game& game) {
+    const auto utf8 = [](const fs::path& text) {
+        const auto name = text.u8string();
+        return std::string(name.begin(), name.end());
+    };
+    std::string out = utf8(game.program) + "\n";
+    for (const auto& argument : start_arguments(game)) out += utf8(argument) + "\n";
+    return out;
 }
 
 void keep_one_menu(std::vector<Game>& games) {
@@ -340,10 +389,10 @@ void copy_files(const Game& game) {
     if (game.menu) {
         const fs::path flash0 = game.file.parent_path().parent_path().parent_path();
         const fs::path flash1 = flash0.parent_path() / (flash0.filename() == "F0" ? "F1" : "flash1");
-        for (const auto& [from, to] : {std::pair(flash0, game.root / "flash0"), std::pair(flash1, game.root / "flash1")}) {
+        for (const auto& [from, to] : {std::pair(flash0, game.system / "flash0"), std::pair(flash1, game.system / "flash1")}) {
             fs::create_directories(to);
             std::error_code ignored;
-            if (fs::is_directory(from, ignored)) fs::copy(from, to, kNewer); // the menu makes new settings when there are none
+            if (fs::is_directory(from, ignored) && !fs::equivalent(from, to, ignored)) fs::copy(from, to, kNewer); // the menu makes new settings when there are none
         }
         return;
     }
@@ -361,12 +410,9 @@ fs::path build_result(const Game& game) {
 
 std::vector<std::wstring> start_arguments(const Game& game) {
     std::vector<std::wstring> out = {L"--window", L"--root", game.root.wstring()};
+    if (!game.system.empty()) out.insert(out.end(), {fs::path(kSystemOption).wstring(), game.system.wstring()});
     if (game.has_disc()) out.insert(out.end(), {L"--disc", game.file.wstring()});
     if (!game.built_elsewhere) {
-        // On a PSP, what is chosen in its menu counts for every game.
-        const fs::path chosen = game.folder().parent_path() / "psp-menu" / "anypsp_root" / "flash1" / "registry";
-        std::error_code unknown;
-        if (!game.menu && fs::is_regular_file(chosen / "system.dreg", unknown)) out.insert(out.end(), {L"--system-settings", chosen.wstring()});
         // A program only reports the code that its own build lacked, so every run gets a report of its own.
         fs::path report;
         std::error_code ignored;

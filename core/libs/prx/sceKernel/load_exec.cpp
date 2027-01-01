@@ -117,12 +117,15 @@ fs::path own_program([[maybe_unused]] const char* name) {
 #endif
 }
 
-/// Runs a program with the arguments of this one and a request, and returns its exit status.
+fs::path from_utf8(const std::string& text) { return fs::path(std::u8string(text.begin(), text.end())); }
+
+/// Runs a program with the arguments of this one, `more` and a request, and returns its exit status.
 int run_process(const fs::path& program, [[maybe_unused]] int argc, [[maybe_unused]] char** argv,
-                const std::string& request_file) {
+                const std::vector<std::string>& more, const std::string& request_file) {
     std::fflush(nullptr);
 #ifdef _WIN32
     std::wstring command = GetCommandLineW();
+    for (const std::string& argument : more) command += L" \"" + from_utf8(argument).wstring() + L"\"";
     command += L" " + fs::path(kStartOption).wstring() + L" \"" + fs::path(request_file).wstring() + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -139,6 +142,7 @@ int run_process(const fs::path& program, [[maybe_unused]] int argc, [[maybe_unus
     return static_cast<int>(status);
 #else
     std::vector<std::string> words(argv, argv + argc);
+    words.insert(words.end(), more.begin(), more.end());
     words.insert(words.end(), {kStartOption, request_file});
     std::vector<char*> pointers;
     for (std::string& word : words) pointers.push_back(word.data());
@@ -166,8 +170,22 @@ std::string recompiled_program_name(uint64_t checksum) {
 #endif
 }
 
+std::vector<std::string> read_disc_game(const std::string& file) {
+    std::vector<std::string> lines;
+    std::ifstream in(file, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        // A quote or a backslash at the end would change how Windows takes the arguments apart. No path has those.
+        if (line.find('"') != std::string::npos || line.ends_with('\\')) return {};
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
 int run_programs(int argc, char** argv, int (*run)(int argc, char** argv)) {
+    std::vector<std::string> disc_game;
     for (int i = 1; i + 1 < argc; ++i) {
+        if (std::strcmp(argv[i], kDiscGameOption) == 0) disc_game = read_disc_game(argv[i + 1]);
         // Another process waits for this one and starts what comes next.
         if (std::strcmp(argv[i], kStartOption) == 0) {
             g_request_file = argv[i + 1];
@@ -186,13 +204,15 @@ int run_programs(int argc, char** argv, int (*run)(int argc, char** argv)) {
     int status = run(argc, argv);
     while (fs::exists(file, error)) {
         const auto request = read_request(g_request_file);
-        const fs::path own = own_program(argv[0]);
+        const bool from_disc = request && !disc_game.empty() && request->path.starts_with("disc0:");
+        const fs::path own = from_disc ? from_utf8(disc_game[0]) : own_program(argv[0]);
+        const std::vector<std::string> more(disc_game.begin() + (from_disc ? 1 : 0), from_disc ? disc_game.end() : disc_game.begin());
         fs::path program = own;
         if (request) {
             const fs::path recompiled = own.parent_path() / recompiled_program_name(request->checksum);
             if (fs::is_regular_file(recompiled, error)) program = recompiled;
         }
-        status = run_process(program, argc, argv, g_request_file);
+        status = run_process(program, argc, argv, more, g_request_file);
         if (const auto after = read_request(g_request_file); status == -1 || (after && request && status != 0)) {
             std::fprintf(stderr, "[AnyPSP] The next program did not start\n");
             break;
