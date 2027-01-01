@@ -78,6 +78,12 @@ class ShapeDrawer;
 
 class SoftwareGeBackend final : public GeBackend {
 public:
+    /// Four numbers with their exponents as they are stored.
+    struct Factors {
+        std::array<double, 4> value{};
+        std::array<int32_t, 4> exponent{-1000, -1000, -1000, -1000}; // of 0
+    };
+
     explicit SoftwareGeBackend(uint32_t width = 480, uint32_t height = 272);
     ~SoftwareGeBackend() override;
 
@@ -217,10 +223,11 @@ private:
     void draw_vertices(uint32_t prim_type, const std::vector<GeVertex>& verts);
     void light_vertex(const GeVertex& in, const std::array<float, 3>& world, const std::array<float, 3>& normal,
                       ClipVertex& out) const;
+    void combine_matrices();
     ClipVertex to_clip(const GeVertex& in) const;
     ScreenVertex to_screen(const ClipVertex& c) const;
     ScreenVertex from_through(const GeVertex& in) const;
-    void clip_triangle(const ClipVertex (&in)[3]);
+    void clip_triangle(const ClipVertex (&in)[3], bool flipped);
     uint32_t decode_color(uint32_t col_fmt, uint32_t raw) const;
     bool decode_texture();
     std::shared_ptr<const MipLevel> find_mip(uint32_t level);
@@ -246,6 +253,8 @@ private:
     uint32_t sun_seen_ = 0;      ///< value of frames_finished_
     std::array<float, 12> texgen_mtx_{};
     std::array<float, 16> proj_mtx_{};
+    std::array<Factors, 4> to_clip_mtx_{}; ///< all three in one, see combine_matrices()
+    Factors eye_depth_{};
     bool has_3d_transform_ = false;
     std::vector<ScreenVertex> immediate_; // vertices given by commands instead of memory
     uint32_t immediate_type_ = 0;

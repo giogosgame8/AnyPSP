@@ -50,6 +50,8 @@ struct CardShape {
     float inv_area = 0;
     std::array<float, 4> gradient{};
     std::array<std::array<float, 14>, 3> v{};
+    // A triangle only needs the places and texture coordinates of its corners. Instead of their other values this has
+    // the planes: the base in the first corner, the slopes in the others.
 };
 struct CardState {
     uint32_t color_base = 0, color_stride = 0, format = 0;
@@ -867,6 +869,15 @@ void D3d11Drawer::add_shape(const Shape& shape) {
     const ScreenVertex &a = shape.v[0], &b = shape.v[1];
     switch (shape.kind) {
     case Shape::Kind::Triangle:
+        {
+            static constexpr std::array<size_t, 9> kPlaces{0, 1, 2, 3, 8, 9, 10, 11, 7};
+            const auto planes = planes_of(shape);
+            for (size_t i = 0; i < planes.size(); ++i) {
+                c.v[0][kPlaces[i]] = std::bit_cast<float>(planes[i].base);
+                c.v[1][kPlaces[i]] = std::bit_cast<float>(planes[i].kx);
+                c.v[2][kPlaces[i]] = std::bit_cast<float>(planes[i].ky);
+            }
+        }
         c.inv_area = 1.0f / ((shape.v[2].x - a.x) * (b.y - a.y) - (shape.v[2].y - a.y) * (b.x - a.x));
         break;
     case Shape::Kind::Sprite:

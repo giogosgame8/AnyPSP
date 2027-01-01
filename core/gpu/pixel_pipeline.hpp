@@ -33,6 +33,16 @@ struct Sampling {
     std::array<float, 4> gradient{}; // of u and v in x, then in y
 };
 
+/// A value along a triangle in the whole numbers of the GE, times 1 << 14: base + kx * x + ky * y, where x and y count
+/// sixteenths of a pixel. Modulo 1 << 32, which is enough for every pixel of the triangle.
+struct Plane {
+    uint32_t base = 0, kx = 0, ky = 0;
+
+    int32_t at(int32_t x, int32_t y) const {
+        return static_cast<int32_t>(base + kx * static_cast<uint32_t>(x) + ky * static_cast<uint32_t>(y)) >> 14;
+    }
+};
+
 struct Target {
     uint8_t* color = nullptr; // null: internal surface
     uint8_t* depth = nullptr; // only tells that there is a depth buffer, see depth_pixel()
@@ -95,6 +105,9 @@ struct Shape {
     /// Pixels to look at, roughly.
     uint64_t cost() const;
 };
+
+/// Of a triangle: color, highlight, fog, depth.
+std::array<Plane, 9> planes_of(const Shape& triangle);
 
 // Each of these returns false when the shape covers no pixel. Triangles are dropped by their
 // winding when `cull` is set and the program asked for it.

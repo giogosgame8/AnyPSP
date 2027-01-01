@@ -29,7 +29,7 @@ in. AnyPSP contains no games: you need your own copy, with a program that is not
 | Neon Genesis Evangelion: Girlfriend of Steel | In the game | Title, main menu, story scenes |
 | Neon Genesis Evangelion 2 (fan translation) | In the game | Logos, title, main menu, story scenes |
 | Silent Hill Origins | In the game | Settings, the opening films, the first place beside the truck. Its film grain showed as stripes until 2027-01-01. One film has broken blocks where its file is damaged |
-| Spider-Man 3 (Europe) | In the game | Story scene, the first fights with their lessons, saving |
+| Spider-Man 3 (Europe) | In the game | Story scene, the first fights with their lessons, saving. In the copy that was tried, the opening film of a new game is damaged and the game stops there |
 | Test Drive Unlimited | In the game | Autosave, a profile, renting a car and driving on Hawaii, by day and at sunset. It stops when a new game is started, overwriting the old save is refused and the game goes on without saving; the cause is not known |
 | The Simpsons Game | In the game | Title, entering a name with the keyboard, scenes, the start of the first level |
 | WRC (Europe) | In the game | Playing as a guest, the first seconds of a quick rally |

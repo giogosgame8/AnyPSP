@@ -14,6 +14,13 @@
 #include <tuple>
 #include <utility>
 
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#define ANYPSP_GPU_SSE2 1
+#else
+#define ANYPSP_GPU_SSE2 0
+#endif
+
 namespace anypsp::gpu {
 namespace {
 
@@ -133,6 +140,90 @@ float ge_float(float v) {
     return v;
 }
 
+/// A product of two such numbers. In double, where nothing is rounded before the bits are cut off.
+float ge_product(float a, float b) {
+    const double product = static_cast<double>(a) * static_cast<double>(b);
+    uint64_t bits = 0;
+    std::memcpy(&bits, &product, sizeof(bits));
+    if (((bits >> 52) & 0x7FFu) == 0x7FFu) return static_cast<float>(product);
+    bits &= ~((uint64_t{1} << 37) - 1u);
+    double cut = 0.0;
+    std::memcpy(&cut, &bits, sizeof(cut));
+    return static_cast<float>(cut);
+}
+
+using Factors = SoftwareGeBackend::Factors;
+
+/// Gets four numbers ready for ge_row().
+Factors factors(const std::array<float, 4>& v) {
+    Factors f;
+    for (size_t i = 0; i < 4; ++i) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v[i], sizeof(bits));
+        const uint32_t exponent = (bits >> 23) & 0xFFu;
+        if (exponent == 0u) continue; // counts as 0
+        f.value[i] = v[i];
+        f.exponent[i] = static_cast<int32_t>(exponent);
+    }
+    return f;
+}
+
+double double_power_of_two(int32_t exponent) {
+    const uint64_t bits = static_cast<uint64_t>(exponent + 1023) << 52;
+    double power = 0.0;
+    std::memcpy(&power, &bits, sizeof(power));
+    return power;
+}
+
+/// The sum of four products as the GE forms a row of a matrix, measured by the author of PPSSPP's software renderer (GEMath.h,
+/// probes 32, 34, 35 and 42): every product keeps 16 or 17 bits, all are cut to the steps of the one with the largest
+/// exponents, and the exact sum of that is cut to 16 bits.
+float ge_row(const Factors& a, const Factors& b) {
+    const int32_t largest = std::max(std::max(a.exponent[0] + b.exponent[0], a.exponent[1] + b.exponent[1]),
+                                     std::max(a.exponent[2] + b.exponent[2], a.exponent[3] + b.exponent[3]));
+    if (largest <= 0) return 0.0f;
+    const int32_t step = largest - 2 * 127 - 15;
+    const double steps = double_power_of_two(-step); // in one
+    int32_t sum = 0;
+    for (size_t i = 0; i < 4; ++i) sum += static_cast<int32_t>(a.value[i] * b.value[i] * steps);
+    return sum == 0 ? 0.0f : ge_float(static_cast<float>(sum * double_power_of_two(step)));
+}
+
+/// Four rows with the same first factors: ge_row() of `a` with each of `b`.
+std::array<float, 4> ge_rows(const Factors& a, const std::array<Factors, 4>& b) {
+    std::array<float, 4> out;
+#if ANYPSP_GPU_SSE2
+    // Every corner of every triangle comes through here, so all four are done at once.
+    const __m128i zero = _mm_setzero_si128();
+    std::array<__m128i, 4> exponent;
+    for (size_t i = 0; i < 4; ++i) exponent[i] = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[i].exponent.data()));
+    const __m128i low01 = _mm_unpacklo_epi32(exponent[0], exponent[1]), low23 = _mm_unpacklo_epi32(exponent[2], exponent[3]);
+    const __m128i high01 = _mm_unpackhi_epi32(exponent[0], exponent[1]), high23 = _mm_unpackhi_epi32(exponent[2], exponent[3]);
+    const auto sum_of = [&](const __m128i& row, size_t i) { return _mm_add_epi32(row, _mm_set1_epi32(a.exponent[i])); };
+    // They fit into 16 bits, and SSE2 only has the larger one of those.
+    const __m128i largest = _mm_max_epi16(_mm_max_epi16(sum_of(_mm_unpacklo_epi64(low01, low23), 0), sum_of(_mm_unpackhi_epi64(low01, low23), 1)),
+                                          _mm_max_epi16(sum_of(_mm_unpacklo_epi64(high01, high23), 2), sum_of(_mm_unpackhi_epi64(high01, high23), 3)));
+    const __m128i some = _mm_cmpgt_epi32(largest, zero), step = _mm_sub_epi32(largest, _mm_set1_epi32(2 * 127 + 15));
+    const __m128i steps_bits = _mm_slli_epi32(_mm_sub_epi32(_mm_set1_epi32(1023), step), 20);
+    const __m128i step_bits = _mm_slli_epi32(_mm_add_epi32(step, _mm_set1_epi32(1023)), 20);
+    const auto two = [&](const __m128i& steps, const __m128i& one, const Factors& first, const Factors& second) {
+        __m128i sum = zero;
+        for (size_t i = 0; i < 4; ++i) {
+            const __m128d factor = _mm_set_pd(second.value[i], first.value[i]);
+            sum = _mm_add_epi32(sum, _mm_cvttpd_epi32(_mm_mul_pd(_mm_mul_pd(factor, _mm_set1_pd(a.value[i])), _mm_castsi128_pd(steps))));
+        }
+        return _mm_cvtpd_ps(_mm_mul_pd(_mm_cvtepi32_pd(sum), _mm_castsi128_pd(one)));
+    };
+    const __m128 low = two(_mm_unpacklo_epi32(zero, steps_bits), _mm_unpacklo_epi32(zero, step_bits), b[0], b[1]);
+    const __m128 high = two(_mm_unpackhi_epi32(zero, steps_bits), _mm_unpackhi_epi32(zero, step_bits), b[2], b[3]);
+    const __m128i cut = _mm_and_si128(_mm_castps_si128(_mm_movelh_ps(low, high)), _mm_and_si128(some, _mm_set1_epi32(~0xFF)));
+    _mm_storeu_ps(out.data(), _mm_castsi128_ps(cut));
+#else
+    for (size_t i = 0; i < 4; ++i) out[i] = ge_row(a, b[i]);
+#endif
+    return out;
+}
+
 /// Two to the power of `exponent`, which must give a normal number.
 float power_of_two(int32_t exponent) {
     const uint32_t bits = static_cast<uint32_t>(exponent + 127) << 23;
@@ -165,14 +256,38 @@ float ge_add(float a, float b) {
     return static_cast<float>(static_cast<int32_t>(a * per_step) + static_cast<int32_t>(b * per_step)) * step;
 }
 
-/// Reciprocal the way the GE finds it: straight lines between 128 points per power of two.
+/// How the GE works out 1 / w: 128 straight pieces, each with its start in steps of 1 / 2^17 and its slope. Every value was
+/// measured on a PSP by the author of PPSSPP's software renderer (GPU/Software/GEMath.cpp, GPL 2 or later).
+constexpr std::array<std::array<int32_t, 2>, 128> kReciprocal = {{
+    {131072, -254}, {130055, -250}, {129054, -246}, {128071, -243}, {127099, -239}, {126143, -235}, {125203, -232},
+    {124274, -228}, {123361, -225}, {122461, -222}, {121574, -219}, {120700, -216}, {119836, -212}, {118986, -209},
+    {118150, -207}, {117323, -204}, {116508, -201}, {115704, -198}, {114913, -196}, {114130, -193}, {113358, -190},
+    {112599, -188}, {111847, -185}, {111107, -183}, {110375, -180}, {109654, -178}, {108943, -176}, {108239, -173},
+    {107545, -171}, {106861, -169}, {106184, -167}, {105517, -165}, {104858, -163}, {104206, -161}, {103563, -159},
+    {102927, -157}, {102300, -155}, {101680, -153}, {101067, -151}, {100463, -150}, {99865, -148}, {99273, -146},
+    {98689, -144}, {98113, -143}, {97542, -141}, {96977, -139}, {96421, -138}, {95869, -136}, {95326, -135},
+    {94786, -133}, {94255, -132}, {93727, -130}, {93207, -129}, {92691, -127}, {92182, -126}, {91680, -125},
+    {91180, -123}, {90688, -122}, {90201, -121}, {89717, -119}, {89240, -118}, {88769, -117}, {88302, -116},
+    {87838, -114}, {87381, -113}, {86928, -112}, {86481, -111}, {86037, -110}, {85599, -109}, {85164, -108},
+    {84732, -106}, {84307, -105}, {83885, -104}, {83468, -103}, {83055, -102}, {82646, -101}, {82241, -100},
+    {81839, -99}, {81442, -98}, {81049, -97}, {80659, -96}, {80275, -96}, {79892, -95}, {79513, -94}, {79138, -93},
+    {78766, -92}, {78398, -91}, {78033, -90}, {77673, -90}, {77315, -89}, {76960, -88}, {76608, -87}, {76260, -86},
+    {75914, -85}, {75574, -85}, {75234, -84}, {74898, -83}, {74564, -82}, {74236, -82}, {73908, -81}, {73584, -80},
+    {73264, -80}, {72944, -79}, {72628, -78}, {72316, -78}, {72005, -77}, {71697, -76}, {71393, -76}, {71090, -75},
+    {70789, -74}, {70493, -74}, {70197, -73}, {69906, -73}, {69615, -72}, {69327, -71}, {69042, -71}, {68759, -70},
+    {68479, -70}, {68200, -69}, {67925, -69}, {67650, -68}, {67378, -67}, {67109, -67}, {66841, -66}, {66577, -66},
+    {66313, -65}, {66052, -65}, {65793, -64},
+}};
+
 float ge_reciprocal(float w) {
-    int exponent = 0;
-    const float m = std::frexp(std::fabs(w), &exponent) * 256.0f; // 128 to 256
-    if (!(m >= 128.0f && m < 256.0f) || exponent < -100 || exponent > 100) return 1.0f / w;
-    const auto low = static_cast<float>(static_cast<int32_t>(m));
-    const float r = 256.0f / low + (256.0f / (low + 1.0f) - 256.0f / low) * (m - low);
-    return std::copysign(ge_float(r * power_of_two(-exponent)), w);
+    uint32_t bits = 0;
+    std::memcpy(&bits, &w, sizeof(bits));
+    const int32_t exponent = static_cast<int32_t>((bits >> 23) & 0xFFu) - 127;
+    if (exponent < -100 || exponent > 100) return 1.0f / w;
+    const uint32_t fraction = (bits >> 8) & 0x7FFFu;
+    const auto& [start, slope] = kReciprocal[fraction >> 8];
+    const int32_t steps = (64 * start + 63 + slope * static_cast<int32_t>(fraction & 255u)) >> 7;
+    return std::copysign(static_cast<float>(steps) * power_of_two(-16 - exponent), w);
 }
 
 /// A NaN counts as an infinity with its sign.
@@ -885,14 +1000,13 @@ void SoftwareGeBackend::light_vertex(const GeVertex& in, const Vec3& world, cons
 SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) const {
     ClipVertex out;
     const Vec3 model{in.x, in.y, in.z};
-    const Vec3 world = transform_point(world_mtx_.data(), model);
-    const Vec3 eye = transform_point(view_mtx_.data(), world);
-    const auto& p = proj_mtx_;
-    out.x = p[0] * eye[0] + p[4] * eye[1] + p[8] * eye[2] + p[12];
-    out.y = p[1] * eye[0] + p[5] * eye[1] + p[9] * eye[2] + p[13];
-    out.z = ge_add(ge_float(p[2] * eye[0] + p[6] * eye[1] + p[10] * eye[2]), p[14]);
-    out.w = ge_add(ge_float(p[3] * eye[0] + p[7] * eye[1] + p[11] * eye[2]), p[15]);
-    out.fog = (eye[2] + reg_float(0xCD)) * reg_float(0xCE);
+    const Factors place = factors({ge_float(model[0]), ge_float(model[1]), ge_float(model[2]), 1.0f});
+    const auto [x, y, z, w] = ge_rows(place, to_clip_mtx_);
+    out.x = x;
+    out.y = y;
+    out.z = z;
+    out.w = w;
+    if (regs_[0x1F] & 1u) out.fog = ge_product(ge_float(ge_add(ge_row(place, eye_depth_), reg_float(0xCD))), reg_float(0xCE));
 
     Vec3 normal{in.nx, in.ny, in.nz};
     if (regs_[0x51] & 1u) normal = {-normal[0], -normal[1], -normal[2]};
@@ -928,12 +1042,42 @@ SoftwareGeBackend::ClipVertex SoftwareGeBackend::to_clip(const GeVertex& in) con
     }
 
     if (lit) {
-        light_vertex(in, world, world_normal, out);
+        light_vertex(in, transform_point(world_mtx_.data(), model), world_normal, out);
     } else {
         const uint32_t c = in.has_color ? in.color : (regs_[0x55] | (regs_[0x58] << 24));
         for (uint32_t i = 0; i < 4u; ++i) out.color[i] = static_cast<float>(channel(c, i * 8u));
     }
     return out;
+}
+
+/// Multiplies the three matrices into one. Call it before to_clip() when they may have changed.
+void SoftwareGeBackend::combine_matrices() {
+    // Entry [column][row]: what ge_row() needs for one result.
+    using Columns = std::array<std::array<float, 4>, 4>;
+    const auto columns = [](const std::array<float, 12>& m) {
+        Columns c{};
+        for (size_t row = 0; row < 4; ++row) {
+            for (size_t column = 0; column < 3; ++column) c[column][row] = m[row * 3 + column];
+        }
+        c[3][3] = 1.0f;
+        return c;
+    };
+    const auto multiply = [](const Columns& a, const Columns& b) {
+        Columns c{};
+        for (size_t row = 0; row < 4; ++row) {
+            const Factors line = factors({a[0][row], a[1][row], a[2][row], a[3][row]});
+            for (size_t column = 0; column < 4; ++column) c[column][row] = ge_row(line, factors(b[column]));
+        }
+        return c;
+    };
+    Columns projection{};
+    for (size_t row = 0; row < 4; ++row) {
+        for (size_t column = 0; column < 4; ++column) projection[column][row] = proj_mtx_[row * 4 + column];
+    }
+    const Columns to_eye = multiply(columns(world_mtx_), columns(view_mtx_));
+    eye_depth_ = factors(to_eye[2]);
+    const Columns all = multiply(to_eye, projection);
+    for (size_t column = 0; column < 4; ++column) to_clip_mtx_[column] = factors(all[column]);
 }
 
 /// The GE only knows places to a sixteenth of a pixel.
@@ -942,13 +1086,14 @@ static float on_grid(float v) { return std::floor(v * 16.0f) / 16.0f; }
 ScreenVertex SoftwareGeBackend::to_screen(const ClipVertex& c) const {
     ScreenVertex s;
     const float inv_w = 1.0f / c.w;
-    const float ge_inv_w = ge_reciprocal(c.w);
+    const float ge_inv_w = ge_reciprocal(ge_float(c.w));
     const auto place = [&](float v, float scale, float center) {
-        return ge_add(ge_float(ge_float(ge_float(v) * ge_inv_w) * scale), center);
+        return ge_add(ge_product(ge_product(ge_float(v), ge_inv_w), scale), center);
     };
     s.x = on_grid(place(c.x, vp_x_scale_, vp_x_pos_)) - offset_x_;
     s.y = on_grid(place(c.y, vp_y_scale_, vp_y_pos_)) - offset_y_;
     s.z = std::floor(place(c.z, vp_z_scale_, vp_z_pos_));
+    if ((regs_[0x1C] & 1u) != 0u) s.z = std::clamp(s.z, 0.0f, 65535.0f); // each corner, not each pixel
     s.u = c.u * inv_w;
     s.v = c.v * inv_w;
     s.q = c.q * inv_w;
@@ -1190,6 +1335,7 @@ bool SoftwareGeBackend::on_bounding_box(uint32_t vertex_count, uint32_t vaddr, u
     const float bottom = offset_y_ + std::min(coordinate(0xD5, 10), coordinate(0x16, 10)) + 1.0f;
     const bool depth = (regs_[0x1C] & 1u) != 0u;
     uint32_t outside = 0x3Fu;
+    combine_matrices();
     for (const GeVertex& in : verts) {
         const ClipVertex v = to_clip(in);
         const float x = v.x * vp_x_scale_ + v.w * vp_x_pos_, y = v.y * vp_y_scale_ + v.w * vp_y_pos_;
@@ -1213,6 +1359,7 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
     if (!through_) {
         clip.reserve(verts.size());
         corners.reserve(verts.size());
+        combine_matrices();
         for (const auto& v : verts) {
             const ClipVertex& c = clip.emplace_back(to_clip(v));
             Corner& corner = corners.emplace_back();
@@ -1263,7 +1410,7 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
         }
         ClipVertex t[3] = {clip[a], clip[b], clip[c]};
         if (flat) t[0].color = t[1].color = t[2].color = clip[last].color;
-        clip_triangle(t);
+        clip_triangle(t, flip);
     };
 
     const size_t n = verts.size();
@@ -1297,35 +1444,53 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
     end_draw();
 }
 
-void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3]) {
+/// `flipped` tells that the first two corners changed places.
+void SoftwareGeBackend::clip_triangle(const ClipVertex (&in)[3], bool flipped) {
     // The near plane is the only one that the GE cuts triangles at, and only while it clamps
     // depth. Everything else is either drawn as a whole or not at all.
-    const auto distance = [](const ClipVertex& v) { return v.z + v.w; };
-    const auto lerp = [](const ClipVertex& a, const ClipVertex& b, float t) {
+    // The numbers, and where a cut triangle is split in two, were measured by the author of PPSSPP's software
+    // renderer (Clipper.cpp, probes 43 to 47 and 136).
+    const auto crossing = [](const ClipVertex& inside, const ClipVertex& outside) {
+        const float to_inside = ge_float(ge_add(ge_float(inside.z), ge_float(inside.w)));
+        const float to_outside = ge_float(ge_add(ge_float(outside.z), ge_float(outside.w)));
+        const float t = ge_product(to_inside, ge_reciprocal(ge_float(ge_add(to_inside, -to_outside))));
+        const auto mix = [t](float a, float b) {
+            a = ge_float(a);
+            return ge_float(ge_add(ge_product(t, ge_float(ge_add(ge_float(b), -a))), a));
+        };
         ClipVertex r;
-        const auto mix = [t](float p, float q) { return p + (q - p) * t; };
-        r.x = mix(a.x, b.x); r.y = mix(a.y, b.y); r.z = mix(a.z, b.z); r.w = mix(a.w, b.w);
-        r.u = mix(a.u, b.u); r.v = mix(a.v, b.v); r.q = mix(a.q, b.q); r.fog = mix(a.fog, b.fog);
-        for (size_t i = 0; i < 4; ++i) r.color[i] = mix(a.color[i], b.color[i]);
-        for (size_t i = 0; i < 3; ++i) r.specular[i] = mix(a.specular[i], b.specular[i]);
+        r.x = mix(inside.x, outside.x); r.y = mix(inside.y, outside.y); r.z = mix(inside.z, outside.z); r.w = mix(inside.w, outside.w);
+        r.u = mix(inside.u, outside.u); r.v = mix(inside.v, outside.v); r.q = mix(inside.q, outside.q);
+        const int32_t part = static_cast<int32_t>(t * 256.0f + 0.5f);
+        const auto mix_bytes = [part](float a, float b) {
+            const auto byte = [](float v) { return static_cast<int32_t>(clamp_u8(v)); };
+            return static_cast<float>((byte(a) * (256 - part) + byte(b) * part) >> 8);
+        };
+        r.fog = mix_bytes(inside.fog * 256.0f, outside.fog * 256.0f) / 256.0f;
+        for (size_t i = 0; i < 4; ++i) r.color[i] = mix_bytes(inside.color[i], outside.color[i]);
+        for (size_t i = 0; i < 3; ++i) r.specular[i] = mix_bytes(inside.specular[i], outside.specular[i]);
         return r;
     };
-    std::array<ClipVertex, 6> poly;
-    size_t count = 0;
+    const auto add = [&](const ClipVertex& a, const ClipVertex& b, const ClipVertex& c) {
+        const ScreenVertex s[3] = {to_screen(a), to_screen(b), to_screen(c)};
+        if (!in_drawing_space(s[0]) || !in_drawing_space(s[1]) || !in_drawing_space(s[2])) return;
+        if (flipped) add_triangle(s[1], s[0], s[2], true);
+        else add_triangle(s[0], s[1], s[2], true);
+    };
+    const std::array<const ClipVertex*, 3> v = {&in[flipped ? 1 : 0], &in[flipped ? 0 : 1], &in[2]}; // as the program gave them
+    std::array<bool, 3> outside{};
+    for (size_t i = 0; i < 3; ++i) outside[i] = v[i]->z < -v[i]->w;
+    const auto count = std::count(outside.begin(), outside.end(), true);
     for (size_t i = 0; i < 3; ++i) {
-        const ClipVertex& a = in[i];
-        const ClipVertex& b = in[(i + 1) % 3];
-        const float da = distance(a), db = distance(b);
-        if (da >= 0.0f) poly[count++] = a;
-        if ((da >= 0.0f) != (db >= 0.0f)) poly[count++] = lerp(a, b, da / (da - db));
+        const ClipVertex &next = *v[(i + 1) % 3], &before = *v[(i + 2) % 3];
+        if (count == 1 && outside[i]) {
+            const ClipVertex b = crossing(next, *v[i]);
+            add(before, crossing(before, *v[i]), b);
+            add(before, b, next);
+        } else if (count == 2 && !outside[i]) {
+            add(*v[i], crossing(*v[i], next), crossing(*v[i], before));
+        }
     }
-    if (count < 3) return;
-    std::array<ScreenVertex, 6> corners;
-    for (size_t i = 0; i < count; ++i) {
-        corners[i] = to_screen(poly[i]);
-        if (!in_drawing_space(corners[i])) return;
-    }
-    for (size_t i = 1; i + 1 < count; ++i) add_triangle(corners[0], corners[i], corners[i + 1], true);
 }
 
 /// The GE has no space to draw in beyond 4096 x 4096 pixels. Depth has to fit as well unless it is clamped.

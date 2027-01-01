@@ -41,7 +41,7 @@ struct Shape {
     int level;
     float inv_area;
     float g[4];
-    float v[42]; // three times: color, u, v, q, z, highlight, fog, x, y
+    uint v[42]; // three times color, u, v, q, z, highlight, fog, x, y; or the planes of a triangle, see CardShape
 };
 struct State {
     uint color_base, color_stride, format;
@@ -160,9 +160,9 @@ uint texture_color(State s, float u, float v, int level) {
 /// Textures that go into the distance: many of their texels share a pixel, in one direction more than in the other.
 /// A PSP takes one place or a level that is blurred in both directions. This looks at several places in the longer direction.
 uint clear_texture(State s, Shape h, float2 at, float inv_q, int level) {
-    float2 a = float2(h.v[12], h.v[13]), b = float2(h.v[26], h.v[27]), c = float2(h.v[40], h.v[41]);
+    float2 a = float2(asfloat(h.v[12]), asfloat(h.v[13])), b = float2(asfloat(h.v[26]), asfloat(h.v[27])), c = float2(asfloat(h.v[40]), asfloat(h.v[41]));
     float3 in_x = float3(c.y - b.y, a.y - c.y, b.y - a.y) * h.inv_area, in_y = float3(b.x - c.x, c.x - a.x, a.x - b.x) * h.inv_area;
-    float3 u = float3(h.v[4], h.v[18], h.v[32]), v = float3(h.v[5], h.v[19], h.v[33]), q = float3(h.v[6], h.v[20], h.v[34]);
+    float3 u = float3(asfloat(h.v[4]), asfloat(h.v[18]), asfloat(h.v[32])), v = float3(asfloat(h.v[5]), asfloat(h.v[19]), asfloat(h.v[33])), q = float3(asfloat(h.v[6]), asfloat(h.v[20]), asfloat(h.v[34]));
     float2 right = (float2(dot(u, in_x), dot(v, in_x)) - at * dot(q, in_x)) * inv_q / (float)scale;
     float2 down = (float2(dot(u, in_y), dot(v, in_y)) - at * dot(q, in_y)) * inv_q / (float)scale;
     float2 size = float2(s.mip_columns[0], s.mip_rows[0]);
@@ -369,6 +369,9 @@ bool outside(float w, float2 p, float2 q) {
     return w < 0.0 || (w == 0.0 && !owned);
 }
 
+/// The plane of one value at a place, see Plane in pixel_pipeline.hpp.
+int plane(Shape h, uint i, uint2 sub) { return (int)(h.v[i] + h.v[14u + i] * sub.x + h.v[28u + i] * sub.y) >> 14; }
+
 void ps_main(Corner i) {
     Shape h = shapes[i.shape];
     State s = states[h.state];
@@ -381,24 +384,28 @@ void ps_main(Corner i) {
     precise float f[12];
     uint k;
     [branch] if (h.kind == 2u) {
-        float2 a = float2(h.v[12], h.v[13]), b = float2(h.v[26], h.v[27]), c = float2(h.v[40], h.v[41]);
+        float2 a = float2(asfloat(h.v[12]), asfloat(h.v[13])), b = float2(asfloat(h.v[26]), asfloat(h.v[27])), c = float2(asfloat(h.v[40]), asfloat(h.v[41]));
         precise float e0 = (p.x - b.x) * (c.y - b.y) - (p.y - b.y) * (c.x - b.x);
         precise float e1 = (p.x - c.x) * (a.y - c.y) - (p.y - c.y) * (a.x - c.x);
         precise float e2 = (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x);
         if (outside(e0, b, c) || outside(e1, c, a) || outside(e2, a, b)) return;
         precise float wa = e0 * h.inv_area, wb = e1 * h.inv_area, wc = e2 * h.inv_area;
-        for (k = 0; k < 12u; ++k) f[k] = h.v[k] * wa + h.v[14u + k] * wb + h.v[28u + k] * wc;
-        f[7] = h.v[7] + (h.v[21] - h.v[7]) * wb + (h.v[35] - h.v[7]) * wc; // a flat shape keeps its depth
+        for (k = 4u; k < 7u; ++k) f[k] = asfloat(h.v[k]) * wa + asfloat(h.v[14u + k]) * wb + asfloat(h.v[28u + k]) * wc;
+        uint2 sub = s.through && !(s.textured && s.mip_times[0] > 1u) ? at * 16u + 8u : (spot * 16u + 8u) / scale;
+        for (k = 0; k < 4u; ++k) f[k] = (float)clamp(plane(h, k, sub), 0, 255);
+        for (k = 0; k < 3u; ++k) f[8u + k] = (float)clamp(plane(h, 8u + k, sub), 0, 255);
+        f[11] = (float)clamp(plane(h, 11u, sub), 0, 255) / 256.0;
+        f[7] = (float)plane(h, 7u, sub);
     } else if (h.kind == 3u) {
-        float2 a = float2(h.v[12], h.v[13]), b = float2(h.v[26], h.v[27]);
+        float2 a = float2(asfloat(h.v[12]), asfloat(h.v[13])), b = float2(asfloat(h.v[26]), asfloat(h.v[27]));
         bool rotated = (a.x < b.x) != (a.y < b.y);
         precise float tx = (p.x - a.x) / (b.x - a.x), ty = (p.y - a.y) / (b.y - a.y);
-        for (k = 0; k < 12u; ++k) f[k] = h.v[14u + k];
-        f[4] = h.v[4] + (h.v[18] - h.v[4]) * (rotated ? ty : tx);
-        f[5] = h.v[5] + (h.v[19] - h.v[5]) * (rotated ? tx : ty);
-        f[6] = h.v[6] + (h.v[20] - h.v[6]) * tx;
+        for (k = 0; k < 12u; ++k) f[k] = asfloat(h.v[14u + k]);
+        f[4] = asfloat(h.v[4]) + (asfloat(h.v[18]) - asfloat(h.v[4])) * (rotated ? ty : tx);
+        f[5] = asfloat(h.v[5]) + (asfloat(h.v[19]) - asfloat(h.v[5])) * (rotated ? tx : ty);
+        f[6] = asfloat(h.v[6]) + (asfloat(h.v[20]) - asfloat(h.v[6])) * tx;
     } else {
-        for (k = 0; k < 12u; ++k) f[k] = h.v[k];
+        for (k = 0; k < 12u; ++k) f[k] = asfloat(h.v[k]);
     }
     uint col = clamp_u8(f[0]) | (clamp_u8(f[1]) << 8) | (clamp_u8(f[2]) << 16) | (clamp_u8(f[3]) << 24);
     uint sh;

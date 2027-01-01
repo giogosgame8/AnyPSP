@@ -4,6 +4,7 @@
 #include "gpu/software_rasterizer.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -225,6 +226,82 @@ bool make_sprite(const DrawState& s, const ScreenVertex& a, const ScreenVertex& 
     return true;
 }
 
+namespace {
+
+/// 1 / area as the GE works it out for a triangle: about 2^(power + 16) / area. The steps were measured by the author of
+/// PPSSPP's software renderer (GEMath.cpp, probes 38 to 41); they follow 2^39 / x and its slope at the start of each step.
+int64_t setup_reciprocal(uint64_t area, int& power) {
+    power = std::bit_width(area) - 1;
+    const auto place = static_cast<int64_t>((area << 16) >> power) - 65536, part = place & 255;
+    static constexpr auto kSteps = [] {
+        std::array<std::array<int64_t, 2>, 256> steps{};
+        for (int64_t i = 0; i < 256; ++i) {
+            const int64_t x = 65536 + i * 256;
+            steps[static_cast<size_t>(i)] = {(int64_t{1} << 39) / x / 16 * 16, (int64_t{1} << 40) / (x * x)};
+        }
+        steps[0] = {8388735, 257};
+        return steps;
+    }();
+    const auto& [start, slope] = kSteps[static_cast<size_t>(place >> 8)];
+    return (2 * start - slope * part) >> 8;
+}
+
+/// Makes the planes of a triangle. They hang on one of its corners: the leftmost, or the rightmost when its long side is on
+/// the right (Rasterizer.cpp there, probes 21, 36 to 41 and 54).
+class PlaneMaker {
+public:
+    explicit PlaneMaker(const std::array<ScreenVertex, 3>& v) {
+        for (size_t i = 0; i < 3; ++i) {
+            x[i] = static_cast<int64_t>(v[i].x * 16.0f); // already a whole number
+            y[i] = static_cast<int64_t>(v[i].y * 16.0f);
+        }
+        const int64_t area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (area == 0) return;
+        sign = area < 0 ? -1 : 1;
+        reciprocal = setup_reciprocal(static_cast<uint64_t>(area * sign), power);
+        std::array<size_t, 3> down{0, 1, 2};
+        std::sort(down.begin(), down.end(), [&](size_t a, size_t b) { return y[a] != y[b] ? y[a] < y[b] : x[a] < x[b]; });
+        const auto [top, middle, bottom] = down;
+        const bool right = y[top] != y[middle] && y[middle] != y[bottom] &&
+                           (x[bottom] - x[top]) * (y[middle] - y[top]) > (y[bottom] - y[top]) * (x[middle] - x[top]);
+        for (size_t i = 1; i < 3; ++i) {
+            const int64_t further = right ? x[i] - x[corner] : x[corner] - x[i];
+            if (further > 0 || (further == 0 && y[i] < y[corner])) corner = i;
+        }
+    }
+
+    Plane make(const std::array<int64_t, 3>& value) const {
+        const int64_t b = value[1] - value[0], c = value[2] - value[0];
+        if (b == 0 && c == 0) return {static_cast<uint32_t>(value[0] * 16384), 0, 0};
+        const int64_t nx = b * (y[2] - y[0]) - c * (y[1] - y[0]), ny = c * (x[1] - x[0]) - b * (x[2] - x[0]);
+        const int64_t kx = (sign * nx * reciprocal) >> (power + 2), ky = (sign * ny * reciprocal) >> (power + 2);
+        const int64_t base = value[corner] * 16384 - kx * x[corner] - ky * y[corner];
+        return {static_cast<uint32_t>(base), static_cast<uint32_t>(kx), static_cast<uint32_t>(ky)};
+    }
+
+private:
+    std::array<int64_t, 3> x{}, y{};
+    int64_t sign = 1, reciprocal = 0;
+    int power = 0;
+    size_t corner = 0;
+};
+
+} // namespace
+
+std::array<Plane, 9> planes_of(const Shape& shape) {
+    std::array<Plane, 9> planes;
+    const auto& [a, b, c] = shape.v;
+    const PlaneMaker maker(shape.v);
+    const auto plane = [&](auto&& value) { return maker.make({value(a), value(b), value(c)}); };
+    for (size_t i = 0; i < 4; ++i) planes[i] = plane([&](const ScreenVertex& v) { return int64_t{clamp_u8(v.color[i])}; });
+    if (shape.finish_color) {
+        for (size_t i = 0; i < 3; ++i) planes[4 + i] = plane([&](const ScreenVertex& v) { return int64_t{clamp_u8(v.specular[i])}; });
+        planes[7] = plane([](const ScreenVertex& v) { return static_cast<int64_t>(std::clamp(v.fog * 256.0f, 0.0f, 255.0f)); });
+    }
+    planes[8] = plane([](const ScreenVertex& v) { return static_cast<int64_t>(std::floor(std::clamp(v.z, -65536.0f, 131071.0f))); });
+    return planes;
+}
+
 bool make_triangle(const DrawState& s, const ScreenVertex& a, const ScreenVertex& in_b, const ScreenVertex& in_c,
                    bool cull, Shape& out) {
     float area = edge_fn(a.x, a.y, in_b.x, in_b.y, in_c.x, in_c.y);
@@ -379,6 +456,7 @@ void PixelWriter::draw_triangle(const Shape& shape, int32_t first, int32_t last)
     const Values va = values_of(a), vb = values_of(b), vc = values_of(c);
     const float inv_area = 1.0f / edge_fn(a.x, a.y, b.x, b.y, c.x, c.y);
     const Edge e0(b, c), e1(c, a), e2(a, b);
+    const auto planes = planes_of(shape);
     for (int32_t y = first; y <= last; ++y) {
         const float py = static_cast<float>(y) + 0.5f;
         const float r0 = (py - e0.py) * e0.along, r1 = (py - e1.py) * e1.along, r2 = (py - e2.py) * e2.along;
@@ -389,11 +467,17 @@ void PixelWriter::draw_triangle(const Shape& shape, int32_t first, int32_t last)
         for (int32_t x = from; x <= to; ++x) {
             const float wa = e0.at(x, r0) * inv_area, wb = e1.at(x, r1) * inv_area, wc = e2.at(x, r2) * inv_area;
             Values f;
-            for (size_t k = 0; k < f.size(); ++k) f[k] = va[k] * wa + vb[k] * wb + vc[k] * wc;
-            // The three shares do not add up to exactly 1. Layers that games stack at the same depth would
-            // cover each other only in some pixels, so a flat shape has to keep its depth everywhere.
-            f[kZ] = a.z + (b.z - a.z) * wb + (c.z - a.z) * wc;
-            draw_fragment(shape, x, y, f, color_of(f));
+            for (size_t k = kU; k <= kQ; ++k) f[k] = va[k] * wa + vb[k] * wb + vc[k] * wc;
+            const int32_t column = x * 16 + 8, row = y * 16 + 8;
+            const auto value = [&](size_t i) { return planes[i].at(column, row); };
+            uint32_t color = 0;
+            for (uint32_t i = 0; i < 4u; ++i) color |= static_cast<uint32_t>(std::clamp(value(i), 0, 255)) << (i * 8u);
+            if (shape.finish_color) {
+                for (size_t i = 0; i < 3; ++i) f[kSpecular + i] = static_cast<float>(std::clamp(value(4 + i), 0, 255));
+                f[kFog] = static_cast<float>(std::clamp(value(7), 0, 255)) / 256.0f;
+            }
+            f[kZ] = static_cast<float>(value(8));
+            draw_fragment(shape, x, y, f, color);
         }
     }
 }

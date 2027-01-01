@@ -33,9 +33,10 @@ from start to end ([state of each game](../user/GAMES.md)).
     - Corners of shapes are placed on sixteenths of a pixel.
   - [ ] Family Guy runs slower than other games. Find out where the time goes. Known (2027-01-01): it moves most vertices with 8 bones
     and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu. How fast it ran on a PSP is not known
-  - [ ] Draw exactly like a PSP. 72 of 136 drawings of the `gpu/exact` recordings match to the last bit, the others differ in
-    roundings: lighting, depth and color along a triangle, curves, cutting at the near side, and dividing for perspective. PPSSPP's
-    software renderer documents what was measured on a PSP
+  - [ ] Draw exactly like a PSP. 97 of 136 drawings of the `gpu/exact` recordings match to the last bit (62 before 2027-01-01). Done:
+    places on the screen, color, fog and depth along a triangle, cutting at the near side, smaller copies of textures. Still
+    different in roundings: lines, curves, scaled pictures, one of the lights. The rules are those that the author of PPSSPP's
+    software renderer measured on a PSP
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
     distance and by the size of the texture on the triangle, no longer by the angle it is seen at. Mixing neighbouring texels drops
     the same remainders, and smaller copies can have their own palette. Both ways of drawing give the same bits
@@ -73,7 +74,8 @@ from start to end ([state of each game](../user/GAMES.md)).
 - [ ] **6. Linux and Steam Deck**: window, sound, gamepads, and drawing with Vulkan (task 14)
 - [ ] **7. Last: the download** (block 8)
   - [x] Building games without Visual Studio, or else nobody can use a download
-  - [ ] The release, together with a short video
+  - [x] The first beta (2027-01-01): [0.1.0-beta.1](https://github.com/giogosgame8/AnyPSP/releases), built by GitHub from its tag
+  - [ ] The full release, together with a short video
 
 **Telling people about it** (wish of the project owner: a post and a video with real recordings). First a devlog that shows how far it is
 and looks for people who help (wished for on 2027-01-01; it does not wait for the rest). Then a progress report, when one
@@ -490,7 +492,7 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
 ### Milestone D - Picture, sound, video
 11. [x] **GE gaps.** Bezier and spline patches, bounding-box jumps, mipmaps, dithering, clipping, fog and lighting now follow
     recordings of a PSP, as do the mirrors of video memory. `sceGe` has a real queue: 64 lists that run in the background,
-    stall, pause, break and continue, save and restore contexts, and deliver signals and finish callbacks as interrupts. 100 of
+    stall, pause, break and continue, save and restore contexts, and deliver signals and finish callbacks as interrupts. 102 of
     the 116 `gpu` tests pass (73 before), and `speed`, `splinesurface` and `zbufferfog` show their scenes. 27 other
     samples were run again and still draw. `ANYPSP_SAVE_FRAME` saves a picture (see USAGE.md). What is still open:
     - `gpu/exact` (9 tests) compares checksums of whole pictures, and `commands/light` differs by one rounding step.
