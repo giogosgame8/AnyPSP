@@ -40,6 +40,9 @@ from start to end ([state of each game](../user/GAMES.md)).
     Four `gpu` tests are left: three need the 4 MB of video memory of later models, one shows a PSP's processor cache
   - [x] Memory that a game uses with 16-bit and 32-bit pixels in turn (2027-01-01). Both were drawn in one go when their rows had the same
     length, and the graphics card then mixed up what came first. 40 of 1,000 random pictures had wrong spots, now none
+  - [x] The vector unit, which games use for 3D math, gives a PSP's results to the last bit (2027-01-01): reciprocals, roots, sines,
+    powers, logarithms and dot products. Two of five dot products were off by one in the last bit before. The rules were measured by
+    the people of PPSSPP. Dot products take as long as before. Games have to be built again to get them
   - [x] 16 games ran for 14,000 screen refreshes each, about 4 minutes, with sent key presses (2027-01-01). None stopped or complained.
     That was before the exact lights, lines and textures
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
@@ -382,7 +385,7 @@ recorded on real hardware.
 
 | Group | Tests | First baseline | After task 5 | Now | Fail | Crash | Other |
 |-------|------:|---------------:|-------------:|----:|-----:|------:|------:|
-| `cpu` | 56 | 3 | 37 | 37 | 14 | 5 | 0 |
+| `cpu` | 56 | 3 | 37 | 43 | 8 | 5 | 0 |
 | `threads` | 165 | 10 | 135 | 145 | 20 | 0 | 0 |
 | `intr` | 12 | | | 10 | 2 | 0 | 0 |
 | `display` | 13 | | | 10 | 3 | 0 | 0 |
@@ -828,7 +831,7 @@ Not part of the totals above; first run on 2026-12-28 with a time limit of 20 se
 | `mstick` | 1 | 1 | 0 | 0 |
 
 ### Remaining differences in groups that mostly pass
-- `cpu`: 19 of 56 (last bits of VFPU functions, branches in delay slots, the data cache).
+- `cpu`: 13 of 56 (branches in delay slots, the data cache, prefixes that a PSP does not expect).
 - `display/hcount` passes only sometimes (measured 2026-12-29): the longest gap between two readings is a few lines too long.
 - `gpu`: 16 of 116; `threads`: 21 of 165, mostly the time single calls take; `io`, `misc` and others: 13 of 39.
   Look at them when a game shows the same symptom.

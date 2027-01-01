@@ -309,19 +309,21 @@ float random_factor(std::mt19937& random) {
 
 /// The sum of four products step by step, as an independent check of the fast version.
 uint32_t slow_dot(const std::array<float, 4>& a, const std::array<float, 4>& b) {
-    std::array<double, 4> products;
-    double largest = 0.0, sum = 0.0;
+    std::array<int, 4> exponents;
+    for (size_t i = 0; i < 4; ++i) exponents[i] = std::ilogb(a[i]) + std::ilogb(b[i]);
+    const int top = *std::max_element(exponents.begin(), exponents.end());
+    double sum = 0.0;
     for (size_t i = 0; i < 4; ++i) {
-        products[i] = static_cast<double>(a[i]) * static_cast<double>(b[i]);
-        largest = std::max(largest, std::fabs(products[i]));
+        // 23 bits behind the point and two more, where the last one stands for all that is lost.
+        const double exact = std::ldexp(std::fabs(static_cast<double>(a[i]) * static_cast<double>(b[i])), 25 - exponents[i]);
+        double kept = std::trunc(exact);
+        if (kept != exact && std::fmod(kept, 2.0) == 0.0) kept += 1.0;
+        kept = std::trunc(std::ldexp(kept, exponents[i] - top));
+        sum += std::signbit(a[i]) == std::signbit(b[i]) ? kept : -kept;
     }
-    if (largest == 0.0) return 0u;
-    const double unit = std::ldexp(1.0, std::ilogb(largest) - 25);
-    for (const double product : products) sum += std::trunc(product / unit) * unit;
-    auto rounded = static_cast<float>(sum);
-    if (std::fabs(static_cast<double>(rounded)) > std::fabs(sum)) rounded = std::nextafterf(rounded, 0.0f);
-    const auto bits = std::bit_cast<uint32_t>(rounded);
-    return (bits & 0x7F800000u) == 0u ? 0u : bits;
+    const double value = std::ldexp(std::trunc(std::fabs(sum) / 4.0), top - 23);
+    const auto bits = std::bit_cast<uint32_t>(static_cast<float>(value)); // rounds to the nearest one
+    return (sum < 0.0 ? 0x80000000u : 0u) | ((bits & 0x7F800000u) == 0u ? 0u : bits);
 }
 
 template <uint32_t Raw> void compare_with_executor(std::mt19937& random) {
@@ -367,6 +369,27 @@ void fast_tests() {
         v.set(2, 0, b);
         anypsp::vfpu::run<0x64888480u>(&v.ctx); // vdot.q S000, C100, C200
         EXPECT_EQ(std::bit_cast<uint32_t>(v.ctx.vf[0]), slow_dot(a, b));
+    }
+
+    // Functions of one number, as a PSP gives them: each one with an input and its result.
+    static constexpr std::array<std::array<uint32_t, 3>, 11> kKnown{{
+        {0xD0100000u, 0x3EAAAAABu, 0x403FFFFCu}, // vrcp
+        {0xD0110000u, 0x40000000u, 0x3F3504F0u}, // vrsq
+        {0xD0110000u, 0x3EAAAAABu, 0x3FDDB3D8u},
+        {0xD0120000u, 0x3EAAAAABu, 0x3EFFFFF8u}, // vsin
+        {0xD0120000u, 0x3E2AAAABu, 0x3E8483E8u},
+        {0xD0130000u, 0x40490FDBu, 0x3E61E0D0u}, // vcos
+        {0xD0140000u, 0xBF800000u, 0x3EFFFFFCu}, // vexp2
+        {0xD0150000u, 0x3EAAAAABu, 0xBFCAE000u}, // vlog2
+        {0xD0150000u, 0x40490FDBu, 0x3FD36438u},
+        {0xD0160000u, 0x40490FDBu, 0x3FE2DFC0u}, // vsqrt
+        {0xD0170000u, 0x3F000000u, 0x3EAAAAA8u}, // vasin
+    }};
+    for (const auto& [instruction, input, expected] : kKnown) {
+        Vfpu one;
+        one.ctx.vf[0] = std::bit_cast<float>(input);
+        anypsp::vfpu::execute(&one.ctx, instruction);
+        EXPECT_EQ(std::bit_cast<uint32_t>(one.ctx.vf[0]), expected);
     }
 
     Vfpu v;

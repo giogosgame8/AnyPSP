@@ -8,6 +8,7 @@
 #include "runtime/guest_memory.hpp"
 #include "runtime/vfpu.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cfloat>
@@ -22,7 +23,7 @@
 
 namespace anypsp::vfpu {
 
-/// The dot product of the hardware when an input or the result is no ordinary number.
+/// The dot product of the hardware when an input is infinite or no number.
 float dot_special(const float* a, const float* b);
 
 namespace fast {
@@ -53,21 +54,27 @@ constexpr Elements matrix_elements(uint32_t reg, uint32_t n, uint32_t v) {
     return e;
 }
 
-/// What the sum of four products becomes, which were cut to whole numbers of `unit`. The largest one
-/// has 26 bits.
-inline float finish_dot(int32_t sum, double unit) {
-    if (sum == 0) return 0.0f;
-    uint32_t magnitude = sum < 0 ? 0u - static_cast<uint32_t>(sum) : static_cast<uint32_t>(sum);
-    const int extra = 8 - std::countl_zero(magnitude); // bits beyond the 24 of a float
-    if (extra > 0) magnitude &= ~0u << extra;
-    double value = static_cast<double>(magnitude) * unit;
-    if (value < static_cast<double>(FLT_MIN)) return 0.0f;
-    if (value > static_cast<double>(FLT_MAX)) value = static_cast<double>(FLT_MAX);
-    return static_cast<float>(sum < 0 ? -value : value);
+/// The dot product as a PSP works it out, measured by the people of PPSSPP (Core/MIPS/MIPSVFPUUtils.cpp, GPL 2 or later): products
+/// keep two bits more than a float, and the lowest stands for everything below it. They are cut to the steps of the one with
+/// the largest sum of exponents and added. The sum loses the two bits, and only then it is rounded.
+/// `exponent`: that largest sum, as both are in the bits of a float.
+inline float finish_dot(int32_t sum, int32_t exponent) {
+    const uint32_t sign = sum < 0 ? kSignBit : 0u;
+    uint32_t mantissa = (sum < 0 ? 0u - static_cast<uint32_t>(sum) : static_cast<uint32_t>(sum)) >> 2;
+    if (mantissa == 0u) return std::bit_cast<float>(sign);
+    const int extra = 8 - std::countl_zero(mantissa); // bits beyond the 24 of a float
+    if (extra > 0) mantissa = (mantissa + (1u << (extra - 1)) - 1u + ((mantissa >> extra) & 1u)) >> extra;
+    else mantissa <<= -extra;
+    const int32_t bits = (exponent - 128 + extra) * (1 << 23) + static_cast<int32_t>(mantissa);
+    if (exponent - 127 + extra >= 255 || bits >= static_cast<int32_t>(kExponent)) return std::bit_cast<float>(sign | kExponent);
+    return std::bit_cast<float>(bits < (1 << 23) ? sign : sign | static_cast<uint32_t>(bits));
 }
 
-/// Two to the power of `biased` - 1023.
-inline double double_power(uint64_t biased) { return std::bit_cast<double>(biased << 52); }
+/// `rounded` unless the exact value is below the smallest normal number. Then it is zero, even where rounding reaches that number.
+inline float above_zero(float rounded, double exact) {
+    constexpr double kLimit = static_cast<double>(FLT_MIN) - 0.25 * static_cast<double>(FLT_TRUE_MIN);
+    return std::fabs(exact) < kLimit ? std::bit_cast<float>(std::bit_cast<uint32_t>(rounded) & kSignBit) : rounded;
+}
 
 #ifdef ANYPSP_VFPU_SSE
 
@@ -108,13 +115,25 @@ inline Vector add(Vector a, Vector b) {
     const __m128 sum = _mm_add_ps(flush(a), flush(b));
     return choose(_mm_cmpunord_ps(sum, sum), bits(kNanBits), flush(sum));
 }
+inline Vector flip(Vector a, uint32_t mask) { return _mm_xor_ps(a, bits(mask)); }
+inline Vector keep(Vector a, uint32_t mask) { return _mm_and_ps(a, bits(mask)); }
+
+/// For products that became the smallest normal number. Some were below it, and those are zero on a PSP.
+inline Vector mul_small(Vector a, Vector b, Vector product) {
+    alignas(16) float p[4], x[4], y[4];
+    _mm_store_ps(p, choose(_mm_cmpunord_ps(product, product), _mm_or_ps(bits(kNanBits), keep(_mm_xor_ps(a, b), kSignBit)), flush(product)));
+    _mm_store_ps(x, flush(a));
+    _mm_store_ps(y, flush(b));
+    for (size_t i = 0; i < 4; ++i) p[i] = above_zero(p[i], static_cast<double>(x[i]) * static_cast<double>(y[i]));
+    return _mm_load_ps(p);
+}
 inline Vector mul(Vector a, Vector b) {
     const __m128 product = _mm_mul_ps(flush(a), flush(b));
     const __m128 nan = _mm_or_ps(bits(kNanBits), _mm_and_ps(_mm_xor_ps(a, b), bits(kSignBit)));
+    const __m128i smallest = _mm_cmpeq_epi32(_mm_castps_si128(keep(product, ~kSignBit)), _mm_set1_epi32(1 << 23));
+    if (_mm_movemask_epi8(smallest) != 0) [[unlikely]] return mul_small(a, b, product);
     return choose(_mm_cmpunord_ps(product, product), nan, flush(product));
 }
-inline Vector flip(Vector a, uint32_t mask) { return _mm_xor_ps(a, bits(mask)); }
-inline Vector keep(Vector a, uint32_t mask) { return _mm_and_ps(a, bits(mask)); }
 
 /// Element `I` becomes one.
 template <uint32_t I> Vector with_one(Vector a) {
@@ -124,26 +143,35 @@ template <uint32_t I> Vector with_one(Vector a) {
 inline Vector pair(float x, float y) { return _mm_unpacklo_ps(_mm_set_ss(x), _mm_set_ss(y)); }
 
 inline float dot(Vector a, Vector b) {
-    const __m128 x = flush(a), y = flush(b);
-    const __m128d low = _mm_mul_pd(_mm_cvtps_pd(x), _mm_cvtps_pd(y));
-    const __m128d high = _mm_mul_pd(_mm_cvtps_pd(_mm_movehl_ps(x, x)), _mm_cvtps_pd(_mm_movehl_ps(y, y)));
-    const __m128d no_sign = _mm_castsi128_pd(_mm_set1_epi64x(0x7FFFFFFFFFFFFFFF));
-    const __m128d size_low = _mm_and_pd(low, no_sign), size_high = _mm_and_pd(high, no_sign);
-    const __m128d limit = _mm_set1_pd(DBL_MAX);
-    if (_mm_movemask_pd(_mm_or_pd(_mm_cmpnle_pd(size_low, limit), _mm_cmpnle_pd(size_high, limit))) != 0) [[unlikely]] {
+    const __m128i x = _mm_castps_si128(a), y = _mm_castps_si128(b), low = _mm_set1_epi32(0xFF), fraction = _mm_set1_epi32(0x7FFFFF);
+    const __m128i x_exponent = _mm_and_si128(_mm_srli_epi32(x, 23), low), y_exponent = _mm_and_si128(_mm_srli_epi32(y, 23), low);
+    if (_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_max_epi16(x_exponent, y_exponent), low)) != 0) [[unlikely]] {
         alignas(16) float p[4], q[4];
         _mm_store_ps(p, a);
         _mm_store_ps(q, b);
         return dot_special(p, q);
     }
-    const __m128d most = _mm_max_pd(size_low, size_high);
-    const double largest = _mm_cvtsd_f64(_mm_max_sd(most, _mm_unpackhi_pd(most, most)));
-    if (largest == 0.0) return 0.0f;
-    const uint64_t exponent = std::bit_cast<uint64_t>(largest) >> 52;
-    const __m128d scale = _mm_set1_pd(double_power(2046u + 25u - exponent));
-    const __m128i sums = _mm_add_epi32(_mm_cvttpd_epi32(_mm_mul_pd(low, scale)), _mm_cvttpd_epi32(_mm_mul_pd(high, scale)));
-    const int32_t sum = _mm_cvtsi128_si32(sums) + _mm_cvtsi128_si32(_mm_shuffle_epi32(sums, 1));
-    return finish_dot(sum, double_power(exponent - 25u));
+    const __m128i none = _mm_setzero_si128();
+    const __m128i zero = _mm_or_si128(_mm_cmpeq_epi32(x_exponent, none), _mm_cmpeq_epi32(y_exponent, none));
+    const __m128i exponents = _mm_andnot_si128(zero, _mm_add_epi32(x_exponent, y_exponent));
+    const __m128i one = _mm_set1_epi32(1 << 23), x_part = _mm_or_si128(_mm_and_si128(x, fraction), one), y_part = _mm_or_si128(_mm_and_si128(y, fraction), one);
+    const __m128i lost = _mm_set1_epi64x((1 << 21) - 1);
+    const auto shorten = [&](__m128i product) {
+        return _mm_or_si128(_mm_srli_epi64(product, 21), _mm_srli_epi64(_mm_add_epi64(_mm_and_si128(product, lost), lost), 21));
+    };
+    // Shifting each one to the right by its own distance is a multiplication here: by 2^(31 - distance), without the lowest 31 bits.
+    __m128i most = _mm_max_epi16(exponents, _mm_shuffle_epi32(exponents, 0x4E));
+    most = _mm_max_epi16(most, _mm_shuffle_epi32(most, 0xB1));
+    const __m128i power = _mm_max_epi16(_mm_add_epi32(_mm_sub_epi32(exponents, most), _mm_set1_epi32(127 + 31)), none);
+    const __m128i factor = _mm_andnot_si128(zero, _mm_cvttps_epi32(_mm_castsi128_ps(_mm_slli_epi32(power, 23))));
+    const auto align = [&](__m128i product, __m128i by) { return _mm_srli_epi64(_mm_mul_epu32(shorten(product), by), 31); };
+    const __m128i even = align(_mm_mul_epu32(x_part, y_part), factor);
+    const __m128i odd = align(_mm_mul_epu32(_mm_srli_epi64(x_part, 32), _mm_srli_epi64(y_part, 32)), _mm_srli_epi64(factor, 32));
+    const __m128i sign = _mm_srai_epi32(_mm_xor_si128(x, y), 31);
+    __m128i sum = _mm_sub_epi32(_mm_xor_si128(_mm_or_si128(even, _mm_slli_epi64(odd, 32)), sign), sign);
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, 0x4E));
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, 0xB1));
+    return finish_dot(_mm_cvtsi128_si32(sum), _mm_cvtsi128_si32(most));
 }
 
 #else
@@ -177,7 +205,8 @@ inline Vector add(const Vector& a, const Vector& b) {
 inline Vector mul(const Vector& a, const Vector& b) {
     return map(a, b, [](uint32_t x, uint32_t y) {
         const float product = number(x) * number(y);
-        return product != product ? kNanBits | ((x ^ y) & kSignBit) : flush(std::bit_cast<uint32_t>(product));
+        if (product != product) return kNanBits | ((x ^ y) & kSignBit);
+        return flush(std::bit_cast<uint32_t>(above_zero(product, static_cast<double>(number(x)) * static_cast<double>(number(y)))));
     });
 }
 inline Vector flip(const Vector& a, uint32_t mask) {
@@ -192,22 +221,20 @@ template <uint32_t I> Vector with_one(Vector a) {
 }
 inline Vector pair(float x, float y) { return {x, y, 0.0f, 0.0f}; }
 inline float dot(const Vector& a, const Vector& b) {
-    std::array<double, 4> products;
-    double largest = 0.0;
-    bool finite = true;
+    std::array<int32_t, 4> product{}, sign{}, exponent{};
     for (size_t i = 0; i < 4; ++i) {
-        products[i] = static_cast<double>(number(std::bit_cast<uint32_t>(a[i]))) *
-                      static_cast<double>(number(std::bit_cast<uint32_t>(b[i])));
-        finite = finite && std::fabs(products[i]) <= DBL_MAX;
-        largest = std::fmax(largest, std::fabs(products[i]));
+        const uint32_t x = std::bit_cast<uint32_t>(a[i]), y = std::bit_cast<uint32_t>(b[i]), ex = (x >> 23) & 0xFFu, ey = (y >> 23) & 0xFFu;
+        if (ex == 0xFFu || ey == 0xFFu) return dot_special(a.data(), b.data());
+        sign[i] = ((x ^ y) & kSignBit) ? -1 : 0;
+        if (ex == 0u || ey == 0u) continue;
+        const uint64_t whole = uint64_t{(x & 0x7FFFFFu) | 0x800000u} * ((y & 0x7FFFFFu) | 0x800000u);
+        product[i] = static_cast<int32_t>((whole >> 21) | ((whole & 0x1FFFFFu) != 0u ? 1u : 0u));
+        exponent[i] = static_cast<int32_t>(ex + ey);
     }
-    if (!finite) return dot_special(a.data(), b.data());
-    if (largest == 0.0) return 0.0f;
-    const uint64_t exponent = std::bit_cast<uint64_t>(largest) >> 52;
-    const double scale = double_power(2046u + 25u - exponent);
+    const int32_t most = *std::max_element(exponent.begin(), exponent.end());
     int32_t sum = 0;
-    for (const double product : products) sum += static_cast<int32_t>(product * scale);
-    return finish_dot(sum, double_power(exponent - 25u));
+    for (size_t i = 0; i < 4; ++i) sum += ((product[i] >> std::min(most - exponent[i], 31)) ^ sign[i]) - sign[i];
+    return finish_dot(sum, most);
 }
 
 #endif

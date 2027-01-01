@@ -4,11 +4,13 @@
 #include "runtime/diagnostics.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/vfpu_fast.hpp"
+#include "runtime/vfpu_tables.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -60,18 +62,16 @@ uint32_t sub(uint32_t a, uint32_t b) { return result(input(a) - input(b)); }
 
 // Products and quotients that are not numbers keep the sign of the operation.
 uint32_t mul(uint32_t a, uint32_t b) {
-    const uint32_t bits = result(input(a) * input(b));
+    const uint32_t bits = result(fast::above_zero(input(a) * input(b), static_cast<double>(input(a)) * static_cast<double>(input(b))));
     return is_nan(bits) ? (kNan | ((a ^ b) & kSign)) : bits;
 }
 
 uint32_t div(uint32_t a, uint32_t b) {
-    const uint32_t bits = result(input(a) / input(b));
+    const uint32_t bits = result(fast::above_zero(input(a) / input(b), static_cast<double>(input(a)) / static_cast<double>(input(b))));
     return is_nan(bits) ? (kNan | ((a ^ b) & kSign)) : bits;
 }
 
-/// Sum of four products. The hardware aligns the products to the largest one, keeping two
-/// bits below its last place, adds them in one step and drops the bits that do not fit.
-/// A zero sum is always positive.
+/// Sum of four products, see fast::finish_dot().
 uint32_t dot(const Vec& a, const Vec& b) {
     const auto floats = std::bit_cast<std::array<std::array<float, 4>, 2>>(std::array{a, b});
     constexpr fast::Elements kAll = fast::vector_elements(0, 4);
@@ -98,25 +98,38 @@ uint32_t saturate(uint32_t bits, uint32_t mode) {
 }
 
 // ---------------------------------------------------------------------------
-// Scalar functions. The hardware interpolates tables and keeps 22 bits of mantissa. These
-// round in the same direction, so results match except sometimes in the last kept bit.
+// Scalar functions, each from the 128 pieces of vfpu_tables.hpp. Results keep 22 bits of mantissa.
 
-/// `bias` is in units of the last kept bit.
-uint32_t truncate22(double value, double bias = 0.0) {
-    if (std::isnan(value)) return kNan;
-    if (std::isinf(value)) return to_bits(static_cast<float>(value));
-    if (value == 0.0) return to_bits(static_cast<float>(value));
-    int exponent = 0;
-    const double mantissa = std::frexp(std::fabs(value), &exponent);
-    const double kept = std::floor(mantissa * 0x1p22 + bias);
-    return flush(to_bits(static_cast<float>(std::copysign(std::ldexp(kept, exponent - 22), value))));
+/// `index`: 7 bits that choose the piece and 16 bits for the place in it. The square only sees 10 of those.
+int32_t on_piece(const Piece& piece, uint32_t index) {
+    const auto place = static_cast<int32_t>(index & 0xFFFFu), distance = std::abs((place >> 6) - 512);
+    return piece.start + static_cast<int32_t>((int64_t{piece.slope} * place) >> 17) + ((piece.curve * ((distance * distance + 255) >> 8)) >> 9);
 }
 
+/// The bits of a float that is `exponent` powers of two larger than the pieces say.
+uint32_t from_pieces(const Pieces& pieces, uint32_t index, int32_t exponent) {
+    const Piece& piece = pieces[(index >> 16) & 0x7Fu];
+    return (static_cast<uint32_t>((piece.exponent - 1 + exponent) * (1 << 23)) + static_cast<uint32_t>(on_piece(piece, index))) & ~3u;
+}
+
+/// value / 2^fraction_bits without rounding. The value has at most 24 bits that are not 0.
+uint32_t from_fixed(uint64_t value, int32_t fraction_bits, uint32_t sign) {
+    if (value == 0u) return sign;
+    const int32_t top = 63 - std::countl_zero(value);
+    const uint64_t mantissa = top <= 23 ? value << (23 - top) : value >> (top - 23);
+    return sign | (static_cast<uint32_t>(top - fraction_bits + 127) << 23) | (static_cast<uint32_t>(mantissa) & 0x7FFFFFu);
+}
+
+uint32_t shifted(uint32_t value, int32_t left) { return left >= 0 ? value << left : value >> -left; }
+
+int32_t exponent_bits(uint32_t s) { return static_cast<int32_t>((s >> 23) & 0xFFu); }
+
 uint32_t reciprocal(uint32_t s) {
-    if (is_nan(s)) return kNan | (s & kSign);
-    if (is_zero(s)) return kInf | (s & kSign);
-    if (is_inf(s)) return s & kSign;
-    return truncate22(1.0 / static_cast<double>(to_float(s)));
+    const uint32_t sign = s & kSign;
+    if (is_nan(s)) return kNan | sign;
+    if (is_zero(s)) return kInf | sign;
+    if ((s & ~kSign) > 0x7E800000u) return sign; // too small to be a normal number
+    return sign | from_pieces(kReciprocalPieces, s, 127 - exponent_bits(s));
 }
 
 uint32_t reciprocal_root(uint32_t s) {
@@ -124,81 +137,100 @@ uint32_t reciprocal_root(uint32_t s) {
     if (is_zero(s)) return kInf | (s & kSign);
     if (s & kSign) return kNan | kSign;
     if (is_inf(s)) return 0u;
-    return truncate22(1.0 / std::sqrt(static_cast<double>(to_float(s))), 0.25);
+    const uint32_t half = (s + 0x800000u) >> 1; // two powers of two share the pieces
+    return from_pieces(kInverseRootPieces, half, 64 - exponent_bits(half));
 }
 
 uint32_t root(uint32_t s) {
     if (is_zero(s)) return 0u;
     if (is_nan(s) || (s & kSign)) return kNan;
     if (is_inf(s)) return s;
-    return truncate22(std::sqrt(static_cast<double>(to_float(s))));
+    const uint32_t half = (s + 0x800000u) >> 1;
+    return from_pieces(kRootPieces, half, exponent_bits(half) - 64);
 }
 
-/// sin of an angle in [0, 1] quarter turns, in fixed point.
-uint32_t quarter_sine(double x) {
-    if (x == 1.0) return kOne;
-    const double value = std::sin(x * 1.57079632679489661923);
-    return truncate22(std::floor(value * 0x1p28) * 0x1p-28);
+constexpr uint32_t kQuarter = 1u << 23; // of a turn, as sine() and cosine() count
+
+/// Of an angle up to a quarter turn, with 28 bits behind the point.
+uint32_t quarter_sine(uint32_t angle) {
+    if (angle == 0u) return 0u;
+    if (angle == kQuarter) return 1u << 28;
+    const uint32_t from_end = kQuarter - angle;
+    const Piece& piece = kSinePieces[from_end >> 16];
+    return shifted(static_cast<uint32_t>(on_piece(piece, from_end)) & ~3u, piece.exponent - 122);
 }
 
-/// The magnitude of an angle modulo a full turn (4). From exponent 32 on, the hardware
-/// only uses the low 5 bits of the exponent.
-double reduce_angle(uint32_t s) {
-    const int exponent = static_cast<int>((s >> 23) & 0xFFu) - 127;
-    if (exponent < 32) return std::fmod(std::fabs(static_cast<double>(input(s))), 4.0);
-    const double mantissa = static_cast<double>((s & 0x7FFFFFu) | 0x800000u);
-    return std::fmod(std::ldexp(mantissa, (exponent & 31) - 23), 4.0);
+/// The magnitude of an angle, less than a full turn. Large ones lose their bits in an odd way.
+uint32_t reduce_angle(uint32_t s) {
+    const int32_t exponent = exponent_bits(s) - 127;
+    const uint32_t mantissa = (s & 0x7FFFFFu) | 0x800000u;
+    if (exponent < 0) return exponent < -23 ? 0u : mantissa >> -exponent;
+    if ((exponent >= 25 && exponent < 32) || ((exponent + 127) & 0x9F) == 0x9F) return 0u;
+    return (mantissa << (exponent & 31)) & (4u * kQuarter - 1u);
 }
 
 uint32_t sine(uint32_t s) {
     const uint32_t sign = s & kSign;
     if (is_nan(s) || is_inf(s)) return kNan | sign;
-    double x = reduce_angle(s);
-    const uint32_t flip = x >= 2.0 ? kSign : 0u;
-    if (x >= 2.0) x -= 2.0;
-    if (x > 1.0) x = 2.0 - x;
-    return quarter_sine(x) ^ sign ^ flip;
+    const uint32_t angle = reduce_angle(s), flip = (angle & (2u * kQuarter)) ? kSign : 0u, half = angle & (2u * kQuarter - 1u);
+    return from_fixed(quarter_sine(half > kQuarter ? 2u * kQuarter - half : half), 28, sign ^ flip);
 }
 
 uint32_t cosine(uint32_t s) {
     if (is_nan(s) || is_inf(s)) return kNan;
-    double x = reduce_angle(s);
-    const uint32_t flip = (x >= 1.0 && x < 3.0) ? kSign : 0u;
-    if (x >= 2.0) x = 4.0 - x;
-    if (x >= 1.0) x = 2.0 - x;
-    return quarter_sine(1.0 - x) ^ flip;
+    const uint32_t angle = reduce_angle(s), half = angle & (2u * kQuarter - 1u);
+    const bool second = half >= kQuarter, flip = ((angle & (2u * kQuarter)) != 0u) != second;
+    return from_fixed(quarter_sine(second ? half - kQuarter : kQuarter - half), 28, flip ? kSign : 0u);
 }
 
 uint32_t arcsine(uint32_t s) {
-    const uint32_t sign = s & kSign;
-    const double x = std::fabs(static_cast<double>(input(s)));
-    if (is_nan(s) || x > 1.0) return kNan | sign;
-    if (x == 1.0) return kOne | sign;
-    return truncate22(std::asin(x) / 1.57079632679489661923) | sign;
+    const uint32_t sign = s & kSign, size = s & ~kSign;
+    if (size > kOne) return kNan | sign;
+    if (size == kOne) return kOne | sign;
+    const int32_t exponent = exponent_bits(s) - 127;
+    const uint32_t x = exponent < -23 ? 0u : ((s & 0x7FFFFFu) | 0x800000u) >> -exponent;
+    if (x == 0u) return sign;
+    const Piece& piece = kArcsinePieces[x >> 16];
+    const uint32_t value = static_cast<uint32_t>(on_piece(piece, x)) & (x >> 16 ? ~3u : ~1u);
+    return from_fixed(shifted(value, piece.exponent - 120), 30, sign);
 }
 
-/// The results for negative exponents fall just short of the exact powers of two.
-double below(double exponent) { return exponent < 0.0 ? 1.0 - 0x1p-40 : 1.0; }
-
+/// 2^s, or 2^-s.
 uint32_t exponential(uint32_t s, bool negate) {
     if (is_nan(s)) return kNan;
-    const double x = static_cast<double>(input(s));
-    if (negate) {
-        if (x >= 127.0) return 0u;
-        if (x <= -128.0) return kInf;
-        return truncate22(std::exp2(-x) * below(-x));
-    }
-    if (x >= 128.0) return kInf;
-    if (x <= -127.0) return 0u;
-    return truncate22(std::exp2(x) * below(x));
+    if (is_zero(s)) return kOne;
+    const bool negative = ((s & kSign) != 0u) != negate;
+    const uint32_t size = s & ~kSign;
+    if (negative && size >= 0x42FC0000u) return 0u; // from -126 on
+    if (size >= 0x43000000u) return kInf;
+    const int32_t exponent = exponent_bits(s) - 127;
+    const uint32_t mantissa = (s & 0x7FFFFFu) | 0x800000u;
+    // Whole numbers and 23 bits behind the point. Negative ones are always one step too low.
+    auto x = static_cast<int32_t>(exponent >= 0 ? mantissa << exponent : exponent < -23 ? 0u : mantissa >> -exponent);
+    if (negative) x = -x - 1;
+    const uint32_t part = static_cast<uint32_t>(x) & 0x7FFFFFu;
+    const uint32_t power = part ? from_pieces(kPowerPieces, part, 0) : kOne;
+    return power + (static_cast<uint32_t>(x) & 0xFF800000u);
 }
 
 uint32_t logarithm(uint32_t s) {
     if (is_zero(s)) return kInf | kSign;
     if (is_nan(s) || (s & kSign)) return kNan;
     if (is_inf(s)) return s;
-    const double value = std::log2(static_cast<double>(to_float(s)));
-    return truncate22(std::trunc(value * 0x1p21) * 0x1p-21, 0.35);
+    // The larger the exponent, the fewer bits are left for the rest, and the coefficients lose theirs as well.
+    const int32_t exponent = exponent_bits(s) - 127;
+    const int32_t lost = exponent < 0 ? 7 : exponent < 2 ? 0 : 31 - std::countl_zero(static_cast<uint32_t>(exponent));
+    const int32_t keep = -(1 << lost);
+    const Piece& piece = kLogarithmPieces[(s >> 16) & 0x7Fu];
+    const auto place = static_cast<int32_t>(s & 0xFFFFu), distance = std::abs((place >> 6) - 512);
+    const int32_t curve = piece.curve < 0 ? -(-piece.curve & keep) : (piece.curve & keep);
+    const int32_t start = (piece.start + 2 * (piece.curve - curve)) & keep;
+    const int32_t bend = ((curve * ((distance * distance + 255) >> 8)) >> 9) & keep;
+    const int64_t sum = int64_t{start + bend} * (1 << 17) + int64_t{piece.slope & (4 * keep)} * place;
+    const int64_t step = -(int64_t{4 << lost} << 17);
+    const int64_t part = exponent >= 0 ? (sum & step) : -(-sum & step);
+    const int64_t value = int64_t{exponent} * (int64_t{1} << 41) + part;
+    return from_fixed(static_cast<uint64_t>(std::abs(value)), 41, exponent < 0 ? kSign : 0u);
 }
 
 // ---------------------------------------------------------------------------
@@ -823,15 +855,15 @@ void Unit::rotate() {
     const uint32_t sin_lane = (imm >> 2) & 3u;
     const uint32_t negate = (imm & 0x10u) ? kSign : 0u;
     const uint32_t angle = reg(single_index(vs_));
-    const uint32_t cos_value = cosine(angle);
     uint32_t sin_value = sine(apply(ctx_.vfpu.pfxs, {angle}, 1u)[0]) ^ negate;
     if (!valid(0u)) sin_value = 0u;
     for (uint32_t i = 0; i < n_; ++i) {
         const uint32_t index = vector_index(vd_, n_, i);
-        if (i == cos_lane) set_reg(index, cos_value);
-        else if (i == sin_lane || cos_lane == sin_lane) write_lane(index, 0u, sin_value);
+        if (i == sin_lane || cos_lane == sin_lane) write_lane(index, 0u, sin_value);
         else set_reg(index, 0u);
     }
+    // The angle is read again for the cosine, and may have been overwritten.
+    if (cos_lane < n_) set_reg(vector_index(vd_, n_, cos_lane), cosine(reg(single_index(vs_))));
 }
 
 void Unit::cross_product() {
@@ -1094,9 +1126,18 @@ void Unit::run() {
 
 /// Infinities and NaNs behave as in ordinary addition.
 float dot_special(const float* a, const float* b) {
-    float sum = 0.0f;
-    for (size_t i = 0; i < 4; ++i) sum += input(to_bits(a[i])) * input(to_bits(b[i]));
-    return to_float(result(sum));
+    // As a constant, Visual C++ would turn it into another one.
+    static volatile uint32_t nan_bits = kNan;
+    int infinite = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        const uint32_t x = to_bits(a[i]), y = to_bits(b[i]);
+        if (is_nan(x) || is_nan(y) || (is_inf(x) && is_zero(y)) || (is_zero(x) && is_inf(y))) return to_float(nan_bits);
+        if (!is_inf(x) && !is_inf(y)) continue;
+        const int sign = ((x ^ y) & kSign) ? -1 : 1;
+        if (infinite == -sign) return to_float(nan_bits);
+        infinite = sign;
+    }
+    return to_float(infinite < 0 ? kInf | kSign : kInf);
 }
 
 uint32_t read_control(const CpuContext* ctx, uint32_t reg) {
