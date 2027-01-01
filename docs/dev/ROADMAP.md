@@ -80,6 +80,13 @@ game was finished from start to end and a few people played without visible faul
 without Visual Studio. The posts say openly that much of AnyPSP was written with the help of an AI, and that it needs your own games.
 The rules of each forum are read before posting.
 
+The first devlog (a video of 90 seconds and posts) was drafted on 2027-01-01. The owner decides whether and where it is published.
+
+**Found while filming it (2027-01-01), open:** Test Drive Unlimited stops with a wrong address (0x9B000019) when a new game is
+started, overwriting the old save is refused and the game goes on without saving (every time). With "Yes" it goes on. Whether
+AnyPSP or the game itself is at fault is not known. The stops of Need for Speed 5-1-0 fit its disc image: three of its 32 compressed
+files (all cars) fail their own checksums.
+
 **Needs the project owner**, because a program cannot check it or a file is missing:
 
 - PaRappa: compare the disc image with the one on the memory card, or make it again from the disc.

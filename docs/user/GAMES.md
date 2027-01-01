@@ -1,6 +1,6 @@
 # Games
 
-What has been seen working, on one computer (Windows 11, GeForce RTX 4070), last on 2026-12-29. **No game has been played from start to
+What has been seen working, on one computer (Windows 11, GeForce RTX 4070), last on 2027-01-01. **No game has been played from start to
 end yet.** Most were only looked at for about half a minute with automatic key presses and without sound, so expect problems further
 in. AnyPSP contains no games: you need your own copy, with a program that is not encrypted
 ([how to start](USAGE.md#the-launcher-windows)).
@@ -25,12 +25,12 @@ in. AnyPSP contains no games: you need your own copy, with a program that is not
 | LEGO Star Wars II | In the game | Choice of language, title, main menu, walking around in the cantina |
 | Lucky Star (fan translation) | In the game | Opening video with subtitles, title, entering a name, the first story scenes |
 | Midnight Club 3 | In the game | Opening video, title, creating a profile, the first 25 seconds of the first race without driving |
-| Need for Speed: Most Wanted 5-1-0 | In the game | Video, entering a name, the first car, a stretch of a race |
+| Need for Speed: Most Wanted 5-1-0 | In the game | Video, entering a name, the first car, a stretch of a race. Some races stop while loading: three car files (`wrxsti`, `pursuitmuscle1`, `pursuitmuscle2`) fail their own checksums, so the disc image that was used is damaged |
 | Neon Genesis Evangelion: Girlfriend of Steel | In the game | Title, main menu, story scenes |
 | Neon Genesis Evangelion 2 (fan translation) | In the game | Logos, title, main menu, story scenes |
 | Silent Hill Origins | In the game | Settings, the opening films, the first place beside the truck. Its film grain showed as stripes until 2027-01-01. One film has broken blocks where its file is damaged |
 | Spider-Man 3 (Europe) | In the game | Story scene, the first fights with their lessons, saving |
-| Test Drive Unlimited | In the game | Autosave, a profile, renting a car and driving on Hawaii, by day and at sunset |
+| Test Drive Unlimited | In the game | Autosave, a profile, renting a car and driving on Hawaii, by day and at sunset. It stops when a new game is started, overwriting the old save is refused and the game goes on without saving; the cause is not known |
 | The Simpsons Game | In the game | Title, entering a name with the keyboard, scenes, the start of the first level |
 | WRC (Europe) | In the game | Playing as a guest, the first seconds of a quick rally |
 | Avatar: The Last Airbender | Stops | Before its first picture. The unencrypted program on the disc seems to be damaged |

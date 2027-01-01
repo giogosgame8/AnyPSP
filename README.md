@@ -12,11 +12,11 @@
 
 ## What works today
 
-*Measured on 2026-12-29. Games get their fixes through the PSP functions they use, never through code for a single game.*
+*Measured on 2027-01-01. Games get their fixes through the PSP functions they use, never through code for a single game.*
 
-- **Games:** of 20 commercial games that were tried, 19 start. A whole race of Ridge Racer 2 runs at 60 pictures a second. The others
-  were mostly seen in their menus or first scenes, and none has been played from start to end: [list of games](docs/user/GAMES.md).
-- **Compared with a real PSP:** 600 of the 729 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
+- **Games:** of 20 commercial games that were tried, 18 get into the game itself. A whole race of Ridge Racer 2 runs at 60 pictures a
+  second. The others were mostly seen for their first minutes, and none has been played from start to end: [list of games](docs/user/GAMES.md).
+- **Compared with a real PSP:** 617 of the 746 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
   the output that was recorded on one ([results by group](docs/dev/ROADMAP.md#tasks-plan-of-2026-12-28)).
 - **On Windows:** a launcher that builds and starts games, drawing on the graphics card at up to 8 times the sharpness, sound, videos,
   saves, the on-screen keyboard and gamepads.
@@ -27,6 +27,20 @@
   players can race each other ([how to](docs/user/USAGE.md#multiplayer)).
 - **Missing:** multiplayer over the internet, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
   and its games needs a C++ compiler. [What comes next](docs/dev/ROADMAP.md).
+
+- **The PSP's own menu**: with the system files of your own PSP, its menu runs, starts games and manages one memory stick that all
+  games share ([how to](docs/user/USAGE.md#the-psps-own-menu)).
+
+Much of AnyPSP's code was written with the help of an AI.
+
+## Help wanted
+
+- **Try games you own** and [report what you see](https://github.com/giogosgame8/AnyPSP/issues/new/choose), good or bad. Most were only looked at for minutes.
+- **Test other computers**: graphics cards from AMD and Intel, real gamepads, Linux.
+- **Compare with a real PSP**: pictures, sounds and timing.
+- **Write C++**: the [roadmap](docs/dev/ROADMAP.md) lists what is open. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+Never post games, Sony files or keys.
 
 ---
 
