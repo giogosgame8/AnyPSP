@@ -2,15 +2,13 @@
 // copy of the PSP's files. Places and sizes are those written in that file. What the PSP's program does beyond the file
 // is not known; these follow pictures of a real one: the height of the text field, the box of a key's characters, where
 // the shadows of the keys are, and that the glow around the selected key stands still.
-#include "font/pgf_font.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
+#include "libs/prx/sceUtility/original_screen.hpp"
 #include "media/resource_file.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <map>
 
 namespace anypsp::prx {
 namespace {
@@ -20,148 +18,16 @@ using Picture = ResourceFile::Picture;
 
 struct Original {
     std::unique_ptr<ResourceFile> file;
-    std::vector<std::unique_ptr<font::Font>> fonts; ///< the first one that has a character is used
-    std::map<char16_t, std::pair<const font::Font*, font::Glyph>> glyphs;
+    ScreenFonts fonts;
 };
 Original g_original;
 
-struct Color {
-    float red = 1, green = 1, blue = 1;
-};
+using Color = ScreenColor;
+using Screen = OriginalScreen;
 constexpr Color kWhite{}, kText{0.47f, 0.47f, 0.47f}, kChoices{0.48f, 0.85f, 1.0f}, kPending{0.23f, 0.48f, 0.82f};
 constexpr float kFieldSize = 8.2f, kChoiceSize = 7.605f; // points
 
-class Screen {
-public:
-    Screen(uint32_t* pixels, uint32_t width, uint32_t height) : m_pixels(pixels), m_width(width), m_height(height) {}
-
-    void box(float x, float y, float width, float height, Color color, float amount = 1.0f) const {
-        const uint32_t rgb = pack(color);
-        const int left = whole(x), top = whole(y), right = whole(x + width), bottom = whole(y + height);
-        for (int row = top; row < bottom; ++row) {
-            for (int column = left; column < right; ++column) mix(column, row, rgb, amount);
-        }
-    }
-    /// Stretched to a size. Shadows are taken away from what is there instead of covering it.
-    void picture(const std::string& name, float x, float y, float width, float height, bool shadow = false) const {
-        draw(name, x, y, width, height, shadow, [](float at, float size, float from) { return at * from / size; });
-    }
-    void picture(const std::string& name, float x, float y) const {
-        if (const Picture* p = find(name)) picture(name, x, y, static_cast<float>(p->width), static_cast<float>(p->height));
-    }
-    /// Only the middle is stretched, the edges keep their size.
-    void frame(const std::string& name, float x, float y, float width, float height, bool shadow = false, bool turned = false) const {
-        draw(name, x, y, width, height, shadow, [](float at, float size, float from) {
-            const float half = std::floor(std::min(size, from) / 2.0f);
-            return at < half ? at : at >= size - half ? from - (size - at) : from / 2.0f;
-        }, turned);
-    }
-    static const Picture* find(const std::string& name) { return g_original.file->picture(name); }
-
-    /// Returns where the text ends. `y` is the line on which the letters stand.
-    float text(float x, float y, std::u16string_view text, float size, Color color) const {
-        for (const char16_t c : text) {
-            const auto& [font, glyph] = letter(c);
-            if (!font) continue;
-            const float scale = size / font->point_size();
-            const float left = x + static_cast<float>(glyph.left) * scale, top = y - static_cast<float>(glyph.top) * scale;
-            const int first_row = static_cast<int>(std::floor(top)), first = static_cast<int>(std::floor(left));
-            const int rows = static_cast<int>(static_cast<float>(glyph.height) * scale) + 2;
-            const int columns = static_cast<int>(static_cast<float>(glyph.width) * scale) + 2;
-            for (int row = first_row; row < first_row + rows; ++row) {
-                for (int column = first; column < first + columns; ++column) {
-                    const float amount = coverage(glyph, (static_cast<float>(column) + 0.5f - left) / scale - 0.5f,
-                                                  (static_cast<float>(row) + 0.5f - top) / scale - 0.5f);
-                    if (amount > 0.0f) mix(column, row, pack(color), amount);
-                }
-            }
-            x += static_cast<float>(glyph.advance_h) / 64.0f * scale;
-        }
-        return x;
-    }
-    static float width(std::u16string_view text, float size) {
-        float result = 0;
-        for (const char16_t c : text) {
-            const auto& [font, glyph] = letter(c);
-            if (font) result += static_cast<float>(glyph.advance_h) / 64.0f * size / font->point_size();
-        }
-        return result;
-    }
-
-private:
-    static int whole(float value) { return static_cast<int>(std::lround(value)); }
-    static uint32_t pack(Color c) {
-        const auto part = [](float value) { return static_cast<uint32_t>(std::lround(value * 255.0f)); };
-        return part(c.red) | part(c.green) << 8 | part(c.blue) << 16;
-    }
-    uint32_t* at(int x, int y) const {
-        if (x < 0 || y < 0 || x >= static_cast<int>(m_width) || y >= static_cast<int>(m_height)) return nullptr;
-        return &m_pixels[static_cast<size_t>(y) * m_width + static_cast<size_t>(x)];
-    }
-    void mix(int x, int y, uint32_t color, float amount) const {
-        uint32_t* pixel = at(x, y);
-        if (!pixel) return;
-        uint32_t result = 0xff000000u;
-        for (uint32_t shift = 0; shift < 24; shift += 8) {
-            const float under = static_cast<float>(*pixel >> shift & 0xffu), over = static_cast<float>(color >> shift & 0xffu);
-            result |= static_cast<uint32_t>(std::lround(under + (over - under) * std::min(amount, 1.0f))) << shift;
-        }
-        *pixel = result;
-    }
-    static const std::pair<const font::Font*, font::Glyph>& letter(char16_t c) {
-        const auto [known, added] = g_original.glyphs.try_emplace(c);
-        if (added) {
-            for (const auto& font : g_original.fonts) {
-                if (font->find(c, false, known->second.second) != font::Font::Result::Found) continue;
-                known->second.first = font.get();
-                break;
-            }
-        }
-        return known->second;
-    }
-    static float coverage(const font::Glyph& glyph, float x, float y) {
-        const float column = std::floor(x), row = std::floor(y);
-        float result = 0;
-        for (int i = 0; i < 4; ++i) {
-            const int px = static_cast<int>(column) + i % 2, py = static_cast<int>(row) + i / 2;
-            if (px < 0 || py < 0 || px >= static_cast<int>(glyph.width) || py >= static_cast<int>(glyph.height)) continue;
-            const float weight = (i % 2 ? x - column : 1 - x + column) * (i / 2 ? y - row : 1 - y + row);
-            result += weight * static_cast<float>(glyph.pixels[static_cast<size_t>(py) * glyph.width + static_cast<size_t>(px)]) / 15.0f;
-        }
-        return result;
-    }
-    template <class Place>
-    void draw(const std::string& name, float x, float y, float width, float height, bool shadow, const Place& place,
-              bool turned = false) const {
-        const Picture* p = find(name);
-        if (!p || width <= 0 || height <= 0) return;
-        const int left = whole(x), top = whole(y), columns = whole(width), rows = whole(height);
-        const auto source = [&](int i, int size, uint32_t from) {
-            const float at = place(static_cast<float>(i) + 0.5f, static_cast<float>(size), static_cast<float>(from));
-            return static_cast<size_t>(std::clamp(static_cast<int>(at), 0, static_cast<int>(from) - 1));
-        };
-        for (int row = 0; row < rows; ++row) {
-            const size_t down = source(row, rows, turned ? p->width : p->height);
-            for (int column = 0; column < columns; ++column) {
-                const size_t across = source(column, columns, turned ? p->height : p->width);
-                const uint32_t color = p->pixels[turned ? across * p->width + down : down * p->width + across];
-                if (!shadow) {
-                    mix(left + column, top + row, color, static_cast<float>(color >> 24) / 255.0f);
-                } else if (uint32_t* pixel = at(left + column, top + row)) {
-                    uint32_t result = 0xff000000u;
-                    for (uint32_t shift = 0; shift < 24; shift += 8) {
-                        const uint32_t under = *pixel >> shift & 0xffu, less = color >> shift & 0xffu;
-                        result |= (under > less ? under - less : 0u) << shift;
-                    }
-                    *pixel = result;
-                }
-            }
-        }
-    }
-
-    uint32_t* m_pixels;
-    uint32_t m_width, m_height;
-};
+const Picture* find(const std::string& name) { return g_original.file->picture(name); }
 
 /// The last letter in the names of pictures with words. The PSP has one set for both kinds of Chinese.
 char letter_of(uint32_t language) {
@@ -182,7 +48,7 @@ std::string label_of(const KeyPlace& key, const KeyboardPicture& k, const std::u
 
 /// Puts a picture in the middle of a key.
 void draw_around(const Screen& screen, const KeyPlace& key, const std::string& name, float moved, bool shadow) {
-    const Picture* p = Screen::find(name);
+    const Picture* p = find(name);
     if (!p) return;
     const auto width = static_cast<float>(p->width), height = static_cast<float>(p->height);
     screen.picture(name, static_cast<float>(key.x) + (static_cast<float>(key.width) - width) / 2 + moved,
@@ -223,7 +89,7 @@ void draw_key(const Screen& screen, const KeyPlace& key, const KeyboardPicture& 
     }
     screen.picture(button, x, y, width, height);
     screen.picture(sign, x + 3, y + 2);
-    if (const Picture* p = Screen::find(word)) {
+    if (const Picture* p = find(word)) {
         const bool green = key.key == Key::Space || key.key == Key::Enter || key.key == Key::Cancel;
         const float side = green ? 4.0f : 3.0f, below = wide ? 3.0f : 1.0f;
         screen.picture(word, x + width - side - static_cast<float>(p->width), y + height - below - static_cast<float>(p->height));
@@ -237,7 +103,7 @@ void draw_text(const Screen& screen, const KeyboardPicture& k, float height) {
     std::vector<Place> places; // of each character and the end
     Place next{kLeft, 0};
     for (const char16_t c : k.text) {
-        const float width = c == u'\n' ? 0.0f : Screen::width({&c, 1}, kFieldSize);
+        const float width = c == u'\n' ? 0.0f : g_original.fonts.width({&c, 1}, kFieldSize);
         if (next.x + width > kRight) next = {kLeft, next.line + 1};
         places.push_back(next);
         next.x += width;
@@ -269,7 +135,7 @@ void draw_choices(const Screen& screen, const KeyboardPicture& k) {
     screen.frame("MBX", 241, 131, 226, kHeight + 4);
     float x = kLeft + 3, y = 153;
     for (const auto& choice : k.choices) {
-        const float width = Screen::width(choice, kChoiceSize);
+        const float width = g_original.fonts.width(choice, kChoiceSize);
         if (x + width > kRight) {
             x = kLeft + 3;
             y += 18;
@@ -285,7 +151,7 @@ void draw_choices(const Screen& screen, const KeyboardPicture& k) {
 void draw_help(const Screen& screen, const KeyboardPicture& k) {
     screen.box(0, 0, 480, 272, {0, 0, 0}, 0.5f);
     for (const auto& element : g_original.file->page("GP")) {
-        const Picture* p = Screen::find(element.picture);
+        const Picture* p = find(element.picture);
         float width = element.width, height = element.height;
         if (p && width == 0) width = static_cast<float>(p->width);
         if (p && height == 0) height = static_cast<float>(p->height);
@@ -330,17 +196,13 @@ void load_original_keyboard() {
     if (vfs_read_file("flash0:/vsh/resource/osk_plugin.rco", data) != 0) return;
     auto file = ResourceFile::open(std::move(data));
     if (!file || !file->picture("WW") || !file->picture("TFB")) return;
-    for (const char* name : {"ltn0", "jpn0", "kr0"}) {
-        std::vector<uint8_t> letters;
-        if (vfs_read_file("flash0:/font/" + std::string(name) + ".pgf", letters) != 0) continue;
-        if (auto font = font::PgfFont::open(std::move(letters))) g_original.fonts.push_back(std::move(font));
-    }
+    g_original.fonts.load();
     if (!g_original.fonts.empty()) g_original.file = std::move(file);
 }
 
 bool draw_original_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, const KeyboardPicture& k) {
     if (!g_original.file) return false;
-    const Screen screen(pixels, width, height);
+    const Screen screen(pixels, width, height, *g_original.file, g_original.fonts);
     if (k.help) {
         draw_help(screen, k);
         return true;
@@ -361,7 +223,7 @@ bool draw_original_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, c
 
     std::u16string_view description = k.description;
     description = description.substr(0, description.find(u'\n'));
-    const float start = std::max(240.0f, 470.0f - Screen::width(description, kChoiceSize));
+    const float start = std::max(240.0f, 470.0f - g_original.fonts.width(description, kChoiceSize));
     screen.text(start + 2, 239, description, kChoiceSize, {0, 0, 0});
     screen.text(start, 237, description, kChoiceSize, kWhite);
     screen.frame("MLS", 241, 238.5f, 234, 13, true);
@@ -376,7 +238,7 @@ bool draw_original_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, c
     screen.frame("MBS", 396 + wide, 248, 30, 30, true);
     screen.frame("MBX", 404, 253, wide, 18);
     screen.frame("MBX", 401 + wide, 253, 18, 18);
-    if (const Picture* p = Screen::find(mode)) {
+    if (const Picture* p = find(mode)) {
         const float across = std::min(static_cast<float>(p->width), wide - 2);
         screen.picture(mode, 404 + (wide - across) / 2, 254, across, 16);
     }

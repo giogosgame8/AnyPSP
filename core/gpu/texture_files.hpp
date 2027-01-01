@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,7 @@ private:
 };
 
 bool read_png(const std::filesystem::path& path, TextureImage& out);
+bool read_png(std::span<const uint8_t> file, TextureImage& out);
 bool write_png(const std::filesystem::path& path, const TextureImage& image);
 
 } // namespace anypsp::gpu

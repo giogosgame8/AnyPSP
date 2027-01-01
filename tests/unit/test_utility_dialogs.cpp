@@ -2,8 +2,11 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "libs/prx/sceUtility/on_screen_keyboard.hpp"
+#include "libs/prx/sceUtility/original_screen.hpp"
+#include "libs/prx/sceUtility/savedata.hpp"
 #include "media/resource_file.hpp"
 #include "loader/param_sfo.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
@@ -17,6 +20,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -242,7 +246,7 @@ void savedata_tests(Fixture& f) {
     f.save_param(13, "A3", "third");
     EXPECT_EQ(f.run_save(), 0u);
     f.save_param(6, "A3");
-    EXPECT_EQ(f.run_save(PSP_CTRL_CROSS), 0x80110347u);
+    EXPECT_EQ(f.run_save(PSP_CTRL_LEFT | PSP_CTRL_CROSS), 0x80110347u); // "No" is the default
     EXPECT_TRUE(!fs::exists(f.folder("A3")));
 
     // Names cannot leave the save folder.
@@ -276,6 +280,53 @@ void savedata_tests(Fixture& f) {
         EXPECT_TRUE(!fs::exists(f.folder(name)));
         EXPECT_EQ(f.run_save(), 0x80110347u);
     }
+}
+
+/// The same questions as above, with somebody who answers them.
+void save_menu_tests(Fixture& f) {
+    const auto passes = [](uint32_t vblanks) { const_cast<DisplayState&>(get_display_state()).vblank_count += vblanks; };
+    f.save_param(13, "M1", "one");
+    EXPECT_EQ(f.run_save(), 0u);
+    const auto list = [&](uint32_t mode) {
+        f.save_param(mode, "", "two");
+        f.text(kList, "M1");
+        f.text(kList + 20, "M2");
+        f.mem.write_u8(kList + 40, 0);
+        f.mem.write_u32(kParam + 96, kList);
+    };
+
+    // Saving over something: "No" comes first and leads back to the list, "Yes" takes a moment.
+    list(5);
+    SavedataDialog save(&f.ctx, kParam, Unattended::Wait);
+    const auto press = [&](uint32_t button) { return save.update(&f.ctx, button); };
+    EXPECT_TRUE(!press(0) && !press(PSP_CTRL_UP) && !press(PSP_CTRL_CROSS)); // the question
+    EXPECT_TRUE(!press(PSP_CTRL_CROSS));                                     // "No"
+    EXPECT_TRUE(!press(PSP_CTRL_CROSS) && !press(PSP_CTRL_CIRCLE));          // asked again and left again
+    EXPECT_TRUE(!press(PSP_CTRL_CROSS) && !press(PSP_CTRL_LEFT | PSP_CTRL_CROSS));
+    EXPECT_TRUE(!press(PSP_CTRL_CIRCLE) && !press(0)); // cannot be stopped now
+    std::ifstream before(f.folder("M1") / "PARAM.SFO", std::ios::binary);
+    EXPECT_TRUE(before.good());
+    before.close();
+    passes(600);
+    EXPECT_TRUE(!press(0) && !press(PSP_CTRL_CROSS)); // "completed", which only the other button closes
+    EXPECT_TRUE(dialog_shown());
+    EXPECT_TRUE(press(PSP_CTRL_CIRCLE) == std::optional<uint32_t>(0u));
+    EXPECT_TRUE(!dialog_shown());
+    f.save_param(0, "M1");
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_EQ(f.mem.read_cstr(kData), std::string("two"));
+
+    // Leaving the list ends it. A question without a list ends with "No" too.
+    list(4);
+    SavedataDialog load(&f.ctx, kParam, Unattended::Wait);
+    EXPECT_TRUE(!load.update(&f.ctx, 0));
+    EXPECT_TRUE(load.update(&f.ctx, PSP_CTRL_CIRCLE) == std::optional<uint32_t>(1u));
+    f.save_param(2, "M1");
+    SavedataDialog one(&f.ctx, kParam, Unattended::Wait);
+    EXPECT_TRUE(!one.update(&f.ctx, 0) && !one.update(&f.ctx, PSP_CTRL_RIGHT));
+    EXPECT_TRUE(one.update(&f.ctx, PSP_CTRL_CROSS) == std::optional<uint32_t>(1u));
+    f.save_param(9, "M1");
+    EXPECT_EQ(f.run_save(), 0u);
 }
 
 void message_param(Fixture& f, uint32_t options) {
@@ -569,6 +620,34 @@ void resource_tests() {
     }
 }
 
+/// The PSP's own look, with made-up pictures only.
+void original_screen_tests() {
+    EXPECT_TRUE(utf16_of("a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80") == std::u16string(u"a\u00e9\u20ac\U0001f600"));
+    EXPECT_TRUE(utf16_of("\xff" "b\xe2\x82") == std::u16string(u"\ufffd" u"b\ufffd"));
+    for (int i = 0; i < 0x10000; ++i) utf16_of(std::string{static_cast<char>(i), static_cast<char>(i >> 8), static_cast<char>(i * 7)});
+
+    const auto file = anypsp::media::ResourceFile::open(made_up_resource());
+    EXPECT_TRUE(file != nullptr);
+    if (!file) return;
+    constexpr uint32_t kWidth = 32, kHeight = 24, kGrey = 0xff808080u;
+    std::vector<uint32_t> pixels(kWidth * kHeight, kGrey);
+    const ScreenFonts fonts;
+    const OriginalScreen screen(pixels.data(), kWidth, kHeight, *file, fonts);
+    const auto at = [&](uint32_t x, uint32_t y) { return pixels[y * kWidth + x]; };
+    const OriginalScreen::Picture light{2, 2, std::vector<uint32_t>(4, 0xffffffffu)};
+    screen.image(light, 4, 4, 4, 4, 0.5f);
+    EXPECT_TRUE((at(5, 5) & 0xffu) >= 0xbfu && (at(5, 5) & 0xffu) <= 0xc0u);
+    EXPECT_EQ(at(8, 8), kGrey);
+    screen.around_box(light, 12, 4, 8, 8, 1.0f, 0.25f, true); // a shadow takes away
+    EXPECT_EQ(at(15, 7), 0xff404040u);
+    EXPECT_EQ(at(20, 7), kGrey);
+    for (const float x : {-1000.0f, -3.5f, 30.5f, 1000.0f}) { // nothing is drawn outside
+        screen.image(light, x, x, 9, 9);
+        screen.around_box(light, x, x, 9, 9, 2.0f, 1.0f, true);
+        screen.text(x, x, u"text", 8, {});
+    }
+}
+
 void drawing_tests() {
     std::vector<uint32_t> picture(480 * 272, 0xffffffffu);
     draw_dialog(picture.data(), 480, 272);
@@ -580,7 +659,9 @@ void drawing_tests() {
     EXPECT_EQ(picture[0], 0xff3f3f3fu);
     hide_dialog();
     EXPECT_EQ(answer_dialog(screen, PSP_CTRL_DOWN, true), DialogAnswer::Pending);
-    EXPECT_EQ(screen.selected, 0u);
+    EXPECT_EQ(screen.selected, 59u); // the last one is the end
+    answer_dialog(screen, PSP_CTRL_LEFT, true);
+    EXPECT_EQ(screen.selected, 58u);
     EXPECT_EQ(answer_dialog(screen, PSP_CTRL_CIRCLE, false), DialogAnswer::Confirm);
 }
 
@@ -591,7 +672,9 @@ void run_utility_dialog_tests() {
     Fixture f;
     dialog_tests(f);
     savedata_tests(f);
+    save_menu_tests(f);
     keyboard_tests();
     resource_tests();
+    original_screen_tests();
     drawing_tests();
 }

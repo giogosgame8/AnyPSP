@@ -171,6 +171,9 @@ The keyboard is drawn with the PSP's own pictures and font when the root folder 
 `jpn0.pgf` and `kr0.pgf` for Japanese and Korean names) and `flash0/vsh/resource/osk_plugin.rco`. AnyPSP comes without them and
 then draws a similar keyboard.
 
+In the same way saving, loading and messages look as on a PSP, in the language of the system settings, with `flash0/font/ltn0.pgf` and
+`savedata_utility.rco`, `system_plugin.rco` and `system_plugin_fg.rco` in `flash0/vsh/resource`. Without them AnyPSP shows a plain box.
+
 Saves are in `ms0/PSP/SAVEDATA` in the root folder. They are not encrypted, so they cannot be
 exchanged with a real PSP or with other emulators.
 

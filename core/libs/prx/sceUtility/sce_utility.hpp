@@ -22,6 +22,10 @@ std::filesystem::path system_settings_folder();
 /// Minutes from UTC to local time as chosen in the menu, with summer time.
 std::optional<int32_t> chosen_time_zone();
 
+/// How dates are written (0 year first, 1 month first, 2 day first) and whether the clock has 12 hours.
+uint32_t system_date_format();
+bool system_clock_has_12_hours();
+
 /// The name of this console in the system settings.
 std::string system_nickname();
 

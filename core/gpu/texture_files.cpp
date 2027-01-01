@@ -42,20 +42,34 @@ ComPtr<IWICImagingFactory> image_factory() {
 }
 } // namespace
 
-bool read_png(const fs::path& path, TextureImage& out) {
-    const auto factory = image_factory();
-    ComPtr<IWICBitmapDecoder> decoder;
+static bool read_first_picture(IWICImagingFactory& factory, IWICBitmapDecoder& decoder, TextureImage& out) {
     ComPtr<IWICBitmapFrameDecode> frame;
     ComPtr<IWICFormatConverter> converter;
-    if (!factory || FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) ||
-        FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&out.width, &out.height)) || out.width == 0u || out.height == 0u ||
-        out.width > kMostSize || out.height > kMostSize || FAILED(factory->CreateFormatConverter(&converter)) ||
+    if (FAILED(decoder.GetFrame(0, &frame)) || FAILED(frame->GetSize(&out.width, &out.height)) || out.width == 0u || out.height == 0u ||
+        out.width > kMostSize || out.height > kMostSize || FAILED(factory.CreateFormatConverter(&converter)) ||
         FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
         return false;
     }
     out.rgba.resize(size_t{out.width} * out.height);
     return SUCCEEDED(converter->CopyPixels(nullptr, out.width * 4u, static_cast<UINT>(out.rgba.size() * 4u),
                                            reinterpret_cast<BYTE*>(out.rgba.data())));
+}
+
+bool read_png(const fs::path& path, TextureImage& out) {
+    const auto factory = image_factory();
+    ComPtr<IWICBitmapDecoder> decoder;
+    return factory && SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+           read_first_picture(*factory.Get(), *decoder.Get(), out);
+}
+
+bool read_png(std::span<const uint8_t> file, TextureImage& out) {
+    const auto factory = image_factory();
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    return factory && !file.empty() && file.size() <= (16u << 20) && SUCCEEDED(factory->CreateStream(&stream)) &&
+           SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE*>(file.data()), static_cast<DWORD>(file.size()))) &&
+           SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+           read_first_picture(*factory.Get(), *decoder.Get(), out);
 }
 
 bool write_png(const fs::path& path, const TextureImage& image) {
@@ -80,6 +94,7 @@ bool write_png(const fs::path& path, const TextureImage& image) {
 }
 #else
 bool read_png(const fs::path&, TextureImage&) { return false; }
+bool read_png(std::span<const uint8_t>, TextureImage&) { return false; }
 bool write_png(const fs::path&, const TextureImage&) { return false; }
 #endif
 

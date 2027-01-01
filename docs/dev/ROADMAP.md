@@ -267,7 +267,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
   in the internet search (2026-12-29). Tried with one MP3 file and one MP4 file (H.264 with AAC). Files with copy protection cannot be played.
 - [x] Settings and games (2026-12-29): the theme's color, which is still there after a restart; a disc in the Game column with its picture
   and moving icon; starting PaRappa the Rapper from it, leaving with HOME, and coming back. The question that HOME asks looks like
-  AnyPSP's other dialogs, not like the PSP's.
+  the PSP's messages since 2027-01-01, see "All system dialogs" below.
 - [ ] The functions the menu asks for that have no behavior yet. A recording of a real PSP names 1,989, and 663 had none when it was
   read. The menu goes on without those that it was seen calling: `sceUsb` 8BFC3DE8 and 89DE0DC5, `sceMePower_driver` 1862B784 and E9F69ACF,
   `sceImpose_driver` CE16DF6D, `sceDve_driver` ED631526 and 253B69B6, `sceNetAdhocDownload` C8402ACD, `SysMemForKernel` 807179E7, and
@@ -440,12 +440,16 @@ details; the tasks below are ordered by what stops programs from running, not by
     `ms0/PSP/SAVEDATA` and `PARAM.SFO`. Message dialogs return the button, the on-screen keyboard is described below, and all dialogs share one state as on the PSP. They are drawn over the picture in the window; without
     one they confirm themselves (see USAGE.md). 24 of the 28 `utility` tests pass. What is still open:
     - Protected files are not encrypted, because that needs Sony's keys. Saves cannot be exchanged with a real PSP.
-    - The message and save dialogs look nothing like Sony's. They show English text in ASCII only: other characters appear as `?`.
-    - [ ] **All system dialogs the same as on a PSP** (wished for on 2027-01-01): saving and loading first, then messages, the
-      network and the others. Done like the keyboard: AnyPSP's own code draws them with the pictures, places, font and words of the
+    - [ ] **All system dialogs the same as on a PSP** (wished for on 2027-01-01). Saving, loading, deleting and messages are done,
+      the network and the others are not. Done like the keyboard: AnyPSP's own code draws them with the pictures, places, font and words of the
       user's firmware copy (`savedata_utility.rco`, 12 languages). Nothing of them comes with AnyPSP; without the files its own
-      dialogs stay. What the files do not say, such as the distance between two saves in the list, is measured in the
-      saved data screen of the PSP menu, which runs here
+      dialogs stay, in English and with ASCII letters only. What the files do not say was measured in the saved data screen of
+      the PSP menu, which runs here: where everything is, how the list glides, the light around the chosen save and behind the
+      chosen answer (it comes and goes every 72 pictures), shadows, and damaged saves. As on a PSP, "No" is the first choice
+      before something is overwritten or deleted, "No" leads back to the list, and the list ends at its ends. Tried in
+      Spider-Man 3. Guessed or not done: how long "Saving..." stays (one second here; on a PSP as long as the memory stick
+      needs), whether a new save has a shadow, sounds, moving icons and the background picture of a save, and how the game's
+      picture behind it is darkened (that follows PPSSPP). No picture of a real PSP's save menu in a game was compared
     - **On-screen keyboard** (2026-12-29). Keys, buttons and steps follow Sony's instruction manuals (PSP-1000 to PSP go, English
       and Japanese); places, sizes and colours were measured in pictures of a real one. It has the telephone layout, numbers
       only, web addresses and the full-size layout of system software 5.00, offers the input modes that the program asks for, and shows its
@@ -465,7 +469,6 @@ details; the tasks below are ordered by what stops programs from running, not by
       console without a memory stick, and `systemparam` expects the settings of the recording console.
     - The network, screenshot, game sharing, sign-in and data install dialogs end as cancelled, and the browser reports too
       little memory.
-    - No commercial game has been tried with any of this.
 
 Only decrypted programs are supported. Decryption keys and game files stay out of the project.
 

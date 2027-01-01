@@ -165,7 +165,9 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceNetLib/sce_net_lib.cpp
     core/libs/prx/sceUtility/dialog_screen.cpp
     core/libs/prx/sceUtility/keyboard_screen.cpp
+    core/libs/prx/sceUtility/original_dialog.cpp
     core/libs/prx/sceUtility/original_keyboard.cpp
+    core/libs/prx/sceUtility/original_screen.cpp
     core/libs/prx/sceUtility/on_screen_keyboard.cpp
     core/libs/prx/sceUtility/savedata.cpp
     core/libs/prx/sceUtility/sce_utility.cpp

@@ -37,24 +37,31 @@ private:
     struct Slot {
         std::string save;
         bool exists = false;
-        std::string label;
+        std::string label, modified; ///< the time, in an order that can be compared
+        SaveEntry entry;
     };
-    enum class Stage { Start, List, Question, Message };
+    enum class Stage { Start, List, Question, Working, Message };
 
     uint32_t run(CpuContext* ctx);
     void find_slots(CpuContext* ctx);
     bool ask_list(CpuContext* ctx);
-    void ask(const std::string& question);
+    void ask(const std::string& question, size_t words);
+    /// Gives the screen what the PSP's own look needs. `words` is the number of the message in its file.
+    void show(SaveScreen::Part part, size_t words);
+    void show_list(size_t selected);
+    void describe(CpuContext* ctx, Slot& slot);
+    std::optional<uint32_t> work(CpuContext* ctx);
+    std::optional<uint32_t> refused();
     std::optional<uint32_t> confirmed(CpuContext* ctx);
     std::optional<uint32_t> begin(CpuContext* ctx);
-    void tell(uint32_t result);
+    void tell(CpuContext* ctx, uint32_t result);
     std::optional<uint32_t> told(CpuContext* ctx);
 
     uint32_t param_;
     uint32_t mode_ = 0;
     bool cross_confirms_ = true;
     Unattended unattended_;
-    uint32_t updates_ = 0;
+    uint32_t updates_ = 0, working_ = 0;
     Stage stage_ = Stage::Start;
     DialogScreen screen_;
     std::vector<Slot> slots_;

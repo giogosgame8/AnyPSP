@@ -1,7 +1,10 @@
 #include "libs/prx/sceUtility/savedata.hpp"
+#include "gpu/texture_files.hpp"
 #include "libs/nid/sha1.hpp"
+#include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceUtility/sce_utility.hpp"
 #include "loader/param_sfo.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -9,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -31,13 +35,14 @@ enum Mode : uint32_t {
 constexpr uint32_t kMode = 48, kBind = 52, kGameName = 60, kSaveName = 76, kSaveNameList = 96, kFileName = 100;
 constexpr uint32_t kBuffer = 116, kBufferSize = 120, kDataSize = 124;
 constexpr uint32_t kTitle = 128, kSaveTitle = 256, kDetail = 384, kParentalLevel = 1408;
-constexpr uint32_t kPictures = 1412, kFocus = 1480, kMsFree = 1488, kMsData = 1492, kUtilityData = 1496;
+constexpr uint32_t kPictures = 1412, kNewData = 1476, kFocus = 1480, kMsFree = 1488, kMsData = 1492, kUtilityData = 1496;
 constexpr uint32_t kKey = 1500, kSecureVersion = 1516, kIdList = 1524, kFileList = 1528, kSizeInfo = 1532;
 constexpr uint32_t kSizeWithFree = 1500, kFullSize = 1536;
 constexpr uint32_t kSaveNameSize = 20;
 
 constexpr uint32_t kCancelled = 1;
 constexpr uint32_t kAutomaticUpdates = 120;
+constexpr uint32_t kWorkingVblanks = 60; // a guess: a PSP says "Saving..." for as long as its memory stick needs
 constexpr uint32_t kClusterSize = 0x8000;
 constexpr uint32_t kMaxFreeClusters = 0x7ffff; // the most that the PSP reports
 constexpr uint32_t kMaxFreeKb = 0xfffffb;
@@ -484,12 +489,40 @@ void report_needed_size(const Request& request) {
     if (!exists) throw Problem::NoData;
 }
 
+// Numbers of the messages in savedata_utility.rco.
+enum Words : size_t {
+    AskDelete = 9, DeleteDone = 10, DeleteFailed = 11, NothingThere = 15, LoadDamaged = 26, LoadFailed = 31, SaveFailed = 32,
+    AskLoad = 40, LoadWorks = 41, LoadDone = 42, AskSave = 43, SaveWorks = 44, SaveDone = 45, AskOverwrite = 46, DeleteWorks = 83,
+};
+
+bool loads(uint32_t mode) { return mode == Load || mode == ListLoad; }
+bool saves(uint32_t mode) { return mode == Save || mode == ListSave; }
+
+/// A time as the system settings want it.
+std::u16string time_text(unsigned year, unsigned month, unsigned day, unsigned hour, unsigned minute) {
+    char text[64];
+    switch (system_date_format()) {
+    case 1: std::snprintf(text, sizeof(text), "%u/%u/%u", month, day, year); break;
+    case 2: std::snprintf(text, sizeof(text), "%u/%u/%u", day, month, year); break;
+    default: std::snprintf(text, sizeof(text), "%u/%u/%u", year, month, day); break;
+    }
+    std::string result = text;
+    const bool half = system_clock_has_12_hours();
+    std::snprintf(text, sizeof(text), "  %u:%02u%s", half ? (hour + 11) % 12 + 1 : hour, minute, !half ? "" : hour < 12 ? " AM" : " PM");
+    return utf16_of(result + text);
+}
+
+std::shared_ptr<const media::ResourceFile::Picture> picture_of(gpu::TextureImage&& image) {
+    return std::make_shared<media::ResourceFile::Picture>(media::ResourceFile::Picture{image.width, image.height, std::move(image.rgba)});
+}
+
 } // namespace
 
 SavedataDialog::SavedataDialog(CpuContext* ctx, uint32_t param, Unattended unattended)
     : param_(param), unattended_(unattended) {
     mode_ = ctx->mem->read_u32(param + kMode);
-    cross_confirms_ = ctx->mem->read_u32(param + 8) != 0;
+    cross_confirms_ = screen_.cross_confirms = ctx->mem->read_u32(param + 8) != 0;
+    screen_.language = ctx->mem->read_u32(param + 4);
 }
 
 bool SavedataDialog::visible() const { return (mode_ >= Load && mode_ <= ListAllDelete) || mode_ == Delete; }
@@ -526,6 +559,58 @@ uint32_t SavedataDialog::run(CpuContext* ctx) {
     }
 }
 
+/// Fills in what the dialog shows about a save: what is on the memory stick, or what the program is about to write.
+void SavedataDialog::describe(CpuContext* ctx, Slot& slot) {
+    const Request request(*ctx->mem, param_);
+    slot.entry = {};
+    slot.entry.exists = slot.exists;
+    if (slot.exists) {
+        const fs::path folder = save_root() / (request.game + slot.save);
+        std::string title = "damaged";
+        try {
+            const ParamSfo sfo = SaveInfo::read(folder).sfo;
+            title = sfo.text("SAVEDATA_TITLE");
+            slot.entry.title = utf16_of(sfo.text("TITLE"));
+            slot.entry.save_title = utf16_of(title);
+            slot.entry.detail = utf16_of(sfo.text("SAVEDATA_DETAIL"));
+        } catch (const Problem&) {
+            slot.entry.broken = true;
+        }
+        const auto stat = save_stat(folder);
+        const auto number = [&](size_t at) { return static_cast<unsigned>(stat[at] | (stat[at + 1] << 8)); };
+        char time[40];
+        std::snprintf(time, sizeof(time), "%04u-%02u-%02u %02u:%02u", number(48), number(50), number(52), number(54), number(56));
+        slot.modified = time;
+        slot.label = slot.modified + "  " + title + "  (" + slot.save + ")";
+        slot.entry.time = time_text(number(48), number(50), number(52), number(54), number(56));
+        slot.entry.size = utf16_of(std::to_string(used_clusters(folder) * kClusterSize / 1024) + " KB");
+        gpu::TextureImage image;
+        if (!slot.entry.broken && gpu::read_png(folder / kPictureNames[0], image)) slot.entry.icon = picture_of(std::move(image));
+        return;
+    }
+    GuestMemory& mem = request.mem;
+    slot.label = slot.save + "  (new)";
+    const bool listed = mode_ == ListSave;
+    // The list has an own picture for new saves, which the program can choose.
+    const uint32_t picture = listed ? (mem.read_u32(param_) > kNewData ? mem.read_u32(param_ + kNewData) : 0u) : param_ + kPictures;
+    if (picture != 0) {
+        const uint32_t buffer = mem.read_u32(picture), size = mem.read_u32(picture + 8);
+        gpu::TextureImage image;
+        if (buffer != 0 && size != 0 && gpu::read_png(std::span<const uint8_t>(mem.host_ptr(buffer, size), size), image)) {
+            slot.entry.icon = picture_of(std::move(image));
+        }
+    }
+    slot.entry.save_title = utf16_of(fixed_string(mem, param_ + kSaveTitle, 128));
+    const std::time_t now = std::time(nullptr);
+    if (const std::tm* time = std::localtime(&now)) {
+        slot.entry.time = time_text(static_cast<unsigned>(time->tm_year + 1900), static_cast<unsigned>(time->tm_mon + 1),
+                                    static_cast<unsigned>(time->tm_mday), static_cast<unsigned>(time->tm_hour), static_cast<unsigned>(time->tm_min));
+    }
+    uint64_t needed = 2 + clusters(request.data_size);
+    for (uint32_t i = 0; i < kPictureNames.size(); ++i) needed += clusters(mem.read_u32(param_ + kPictures + i * 16 + 8));
+    slot.entry.size = utf16_of(std::to_string(needed * kClusterSize / 1024) + " KB");
+}
+
 /// Collects the saves that the program offers, or all that exist for a name "<>".
 void SavedataDialog::find_slots(CpuContext* ctx) {
     const Request request(*ctx->mem, param_);
@@ -542,20 +627,10 @@ void SavedataDialog::find_slots(CpuContext* ctx) {
     for (const std::string& name : names) {
         const std::string folder = request.game + name;
         if (!safe_name(folder)) continue;
-        Slot slot{name, is_folder(save_root() / folder), name + "  (new)"};
-        if (slot.exists) {
-            std::string title = "damaged";
-            try {
-                title = SaveInfo::read(save_root() / folder).sfo.text("SAVEDATA_TITLE");
-            } catch (const Problem&) {
-            }
-            const auto stat = save_stat(save_root() / folder);
-            const auto number = [&](size_t at) { return static_cast<unsigned>(stat[at] | (stat[at + 1] << 8)); };
-            char time[40];
-            std::snprintf(time, sizeof(time), "%04u-%02u-%02u %02u:%02u", number(48), number(50), number(52), number(54),
-                          number(56));
-            slot.label = std::string(time) + "  " + title + "  (" + name + ")";
-        }
+        Slot slot;
+        slot.save = name;
+        slot.exists = is_folder(save_root() / folder);
+        if (slot.exists || mode_ == ListSave) describe(ctx, slot);
         if (slot.exists || mode_ == ListSave) slots_.push_back(std::move(slot));
     }
 }
@@ -570,9 +645,8 @@ bool SavedataDialog::ask_list(CpuContext* ctx) {
         const auto it = std::find_if(slots_.begin(), slots_.end(), predicate);
         return it == slots_.end() ? size_t{0} : static_cast<size_t>(it - slots_.begin());
     };
-    // The labels of existing saves start with the time, so they can be compared.
     const auto by_time = [&](const Slot& a, const Slot& b) {
-        return a.exists != b.exists ? a.exists : a.exists && a.label.substr(0, 16) < b.label.substr(0, 16);
+        return a.exists != b.exists ? a.exists : a.exists && a.modified < b.modified;
     };
     const auto last_existing = [&] {
         size_t best = position([](const Slot& s) { return s.exists; });
@@ -595,21 +669,48 @@ bool SavedataDialog::ask_list(CpuContext* ctx) {
         break;
     default: break;
     }
-    stage_ = Stage::List;
-    screen_.title = mode_ == ListLoad ? "Load" : (mode_ == ListSave ? "Save" : "Delete");
-    screen_.text = mode_ == ListSave ? "Where should the game be saved?" : "Which save?";
-    screen_.choices.clear();
-    for (const Slot& slot : slots_) screen_.choices.push_back(slot.label);
-    screen_.selected = selected;
+    show_list(selected);
     return true;
 }
 
-void SavedataDialog::ask(const std::string& question) {
+void SavedataDialog::show(SaveScreen::Part part, size_t words) {
+    auto save = std::make_shared<SaveScreen>();
+    save->action = loads(mode_) ? SaveScreen::Action::Load : saves(mode_) ? SaveScreen::Action::Save : SaveScreen::Action::Delete;
+    save->part = part;
+    for (const Slot& slot : slots_) save->entries.push_back(slot.entry);
+    save->chosen = chosen_;
+    save->words = words;
+    screen_.save = std::move(save);
+    screen_.title = loads(mode_) ? "Load" : saves(mode_) ? "Save" : "Delete";
+    screen_.choices.clear();
+    screen_.selected = 0;
+}
+
+void SavedataDialog::show_list(size_t selected) {
+    stage_ = Stage::List;
+    show(SaveScreen::Part::List, 0);
+    screen_.text = mode_ == ListSave ? "Where should the game be saved?" : "Which save?";
+    for (const Slot& slot : slots_) screen_.choices.push_back(slot.label);
+    screen_.selected = selected;
+}
+
+void SavedataDialog::ask(const std::string& question, size_t words) {
     stage_ = Stage::Question;
-    screen_.title = mode_ == Load ? "Load" : (mode_ == Save || mode_ == ListSave ? "Save" : "Delete");
+    show(SaveScreen::Part::Question, words);
     screen_.text = question;
     screen_.choices = {"Yes", "No"};
-    screen_.selected = 0;
+    // "No" is chosen at first when something would be lost.
+    screen_.selected = words == AskOverwrite || words == AskDelete ? 1 : 0;
+}
+
+/// Does what was asked for. A user sees that it is being done.
+std::optional<uint32_t> SavedataDialog::work(CpuContext* ctx) {
+    if (unattended_ != Unattended::Wait) return run(ctx);
+    stage_ = Stage::Working;
+    working_ = display_vblanks() + kWorkingVblanks;
+    show(SaveScreen::Part::Working, loads(mode_) ? LoadWorks : saves(mode_) ? SaveWorks : DeleteWorks);
+    screen_.text = "Please wait...";
+    return std::nullopt;
 }
 
 /// Acts on a confirmed choice. Returns nothing when another question follows.
@@ -619,16 +720,23 @@ std::optional<uint32_t> SavedataDialog::confirmed(CpuContext* ctx) {
         const Slot& slot = slots_[chosen_];
         write_fixed(*ctx->mem, param_ + kSaveName, slot.save, kSaveNameSize);
         if (mode_ == ListSave && slot.exists) {
-            ask("Overwrite this save?\n\n" + slot.label);
+            ask("Overwrite this save?\n\n" + slot.label, AskOverwrite);
             return std::nullopt;
         }
         if (mode_ == ListDelete) {
-            ask("Delete this save?\n\n" + slot.label);
+            ask("Delete this save?\n\n" + slot.label, AskDelete);
             return std::nullopt;
         }
-        return run(ctx);
+        return work(ctx);
     }
-    return screen_.selected == 0 ? run(ctx) : kCancelled;
+    return screen_.selected == 0 ? work(ctx) : refused();
+}
+
+/// After "No": back to the list, if there was one.
+std::optional<uint32_t> SavedataDialog::refused() {
+    if (mode_ != ListSave && mode_ != ListDelete) return kCancelled;
+    show_list(chosen_);
+    return std::nullopt;
 }
 
 /// The first question. Returns a result when there is nothing to ask.
@@ -642,34 +750,52 @@ std::optional<uint32_t> SavedataDialog::begin(CpuContext* ctx) {
     } else if (mode_ == ListAllDelete) {
         find_slots(ctx);
         if (slots_.empty()) return error_code(mode_, Problem::NoData);
-        ask("Delete all " + std::to_string(slots_.size()) + " saves of this game?");
+        ask("Delete all " + std::to_string(slots_.size()) + " saves of this game?", AskDelete);
     } else {
         if (mode_ != Save && !exists) return error_code(mode_, Problem::NoData);
-        ask(mode_ == Load ? "Load this save?" : (mode_ == Delete ? "Delete this save?"
-                                                 : (exists ? "Overwrite the existing save?" : "Save the game?")));
+        Slot slot;
+        slot.save = request.save;
+        slot.exists = exists;
+        describe(ctx, slot);
+        slots_ = {std::move(slot)};
+        chosen_ = 0;
+        if (mode_ == Load) ask("Load this save?", AskLoad);
+        else if (mode_ == Delete) ask("Delete this save?", AskDelete);
+        else if (exists) ask("Overwrite the existing save?", AskOverwrite);
+        else ask("Save the game?", AskSave);
     }
     return std::nullopt;
 }
 
 /// Tells the user how it went. As on a PSP only the button for going back closes this.
-void SavedataDialog::tell(uint32_t result) {
-    const bool loads = mode_ == Load || mode_ == ListLoad, saves = mode_ == Save || mode_ == ListSave;
+void SavedataDialog::tell(CpuContext* ctx, uint32_t result) {
     stage_ = Stage::Message;
     result_ = result;
-    screen_.title = loads ? "Load" : (saves ? "Save" : "Delete");
+    const bool deletes = !loads(mode_) && !saves(mode_);
+    if (deletes || result == error_code(mode_, Problem::NoData)) {
+        slots_.clear();
+    } else if (result == 0 && chosen_ < slots_.size()) {
+        slots_[chosen_].exists = true;
+        describe(ctx, slots_[chosen_]);
+    }
+    size_t words = loads(mode_) ? LoadFailed : saves(mode_) ? SaveFailed : DeleteFailed;
+    if (result == 0) words = loads(mode_) ? LoadDone : saves(mode_) ? SaveDone : DeleteDone;
+    else if (result == error_code(mode_, Problem::NoData)) words = NothingThere;
+    else if (loads(mode_) && result == error_code(mode_, Problem::Broken)) words = LoadDamaged;
+    show(SaveScreen::Part::Message, words);
     if (result == 0) screen_.text = screen_.title + " completed";
-    else if (result == error_code(mode_, Problem::NoData)) screen_.text = "There is no data";
-    else screen_.text = loads ? "Load failed" : (saves ? "Unable to save data." : "Unable to delete data.");
-    screen_.choices.clear();
-    screen_.selected = 0;
+    else if (words == NothingThere) screen_.text = "There is no data";
+    else screen_.text = loads(mode_) ? "Load failed" : (saves(mode_) ? "Unable to save data." : "Unable to delete data.");
     screen_.hint = std::string(cross_confirms_ ? "O" : "X") + ": back";
 }
 
 /// The result after a message, or nothing when the list of saves comes back.
 std::optional<uint32_t> SavedataDialog::told(CpuContext* ctx) {
-    if (mode_ != ListDelete || result_ != 0) return result_;
-    // The user can delete more until leaving the list or until nothing is left.
-    if (const auto result = begin(ctx)) tell(*result);
+    const bool failed = result_ != 0 && result_ != error_code(mode_, Problem::NoData);
+    const bool tries_again = failed && unattended_ == Unattended::Wait && (mode_ == ListLoad || mode_ == ListSave || mode_ == ListDelete);
+    if (!tries_again && (mode_ != ListDelete || result_ != 0)) return result_;
+    // The user can delete more until leaving the list or until nothing is left, and choose another save when one fails.
+    if (const auto result = begin(ctx)) tell(ctx, *result);
     return std::nullopt;
 }
 
@@ -686,15 +812,19 @@ std::optional<uint32_t> SavedataDialog::update(CpuContext* ctx, uint32_t pressed
                 const bool deletes = mode_ == ListDelete || mode_ == ListAllDelete || mode_ == Delete;
                 const bool refuses = deletes && unattended_ != Unattended::ConfirmDeletes;
                 answer = stage_ == Stage::Message || refuses ? DialogAnswer::Cancel : DialogAnswer::Confirm;
+                if (stage_ == Stage::Question) screen_.selected = 0;
             }
-            if (stage_ == Stage::Message) {
+            if (stage_ == Stage::Working) {
+                if (static_cast<int32_t>(display_vblanks() - working_) >= 0) result = run(ctx);
+            } else if (stage_ == Stage::Message) {
                 if (answer == DialogAnswer::Cancel) result = told(ctx);
                 if (result) {
                     hide_dialog();
                     return result;
                 }
             } else {
-                if (answer == DialogAnswer::Cancel) result = kCancelled;
+                if (answer == DialogAnswer::Cancel && stage_ == Stage::Question && unattended_ == Unattended::Wait) result = refused();
+                else if (answer == DialogAnswer::Cancel) result = kCancelled;
                 if (answer == DialogAnswer::Confirm) result = confirmed(ctx);
             }
         }
@@ -708,7 +838,7 @@ std::optional<uint32_t> SavedataDialog::update(CpuContext* ctx, uint32_t pressed
         hide_dialog();
         return result;
     }
-    if (result) tell(*result);
+    if (result) tell(ctx, *result);
     show_dialog(screen_);
     return std::nullopt;
 }

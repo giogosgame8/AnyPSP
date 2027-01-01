@@ -96,11 +96,15 @@ uint32_t system_param_default(uint32_t id) {
     }
 }
 
+uint32_t system_param(uint32_t id) {
+    const auto it = g_sys_param_int.find(id);
+    return it != g_sys_param_int.end() ? it->second : system_param_default(id);
+}
+
 void sceUtilityGetSystemParamInt(CpuContext* ctx) {
     const uint32_t id = ctx->r[4];
     if (!is_number_param(id)) { ctx->r[2] = kErrNoSuchParam; return; }
-    const auto it = g_sys_param_int.find(id);
-    ctx->mem->write_u32(ctx->r[5], it != g_sys_param_int.end() ? it->second : system_param_default(id));
+    ctx->mem->write_u32(ctx->r[5], system_param(id));
     ctx->r[2] = 0;
 }
 
@@ -456,7 +460,8 @@ void dialog_init(CpuContext* ctx, DialogType type, std::initializer_list<uint32_
     d.status = StatusInit;
     d.param = param;
     d.size = size;
-    d.cross_confirms = param_word(ctx, 8) != 0;
+    d.cross_confirms = d.screen.cross_confirms = param_word(ctx, 8) != 0;
+    d.screen.language = param_word(ctx, 4);
     d.screen.hint = d.cross_confirms ? "X: confirm    O: cancel" : "O: confirm    X: cancel";
     if (type == DialogType::SaveData) {
         const auto unattended = g_confirm_deletes ? Unattended::ConfirmDeletes : Unattended::Confirm;
@@ -596,6 +601,9 @@ void util_finished(CpuContext* ctx) { ctx->r[2] = 3; }
 
 void set_osk_text(const std::string& text) { g_osk_text = text; }
 void set_confirm_deletes(bool confirm) { g_confirm_deletes = confirm; }
+
+uint32_t system_date_format() { return system_param(4); }
+bool system_clock_has_12_hours() { return system_param(5) != 0; }
 
 std::string system_nickname() {
     const auto it = g_sys_param_str.find(kNickname);

@@ -110,6 +110,7 @@ struct Canvas {
 } // namespace
 
 void show_dialog(const DialogScreen& screen) {
+    if (!g_screen) load_original_dialogs();
     g_screen = screen;
     g_keyboard.reset();
 }
@@ -134,6 +135,7 @@ void draw_dialog(uint32_t* pixels, uint32_t width, uint32_t height) {
         if (width >= 480 && height >= 272) draw_keyboard(pixels, width, height, *g_keyboard);
         return;
     }
+    if (draw_original_dialog(pixels, width, height, *g_screen)) return;
     const Canvas canvas{pixels, width, height};
     for (size_t i = 0; i < static_cast<size_t>(width) * height; ++i) {
         pixels[i] = 0xff000000u | ((pixels[i] >> 2) & 0x003f3f3fu); // darkens the picture
@@ -166,8 +168,11 @@ void draw_dialog(uint32_t* pixels, uint32_t width, uint32_t height) {
 DialogAnswer answer_dialog(DialogScreen& screen, uint32_t pressed, bool cross_confirms) {
     const size_t count = screen.choices.size();
     if (count > 1) {
-        if (pressed & (PSP_CTRL_UP | PSP_CTRL_LEFT)) screen.selected = (screen.selected + count - 1) % count;
-        if (pressed & (PSP_CTRL_DOWN | PSP_CTRL_RIGHT)) screen.selected = (screen.selected + 1) % count;
+        // A list of saves only moves up and down. As on a PSP the first and the last one are the ends.
+        const bool list = screen.save && screen.save->part == SaveScreen::Part::List;
+        const uint32_t before = PSP_CTRL_UP | (list ? 0u : PSP_CTRL_LEFT), after = PSP_CTRL_DOWN | (list ? 0u : PSP_CTRL_RIGHT);
+        if ((pressed & before) && screen.selected > 0) --screen.selected;
+        if ((pressed & after) && screen.selected + 1 < count) ++screen.selected;
     }
     if (pressed & (cross_confirms ? PSP_CTRL_CROSS : PSP_CTRL_CIRCLE)) return DialogAnswer::Confirm;
     if (pressed & (cross_confirms ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS)) return DialogAnswer::Cancel;

@@ -1,8 +1,12 @@
 #pragma once
 
+#include "media/resource_file.hpp"
+
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace anypsp::prx {
@@ -37,6 +41,23 @@ struct KeyboardPicture {
     bool help = false;      ///< shows what the buttons do instead
 };
 
+/// A save as the dialog for saved data shows it.
+struct SaveEntry {
+    bool exists = false, broken = false;
+    std::u16string title, save_title, detail; ///< of the game, of the save, and what the game writes about it
+    std::u16string time, size;
+    std::shared_ptr<const media::ResourceFile::Picture> icon;
+};
+struct SaveScreen {
+    enum class Action { Load, Save, Delete };
+    enum class Part { List, Question, Working, Message };
+    Action action = Action::Load;
+    Part part = Part::List;
+    std::vector<SaveEntry> entries;
+    size_t chosen = 0; ///< outside of the list
+    size_t words = 0;  ///< number of the message in `savedata_utility.rco`
+};
+
 /// A question that a system dialog shows on top of the program's picture.
 struct DialogScreen {
     std::string title;
@@ -44,6 +65,9 @@ struct DialogScreen {
     std::vector<std::string> choices;
     size_t selected = 0;
     std::string hint; // what the buttons do
+    std::shared_ptr<const SaveScreen> save = nullptr; ///< for the PSP's own look
+    uint32_t language = 1;
+    bool cross_confirms = true;
 };
 
 enum class DialogAnswer { Pending, Confirm, Cancel };
@@ -65,6 +89,13 @@ bool draw_original_keyboard(uint32_t* pixels, uint32_t width, uint32_t height, c
 void load_original_keyboard();
 void draw_small_text(uint32_t* pixels, uint32_t width, uint32_t height, uint32_t x, uint32_t y, const std::string& text,
                      uint32_t color);
+
+/// A message or the saved data with the user's copy of the PSP's files. False when they are missing.
+bool draw_original_dialog(uint32_t* pixels, uint32_t width, uint32_t height, const DialogScreen& dialog);
+/// Looks for those files in flash0. Call when a dialog opens.
+void load_original_dialogs();
+/// Text of a program, which is UTF-8. What is none becomes U+FFFD.
+std::u16string utf16_of(std::string_view text);
 
 /// Moves the selection with the buttons that were just pressed and tells what the user decided.
 DialogAnswer answer_dialog(DialogScreen& screen, uint32_t pressed, bool cross_confirms);
