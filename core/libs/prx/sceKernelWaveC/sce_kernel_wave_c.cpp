@@ -178,6 +178,7 @@ void sc_digital_key(CpuContext* ctx) { if (ctx->mem && ctx->r[4]) ctx->mem->writ
 } // namespace
 
 void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&wc_ok);
     // SysMemForKernel (104 named APIs)
     // 2026-12-27 stub-target audit (git history, "Sixth
     // milestone"): of the 14 SysMemForKernel trace aliases that resolved to

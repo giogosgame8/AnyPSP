@@ -4374,6 +4374,7 @@ void reg_threadman_kernel_aliases(nid::NidRegistry& reg) {
 }
 
 void register_sce_kernel(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&tm_stub_ok);
     reg.register_by_name("LoadExecForUser", "sceKernelExitGame", &sceKernelExitGame, true);
     reg.register_handler("LoadExecForUser", 0x362A956Bu, "LoadExecForUser_362A956B", &check_exit_callback, true);
     reg.register_by_name("LoadExecForUser", "sceKernelRegisterExitCallback", &sceKernelRegisterExitCallback, true);

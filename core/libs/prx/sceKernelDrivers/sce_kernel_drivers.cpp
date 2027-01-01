@@ -42,6 +42,7 @@ void kd_vram_size(CpuContext* ctx) { ctx->r[2] = 0x00200000u; }
 } // namespace
 
 void register_sce_kernel_drivers(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&kd_ok);
     // ExceptionManagerForKernel (1 APIs)
     reg.register_by_name("ExceptionManagerForKernel", "sceKernelRegisterDefaultExceptionHandler", &kd_ok, true);
     // InitForKernel (3 APIs)

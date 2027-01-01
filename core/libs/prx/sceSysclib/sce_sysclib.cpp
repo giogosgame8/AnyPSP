@@ -378,6 +378,7 @@ void sceKernelPrintf(CpuContext* ctx) {
 } // namespace
 
 void register_sce_sysclib(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&sc_ok);
     // SysclibForKernel C library exports registered under their SHA-1 NIDs.
     reg.register_by_name("SysclibForKernel", "memcmp", &sc_bcmp, true);
     reg.register_by_name("SysclibForKernel", "memcpy", &sc_memcpy, true);

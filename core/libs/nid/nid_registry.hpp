@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace anypsp {
@@ -55,6 +56,13 @@ public:
     void name_pending(const char* library, const char* name,
                       std::initializer_list<uint32_t> ids);
 
+    /// `handler` only answers "fine" and stands for many functions: a working one of the same name is better.
+    void stands_for_missing(NidHandler handler) { stand_ins_.insert(handler); }
+    bool is_stand_in(NidHandler handler) const { return stand_ins_.contains(handler); }
+    /// Gives each function that is missing, or has only a stand-in, the working one that the same library, or the same
+    /// library for programs or for drivers, has under that name. Older firmware uses other NIDs for them. Returns how many.
+    size_t finish_by_name();
+
     const NidEntry* lookup(std::string_view library, uint32_t nid) const;
     const NidEntry* lookup_by_nid(uint32_t nid) const;
     /// The program brings its own code for this library: lookup() no longer finds AnyPSP's functions.
@@ -74,6 +82,7 @@ private:
     std::vector<NidEntry> entries_;
     std::unordered_map<std::string, size_t> by_lib_nid_;
     std::unordered_map<uint32_t, size_t> by_nid_;
+    std::unordered_set<NidHandler> stand_ins_;
 };
 
 /// Runs `call`, a function of a module that the program has loaded, and writes it into the file of trace_calls().

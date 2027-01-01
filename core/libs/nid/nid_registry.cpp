@@ -72,6 +72,34 @@ void NidRegistry::name_pending(const char* library, const char* name,
     }
 }
 
+size_t NidRegistry::finish_by_name() {
+    // "sceCtrl" and "sceCtrl_driver", "SysMemUserForUser" and "SysMemForKernel": the same functions for programs and drivers.
+    const auto family = [](std::string_view library) {
+        for (std::string_view end : {"_driver", "_user", "_lib", "UserForUser", "ForUser", "ForKernel"}) {
+            if (library.size() > end.size() && library.ends_with(end)) return library.substr(0, library.size() - end.size());
+        }
+        return library;
+    };
+    const auto works = [this](const NidEntry& e) { return e.implemented && e.handler && !stand_ins_.contains(e.handler); };
+    std::unordered_map<std::string, NidHandler> found;
+    for (const NidEntry& e : entries_) {
+        if (!works(e)) continue;
+        found.emplace(e.library + '\n' + e.name, e.handler);
+        found.emplace(std::string(family(e.library)) + "\n\n" + e.name, e.handler);
+    }
+    size_t finished = 0;
+    for (NidEntry& e : entries_) {
+        if (works(e)) continue;
+        auto it = found.find(e.library + '\n' + e.name);
+        if (it == found.end()) it = found.find(std::string(family(e.library)) + "\n\n" + e.name);
+        if (it == found.end()) continue;
+        e.handler = it->second;
+        e.implemented = true;
+        ++finished;
+    }
+    return finished;
+}
+
 const NidEntry* NidRegistry::lookup(std::string_view library, uint32_t nid) const {
     const std::string key = make_key(library, nid);
     auto it = by_lib_nid_.find(key);
@@ -104,6 +132,7 @@ void NidRegistry::clear() {
     entries_.clear();
     by_lib_nid_.clear();
     by_nid_.clear();
+    stand_ins_.clear();
 }
 
 std::string generate_stub_source(std::string_view library, uint32_t nid,

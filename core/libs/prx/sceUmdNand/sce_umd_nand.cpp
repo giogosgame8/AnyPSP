@@ -47,6 +47,7 @@ void nand_verify_ecc(CpuContext* ctx) { ctx->r[2] = 0; }
 } // namespace
 
 void register_sce_umd_nand(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&wd_ok);
     // sceUmd (63 named APIs)
     reg.register_handler("sceUmd", 0x075F1E0Bu, "sceUmdSetDetectUMDCallBackId", &wd_ok, true);
     reg.register_handler("sceUmd", 0x086DDC0Du, "sceUmdRegisterActivateCallBack", &umd_reg_cb, true);

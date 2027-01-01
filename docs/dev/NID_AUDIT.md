@@ -14,6 +14,8 @@ Use `--json` for individual function results or `--all` for every library.
 The audit compares function imports by library and NID. It does not cover
 firmware-only exports, variables, or runtime correctness. The `implemented`
 flag is a registry classification and requires behavioral tests to validate.
+`anypsp-nid-dump` prints 0 for a missing function, 1 for one with a handler of its
+own, and 2 for one that only answers "fine" like many others.
 
 The MPEG implementation supports PSMF header queries, context and elementary
 stream buffer lifetimes, and ring-buffer producer callbacks. AVC/ATRAC decoding

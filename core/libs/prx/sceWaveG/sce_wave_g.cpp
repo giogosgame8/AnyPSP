@@ -16,6 +16,7 @@ void wg_ms_inserted(CpuContext* ctx) { ctx->r[2] = 1; }
 } // namespace
 
 void register_sce_wave_g(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&wg_ok);
     // sceDmacplus_driver (53 named APIs)
     reg.register_handler("sceDmacplus_driver", 0x0DA570C1u, "sceDmacplusAcquireIntr", &wg_ok, true);
     reg.register_handler("sceDmacplus_driver", 0x168836CFu, "sceDmacplusAvcSuspend", &wg_ok, true);

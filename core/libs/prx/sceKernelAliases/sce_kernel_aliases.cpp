@@ -185,8 +185,7 @@ void register_sce_kernel_aliases(nid::NidRegistry& reg) {
     // sce_pspsdk_extended.cpp so the lookup resolves to paf_ok instead of the
     // pending stub itself.
     h = lookup_user_handler(reg, "scePaf", "sce_paf_private_fputc"); reg.register_handler("scePaf", 0x503BA324u, "sce_paf_private_fread", h, true);
-    // scePower_driver (9 APIs wired to existing real user-mode handlers)
-    h = lookup_user_handler(reg, "scePower", "scePowerEncodeUBattery"); reg.register_handler("scePower_driver", 0x3951AF53u, "scePowerEncodeUBattery", h, true);
+    // scePower_driver (8 APIs wired to existing real user-mode handlers)
     h = lookup_user_handler(reg, "scePower", "scePowerSetClockFrequency300"); reg.register_handler("scePower_driver", 0x545A7F3Cu, "scePowerSetClockFrequency300", h, true);
     // scePowerCheckWlanCoexistenceClock is 0xA85880D0 for programs and 0x693F6CF0
     // in the driver library (uOFW power.c). Found by its name.

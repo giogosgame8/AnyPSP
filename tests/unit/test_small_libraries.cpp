@@ -105,9 +105,57 @@ void character_tests() {
     EXPECT_TRUE(program.mem.read_u32(kStatus) != 0xFFFFFFFFu);
 }
 
+void surround_tests() {
+    constexpr uint32_t kList = 0x08900000, kLeft = 0x08900100, kRight = 0x08900200, kOut = 0x08900300;
+    Program program;
+    anypsp::prx::register_all_prx_modules(program.nids);
+    const int16_t first[] = {1000, -1001, 32767, -32768}, second[] = {500, 1, 32767, -32768};
+    program.mem.write_block(kLeft, first, sizeof first);
+    program.mem.write_block(kRight, second, sizeof second);
+    for (uint32_t i = 0; i < 4u; ++i) program.mem.write_u32(kList + i * 4u, i < 2u ? kLeft + i * 0x100u : 0u);
+    const auto mixed = [&](uint32_t sounds, uint32_t samples) {
+        program.ctx.r[8] = kOut;
+        EXPECT_EQ(program.call("sceP3da", "sceP3daBridgeCore", {0u, sounds, samples, kList}), 0u);
+        std::vector<int16_t> out(samples * 2u);
+        program.mem.read_block(kOut, out.data(), out.size() * 2u);
+        return out;
+    };
+    EXPECT_TRUE(mixed(2u, 4u) == (std::vector<int16_t>{750, 750, -501, -501, 32766, 32766, -32768, -32768}));
+    EXPECT_TRUE(mixed(4u, 2u) == (std::vector<int16_t>{375, 375, -251, -251})); // a place in the list may be empty
+}
+
+void works(anypsp::CpuContext*) {}
+void says_fine(anypsp::CpuContext* ctx) { ctx->r[2] = 0; }
+
+/// A function that works for programs or under another number has to work everywhere under its name.
+void finish_by_name_tests() {
+    anypsp::nid::NidRegistry nids;
+    nids.stands_for_missing(&says_fine);
+    nids.register_handler("sceThing", 1u, "sceThingRead", &works, true);
+    nids.register_handler("sceThing_driver", 2u, "sceThingRead", &says_fine, true);
+    nids.register_handler("sceThing_driver", 3u, "sceThingRead", &says_fine, false);
+    nids.register_handler("sceThing_driver", 4u, "sceThingWrite", &says_fine, true);
+    nids.register_handler("sceOther", 5u, "sceThingRead", &says_fine, true);
+    EXPECT_EQ(nids.finish_by_name(), 2u);
+    EXPECT_TRUE(nids.lookup("sceThing_driver", 2u)->handler == &works && nids.lookup("sceThing_driver", 3u)->handler == &works);
+    EXPECT_TRUE(nids.lookup("sceThing_driver", 3u)->implemented);
+    EXPECT_TRUE(nids.lookup("sceThing_driver", 4u)->handler == &says_fine && nids.lookup("sceOther", 5u)->handler == &says_fine);
+
+    // Working functions that a list of simple answers used to hide.
+    anypsp::nid::NidRegistry all;
+    anypsp::prx::register_all_prx_modules(all);
+    for (const auto& [library, nid] : {std::pair{"sceDisplay", 0x31C4BAA8u}, {"scePower", 0x3951AF53u}, {"scePower_driver", 0x3951AF53u},
+                                       {"sceNetAdhocctl_lib", 0xF8BABD85u}, {"sceNetAdhocctl_lib", 0x1C679240u}}) {
+        const auto* entry = all.lookup(library, nid);
+        EXPECT_TRUE(entry && entry->implemented && !all.is_stand_in(entry->handler));
+    }
+}
+
 } // namespace
 
 void run_small_library_tests() {
+    surround_tests();
+    finish_by_name_tests();
     heap_tests();
     character_tests();
 }

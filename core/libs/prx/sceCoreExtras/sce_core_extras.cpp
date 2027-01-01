@@ -14,6 +14,7 @@ void ce_free_ram(CpuContext* ctx) { ctx->r[2] = 0x01800000u; }
 } // namespace
 
 void register_sce_core_extras(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&ce_ok);
     // LoadExecForUser (3 APIs)
     reg.register_handler("LoadExecForUser", 0x8ADA38D3u, "LoadExecForUser_8ADA38D3", &ce_ok, true);
     reg.register_handler("LoadExecForUser", 0xD1FB50DCu, "LoadExecForUser_D1FB50DC", &ce_ok, true);
@@ -44,7 +45,6 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     // ThreadManForUser (4 APIs)
     reg.register_handler("ThreadManForUser", 0x07F527F5u, "ThreadManForUser_07F527F5", &ce_ok, true);
     reg.register_handler("ThreadManForUser", 0x28BFD974u, "ThreadManForUser_28BFD974", &ce_ok, true);
-    reg.register_handler("ThreadManForUser", 0xA1F78052u, "_sceKernelReturnFromChangeStack", &ce_ok, true);
     // UtilsForUser (36 APIs)
     reg.register_handler("UtilsForUser", 0x004D4DEEu, "sceKernelL1DcacheWritebackRange", &ce_ok, true);
     reg.register_handler("UtilsForUser", 0x0939D45Cu, "sceKernelL2cacheWritebackAll", &ce_ok, true);
@@ -84,15 +84,12 @@ void register_sce_core_extras(nid::NidRegistry& reg) {
     reg.register_handler("UtilsForUser", 0xFB05FAD0u, "sceKernelIcacheReadTag", &ce_ok, true);
     // sceAtrac3plus (1 APIs)
     reg.register_handler("sceAtrac3plus", 0xD5C28CC0u, "sceAtracEndEntry", &ce_ok, true);
-    // sceDisplay (2 APIs)
-    reg.register_handler("sceDisplay", 0x31C4BAA8u, "sceDisplay_31C4BAA8", &ce_ok, true);
     // sceGe_user (1 APIs)
     reg.register_handler("sceGe_user", 0x5BAA5439u, "sceGeEdramSetSize", &ce_ok, true);
     // sceLibFont (1 APIs)
     reg.register_handler("sceLibFont", 0x33FFD07Cu, "sceFontIsElement", &ce_ok, true);
     // scePower (3 APIs)
     reg.register_handler("scePower", 0x2875994Bu, "scePowerRequestSuspendTouchAndGo", &ce_ok, true);
-    reg.register_handler("scePower", 0x3951AF53u, "scePowerEncodeUBattery", &ce_ok, true);
     reg.register_handler("scePower", 0x469989ADu, "scePower_469989AD", &ce_ok, true);
     // sceUtility (4 APIs)
 }

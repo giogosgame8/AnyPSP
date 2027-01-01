@@ -715,6 +715,9 @@ void register_control(nid::NidRegistry& reg) {
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlTerm", &sceNetAdhocctlTerm, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlAddHandler", &sceNetAdhocctlAddHandler, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlDelHandler", &sceNetAdhocctlDelHandler, true);
+    // The same for other system modules, such as the one that looks for friends nearby (PPSSPP, sceNetAdhoc.cpp).
+    reg.register_handler("sceNetAdhocctl_lib", 0xF8BABD85u, "sceNetAdhocctlAddInternalHandler", &sceNetAdhocctlAddHandler, true);
+    reg.register_handler("sceNetAdhocctl_lib", 0x1C679240u, "sceNetAdhocctlDelInternalHandler", &sceNetAdhocctlDelHandler, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlCreate", &sceNetAdhocctlCreate, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlConnect", &sceNetAdhocctlConnect, true);
     reg.register_by_name("sceNetAdhocctl", "sceNetAdhocctlJoin", &sceNetAdhocctlJoin, true);

@@ -13,6 +13,7 @@ void wf_err_offline(CpuContext* ctx) { ctx->r[2] = 0x80435001u; } // offline / u
 } // namespace
 
 void register_sce_wave_f(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&wf_ok);
     // sceSsl_lib (167 named APIs)
     reg.register_handler("sceSsl_lib", 0x0217E73Cu, "PEM_ASN1_read_bio", &wf_err_offline, true);
     reg.register_handler("sceSsl_lib", 0x047AB6BBu, "CRYPTO_time_cmp", &wf_ok, true);

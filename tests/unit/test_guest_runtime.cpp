@@ -255,6 +255,25 @@ void main_thread(CpuContext* ctx) {
         EXPECT_EQ(by_nid(library, 0x00631D06u, {}), kNotAttached);
     }
     EXPECT_EQ(by_nid("sceUsbCam_driver", 0x574A8C3Fu, {}), kNotAttached); // sceUsbCamStartVideo
+    // The GPS receiver: its driver runs, but finds none (PSPSDK, pspusbgps.h).
+    const auto gps = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "sceUsbGps", name, std::move(args)); };
+    EXPECT_EQ(gps("sceUsbGpsOpen", {}), 0x80244001u);
+    mem.write_block(kScratch + 0x80u, "USBGps_Driver", 14);
+    EXPECT_EQ(usb("sceUsbStart", {kScratch + 0x80u, 0u, 0u}), 0u);
+    EXPECT_EQ(gps("sceUsbGpsGetState", {kScratch}), 0x80244002u);
+    EXPECT_EQ(gps("sceUsbGpsOpen", {}), 0u);
+    EXPECT_EQ(gps("sceUsbGpsOpen", {}), 0x80244003u);
+    mem.write_u32(kScratch, 77u);
+    EXPECT_EQ(gps("sceUsbGpsGetState", {kScratch}), 0u);
+    EXPECT_EQ(mem.read_u32(kScratch), 0u);
+    EXPECT_EQ(gps("sceUsbGpsGetData", {kScratch, 0u}), 0x80244004u);
+    EXPECT_EQ(gps("sceUsbGpsSaveInitData", {}), 0x802440FFu);
+    EXPECT_EQ(gps("sceUsbGpsSetPowerSaveMode", {10u, 29u}), 0x80244007u);
+    EXPECT_EQ(gps("sceUsbGpsSetPowerSaveMode", {10u, 600u}), 0u);
+    EXPECT_EQ(by_nid("sceUsbGps_driver", 0x31F95CDEu, {kScratch, kScratch + 4u}), 0u); // sceUsbGpsGetPowerSaveMode
+    EXPECT_TRUE(mem.read_u32(kScratch) == 10u && mem.read_u32(kScratch + 4u) == 600u);
+    EXPECT_EQ(gps("sceUsbGpsClose", {}), 0u);
+    EXPECT_EQ(gps("sceUsbGpsClose", {}), 0x80244002u);
     // These two do not need a camera.
     EXPECT_EQ(camera("sceUsbCamAutoImageReverseSW", {5u}), 0u);
     EXPECT_EQ(camera("sceUsbCamGetAutoImageReverseState", {}), 1u);

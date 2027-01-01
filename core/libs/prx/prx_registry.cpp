@@ -69,6 +69,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_sfmt(reg);
     register_sce_parse(reg);
     register_sce_user_extended(reg);
+    register_sce_usb_gps(reg);
     register_sce_kernel_drivers(reg);
     register_sce_np_and_sys(reg);
     register_sce_pspsdk_extended(reg);
@@ -118,6 +119,7 @@ void register_all_prx_modules(nid::NidRegistry& reg) {
     register_sce_firmware_nids(reg);
     register_menu_starts(reg);
     register_menu_drivers(reg);
+    reg.finish_by_name();
     if (const char* path = std::getenv("ANYPSP_TRACE_CALLS")) reg.trace_calls(path, start_request().has_value());
 }
 

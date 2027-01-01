@@ -32,7 +32,7 @@ def load_registry(executable):
     entries = {}
     for line in result.stdout.splitlines():
         library, nid, name, implemented = line.split('\t')
-        entries[library, int(nid, 16)] = (name, implemented == '1')
+        entries[library, int(nid, 16)] = (name, implemented != '0')
     return entries
 
 

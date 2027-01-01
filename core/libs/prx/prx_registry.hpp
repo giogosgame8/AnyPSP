@@ -53,6 +53,7 @@ void register_sce_catalog(nid::NidRegistry& reg);
 void register_sce_crypto(nid::NidRegistry& reg);
 void register_sce_parse(nid::NidRegistry& reg);
 void register_sce_user_extended(nid::NidRegistry& reg);
+void register_sce_usb_gps(nid::NidRegistry& reg);
 void register_sce_kernel_drivers(nid::NidRegistry& reg);
 void register_sce_np_and_sys(nid::NidRegistry& reg);
 void register_sce_pspsdk_extended(nid::NidRegistry& reg);

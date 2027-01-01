@@ -78,6 +78,7 @@ void sceNpAuthGetTicketParam(CpuContext* ctx) {
 } // namespace
 
 void register_sce_np_and_sys(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&np_sys_ok);
     // ArkCtrl (4 APIs)
     reg.register_handler("ArkCtrl", 0xB00B1E55u, "sctrlArkGetConfig", &np_sys_ok, true);
     reg.register_handler("ArkCtrl", 0x6EAFC03Du, "sctrlArkSetConfig", &np_sys_ok, true);

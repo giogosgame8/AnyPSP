@@ -909,6 +909,7 @@ void reg_wave_i_chunk_2(nid::NidRegistry& reg) {
 } // namespace
 
 void register_sce_paf_wave_i(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&paf_ok);
     reg_wave_i_chunk_0(reg);
     reg_wave_i_chunk_1(reg);
     reg_wave_i_chunk_2(reg);

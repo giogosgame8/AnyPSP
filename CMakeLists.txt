@@ -165,6 +165,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceUmd/sce_umd.cpp
     core/libs/prx/sceUsb/sce_usb.cpp
     core/libs/prx/sceUsbCam/sce_usb_cam.cpp
+    core/libs/prx/sceUsbGps/sce_usb_gps.cpp
     core/libs/prx/sceSysEvent/sce_sys_event.cpp
     core/libs/prx/sceHttpStorage/sce_http_storage.cpp
     core/libs/prx/sceNetLib/sce_net_lib.cpp

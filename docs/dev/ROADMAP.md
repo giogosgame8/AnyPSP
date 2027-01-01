@@ -189,7 +189,21 @@ no code was looked at. The order inside a block is the order to do them. Things 
   - `sceHttp` and `sceSsl` say so when they are started twice or were never started.
   - Cookies in `sceHttp`, after the public standard ([RFC 6265](https://www.rfc-editor.org/rfc/rfc6265)). The PSP's own saved list of
     cookies has no documented form, so it is always empty.
-  - Not done: `sceP3da` (sound around the listener). The public description leaves out how the position changes the sound.
+  - `sceP3da` (sound around the listener) mixes its sounds since 2027-01-01, so they are heard. The public description leaves out how
+    the position changes a sound, so all come from the middle.
+- [ ] Need for Speed: Most Wanted 5-1-0 can stop early in a race (seen 2027-01-01, cause unknown). It reads a list of textures at
+  0x0881A168 and finds other data there ("Bad guest memory access at 0x7754206E", once 0xB15A1B6F). It happened in 8 of 17 runs within a
+  quarter of an hour, also with the code from before that day, and then in none of about 80. The hard disk was full at that time and the
+  game was read from a memory card. Tried without bringing it back: the same clock, a busy computer, slow reads, little free space.
+- [x] What the test games ask for (2027-01-01). 19 games import 527 different functions. AnyPSP has an answer for each of them; 12 answer
+  the same each time, and for most of those a PSP does too (`sceMpegInit`, `sceKernelStdout`). So stubs are no longer what stops these games.
+  - The program itself now tells which functions only say "fine": `anypsp-nid-dump` marks them with 2. There are 3889, most of them in the
+    libraries of the system menu and in drivers.
+  - A function that works under one number or for programs now also works wherever else its name is listed (`finish_by_name`).
+    That finished 7 entries. 4 others had been hidden behind a simple answer, such as `sceDisplayGetBrightness`.
+  - Other modules can ask the ad hoc library to call them back (`sceNetAdhocctl_lib`). 
+  - `sceUsbGps` (13 functions) is a driver that runs and finds no receiver, with the states and errors that
+    [PSPSDK](https://github.com/pspdev/pspsdk) describes. Before, it always said "fine" and left the program with old memory.
 - [x] MP4 movies (`sceMp4`, 2026-12-31). 27 functions that only said "OK" now work: they read the file through the game's own functions,
   hand out pictures and sound, and decode the AAC sound. The format is public (ISO/IEC 14496-12); the calls follow
   [JPCSP](https://github.com/jpcsp/jpcsp) and the test programs of [pspautotests](https://github.com/hrydgard/pspautotests).
@@ -211,10 +225,8 @@ no code was looked at. The order inside a block is the order to do them. Things 
     [PPSSPP](https://github.com/hrydgard/ppsspp); no recording of a PSP is known.
   - For homebrew: a thread or module by its name (`sctrlGetThreadUIDByName`, `kuKernelFindModuleByName`),
     `sceKernelIsUserModeThread`, and `strtol`.
-  - Looked at and left out, because PPSSPP has them empty too or only guesses: `sceP3da`, `sceGameUpdate`, `mp4msv`, sending
-    with `sceSircs`, `sceNetUpnp`. Next: `sceNetAdhocctlAddInternalHandler` and
-    `sceNetAdhocctlDelInternalHandler` of `sceNetAdhocctl_lib` (the second was listed as `LinkDiscoverSkip`, whose name gives the same
-    number by chance), and `sceUsbGps` without a receiver, which the [PSPSDK](https://github.com/pspdev/pspsdk) now describes.
+  - Looked at and left out, because PPSSPP has them empty too or only guesses: `sceGameUpdate`, `mp4msv`, sending
+    with `sceSircs`, `sceNetUpnp`.
 - What this means for games (counted 2026-12-30): the main programs of 22 disc games ask for 557 different functions. None is missing,
   and 22 still give a fixed answer. For most of those the answer never changes on a PSP either, such as the address of the graphics
   memory. Not real yet are the web browser dialog, the test version of the network dialog and the start of `https`. So more fixed
@@ -579,8 +591,13 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - [x] No flickering dots: Ridge Racer 2 changes its dither pattern for every picture. The card keeps the full colors next to
       the 16-bit ones and shows those (setting `smooth_colors`). Between pictures of the paused race about 250 of 32640 compared
       points still change (CPU drawing: up to 12500).
-    - [ ] Textures and block copies that use an earlier picture still read it with the PSP's pixels.
+    - [x] Textures that use an earlier picture keep its sharpness (2027-01-01). Many games draw a scene aside and then paint it on the
+      screen. Midnight Club 3 and LEGO Indiana Jones showed it with the PSP's pixels at any setting; now they are as sharp as the others.
+      4 times as sharp costs about 4% more time there (GeForce RTX 4070).
+    - [ ] Block copies (`sceGuCopyImage`) still copy the PSP's pixels only. No game tried so far shows its picture that way.
     - [ ] `anypsp_ge_bench compare 60`: scene 56 differs from the CPU by a few hundred bytes, and by others each time. Also in 40a1707.
+      Since drawing rounds like a PSP (6e06d69), single bytes differ in 23 of these 60 scenes, and in 3 of 40 of `reflections`. Each
+      scene has 2 million bytes. The `gpu` recordings of a PSP come out the same both ways.
     - [ ] Choose the sharpness by the speed of the card; 8 times at full speed.
 
 ### Milestone E - From test programs to whole games
@@ -784,8 +801,8 @@ Group 1 by topic, in the order to do them (numbers are NIDs; the same function c
     Left: `https` on Linux (gives the error for a failed secure connection), passwords and stored pages in `sceHttp`, `sceSsl`; `sceNp*` (30)
     answers "not signed in", since Sony's servers are gone.
 31. [ ] **Devices (about 60).** Camera (45), microphone, GPS: first as "not connected", which games accept, then real ones.
-    Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Left: the calls
-    of the camera, microphone and GPS still report success. Which error they give without the device is not documented publicly.
+    Done 2026-12-29: `sceUsb` says that no cable is connected, knows which drivers were started, and really waits. Since then
+    the camera and the GPS receiver (2027-01-01) answer as on a PSP without one, and the microphone hears silence. Left: real ones.
 
 Not possible without Sony's keys, so these stay refusals: `sceAmctrl_driver`, `sceChnnlsv`, `sceNpDrm`, `scePauth`, `sceChkreg_driver`
 (about 27 NIDs).

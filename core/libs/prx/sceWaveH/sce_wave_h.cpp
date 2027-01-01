@@ -620,9 +620,7 @@ void reg_wave_h_chunk_2(nid::NidRegistry& reg) {
     reg.register_handler("sceNetAdhoc_lib", 0xAF6DFB15u, "sceNetAdhocGameModeUpdateReplicaInternal", &wh_ok, true);
     reg.register_handler("sceNetAdhocctl_lib", 0x1572422Cu, "sceNetAdhocctlRequestSuspend", &wh_ok, true);
     reg.register_handler("sceNetAdhocctl_lib", 0x1593C05Du, "sceNetThreadExitDeleteEventFlag", &wh_ok, true);
-    reg.register_handler("sceNetAdhocctl_lib", 0x1C679240u, "LinkDiscoverSkip", &wh_ok, true);
     reg.register_handler("sceNetAdhocctl_lib", 0xF6057CC4u, "sceNetAdhocctlHostDiscoverStart", &wh_ok, true);
-    reg.register_handler("sceNetAdhocctl_lib", 0xF8BABD85u, "sceNetAdhocctlAddInternalHandler", &wh_ok, true);
     reg.register_handler("sceNetApDialogDummy", 0x3811281Eu, "sceNetApDialogDummyConnect", &wh_ok, true);
     reg.register_handler("sceNetApDialogDummy", 0xBB73FF67u, "sceNetApDialogDummyInit", &wh_ok, true);
     reg.register_handler("sceNetApDialogDummy", 0xCA9BE5BFu, "sceNetApDialogDummyGetState", &wh_ok, true);
@@ -1232,6 +1230,7 @@ void reg_wave_h_chunk_4(nid::NidRegistry& reg) {
 } // namespace
 
 void register_sce_wave_h(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&wh_ok);
     reg_wave_h_chunk_0(reg);
     reg_wave_h_chunk_1(reg);
     reg_wave_h_chunk_2(reg);

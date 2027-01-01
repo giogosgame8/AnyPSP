@@ -13,6 +13,7 @@ void ux_handle(CpuContext* ctx) { ctx->r[2] = 1; }
 } // namespace
 
 void register_sce_user_extended(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&ux_ok);
     // sceGameUpdate (4 APIs)
     reg.register_by_name("sceGameUpdate", "sceGameUpdateAbort", &ux_ok, true);
     reg.register_by_name("sceGameUpdate", "sceGameUpdateInit", &ux_ok, true);
@@ -54,20 +55,6 @@ void register_sce_user_extended(nid::NidRegistry& reg) {
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmOpen", &ux_handle, true);
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmRenameCheck", &ux_ok, true);
     reg.register_by_name("scePspNpDrm_user", "sceNpDrmSetLicenseeKey", &ux_ok, true);
-    // sceUsbGps (13 APIs)
-    reg.register_by_name("sceUsbGps", "sceUsbGpsClose", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsGetData", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsGetInitDataLocation", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsGetPowerSaveMode", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsGetState", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsGetStaticNavMode", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsOpen", &ux_handle, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsReset", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsResetInitialPosition", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsSaveInitData", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsSetInitDataLocation", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsSetPowerSaveMode", &ux_ok, true);
-    reg.register_by_name("sceUsbGps", "sceUsbGpsSetStaticNavMode", &ux_ok, true);
     // sceVshBridge (3 APIs)
     reg.register_by_name("sceVshBridge", "vshCtrlReadBufferPositive", &ux_ok, true);
     reg.register_by_name("sceVshBridge", "vshKernelExitVSH", &ux_ok, true);
