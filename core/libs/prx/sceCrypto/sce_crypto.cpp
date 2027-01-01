@@ -153,18 +153,13 @@ bool hash_range(GuestMemory* mem, uint32_t addr, size_t size) {
     catch (const MemoryAccessError&) { return false; }
 }
 
+/// Everything before the partial block. MD5 leaves the word behind its four alone, as a PSP does.
 template <size_t N, typename State>
-void store_hash(GuestMemory* mem, uint32_t addr, const State& st, bool computed = false) {
-    std::array<uint8_t, 96> bytes{};
-    auto put = [&](size_t p, uint64_t value, size_t n) {
-        for (size_t i = 0; i < n; ++i) bytes[p + i] = static_cast<uint8_t>(value >> (8 * i));
-    };
-    for (size_t i = 0; i < N; ++i) put(i * 4, st.h[i], 4);
-    put(20, st.buf.size(), 2);
-    put(22, computed ? 1 : 0, 2);
-    put(24, st.total_len, 8);
-    std::copy(st.buf.begin(), st.buf.end(), bytes.begin() + 32);
-    mem->write_block(addr, bytes.data(), bytes.size());
+void store_hash(GuestMemory* mem, uint32_t addr, const State& st) {
+    for (uint32_t i = 0; i < N; ++i) mem->write_u32(addr + i * 4u, st.h[i]);
+    mem->write_u32(addr + 20, static_cast<uint32_t>(st.total_len % 64u)); // the upper half tells that the result was made
+    mem->write_u32(addr + 24, static_cast<uint32_t>(st.total_len));
+    mem->write_u32(addr + 28, static_cast<uint32_t>(st.total_len >> 32));
 }
 
 template <size_t N, typename State>
@@ -187,7 +182,7 @@ void hash_init(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-template <size_t N, typename State, typename Compress>
+template <size_t N, bool kCopiesAll, typename State, typename Compress>
 void hash_block_update(CpuContext* ctx, Compress compress) {
     const uint32_t len = ctx->r[6];
     if (!hash_range(ctx->mem, ctx->r[4], 96) || (len && !hash_range(ctx->mem, ctx->r[5], len))) {
@@ -195,7 +190,26 @@ void hash_block_update(CpuContext* ctx, Compress compress) {
     }
     State st;
     if (!load_hash<N>(ctx->mem, ctx->r[4], st)) { ctx->r[2] = kHashStateError; return; }
-    if (len) hash_update(st, ctx->mem->host_ptr(ctx->r[5], len), len, compress);
+    if (len) {
+        // Programs can see what stays in the block of the context: on a PSP, MD5 copies all data through it and SHA-1 only
+        // what does not fill a block at once.
+        const uint8_t* const data = ctx->mem->host_ptr(ctx->r[5], len);
+        const size_t before = st.buf.size();
+        hash_update(st, data, len, compress);
+        const size_t first = std::min<size_t>(len, 64u - before), rest = (len - first) % 64u;
+        std::array<uint8_t, 64> block;
+        ctx->mem->read_block(ctx->r[4] + 32, block.data(), block.size());
+        bool through_block = before != 0u || len < 64u;
+        if constexpr (kCopiesAll) through_block = true;
+        if (through_block) {
+            std::copy_n(data, first, block.begin() + static_cast<std::ptrdiff_t>(before));
+        }
+        if constexpr (kCopiesAll) {
+            if (len - first >= 64u) std::copy_n(data + len - rest - 64u, 64u, block.begin());
+        }
+        std::copy_n(data + len - rest, rest, block.begin());
+        ctx->mem->write_block(ctx->r[4] + 32, block.data(), block.size());
+    }
     store_hash<N>(ctx->mem, ctx->r[4], st);
     ctx->r[2] = 0;
 }
@@ -227,11 +241,11 @@ void hash_digest(CpuContext* ctx, Compress compress, Final final, size_t size) {
 }
 
 void sceMd5BlockInit(CpuContext* ctx) { hash_init<4, Md5State>(ctx); }
-void sceMd5BlockUpdate(CpuContext* ctx) { hash_block_update<4, Md5State>(ctx, md5_compress); }
+void sceMd5BlockUpdate(CpuContext* ctx) { hash_block_update<4, true, Md5State>(ctx, md5_compress); }
 void sceMd5BlockResult(CpuContext* ctx) { hash_block_result<4, Md5State>(ctx, md5_final); }
 void sceMd5Digest(CpuContext* ctx) { hash_digest<Md5State>(ctx, md5_compress, md5_final, 16); }
 void sceSha1BlockInit(CpuContext* ctx) { hash_init<5, Sha1State>(ctx); }
-void sceSha1BlockUpdate(CpuContext* ctx) { hash_block_update<5, Sha1State>(ctx, sha1_compress); }
+void sceSha1BlockUpdate(CpuContext* ctx) { hash_block_update<5, false, Sha1State>(ctx, sha1_compress); }
 void sceSha1BlockResult(CpuContext* ctx) { hash_block_result<5, Sha1State>(ctx, sha1_final); }
 void sceSha1Digest(CpuContext* ctx) { hash_digest<Sha1State>(ctx, sha1_compress, sha1_final, 20); }
 
@@ -298,20 +312,25 @@ void sceSha256Digest(CpuContext* ctx) {
 
 // ---------- sceMt19937 ----------
 
-// PSP utility context: a 32-bit index followed by 624 state words.
+// The context on a PSP: the number of the next state word, and 624 of them. They are ready to be drawn after the start.
 constexpr uint32_t kMtWords = 624;
 constexpr size_t kMtContextSize = (kMtWords + 1) * sizeof(uint32_t);
+
+/// The word that takes the place of `word` in the next round.
+uint32_t next_state(uint32_t word, uint32_t after, uint32_t further) {
+    const uint32_t y = (word & 0x80000000u) | (after & 0x7FFFFFFFu);
+    return further ^ (y >> 1) ^ ((y & 1u) ? 0x9908B0DFu : 0u);
+}
 
 void sceMt19937Init(CpuContext* ctx) {
     const uint32_t addr = ctx->r[4];
     if (!hash_range(ctx->mem, addr, kMtContextSize)) { ctx->r[2] = kHashAddressError; return; }
-    uint32_t value = ctx->r[5];
-    ctx->mem->write_u32(addr + 4, value);
-    for (uint32_t i = 1; i < kMtWords; ++i) {
-        value = 1812433253u * (value ^ (value >> 30)) + i;
-        ctx->mem->write_u32(addr + 4 + i * 4, value);
-    }
-    ctx->mem->write_u32(addr, kMtWords);
+    std::array<uint32_t, kMtWords> state;
+    state[0] = ctx->r[5];
+    for (uint32_t i = 1; i < kMtWords; ++i) state[i] = 1812433253u * (state[i - 1] ^ (state[i - 1] >> 30)) + i;
+    for (uint32_t i = 0; i < kMtWords; ++i) state[i] = next_state(state[i], state[(i + 1) % kMtWords], state[(i + 397) % kMtWords]);
+    ctx->mem->write_u32(addr, 0);
+    for (uint32_t i = 0; i < kMtWords; ++i) ctx->mem->write_u32(addr + 4 + i * 4, state[i]);
     ctx->r[2] = 0;
 }
 
@@ -320,17 +339,12 @@ void sceMt19937UInt(CpuContext* ctx) {
     if (!hash_range(ctx->mem, addr, kMtContextSize)) { ctx->r[2] = kHashAddressError; return; }
     uint32_t index = ctx->mem->read_u32(addr);
     if (index > kMtWords) { ctx->r[2] = kHashStateError; return; }
-    if (index == kMtWords) {
-        std::array<uint32_t, kMtWords> state{};
-        for (uint32_t i = 0; i < kMtWords; ++i) state[i] = ctx->mem->read_u32(addr + 4 + i * 4);
-        for (uint32_t i = 0; i < kMtWords; ++i) {
-            const uint32_t y = (state[i] & 0x80000000u) | (state[(i + 1) % kMtWords] & 0x7fffffffu);
-            state[i] = state[(i + 397) % kMtWords] ^ (y >> 1) ^ ((y & 1u) ? 0x9908b0dfu : 0u);
-        }
-        for (uint32_t i = 0; i < kMtWords; ++i) ctx->mem->write_u32(addr + 4 + i * 4, state[i]);
-        index = 0;
-    }
-    uint32_t value = ctx->mem->read_u32(addr + 4 + index * 4);
+    index %= kMtWords;
+    // A recording shows that one draw already changes the state. So each word is replaced when it is drawn, which gives the
+    // same numbers as doing all at once.
+    const auto word = [&](uint32_t i) { return ctx->mem->read_u32(addr + 4 + i % kMtWords * 4); };
+    uint32_t value = word(index);
+    ctx->mem->write_u32(addr + 4 + index * 4, next_state(value, word(index + 1), word(index + 397)));
     ctx->mem->write_u32(addr, index + 1);
     value ^= value >> 11;
     value ^= (value << 7) & 0x9d2c5680u;

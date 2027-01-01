@@ -72,6 +72,23 @@ void run_hash_utility_tests() {
     mem.write_block(data, "abc", 3);
     EXPECT_EQ(call("sceSha1", "sceSha1Digest", data, 3, digest), 0u);
     EXPECT_EQ(hex(digest, 20), std::string("a9993e364706816aba3e25717850c26c9cd0d89d"));
+    // Recorded on a PSP: what stays in a context after 64 and 5 bytes.
+    for (const bool md5 : {true, false}) {
+        const std::string name = md5 ? "sceKernelUtilsMd5Block" : "sceKernelUtilsSha1Block";
+        const std::vector<uint8_t> poison(96, 0xCC);
+        mem.write_block(state, poison.data(), poison.size());
+        EXPECT_EQ(call("UtilsForUser", (name + "Init").c_str(), state), 0u);
+        EXPECT_EQ(mem.read_u32(state + 16), md5 ? 0xCCCCCCCCu : 0xC3D2E1F0u);
+        EXPECT_EQ(mem.read_u32(state + 20), 0u);
+        EXPECT_EQ(mem.read_u32(state + 32), 0xCCCCCCCCu);
+        EXPECT_EQ(call("UtilsForUser", (name + "Update").c_str(), state, data, 64), 0u);
+        EXPECT_EQ(mem.read_u32(state + 92), md5 ? mem.read_u32(data + 60) : 0xCCCCCCCCu);
+        EXPECT_EQ(call("UtilsForUser", (name + "Update").c_str(), state, data, 5), 0u);
+        EXPECT_EQ(mem.read_u32(state + 20), 5u);
+        EXPECT_EQ(mem.read_u32(state + 24), 69u);
+        EXPECT_EQ(mem.read_u32(state + 32), mem.read_u32(data));
+        EXPECT_EQ(mem.read_u32(state + 40), md5 ? mem.read_u32(data + 8) : 0xCCCCCCCCu);
+    }
     EXPECT_EQ(call("sceSha1", "sceSha1BlockInit", state), 0u);
     EXPECT_EQ(call("sceSha1", "sceSha1BlockUpdate", state, data, 3), 0u);
     EXPECT_EQ(call("sceSha1", "sceSha1BlockResult", state, digest), 0u);

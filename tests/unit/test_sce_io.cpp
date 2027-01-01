@@ -3,6 +3,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "unit/test_framework.hpp"
 
@@ -12,10 +13,104 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <cstring>
+#include <utility>
 
 namespace {
 
 constexpr size_t kSector = 2048;
+
+/// A drive of a program: every function notes its name and its arguments after the block.
+std::string g_drive_calls;
+uint32_t g_drive_answer = 0;
+template <char Name, int Path, int Numbers>
+void drive_function(anypsp::CpuContext* ctx) {
+    g_drive_calls += Name;
+    for (int i = 1; i <= Path; ++i) g_drive_calls += "'" + ctx->mem->read_cstr(ctx->r[4 + i]) + "'";
+    for (int i = 1; i <= Numbers; ++i) g_drive_calls += std::to_string(ctx->r[4 + Path + i]) + ",";
+    if constexpr (Name == 'o') ctx->mem->write_u32(ctx->r[4] + 16u, 333u); // stays with the file
+    if constexpr (Name == 'r') {
+        g_drive_calls += std::to_string(ctx->mem->read_u32(ctx->r[4] + 16u)) + "," + std::to_string(ctx->mem->read_u32(ctx->r[4] + 4u));
+    }
+    g_drive_calls += " ";
+    ctx->r[2] = g_drive_answer;
+    ctx->r[3] = Name == 's' ? 1u : 0u;
+}
+
+template <typename Call, typename PutPath>
+void added_drive_tests(anypsp::CpuContext& ctx, anypsp::GuestMemory& mem, const anypsp::nid::NidRegistry& nids, Call call,
+                       PutPath put_path) {
+    using anypsp::GuestFunc;
+    constexpr uint32_t kCode = 0x08A00000u, kDriver = 0x08A10000u, kTable = 0x08A10100u, kName = 0x08A10200u;
+    const std::pair<uint32_t, GuestFunc> functions[] = {
+        {0, &drive_function<'i', 0, 0>}, {1, &drive_function<'e', 0, 0>}, {2, &drive_function<'o', 1, 2>},
+        {3, &drive_function<'c', 0, 0>}, {4, &drive_function<'r', 0, 2>}, {6, &drive_function<'s', 0, 4>},
+        {9, &drive_function<'m', 1, 1>}, {11, &drive_function<'d', 1, 0>}, {12, &drive_function<'q', 0, 0>},
+        {13, &drive_function<'n', 0, 1>}, {16, &drive_function<'v', 2, 0>}, {20, &drive_function<'x', 1, 5>}};
+    anypsp::DispatchTable table;
+    for (const auto& [index, function] : functions) {
+        table.register_function(kCode + index * 4u, function);
+        mem.write_u32(kTable + index * 4u, kCode + index * 4u);
+    }
+    auto* const previous = std::exchange(ctx.dispatch_table, &table);
+    const uint32_t stack = std::exchange(ctx.r[29], 0x09F00000u);
+    const auto kernel = [&](const char* name, uint32_t argument) {
+        ctx.r[4] = argument;
+        nids.lookup("IoFileMgrForKernel", anypsp::nid::compute_nid(name))->handler(&ctx);
+        return ctx.r[2];
+    };
+    const auto calls = [] { return std::exchange(g_drive_calls, std::string()); };
+    mem.write_block(kName, "Test", 5);
+    mem.write_u32(kDriver, kName);
+    mem.write_u32(kDriver + 16u, kTable);
+    calls();
+    g_drive_answer = 0x80010005u;
+    EXPECT_EQ(kernel("sceIoAddDrv", kDriver), 0x80010005u); // did not start, so it is not there
+    EXPECT_EQ(call("sceIoOpen", put_path("test0:/a"), 1u, 0u), 0x80020321u);
+    g_drive_answer = 0;
+    EXPECT_EQ(kernel("sceIoAddDrv", kDriver), 0u);
+    EXPECT_EQ(kernel("sceIoAddDrv", kDriver), 0x8002032Bu);
+    EXPECT_EQ(calls(), std::string("i i "));
+
+    const uint32_t fd = call("sceIoOpen", put_path("test5:/path/to/../file"), 0x201u, 0777u);
+    EXPECT_TRUE(fd >= 3u && fd < 64u);
+    g_drive_answer = 7;
+    EXPECT_EQ(call("sceIoRead", fd, 0x08A20000u, 16u), 7u);
+    EXPECT_EQ(call("sceIoWrite", fd, 0x08A20000u, 16u), 0x80020323u); // not opened for writing
+    ctx.r[7] = 2;
+    ctx.r[8] = 1;
+    call("sceIoLseek", fd, 0u, 9u);
+    EXPECT_EQ(ctx.r[2], 7u);
+    EXPECT_EQ(ctx.r[3], 1u);
+    EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
+    EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0x80020323u);
+    EXPECT_EQ(calls(), std::string("o'/path/to/../file'513,511, r144834560,16,333,5 s0,9,2,1, c "));
+
+    g_drive_answer = 1;
+    const uint32_t folder = call("sceIoDopen", put_path("test0:/"), 0u, 0u);
+    EXPECT_EQ(call("sceIoDread", folder, 0x08A20000u, 0u), 1u);
+    EXPECT_EQ(call("sceIoDclose", folder, 0u, 0u), 0u);
+    EXPECT_EQ(call("sceIoDclose", folder, 0u, 0u), 0x80020323u);
+    EXPECT_EQ(call("sceIoMkdir", put_path("TEST0:/new"), 7u, 0u), 1u);
+    EXPECT_EQ(call("sceIoRemove", put_path("test0:/new"), 0u, 0u), 0x80020325u); // the drive has no function for it
+    mem.write_block(kName + 16u, "other", 6);
+    EXPECT_EQ(call("sceIoRename", put_path("test0:/new"), kName + 16u, 0u), 1u);
+    ctx.r[7] = 3;
+    ctx.r[8] = 4;
+    ctx.r[9] = 5;
+    EXPECT_EQ(call("sceIoDevctl", put_path("test0:"), 1u, 2u), 1u);
+    EXPECT_EQ(calls(), std::string("d'/' n144834560, q m'/new'7, v'/new''other' x''1,2,3,4,5, "));
+
+    // A file outlives its drive, but all it can do is close.
+    const uint32_t orphan = call("sceIoOpen", put_path("test0:/a"), 1u, 0u);
+    EXPECT_EQ(kernel("sceIoDelDrv", put_path("test")), 0u);
+    EXPECT_TRUE((call("sceIoRead", orphan, 0x08A20000u, 16u) & 0x80000000u) != 0u);
+    EXPECT_EQ(call("sceIoClose", orphan, 0u, 0u), 0u);
+    EXPECT_EQ(kernel("sceIoDelDrv", put_path("test")), 0x80020321u);
+    EXPECT_EQ(calls(), std::string("o'/a'1,0, e "));
+    ctx.dispatch_table = previous;
+    ctx.r[29] = stack;
+}
 
 /// Directory record of an ISO 9660 disc.
 std::string disc_record(const std::string& name, uint32_t sector, uint32_t size, bool directory) {
@@ -141,15 +236,20 @@ void run_sce_io_tests() {
     constexpr uint32_t path = 0x08900000u, buf = 0x08901000u, stat = 0x08902000u;
     auto put_path = [&](const std::string& value) {
         mem.write_block(path, value.c_str(), value.size() + 1);
+        return path;
     };
-    auto call = [&](const char* name, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
-        const auto* entry = nids.lookup("IoFileMgrForUser", anypsp::nid::compute_nid(name));
+    auto call_in = [&](const char* library, const char* name, uint32_t a, uint32_t b, uint32_t c) {
+        const auto* entry = nids.lookup(library, anypsp::nid::compute_nid(name));
         EXPECT_TRUE(entry && entry->handler);
         if (!entry || !entry->handler) return 0xFFFFFFFFu;
         ctx.r[4] = a; ctx.r[5] = b; ctx.r[6] = c;
         entry->handler(&ctx);
         return ctx.r[2];
     };
+    auto call = [&](const char* name, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
+        return call_in("IoFileMgrForUser", name, a, b, c);
+    };
+    auto thread_folder = [&](uint32_t thread) { return call_in("IoFileMgrForKernel", "sceIoGetThreadCwd", thread, stat, 64); };
     auto open = [&](const std::string& name, uint32_t flags) {
         put_path(name);
         return call("sceIoOpen", path, flags);
@@ -249,12 +349,48 @@ void run_sce_io_tests() {
     EXPECT_TRUE(mem.read_u16(stat + 48) >= 1970u);
     EXPECT_EQ(mem.read_u32(stat + 64), 0u);
 
+    // Drives can lose their names and get others.
+    const auto assign = [&](const char* name, const char* block, const char* system) {
+        uint32_t texts[3] = {};
+        uint32_t at = buf + 0x100u;
+        for (const auto& [slot, text] : {std::pair{0, name}, std::pair{1, block}, std::pair{2, system}}) {
+            if (!text) continue;
+            mem.write_block(at, text, std::strlen(text) + 1u);
+            texts[slot] = at;
+            at += 0x20u;
+        }
+        return call("sceIoAssign", texts[0], texts[1], texts[2]);
+    };
+    EXPECT_EQ(assign("ms0:", "msstor0p1:", "fatms0:"), 0x80020326u);
+    EXPECT_EQ(assign("card0:", "msstor0p1:", "fatms0:"), 0u);
+    EXPECT_EQ(call("sceIoGetstat", put_path("card0:/track.bin"), stat), 0u);
+    EXPECT_EQ(path_call("sceIoUnassign", "ms0:"), 0u);
+    EXPECT_EQ(path_call("sceIoUnassign", "ms0:"), 0x80020321u);
+    EXPECT_EQ(call("sceIoGetstat", put_path("ms0:/track.bin"), stat), 0x80020321u);
+    EXPECT_EQ(call("sceIoGetstat", put_path("fatms0:/track.bin"), stat), 0u);
+    EXPECT_EQ(assign("ms0:", "lflash0:0,0", "fatms0:"), 0x80020321u);
+    EXPECT_EQ(assign("ms0:", "msstor0p1:", "nothing0:"), 0x80020321u);
+    EXPECT_EQ(assign("ms0:", nullptr, "fatms0:"), 0x80020321u);
+    EXPECT_EQ(assign("ms0:", "msstor0p1:", "fatms0:"), 0u);
+    EXPECT_EQ(path_call("sceIoUnassign", "card0:"), 0u);
+    EXPECT_EQ(call("sceIoGetstat", put_path("card0:/track.bin"), stat), 0x80020321u);
+    EXPECT_EQ(call("sceIoGetstat", put_path("ms0:/track.bin"), stat), 0u);
+
     EXPECT_EQ(path_call("sceIoMkdir", "ms0:/Music"), 0u);
     EXPECT_TRUE(path_call("sceIoMkdir", "ms0:/Music") >= 0x80000000u);
     EXPECT_TRUE(path_call("sceIoMkdir", "ms0:/missing/child") >= 0x80000000u);
     EXPECT_TRUE(path_call("sceIoRemove", "ms0:/Music") >= 0x80000000u);
     EXPECT_TRUE(path_call("sceIoRmdir", "ms0:/track.bin") >= 0x80000000u);
+    // A thread has no folder until it chooses one, and the folder belongs to that thread alone.
+    EXPECT_EQ(open("song.mp3", 0x202), 0x8002032Cu);
+    EXPECT_EQ(thread_folder(0), 0u);
+    EXPECT_EQ(path_call("sceIoChdir", "Music"), 0x8002032Cu);
+    EXPECT_EQ(path_call("sceIoChdir", "nowhere0:/Music"), 0x80020321u);
     EXPECT_EQ(path_call("sceIoChdir", "ms0:/Music"), 0u);
+    EXPECT_EQ(thread_folder(0), 11u);
+    EXPECT_EQ(mem.read_cstr(stat), std::string("ms0:/Music"));
+    EXPECT_EQ(thread_folder(0x7FFF), 0u); // no such thread
+    EXPECT_EQ(call_in("IoFileMgrForKernel", "sceIoChangeThreadCwd", 0x7FFF, put_path("ms0:/"), 0), 0x80020190u);
     fd = open("song.mp3", 0x202);
     EXPECT_TRUE(fd < 0x80000000u);
     EXPECT_EQ(call("sceIoClose", fd), 0u);
@@ -291,6 +427,8 @@ void run_sce_io_tests() {
     }
     EXPECT_EQ(open("ms0:/ALONGN~2.TEX", 1), 0x80010002u);
     EXPECT_EQ(open("nodevice:/file", 1), 0x80020321u);
+
+    added_drive_tests(ctx, mem, nids, call, put_path);
 
     const std::string disc = make_disc();
     write_file(root / "disc0.iso", disc);

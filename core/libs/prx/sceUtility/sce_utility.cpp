@@ -603,6 +603,7 @@ void set_osk_text(const std::string& text) { g_osk_text = text; }
 void set_confirm_deletes(bool confirm) { g_confirm_deletes = confirm; }
 
 uint32_t system_date_format() { return system_param(4); }
+uint32_t system_setting(uint32_t id) { return system_param(id); }
 bool system_clock_has_12_hours() { return system_param(5) != 0; }
 
 std::string system_nickname() {

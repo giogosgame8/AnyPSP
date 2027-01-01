@@ -24,6 +24,8 @@ std::optional<int32_t> chosen_time_zone();
 
 /// How dates are written (0 year first, 1 month first, 2 day first) and whether the clock has 12 hours.
 uint32_t system_date_format();
+/// Any of the numbers in the system settings, by the id that sceUtilityGetSystemParamInt takes.
+uint32_t system_setting(uint32_t id);
 bool system_clock_has_12_hours();
 
 /// The name of this console in the system settings.

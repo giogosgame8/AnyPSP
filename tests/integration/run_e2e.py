@@ -252,7 +252,8 @@ def build_starter_elf(out_path: Path) -> None:
     address = add_imports(seg, base, b"Starter", {"LoadExecForUser": ["sceKernelLoadExec"]})
     program = [*asm_call(address["sceKernelLoadExec"], base + path, 0), asm_jr(31), 0]
     struct.pack_into(f"<{len(program)}I", seg, code, *program)
-    seg[path:path + 8] = b"next.elf"
+    name = b"ms0:/PSP/GAME/HOMEBREW/next.elf"
+    seg[path:path + len(name)] = name
     write_elf(out_path, seg, base, base + code, code, len(program) * 4)
 
 

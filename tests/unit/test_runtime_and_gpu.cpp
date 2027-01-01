@@ -1516,12 +1516,64 @@ void run_runtime_and_gpu_tests() {
     ctx.r[5] = 1;
     ctx.r[6] = 0x08907500u;
     reg_open->handler(&ctx);
-    EXPECT_TRUE(mem.read_u32(0x08907500u) >= 1u);
-    ctx.r[4] = mem.read_u32(0x08907500u);
-    ctx.r[5] = 0;
-    ctx.r[6] = 1;
-    ctx.r[7] = 0x08907504u;
-    reg_cat->handler(&ctx);
+    EXPECT_EQ(mem.read_u32(0x08907500u), 0u); // the only one
+    const auto open_category = [&](uint32_t registry, std::string_view path) {
+        mem.write_block(0x08907510u, path.data(), path.size());
+        mem.write_u8(0x08907510u + static_cast<uint32_t>(path.size()), 0);
+        ctx.r[4] = registry;
+        ctx.r[5] = 0x08907510u;
+        ctx.r[6] = 1;
+        ctx.r[7] = 0x08907504u;
+        reg_cat->handler(&ctx);
+        return ctx.r[2];
+    };
+    // Recorded on a PSP.
+    EXPECT_EQ(open_category(0, ""), 0x80082716u);
+    EXPECT_EQ(open_category(0, "/"), 0x80082716u);
+    EXPECT_EQ(open_category(1337, "/DATA/FONT"), 0x80082715u);
+    EXPECT_EQ(open_category(0, "/DATA/FANT"), 0x80082718u);
+    EXPECT_EQ(mem.read_u32(0x08907504u), 0xFFFFFFFFu);
+    EXPECT_EQ(open_category(0, "/DATA/FONT/PROPERTY/INFO17"), 0u);
+    const auto reg_by_name = [&](const char* function, std::string_view key, uint32_t data, uint32_t size) {
+        const auto* entry = nids.lookup("sceReg", anypsp::nid::compute_nid(function));
+        mem.write_block(0x08907510u, key.data(), key.size());
+        mem.write_u8(0x08907510u + static_cast<uint32_t>(key.size()), 0);
+        ctx.r[4] = mem.read_u32(0x08907504u);
+        ctx.r[5] = 0x08907510u;
+        ctx.r[6] = data;
+        ctx.r[7] = size;
+        entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    EXPECT_EQ(reg_by_name("sceRegGetKeyValueByName", "file_name", 0x08907540u, 32), 0u);
+    EXPECT_EQ(mem.read_cstr(0x08907540u), std::string("kr0.pgf"));
+    EXPECT_EQ(reg_by_name("sceRegGetKeyValueByName", "h_size", 0x08907540u, 4), 0u);
+    EXPECT_EQ(mem.read_u32(0x08907540u), 648u);
+    // A program adds a folder with a number, which it writes with more bytes than needed.
+    EXPECT_EQ(open_category(0, "/DATA/FONT/PROPERTY"), 0u);
+    EXPECT_EQ(reg_by_name("sceRegCreateKey", "INFO18", 1, 0), 0u);
+    EXPECT_EQ(reg_by_name("sceRegCreateKey", "INFO18", 1, 0), 0x80082728u);
+    EXPECT_EQ(open_category(0, "/DATA/FONT/PROPERTY/INFO18"), 0u);
+    EXPECT_EQ(reg_by_name("sceRegCreateKey", "h_size", 2, 4), 0u);
+    mem.write_u32(0x08907540u, 77);
+    EXPECT_EQ(reg_by_name("sceRegSetKeyValue", "h_size", 0x08907540u, 32), 0u);
+    EXPECT_EQ(reg_by_name("sceRegGetKeyInfoByName", "h_size", 0x08907544u, 0x08907548u), 0u);
+    EXPECT_EQ(mem.read_u32(0x08907544u), 2u);
+    EXPECT_EQ(mem.read_u32(0x08907548u), 4u);
+    EXPECT_EQ(reg_by_name("sceRegGetKeyValueByName", "h_size", 0x08907544u, 4), 0u);
+    EXPECT_EQ(mem.read_u32(0x08907544u), 77u);
+    EXPECT_EQ(open_category(0, "/CONFIG/VIDEO"), 0u);
+    EXPECT_EQ(reg_by_name("sceRegGetKeyValueByName", "sound_language", 0x08907540u, 2), 0u);
+    EXPECT_EQ(mem.read_u16(0x08907540u), 0x3030u);
+    EXPECT_EQ(open_category(0, "/CONFIG/SYSTEM/XMB"), 0u);
+    // The kernel copies from the start to the end, also onto its own source.
+    mem.write_block(0x08907540u, "abcdefgh", 8);
+    ctx.r[4] = 0x08907542u;
+    ctx.r[5] = 0x08907540u;
+    ctx.r[6] = 6;
+    nids.lookup("Kernel_Library", 0x1839852Au)->handler(&ctx);
+    EXPECT_EQ(ctx.r[2], 0x08907542u);
+    EXPECT_EQ(mem.read_u32(0x08907544u), 0x62616261u); // "abab"
     EXPECT_TRUE(mem.read_u32(0x08907504u) >= 100u);
     ctx.r[4] = mem.read_u32(0x08907504u);
     const auto* reg_info = nids.lookup("sceReg", anypsp::nid::compute_nid("sceRegGetKeyInfo"));

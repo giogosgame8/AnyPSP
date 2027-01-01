@@ -863,7 +863,6 @@ EmitSummary emit_cpp_project(const loader::LoadedElf& elf, const CfgResult& cfg,
              << "    try {\n"
              << "        anypsp::prx::set_vfs_root(vfs_root);\n"
              << "        if (disc_image) anypsp::prx::set_disc_image(disc_image);\n"
-             << (options.disc_image.empty() ? "" : "        anypsp::prx::start_on_disc();\n")
              << "        if (start_request) anypsp::prx::take_start_request(start_request);\n"
              << "    } catch (const std::exception& ex) {\n"
              << "        std::cerr << \"[AnyPSP] \" << ex.what() << \"\\n\";\n"

@@ -1,11 +1,11 @@
 # Roadmap
 
-> Status: 2026-12-29 (`main`). NID/opcode counts come from
+> Status: 2027-01-02 (`main`). NID/opcode counts come from
 > `tools/progress.py`; VSH-trace counts come from `tools/vsh_trace_report.py` run on a
 > real VSH session capture (66 modules, 124 import libraries, 1,989 unique import NIDs).
 > The raw trace log is **not** committed - only public interface/NID observations are.
 
-## What is next (2027-01-01)
+## What is next (2027-01-02)
 
 The plan in one list, in this order. Steps 1 and 2 come first because everything after them only makes something nicer that already
 works. The details are in the sections below.
@@ -31,8 +31,10 @@ from start to end ([state of each game](../user/GAMES.md)).
       grain of Silent Hill Origins showed as stripes. Rows also begin every 16 bytes or a multiple of it, as in PPSSPP.
     - The saving window tells when it is done or found nothing, and is closed with the back button.
     - Corners of shapes are placed on sixteenths of a pixel.
-  - [ ] Family Guy runs slower than other games. Find out where the time goes. Known (2027-01-01): it moves most vertices with 8 bones
-    and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu. How fast it ran on a PSP is not known
+  - [x] Why Family Guy shows fewer pictures a second than other games (2027-01-02). The computer is not the limit: it gets through the
+    menu and first scenes twice as fast as needed, and about half of that time goes into moving and lighting vertices. The game moves
+    most of them with 8 bones and 4 lights each, for which a PSP's graphics chip would need about 35 ms a picture in its menu, and
+    AnyPSP lets the game wait as long. How fast it ran on a real PSP is not known
   - [x] Draw exactly like a PSP (2027-01-01). All 136 drawings of the `gpu/exact` recordings match to the last bit, on the processor and on
     the graphics card at the PSP's own sharpness (62 before): places on the screen, color, fog, depth and textures along a shape,
     cutting at the near side, smaller copies of textures, lights, lines, curved surfaces, and pixels past the width of a row. The
@@ -46,7 +48,25 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] Games start about 3 seconds sooner from their second start on (2027-01-01). The graphics card's programs were compiled anew each
     time. Now they are kept in `shaders.bin` beside `anypsp.ini`, which can be deleted at any time
   - [x] 16 games ran for 14,000 screen refreshes each, about 4 minutes, with sent key presses (2027-01-01). None stopped or complained.
-    That was before the exact lights, lines and textures
+    Once more with the exact lights, lines and textures (2027-01-02): the same, and their pictures look as before or better
+  - [x] Functions that differed from a real PSP (2027-01-02), found with its recordings (645 of 746 match now, 635 before):
+    - The registry has a PSP's real folders, entries, sizes and error codes. AnyPSP had made up some of the folders, so programs
+      that look for a setting where it belongs found nothing.
+    - A message pipe without a buffer: a thread that takes "what is there" now takes from all threads that wait to send. Before, it
+      got one piece and the rest was given to the wrong thread.
+    - Memory pools: when a thread gives up waiting, the next one in the queue gets its block at once.
+    - The kernel's copy function goes from the start to the end, which shows when a program copies memory onto itself.
+    - The contexts of the MD5, SHA-1 and random number functions have the same contents as on a PSP. Also the weekday of impossible dates,
+      clock times without seconds, alarms in the far future, and the C library's time with a bad address.
+    - `sceIoAddDrv` and `sceIoDelDrv`: programs can add drives of their own, whose files are their own functions. Written after the
+      kernel's documentation in [uOFW](https://github.com/uofw/uofw). The test `io/iodrv` still differs, and has to: its expected
+      output cannot come from a PSP, since a drive that fails to start is not added there
+    - Every thread has its own current folder, and none until it chooses one: a file name without a drive then gives error 8002032C.
+      All threads shared one folder before, which started in the program's own. uOFW and PPSSPP agree on this. Also
+      `sceIoChangeThreadCwd` and `sceIoGetIobUserLevel`
+    - `sceIoAssign` and `sceIoUnassign` did nothing. Now a program can take a name such as `flash0:` away and give a device another one
+  - [x] Lights cost about a quarter less time when the processor draws (2027-01-02): 20,000 corners with 4 lights take 14.2 ms instead of
+    19.3, with the same pictures
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
     distance and by the size of the texture on the triangle, no longer by the angle it is seen at. Mixing neighbouring texels drops
     the same remainders, and smaller copies can have their own palette. Both ways of drawing give the same bits
@@ -111,7 +131,10 @@ files (all cars) fail their own checksums.
 
 **Needs the project owner**, because a program cannot check it or a file is missing:
 
-- PaRappa: compare the disc image with the one on the memory card, or make it again from the disc.
+- PaRappa: make the disc image again from the disc. The one on the memory card was compared (2027-01-02) and is damaged too.
+- Tony Hawk's Underground 2: a new disc image, too. Its second film scene stops the game, and the animation there has single wrong
+  bits in the file (2027-01-02). With PaRappa, Avatar and a film of Spider-Man 3 that makes four damaged files on one memory card, so
+  the card itself may be failing.
 - Avatar, and any encrypted game: a program decrypted on their own PSP.
 - Listening to the sound of games, and playing with a real DualSense, also the right stick as buttons.
 - An image of a UMD video of their own, to see whether films play in the menu.
@@ -600,8 +623,9 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
     - [ ] A jump in the delay slot of another jump ends the program (`cpu/delayslot/branch`; it gave wrong results before). No game
       is known to need it.
     - [ ] PaRappa stops in its first lesson: the music's frame 938 cannot be decoded, and the game waits for it forever. The file in
-      memory equals the disc image, in which a few frames have single wrong bits, so that image seems to be damaged. To be compared
-      with another copy. The PSP also reports an error for a damaged frame, so AnyPSP does not skip it.
+      memory equals the disc image, in which a few frames have single wrong bits, so that image seems to be damaged. A second
+      copy (2027-01-02) differs from it in 29 places and stops at the same beat: FFmpeg, too, finds 2 frames of that lesson's music
+      that cannot be decoded in the second copy, and 4 in the first. The PSP also reports an error for a damaged frame, so AnyPSP does not skip it.
     - [x] No flickering dots: Ridge Racer 2 changes its dither pattern for every picture. The card keeps the full colors next to
       the 16-bit ones and shows those (setting `smooth_colors`). Between pictures of the paused race about 250 of 32640 compared
       points still change (CPU drawing: up to 12500).

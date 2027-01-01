@@ -16,7 +16,7 @@
 
 - **Games:** of 20 commercial games that were tried, 18 get into the game itself. A whole race of Ridge Racer 2 runs at 60 pictures a
   second. The others were mostly seen for their first minutes, and none has been played from start to end: [list of games](docs/user/GAMES.md).
-- **Compared with a real PSP:** 635 of the 746 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
+- **Compared with a real PSP:** 645 of the 746 [pspautotests](https://github.com/hrydgard/pspautotests) in the measured groups give
   the output that was recorded on one ([results by group](docs/dev/ROADMAP.md#tasks-plan-of-2026-12-28)).
 - **On Windows:** a launcher that builds and starts games, drawing on the graphics card at up to 8 times the sharpness, sound, videos,
   saves, the on-screen keyboard and gamepads.
@@ -25,8 +25,7 @@
 - **Multiplayer:** ad hoc play between programs on one computer and, if you allow it, between the computers of a home network, checked with
   recordings of two PSPs (not yet with two real computers). In Ridge Racer 2 two
   players can race each other ([how to](docs/user/USAGE.md#multiplayer)).
-- **Missing:** multiplayer over the internet, and a window, sound and gamepads on Linux. There is no download yet: building AnyPSP
-  and its games needs a C++ compiler. [What comes next](docs/dev/ROADMAP.md).
+- **Missing:** multiplayer over the internet, and a window, sound and gamepads on Linux. [What comes next](docs/dev/ROADMAP.md).
 
 - **The PSP's own menu**: with the system files of your own PSP, its menu runs, starts games and manages one memory stick that all
   games share ([how to](docs/user/USAGE.md#the-psps-own-menu)).

@@ -133,6 +133,11 @@ void run_rtc_format_tests() {
     EXPECT_EQ(driver_call(0x00F66D06u, 1900), 0u);
     EXPECT_EQ(driver_call(0x1DAB3CF3u, 2000, 2), 29u);
     EXPECT_EQ(driver_call(0x321A839Au, 2000, 1, 1), 6u);
+    // Days and months that do not exist, as recorded on a PSP.
+    EXPECT_EQ(driver_call(0x321A839Au, 166970016, 1024, 0), 3u);
+    EXPECT_EQ(driver_call(0x321A839Au, 2000, 0, 0), 1u);
+    EXPECT_EQ(driver_call(0x321A839Au, 2000, 573, 0), 0u);
+    EXPECT_EQ(driver_call(0x321A839Au, 2001, 4587, 2458), 1u);
 
     // 2000-02-29 12:34:56 has the DOS date in the upper word and time in the lower.
     constexpr uint32_t packed = 0x285D645Cu;

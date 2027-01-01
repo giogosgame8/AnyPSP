@@ -35,10 +35,16 @@ constexpr uint32_t p = 0x08900000u;
 void registry_tests(Fixture& f) {
     auto& m = f.mem;
     constexpr auto cat = p + 32, name = p + 96, data = p + 128;
-    m.write_block(cat, "/app", 5);
+    m.write_block(cat, "/CONFIG", 8);
     m.write_block(name, "level", 6);
     EXPECT_EQ(f.call("sceReg_driver", 0xDBA46704u, 0, 1, p), 0u);
     auto h = m.read_u32(p);
+    // Opening a folder does not make it, adding an entry of that kind to another one does.
+    EXPECT_EQ(f.call("sceReg_driver", 0x4F471457u, h, cat, 2, p + 4), 0u);
+    m.write_block(name, "TEST", 5);
+    EXPECT_EQ(f.call("sceReg_driver", 0x3B6CA1E6u, m.read_u32(p + 4), name, 1, 0), 0u);
+    m.write_block(name, "level", 6);
+    m.write_block(cat, "/CONFIG/TEST", 13);
     EXPECT_EQ(f.call("sceReg_driver", 0x4F471457u, h, cat, 2, p + 4), 0u);
     auto c = m.read_u32(p + 4);
     EXPECT_EQ(f.call("sceReg_driver", 0x3B6CA1E6u, c, name, 2, 4), 0u);
@@ -48,7 +54,6 @@ void registry_tests(Fixture& f) {
     // A rejected integer write must preserve the previous value.
     m.write_u32(data, 99);
     EXPECT_TRUE(f.call("sceReg_driver", 0x49C70163u, c, name, data, 3) != 0);
-    EXPECT_TRUE(f.call("sceReg_driver", 0x49C70163u, c, name, data, 5) != 0);
     EXPECT_EQ(f.call("sceReg_driver", 0x38415B9Fu, c, name, data, 4), 0u);
     EXPECT_EQ(m.read_u32(data), 42u);
     EXPECT_EQ(f.call("sceReg_driver", 0x9980519Fu, c, name, p + 8, p + 12, p + 16), 0u);

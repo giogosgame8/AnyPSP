@@ -32,7 +32,7 @@ void run_random_utility_tests() {
     };
     constexpr uint32_t a = 0x08900000, b = a + 0x1000, copy = b + 0x1000;
     EXPECT_EQ(call(init, a, 5489), 0u);
-    EXPECT_EQ(mem.read_u32(a), 624u);
+    EXPECT_EQ(mem.read_u32(a), 0u); // the words behind it are ready to be drawn
     EXPECT_EQ(call(direct_init, b, 123), 0u);
     std::mt19937 reference_a(5489), reference_b(123);
     bool matches = true;

@@ -154,6 +154,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceFirmwareNids/sce_firmware_nids.cpp
     core/libs/prx/sceKernel/sce_kernel.cpp
     core/libs/prx/sceIo/sce_io.cpp
+    core/libs/prx/sceIo/added_drives.cpp
     core/libs/prx/sceDisplay/sce_display.cpp
     core/libs/prx/sceGe/sce_ge.cpp
     core/libs/prx/sceCtrl/sce_ctrl.cpp
@@ -188,6 +189,7 @@ add_library(anypsp_prx STATIC
     core/libs/prx/sceNetInet/resolver.cpp
     core/libs/prx/sceNetInet/sce_net_inet.cpp
     core/libs/prx/sceReg/sce_reg.cpp
+    core/libs/prx/sceReg/registry_contents.cpp
     core/libs/prx/sceSasCore/sce_sas.cpp
     core/libs/prx/sceFont/font_styles.cpp
     core/libs/prx/sceFont/sce_font.cpp

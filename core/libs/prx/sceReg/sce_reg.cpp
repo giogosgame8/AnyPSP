@@ -1,8 +1,10 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceReg/registry_contents.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <string>
 
@@ -12,39 +14,50 @@ namespace {
 // The public registry API uses fixed 27-byte names and little-endian key values.
 // This virtual registry commits writes immediately, without touching host settings.
 constexpr uint32_t invalid = 0x80000103u;
-constexpr uint32_t missing = 0x80082718u;
 constexpr uint32_t exhausted = 0x80020190u;
+// Recorded in pspautotests misc/reg, the last two by the authors of PPSSPP.
+constexpr uint32_t no_registry = 0x80082715u;
+constexpr uint32_t bad_path = 0x80082716u;
+constexpr uint32_t missing = 0x80082718u;
+constexpr uint32_t key_exists = 0x80082728u;
+constexpr uint32_t bad_name = 0x80082738u;
+constexpr uint32_t only_handle = 0; // there is one registry, and this is its handle
+constexpr uint32_t no_handle = 0xFFFFFFFFu;
 constexpr size_t name_size = 27;
 constexpr size_t max_bytes = 4 * 1024 * 1024;
+constexpr std::array<const char*, 4> roots = {"REGISTRY", "CONFIG", "DATA", "SYSPROFILE"};
 
-std::string registry_name(GuestMemory& mem, uint32_t param) {
-    if (!param)
-        return "/system";
-    auto path = mem.read_cstr(param + 4, 256);
-    return path.empty() ? "/system" : path;
+GuestRegistry& registry_of(GuestMemory& mem) {
+    auto& state = mem.registry();
+    if (state.tree.empty()) {
+        state.tree = registry_contents();
+        for (auto& [path, keys] : state.tree) {
+            for (auto& [name, key] : keys) key.id = state.next_key++;
+        }
+    }
+    return state;
 }
 
 GuestRegistry::Keys* keys(GuestRegistry& state, uint32_t id) {
-    const auto cat = state.categories.find(id);
-    if (cat == state.categories.end())
-        return nullptr;
-    auto reg = state.handles.find(cat->second.registry);
-    if (reg == state.handles.end())
-        return nullptr;
-    auto& tree = state.stores.at(reg->second);
-    auto it = tree.find(cat->second.path);
-    return it == tree.end() ? nullptr : &it->second;
+    const auto category = state.categories.find(id);
+    if (category == state.categories.end()) return nullptr;
+    const auto it = state.tree.find(category->second);
+    return it == state.tree.end() ? nullptr : &it->second;
 }
 
-void close_registry(GuestRegistry& state, uint32_t id) {
-    std::erase_if(state.categories,
-                  [id](const auto& entry) { return entry.second.registry == id; });
-    state.handles.erase(id);
+size_t used_bytes(const GuestRegistry& state) {
+    size_t bytes = 0;
+    for (const auto& [path, keys] : state.tree) {
+        for (const auto& [name, key] : keys) bytes += key.bytes.size();
+    }
+    return bytes;
 }
 
-void discard(GuestRegistry& state, const GuestRegistry::Keys& items) {
-    for (const auto& entry : items)
-        state.allocated -= entry.second.bytes.size();
+/// Removes a folder with all that is in it.
+void remove_folder(GuestRegistry& state, const std::string& path) {
+    const auto inside = [&](const std::string& other) { return other == path || other.starts_with(path + "/"); };
+    std::erase_if(state.tree, [&](const auto& entry) { return inside(entry.first); });
+    std::erase_if(state.categories, [&](const auto& entry) { return inside(entry.second); });
 }
 
 enum class Operation {
@@ -73,78 +86,44 @@ uint32_t operate(CpuContext& ctx, Operation op) {
     if (!ctx.mem)
         return invalid;
     auto& mem = *ctx.mem;
-    auto& state = mem.registry();
+    auto& state = registry_of(mem);
     auto a = ctx.r[4], b = ctx.r[5], c = ctx.r[6], d = ctx.r[7];
     if (op == Exit) {
-        state.handles.clear();
+        state.open_count = 0;
         state.categories.clear();
         return 0;
     }
-    if (op == OpenRegistry || op == RemoveRegistry) {
-        const auto path = registry_name(mem, a);
-        if (path.size() >= 256)
-            return invalid;
-        if (op == RemoveRegistry) {
-            auto it = state.stores.find(path);
-            if (it == state.stores.end())
-                return missing;
-            for (const auto& entry : it->second)
-                discard(state, entry.second);
-            state.stores.erase(it);
-            std::erase_if(state.handles, [&](const auto& entry) { return entry.second == path; });
-            std::erase_if(state.categories, [&](const auto& entry) {
-                return !state.handles.contains(entry.second.registry);
-            });
-            return 0;
-        }
-        if (state.handles.size() >= 256 ||
-            (!state.stores.contains(path) && state.stores.size() >= 64))
-            return exhausted;
-        mem.write_u32(c, state.next_registry);
-        state.stores.try_emplace(path);
-        state.handles.emplace(state.next_registry++, path);
+    if (op == OpenRegistry) { // whatever its name
+        mem.write_u32(c, only_handle);
+        ++state.open_count;
         return 0;
     }
+    if (op == RemoveRegistry) return 0; // nobody knows what a PSP does then, so nothing is lost
     if (op == OpenCategory || op == RemoveCategory || op == CloseRegistry || op == FlushRegistry) {
-        const auto reg = state.handles.find(a);
-        if (reg == state.handles.end())
-            return invalid;
-        if (op == FlushRegistry)
-            return 0;
+        if (op == OpenCategory) mem.write_u32(d, no_handle);
+        if (a != only_handle) return no_registry;
+        if (op == FlushRegistry) return 0;
         if (op == CloseRegistry) {
-            close_registry(state, a);
+            if (state.open_count > 0u) --state.open_count;
+            if (state.open_count == 0u) state.categories.clear();
             return 0;
         }
-        auto& tree = state.stores.at(reg->second);
-        auto path = b ? mem.read_cstr(b, 256) : "/CONFIG/SYSTEM";
-        if (path.empty() || path.size() >= 256)
-            return invalid;
+        if (b == 0u) return bad_name;
+        auto path = mem.read_cstr(b, 256);
+        if (path.empty() || path == "/" || path.size() >= 256) return bad_path;
+        if (path[0] != '/') path.insert(0, "/");
+        if (!state.tree.contains(path)) return missing;
         if (op == RemoveCategory) {
-            auto it = tree.find(path);
-            if (it == tree.end())
-                return missing;
-            discard(state, it->second);
-            tree.erase(it);
-            std::erase_if(state.categories, [&](const auto& entry) {
-                return entry.second.path == path &&
-                       state.handles.at(entry.second.registry) == reg->second;
-            });
+            remove_folder(state, path);
+            const size_t end = path.rfind('/');
+            if (const auto above = state.tree.find(path.substr(0, end)); above != state.tree.end()) {
+                std::erase_if(above->second, [&](const auto& entry) { return entry.first == path.substr(end + 1); });
+            }
             return 0;
         }
-        if (state.categories.size() >= 1024 || (!tree.contains(path) && tree.size() >= 256))
-            return exhausted;
-        if (!tree.contains(path) && reg->second == "/system" && path == "/CONFIG/SYSTEM" &&
-            state.allocated + 8 > max_bytes)
-            return exhausted;
+        if (state.categories.size() >= 1024) return exhausted;
         mem.write_u32(d, state.next_category);
-        const auto [it, created] = tree.try_emplace(path);
-        if (created && reg->second == "/system" && path == "/CONFIG/SYSTEM") {
-            for (auto name : {"language", "button_assign"}) {
-                it->second.emplace(name, GuestRegistry::Key{state.next_key++, 2, {1, 0, 0, 0}});
-                state.allocated += 4;
-            }
-        }
-        state.categories.emplace(state.next_category++, GuestRegistry::Category{a, path});
+        state.categories.emplace(state.next_category++, path);
         return 0;
     }
     auto* items = keys(state, a);
@@ -184,14 +163,14 @@ uint32_t operate(CpuContext& ctx, Operation op) {
         const auto name = mem.read_cstr(b, name_size);
         if (name.empty() || name.size() >= name_size)
             return invalid;
-        it = items->find(name);
+        it = GuestRegistry::find(*items, name);
         if (op == CreateKey) {
-            if (it != items->end() || c < 1 || c > 4 || (c == 2 && d != 4) || d > 65536)
-                return invalid;
-            if (items->size() >= 256 || state.allocated + d > max_bytes)
-                return exhausted;
-            items->emplace(name, GuestRegistry::Key{state.next_key++, c, std::vector<uint8_t>(d)});
-            state.allocated += d;
+            if (it != items->end()) return key_exists;
+            if (c < GuestRegistry::kFolder || c > GuestRegistry::kData || d > 65536) return invalid;
+            if (items->size() >= 256 || used_bytes(state) + d > max_bytes || state.tree.size() >= 1024) return exhausted;
+            const size_t size = c == GuestRegistry::kFolder ? 0 : c == GuestRegistry::kNumber ? 4 : d;
+            items->emplace_back(name, GuestRegistry::Key{state.next_key++, c, std::vector<uint8_t>(size)});
+            if (c == GuestRegistry::kFolder) state.tree.try_emplace(state.categories.at(a) + "/" + name);
             return 0;
         }
     }
@@ -199,14 +178,17 @@ uint32_t operate(CpuContext& ctx, Operation op) {
         return missing;
     auto& key = it->second;
     if (op == RemoveKey) {
-        state.allocated -= key.bytes.size();
+        if (key.type == GuestRegistry::kFolder) remove_folder(state, state.categories.at(a) + "/" + it->first);
         items->erase(it);
     } else if (op == SetKeyValue) {
-        if (d > key.bytes.size() || (key.type == 2 && d != 4))
-            return invalid;
-        if (d)
-            mem.read_block(c, key.bytes.data(), d);
-        std::fill(key.bytes.begin() + d, key.bytes.end(), 0);
+        // Programs also hand over more than the four bytes of a number.
+        const bool number = key.type == GuestRegistry::kNumber;
+        if (key.type == GuestRegistry::kFolder || (number && d < 4) || d > 65536) return invalid;
+        const size_t size = number ? 4 : d;
+        if (used_bytes(state) + size > max_bytes) return exhausted;
+        std::vector<uint8_t> bytes(size);
+        if (size != 0) mem.read_block(c, bytes.data(), size);
+        key.bytes = std::move(bytes);
     } else if (op == GetKeyInfo || op == GetKeyInfoByName) {
         const auto type = op == GetKeyInfo ? d : c;
         const auto size = op == GetKeyInfo ? ctx.r[8] : d;
@@ -224,10 +206,8 @@ uint32_t operate(CpuContext& ctx, Operation op) {
         if (size)
             mem.write_u32(size, static_cast<uint32_t>(key.bytes.size()));
     } else {
-        if (d < key.bytes.size())
-            return invalid;
-        if (!key.bytes.empty())
-            mem.write_block(c, key.bytes.data(), key.bytes.size());
+        if (key.type == GuestRegistry::kNumber && d < 4) return invalid;
+        if (const size_t size = std::min<size_t>(d, key.bytes.size())) mem.write_block(c, key.bytes.data(), size);
     }
     return 0;
 }
@@ -241,10 +221,17 @@ template <Operation op> void registry_call(CpuContext* ctx) {
 }
 
 void sceRegGetCategoryNumAtRoot(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
-    ctx->r[2] = 0;
+    ctx->r[2] = ctx->r[4] == only_handle ? 0u : no_registry;
+    if (ctx->mem && ctx->r[2] == 0u && ctx->r[5] != 0u) ctx->mem->write_u32(ctx->r[5], static_cast<uint32_t>(roots.size()));
 }
-void sceRegGetCategoryListAtRoot(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceRegGetCategoryListAtRoot(CpuContext* ctx) {
+    ctx->r[2] = ctx->r[4] == only_handle ? 0u : no_registry;
+    for (uint32_t i = 0; ctx->mem && ctx->r[2] == 0u && ctx->r[5] != 0u && i < std::min<size_t>(ctx->r[6], roots.size()); ++i) {
+        std::array<char, name_size> name{};
+        std::strcpy(name.data(), roots[i]);
+        ctx->mem->write_block(ctx->r[5] + i * static_cast<uint32_t>(name_size), name.data(), name.size());
+    }
+}
 void sceRegOpenRegistry(CpuContext* ctx) {
     registry_call<Operation::OpenRegistry>(ctx);
 }

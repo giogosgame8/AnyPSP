@@ -352,7 +352,7 @@ void shared_stick_tests(Fixture& f) {
     EXPECT_EQ(vfs_read_file("flash0:/font/x.pgf", data), 0u);
     EXPECT_EQ(vfs_read_file("ms0:/PSP/SAVEDATA/TEST00001S/PARAM.SFO", data), 0u);
     EXPECT_EQ(vfs_read_file("ms0:/psp/game/homebrew/own.txt", data), 0u); // stays the program's own
-    EXPECT_EQ(vfs_read_file("own.txt", data), 0u);
+    EXPECT_EQ(vfs_read_file("own.txt", data), 0x8002032Cu); // nobody chose a folder
     EXPECT_TRUE(vfs_read_file("ms0:/PSP/GAME/HOMEBREW/../../SAVEDATA/TEST00001S/PARAM.SFO", data) == 0u);
     EXPECT_TRUE(vfs_read_file("ms0:/../font/x.pgf", data) != 0u);
     set_system_folder("");

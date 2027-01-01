@@ -3,6 +3,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceAtrac/atrac_context.hpp"
 #include "libs/prx/sceGe/sce_ge.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/load_exec.hpp"
@@ -508,11 +509,16 @@ void expire_deadlines() {
         }
     }
     std::sort(expired.begin(), expired.end());
+    bool pool = false;
     for (const auto& [deadline, uid] : expired) {
         GuestTask& task = *guest_task(uid);
         task.timed_out = true;
         make_ready(uid, task);
+        const auto info = g_threads.find(uid);
+        pool |= info != g_threads.end() && info->second.wait_type == TM_WAIT_VPL;
     }
+    // A thread that gives up may have stood before others whose smaller block was there all the time.
+    if (pool) complete_waits();
 }
 
 /// Best runnable thread with a priority value below `limit`, or 0.
@@ -1422,6 +1428,7 @@ void delete_thread(CpuContext* ctx, ThreadState& t) {
     std::erase_if(g_callbacks, [uid](const auto& entry) { return entry.second.thread == uid; });
     guest_release_thread(ctx, t);
     g_threads.erase(uid);
+    vfs_forget_thread(static_cast<uint32_t>(uid));
 }
 
 void sceKernelDeleteThread(CpuContext* ctx) {
@@ -2751,8 +2758,9 @@ void msgpipe_receive_try(CpuContext* ctx);
 struct PipeEnd {
     PipeCall call;
     uint32_t* progress = nullptr;
+    bool calls = false; ///< takes or gives all it can, also with "as soon as possible", before it thinks about waiting
     uint32_t left() const { return call.size - *progress; }
-    bool done() const { return left() == 0 || (call.mode == TM_MPP_WAIT_ASAP && *progress != 0); }
+    bool done() const { return left() == 0 || (!calls && call.mode == TM_MPP_WAIT_ASAP && *progress != 0); }
 };
 
 std::vector<PipeEnd> pipe_ends(CpuContext* ctx, bool senders, bool with_caller) {
@@ -2760,7 +2768,7 @@ std::vector<PipeEnd> pipe_ends(CpuContext* ctx, bool senders, bool with_caller) 
     const int32_t id = static_cast<int32_t>(ctx->r[4]);
     const auto attempt = senders ? &msgpipe_send_try : &msgpipe_receive_try;
     bool placed = !with_caller;
-    const PipeEnd caller{pipe_call(ctx->r), &pipe_progress(g_current_thread)};
+    const PipeEnd caller{pipe_call(ctx->r), &pipe_progress(g_current_thread), true};
     if (g_guest_running) {
         const bool by_priority = msgpipe_has_priority_order(id, attempt);
         for (const int32_t uid : waiters_of(TM_WAIT_MPP, id, attempt)) {
@@ -2846,7 +2854,7 @@ void pipe_transfer(CpuContext* ctx, bool sending, bool may_wait) {
             const uint32_t used = static_cast<uint32_t>(pipe->data.size());
             const uint64_t available = sending ? total(receivers) + pipe->buf_size - used : total(senders) + used;
             if (available >= own.size || (own.mode == TM_MPP_WAIT_ASAP && available != 0)) {
-                (sending ? senders : receivers).push_back({own, &progress});
+                (sending ? senders : receivers).push_back({own, &progress, true});
             }
         }
         pump_pipe(ctx, *pipe, senders, receivers);
@@ -2948,10 +2956,13 @@ void sceKernelReferMsgPipeStatus(CpuContext* ctx) {
 
 void sceKernelLibcTime(CpuContext* ctx) {
     const auto secs = static_cast<uint32_t>(host_date_us() / 1000000u);
-    if (ctx->mem && ctx->r[4] != 0) {
-        ctx->mem->write_u32(ctx->r[4], secs);
-    }
     ctx->r[2] = secs;
+    if (!ctx->mem || ctx->r[4] == 0u) return;
+    try {
+        ctx->mem->write_u32(ctx->r[4], secs);
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = 0; // as recorded on a PSP
+    }
 }
 
 void sceKernelLibcClock(CpuContext* ctx) { sceKernelGetSystemTimeLow(ctx); }
@@ -3667,8 +3678,8 @@ void set_alarm_common(CpuContext* ctx, uint64_t delay_us) {
         return;
     }
     const uint64_t now = tm_now_us();
-    a.schedule = delay_us > UINT64_MAX / 2 - now ? UINT64_MAX / 2 : now + delay_us;
-    a.not_before = deadline_after(0, kInterruptDelay);
+    a.schedule = now + delay_us; // overflows, as recorded, but such an alarm does not ring
+    a.not_before = delay_us > UINT64_MAX / 2 - now ? UINT64_MAX / 2 : deadline_after(0, kInterruptDelay);
     const int32_t id = next_uid();
     g_alarms[id] = a;
     ctx->r[2] = static_cast<uint32_t>(id);
@@ -3740,19 +3751,22 @@ void sceKernelReferAlarmStatus(CpuContext* ctx) {
     StatusWriter(20).put_wide(4, a.schedule).put(12, a.handler).put(16, a.common).finish(ctx, ctx->r[5]);
 }
 
+/// Whoever does not ask for the seconds gets all microseconds that fit into 32 bits.
+void put_seconds_and_rest(CpuContext* ctx, uint64_t us, uint32_t seconds, uint32_t rest) {
+    tm_put(ctx, seconds, 0, static_cast<uint32_t>(us / 1000000ull));
+    tm_put(ctx, rest, 0, static_cast<uint32_t>(seconds != 0u ? us % 1000000ull : us));
+}
+
 void sceKernelSysClock2USec(CpuContext* ctx) {
     ensure_tm();
-    const uint64_t us = tm_read_clock(ctx, ctx->r[4]);
-    tm_put(ctx, ctx->r[5], 0, static_cast<uint32_t>(us / 1000000ull));
-    tm_put(ctx, ctx->r[6], 0, static_cast<uint32_t>(us % 1000000ull));
+    put_seconds_and_rest(ctx, tm_read_clock(ctx, ctx->r[4]), ctx->r[5], ctx->r[6]);
     ctx->r[2] = TM_OK;
 }
 
 void sceKernelSysClock2USecWide(CpuContext* ctx) {
     ensure_tm();
     const uint64_t us = static_cast<uint64_t>(ctx->r[4]) | (static_cast<uint64_t>(ctx->r[5]) << 32);
-    tm_put(ctx, ctx->r[6], 0, static_cast<uint32_t>(us / 1000000ull));
-    tm_put(ctx, ctx->r[7], 0, static_cast<uint32_t>(us % 1000000ull));
+    put_seconds_and_rest(ctx, us, ctx->r[6], ctx->r[7]);
     ctx->r[2] = TM_OK;
 }
 

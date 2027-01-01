@@ -15,9 +15,9 @@ in. AnyPSP contains no games: you need your own copy, with a program that is not
 | Game | State | Seen |
 |------|-------|------|
 | Ridge Racer 2 (Europe) | Playable | Menus, saving, a whole race up to its result at 60 pictures a second. Two copies race each other over ad hoc (only the first minute seen). Not seen: winning, the replay |
-| PaRappa the Rapper (Europe) | Stops | First lesson with 3D figures, lyrics and voices, then it waits forever for a part of the music that cannot be decoded. The disc image that was used is probably damaged |
+| PaRappa the Rapper (Europe) | Stops | First lesson with 3D figures, lyrics and voices, then it waits forever for a part of the music that cannot be decoded. Two copies of the disc image were tried, and both are damaged at that place |
 | LocoRoco (Europe) | In the game | Several minutes of the first level |
-| Tony Hawk's Underground 2 Remix | In the game | Menus, a new story, moving around in the first skate park. Its missing floors and walls were fixed on 2027-01-01 |
+| Tony Hawk's Underground 2 Remix | In the game | Menus, a new story, moving around in the first skate park. Its missing floors and walls were fixed on 2027-01-01. With the disc image that was used, skipping the first film scene stops the game: the animation of the second one has wrong bits in the file |
 | Initial D Street Stage (fan translation) | In the game | Logos, opening scene, title, the start of a race |
 | LEGO Batman | In the game | Title, the long opening scenes, fighting and collecting at the start of the first level |
 | LEGO Indiana Jones | In the game | Title, opening scene, first level. Small colored specks: 1,024 bytes of the disc image that was used are damaged |

@@ -1,5 +1,6 @@
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/added_drives.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
@@ -70,6 +71,10 @@ constexpr uint32_t SCE_ERRNO_EFAULT = 0x8001000Eu;
 constexpr uint32_t SCE_KERNEL_ERROR_ASYNC_BUSY = 0x80020329u;
 constexpr uint32_t SCE_KERNEL_ERROR_NOASYNC = 0x8002032Au;
 constexpr uint32_t SCE_KERNEL_ERROR_UNSUP = 0x80020325u;
+constexpr uint32_t SCE_KERNEL_ERROR_ALIAS_USED = 0x80020326u;
+constexpr uint32_t SCE_KERNEL_ERROR_NOCWD = 0x8002032Cu;
+constexpr uint32_t SCE_KERNEL_ERROR_NAMETOOLONG = 0x8002032Du;
+constexpr uint32_t SCE_KERNEL_ERROR_NO_MEMORY = 0x80020190u;
 constexpr uint32_t SCE_KERNEL_ERROR_MFILE = 0x80020320u;
 
 constexpr uint32_t SCE_ERRNO_EROFS = 0x8001001Eu;
@@ -96,7 +101,7 @@ struct AsyncOperation {
 };
 
 struct OpenFile {
-    enum class Kind { Host, Disc, Sectors, Terminal, Storage, None };
+    enum class Kind { Host, Disc, Sectors, Terminal, Storage, Added, None };
     Kind kind = Kind::None;
     std::fstream stream; // Host
     fs::path path;
@@ -108,6 +113,7 @@ struct OpenFile {
     uint32_t first_sector = 0; // Disc
     uint64_t size = 0;         // Disc: bytes, Sectors: sectors
     int64_t position = 0;
+    std::shared_ptr<added_drives::Handle> added; // on a drive of the program
     std::shared_ptr<AsyncOperation> operation;
     int32_t async_priority = -1;  // set by the program, -1 = follow the caller
     int32_t first_priority = 0;   // of the thread that started the first operation
@@ -117,13 +123,12 @@ struct OpenFile {
 using loader::DiscImage;
 
 constexpr const char* kProgramFolder = "PSP/GAME/HOMEBREW";
-constexpr const char* kDiscFolder = "PSP_GAME/USRDIR"; // where programs on a disc start
 std::string g_vfs_root;
 std::string g_system_folder; // instead of the root, for what all programs share
 std::unique_ptr<DiscImage> g_disc;
 std::string g_disc_file; // the image it reads
-std::string g_current_device = "ms0";
-std::unordered_map<std::string, std::string> g_working_dirs; // below the device's root
+std::set<std::string> g_removed_devices; // names without numbers
+std::unordered_map<uint32_t, std::string> g_thread_folders; // with the device; a thread has none until it chooses one
 std::map<int32_t, std::unique_ptr<OpenFile>> g_files;
 std::unordered_map<uint32_t, std::shared_ptr<AsyncOperation>> g_operations;
 int32_t g_default_async_priority = -1;
@@ -159,11 +164,12 @@ bool within_path(const fs::path& root, const fs::path& path) {
 
 /// What a guest path stands for.
 struct Location {
-    enum class Kind { Host, Disc, RawDisc, Terminal, Storage };
+    enum class Kind { Host, Disc, RawDisc, Terminal, Storage, Added };
     Kind kind = Kind::Host;
     std::string device;
-    std::string inside; // path below the device's root, without . and ..
+    std::string inside; // path below the device's root, without . and .., or all of it on an added drive
     fs::path host;      // Kind::Host
+    std::shared_ptr<added_drives::Drive> drive; // Kind::Added
     bool is_root() const { return inside.empty(); }
 };
 
@@ -183,15 +189,39 @@ std::string plain_device_name(const std::string& written_name) {
     return name;
 }
 
+/// The names that the system gives to its devices before a program starts.
+const std::map<std::string, std::string>& first_drive_names() {
+    static const std::map<std::string, std::string> kNames{
+        {"ms0", "fatms0"}, {"disc0", "isofs0"}, {"flash0", "flashfat0"}, {"flash1", "flashfat1"}};
+    return kNames;
+}
+std::map<std::string, std::string> g_drive_names = first_drive_names(); // as they are now
+
+std::string without_number(const std::string& name) { return name.substr(0, name.find_last_not_of("0123456789") + 1); }
+
 /// The device behind a name, or nothing when the PSP has no such device.
 std::optional<Location> find_device(const std::string& written_name) {
-    const std::string name = plain_device_name(written_name);
+    std::string name = plain_device_name(written_name);
+    if (g_removed_devices.contains(without_number(name)) && !added_drives::find(name)) return std::nullopt;
+    if (const auto given = g_drive_names.find(name); given != g_drive_names.end()) {
+        name = given->second;
+    } else if (first_drive_names().contains(name)) {
+        return std::nullopt; // the program has taken this name away
+    }
     Location location;
     location.device = name;
-    if (name == "ms0" || name == "host0" || name == "flash0" || name == "flash1") return location;
+    if ((location.drive = added_drives::find(name))) {
+        location.kind = Location::Kind::Added;
+        return location;
+    }
+    if (g_removed_devices.contains(without_number(name))) return std::nullopt;
+    if (name == "host0") return location;
     if (name == "fatms0" || name == "fatms") {
         location.device = "ms0";
-    } else if (name == "disc0") {
+    } else if (name == "flashfat0" || name == "flashfat1") {
+        location.device = "flash" + name.substr(8);
+    } else if (name == "isofs0" || name == "isofs") {
+        location.device = "disc0";
         if (g_disc) location.kind = Location::Kind::Disc;
     } else if (name == "umd" || name == "umd0" || name == "umd1") {
         location.device = "disc0";
@@ -294,22 +324,33 @@ fs::path device_folder(const Location& location) {
     return (shared ? vfs_system_folder() : fs::path(g_vfs_root)) / location.device;
 }
 
+/// Gives a path its device. Without one it starts from the folder of the calling thread, even when it begins
+/// with a slash: the C library of programs adds the device itself. Returns 0 or an error.
+uint32_t complete_path(std::string& path) {
+    path.erase(0, path.find_first_not_of(' '));
+    if (path.find(':') == std::string::npos) {
+        const auto folder = g_thread_folders.find(current_thread_id());
+        if (folder == g_thread_folders.end()) return SCE_KERNEL_ERROR_NOCWD;
+        path.insert(0, folder->second + "/");
+    }
+    return path.size() >= 1023u ? SCE_KERNEL_ERROR_NAMETOOLONG : 0u;
+}
+
 /// Finds out what a guest path stands for. Returns 0 or an error.
 uint32_t locate(std::string guest_path, Location& location) {
     if (g_vfs_root.empty()) return SCE_ERRNO_EACCES;
     std::replace(guest_path.begin(), guest_path.end(), '\\', '/');
-    std::string device = g_current_device;
-    if (const auto colon = guest_path.find(':'); colon != std::string::npos) {
-        device = guest_path.substr(0, colon);
-        guest_path.erase(0, colon + 1);
-    } else {
-        // Without a device a path starts from the working directory, even one that begins with a
-        // slash. The C library of programs adds the device itself.
-        guest_path.insert(0, g_working_dirs[device] + "/");
-    }
+    if (const uint32_t error = complete_path(guest_path)) return error;
+    const auto colon = guest_path.find(':');
+    const std::string device = guest_path.substr(0, colon);
+    guest_path.erase(0, colon + 1);
     const auto found = find_device(device);
     if (!found) return SCE_KERNEL_ERROR_NODEV;
     location = *found;
+    if (location.kind == Location::Kind::Added) {
+        location.inside = guest_path; // as it is written: what it means is the drive's affair
+        return 0;
+    }
     std::vector<std::string> parts;
     for (size_t at = 0; at < guest_path.size();) {
         const size_t end = std::min(guest_path.find('/', at), guest_path.size());
@@ -503,6 +544,8 @@ uint32_t buffer_error(CpuContext* ctx, uint32_t addr, uint32_t size) {
 
 int64_t as_result(uint32_t error) { return static_cast<int32_t>(error); }
 
+using DriveFunction = added_drives::Function;
+
 uint64_t file_size(OpenFile& file) {
     if (file.kind != OpenFile::Kind::Host) return file.size;
     file.stream.clear();
@@ -511,6 +554,7 @@ uint64_t file_size(OpenFile& file) {
 }
 
 int64_t read_file(CpuContext* ctx, OpenFile& file, uint32_t addr, uint32_t size) {
+    if (const auto added = file.added) return added->call(ctx, DriveFunction::Read, {addr, size});
     if (file.kind == OpenFile::Kind::Terminal || file.kind == OpenFile::Kind::Storage) return 0;
     const uint64_t unit = file.kind == OpenFile::Kind::Sectors ? DiscImage::kSectorSize : 1u;
     const uint64_t total = file_size(file);
@@ -550,6 +594,7 @@ uint32_t read_rest(OpenFile& file, std::vector<uint8_t>& data) {
 }
 
 int64_t write_file(CpuContext* ctx, OpenFile& file, uint32_t addr, uint32_t size) {
+    if (const auto added = file.added) return added->call(ctx, DriveFunction::Write, {addr, size});
     const char* data = reinterpret_cast<const char*>(ctx->mem->host_ptr(addr, std::max(size, 1u)));
     if (file.kind == OpenFile::Kind::Terminal) {
         std::cout.write(data, size).flush();
@@ -564,8 +609,13 @@ int64_t write_file(CpuContext* ctx, OpenFile& file, uint32_t addr, uint32_t size
     return size;
 }
 
-int64_t seek_file(OpenFile& file, int64_t offset, int32_t whence) {
+int64_t seek_file(CpuContext* ctx, OpenFile& file, int64_t offset, int32_t whence) {
     if (whence < PSP_SEEK_SET || whence > PSP_SEEK_END) return as_result(SCE_KERNEL_ERROR_INVALID_WHENCE);
+    if (const auto added = file.added) {
+        const auto bits = static_cast<uint64_t>(offset);
+        return added->call(ctx, DriveFunction::Seek, {static_cast<uint32_t>(bits), static_cast<uint32_t>(bits >> 32),
+                                                      static_cast<uint32_t>(whence)});
+    }
     constexpr int64_t kLargest = 0xFFFFFFFF;
     if (offset > kLargest || offset < -kLargest) return as_result(SCE_ERRNO_EINVAL);
     const int64_t base = whence == PSP_SEEK_SET   ? 0
@@ -652,6 +702,34 @@ uint32_t open_file(const Location& location, int32_t flags, OpenFile& file) {
     return 0;
 }
 
+uint32_t open_location(CpuContext* ctx, const Location& location, int32_t flags, uint32_t mode, OpenFile& file) {
+    if (location.kind != Location::Kind::Added) return open_file(location, flags, file);
+    const auto bits = static_cast<uint32_t>(flags);
+    auto handle = std::make_shared<added_drives::Handle>(ctx, location.drive, added_drives::number_of(location.device), bits);
+    const int64_t result = handle->call_with_path(ctx, DriveFunction::Open, location.inside, {bits, mode});
+    if (result < 0) return static_cast<uint32_t>(result);
+    file.kind = OpenFile::Kind::Added;
+    file.added = std::move(handle);
+    file.readable = (flags & PSP_O_RDONLY) != 0;
+    file.writable = (flags & PSP_O_WRONLY) != 0;
+    return 0;
+}
+
+/// Carries out a call with a path in $a0 when that path is on a drive of the program.
+bool call_added_drive(CpuContext* ctx, DriveFunction function, uint32_t second = 0, uint32_t third = 0) {
+    const auto registers = ctx->r;
+    std::string path;
+    Location location;
+    if (!read_guest_path(ctx, ctx->r[4], path) || locate(path, location) != 0u || location.kind != Location::Kind::Added) {
+        ctx->r = registers;
+        return false;
+    }
+    constexpr uint32_t kNotAFile = 0x01000000u;
+    const added_drives::Handle handle(ctx, location.drive, added_drives::number_of(location.device), kNotAFile);
+    ctx->r[2] = static_cast<uint32_t>(handle.call_with_path(ctx, function, location.inside, {second, third}));
+    return true;
+}
+
 /// Errors of calls that are not possible in interrupt handlers.
 bool in_handler(CpuContext* ctx) {
     if (!guest_in_interrupt()) return false;
@@ -682,9 +760,12 @@ void open_as(CpuContext* ctx, int32_t fd) {
     if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
     uint32_t error = locate(guest_path, location);
     auto file = std::make_unique<OpenFile>();
-    if (!error) error = open_file(location, static_cast<int32_t>(ctx->r[5]), *file);
+    if (!error) error = open_location(ctx, location, static_cast<int32_t>(ctx->r[5]), ctx->r[6], *file);
     if (!error) g_files[fd] = std::move(file);
-    if (location.kind != Location::Kind::Terminal && location.kind != Location::Kind::Storage) device_wait(ctx);
+    if (location.kind != Location::Kind::Terminal && location.kind != Location::Kind::Storage &&
+        location.kind != Location::Kind::Added) {
+        device_wait(ctx);
+    }
     ctx->r[2] = error ? error : static_cast<uint32_t>(fd);
 }
 void sceIoOpen(CpuContext* ctx) {
@@ -714,6 +795,11 @@ void sceIoClose(CpuContext* ctx) {
         g_files.erase(fd);
         delete_kernel_flag(ctx, flag);
     } else {
+        if (const auto added = file ? file->added : nullptr) {
+            const int64_t result = added->call(ctx, DriveFunction::Close);
+            if (result < 0) { ctx->r[2] = static_cast<uint32_t>(result); return; }
+            file = nullptr;
+        }
         const bool waits = file && (file->kind == OpenFile::Kind::Host || file->kind == OpenFile::Kind::Disc);
         g_files.erase(fd);
         if (waits) device_wait(ctx);
@@ -756,7 +842,8 @@ void sceIoRead(CpuContext* ctx) {
         return;
     }
     const int64_t result = read_file(ctx, *file, ctx->r[5], ctx->r[6]);
-    device_wait(ctx, result > 0 ? static_cast<uint64_t>(result) : 0u);
+    file = find_file(static_cast<int32_t>(ctx->r[4]));
+    if (!file || !file->added) device_wait(ctx, result > 0 ? static_cast<uint64_t>(result) : 0u);
     ctx->r[2] = static_cast<uint32_t>(result);
 }
 
@@ -780,7 +867,8 @@ void sceIoWrite(CpuContext* ctx) {
     const bool nothing = size == 0u && ctx->r[5] == 0u && file->in_flash;
     if (const uint32_t error = nothing ? 0u : buffer_error(ctx, ctx->r[5], size)) { ctx->r[2] = error; return; }
     const int64_t result = nothing ? 0 : write_file(ctx, *file, ctx->r[5], size);
-    if (file->kind == OpenFile::Kind::Host && !file->debug_link) device_wait(ctx, size);
+    file = find_file(fd);
+    if (file && file->kind == OpenFile::Kind::Host && !file->debug_link) device_wait(ctx, size);
     ctx->r[2] = static_cast<uint32_t>(result);
 }
 
@@ -791,7 +879,7 @@ int64_t offset_argument(const CpuContext* ctx) {
 
 void sceIoLseek(CpuContext* ctx) {
     const OpenFile* idle = idle_file(ctx, static_cast<int32_t>(ctx->r[4]));
-    const int64_t result = idle ? seek_file(*find_file(static_cast<int32_t>(ctx->r[4])), offset_argument(ctx),
+    const int64_t result = idle ? seek_file(ctx, *find_file(static_cast<int32_t>(ctx->r[4])), offset_argument(ctx),
                                             static_cast<int32_t>(ctx->r[8]))
                                 : as_result(ctx->r[2]);
     ctx->r[2] = static_cast<uint32_t>(result);
@@ -802,7 +890,7 @@ void sceIoLseek32(CpuContext* ctx) {
     OpenFile* file = idle_file(ctx, static_cast<int32_t>(ctx->r[4]));
     if (!file) return;
     ctx->r[2] = static_cast<uint32_t>(
-        seek_file(*file, static_cast<int32_t>(ctx->r[5]), static_cast<int32_t>(ctx->r[6])));
+        seek_file(ctx, *file, static_cast<int32_t>(ctx->r[5]), static_cast<int32_t>(ctx->r[6])));
 }
 
 uint32_t disc_error(const Location& location, std::optional<DiscImage::Entry>& entry) {
@@ -812,6 +900,7 @@ uint32_t disc_error(const Location& location, std::optional<DiscImage::Entry>& e
 }
 
 void sceIoGetstat(CpuContext* ctx) {
+    if (call_added_drive(ctx, DriveFunction::GetStat, ctx->r[5])) return;
     Location location;
     if (!locate_argument(ctx, ctx->r[4], location)) return;
     device_wait(ctx);
@@ -836,6 +925,7 @@ void sceIoGetstat(CpuContext* ctx) {
 }
 
 void sceIoRemove(CpuContext* ctx) {
+    if (call_added_drive(ctx, DriveFunction::Remove)) return;
     Location location;
     if (!locate_writable(ctx, ctx->r[4], location)) return;
     device_wait(ctx);
@@ -848,6 +938,7 @@ void sceIoRemove(CpuContext* ctx) {
 }
 
 void sceIoMkdir(CpuContext* ctx) {
+    if (call_added_drive(ctx, DriveFunction::MakeFolder, ctx->r[5])) return;
     Location location;
     if (!locate_writable(ctx, ctx->r[4], location)) return;
     device_wait(ctx);
@@ -859,6 +950,7 @@ void sceIoMkdir(CpuContext* ctx) {
 }
 
 void sceIoRmdir(CpuContext* ctx) {
+    if (call_added_drive(ctx, DriveFunction::RemoveFolder)) return;
     Location location;
     if (!locate_writable(ctx, ctx->r[4], location)) return;
     device_wait(ctx);
@@ -885,6 +977,16 @@ uint32_t move_file(const fs::path& from, const fs::path& to) {
 /// Gives a file a new name in its directory. Any directory in the new name is ignored.
 void sceIoRename(CpuContext* ctx) {
     Location from, to;
+    std::string new_name;
+    if (!read_guest_path(ctx, ctx->r[5], new_name)) return;
+    if (new_name.find(':') == std::string::npos) { // the drive gets the new name as it is written
+        if (call_added_drive(ctx, DriveFunction::Rename, ctx->r[5])) return;
+    } else if (locate(new_name, to) == 0u && to.kind == Location::Kind::Added) {
+        if (!locate_argument(ctx, ctx->r[4], from)) return;
+        if (from.device != to.device) ctx->r[2] = SCE_KERNEL_ERROR_XDEV;
+        else call_added_drive(ctx, DriveFunction::Rename, ctx->r[5]);
+        return;
+    }
     if (!locate_writable(ctx, ctx->r[4], from) || !locate_writable(ctx, ctx->r[5], to)) return;
     if (from.is_root() || to.is_root()) { ctx->r[2] = SCE_ERRNO_EINVAL; return; }
     if (from.device != to.device) { ctx->r[2] = SCE_KERNEL_ERROR_XDEV; return; }
@@ -900,6 +1002,7 @@ struct OpenDir {
     };
     std::vector<Entry> entries;
     size_t cursor = 0;
+    std::shared_ptr<added_drives::Handle> added;
 };
 int32_t g_next_dfd = 1;
 std::unordered_map<int32_t, OpenDir> g_dirs;
@@ -954,7 +1057,15 @@ void sceIoDopen(CpuContext* ctx) {
     Location location;
     if (!locate_argument(ctx, ctx->r[4], location)) return;
     OpenDir dir;
-    if (const uint32_t error = list_directory(location, dir)) { ctx->r[2] = error; return; }
+    if (location.kind == Location::Kind::Added) {
+        constexpr uint32_t kFolder = 0x01000008u;
+        dir.added = std::make_shared<added_drives::Handle>(ctx, location.drive, added_drives::number_of(location.device), kFolder);
+        const int64_t result = dir.added->call_with_path(ctx, DriveFunction::OpenFolder, location.inside);
+        if (result < 0) { ctx->r[2] = static_cast<uint32_t>(result); return; }
+    } else if (const uint32_t error = list_directory(location, dir)) {
+        ctx->r[2] = error;
+        return;
+    }
     const int32_t dfd = g_next_dfd++;
     g_dirs[dfd] = std::move(dir);
     ctx->r[2] = static_cast<uint32_t>(dfd);
@@ -963,6 +1074,10 @@ void sceIoDopen(CpuContext* ctx) {
 void sceIoDread(CpuContext* ctx) {
     const auto it = g_dirs.find(static_cast<int32_t>(ctx->r[4]));
     if (it == g_dirs.end()) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }
+    if (const auto added = it->second.added) {
+        ctx->r[2] = static_cast<uint32_t>(added->call(ctx, DriveFunction::ReadFolder, {ctx->r[5]}));
+        return;
+    }
     uint8_t* dest;
     try { dest = ctx->mem->host_ptr(ctx->r[5], 344); }
     catch (const MemoryAccessError&) { ctx->r[2] = SCE_ERRNO_EFAULT; return; }
@@ -977,7 +1092,16 @@ void sceIoDread(CpuContext* ctx) {
 }
 
 void sceIoDclose(CpuContext* ctx) {
+    if (const auto it = g_dirs.find(static_cast<int32_t>(ctx->r[4])); it != g_dirs.end() && it->second.added) {
+        const auto added = it->second.added;
+        const int64_t result = added->call(ctx, DriveFunction::CloseFolder);
+        if (result < 0) { ctx->r[2] = static_cast<uint32_t>(result); return; }
+    }
     ctx->r[2] = g_dirs.erase(static_cast<int32_t>(ctx->r[4])) ? 0u : SCE_KERNEL_ERROR_BADF;
+}
+
+std::string folder_text(const Location& location) {
+    return location.device + (location.inside.starts_with('/') ? ":" : ":/") + location.inside;
 }
 
 /// Only remembers the directory: whether it exists shows when it is used.
@@ -990,11 +1114,56 @@ void sceIoChdir(CpuContext* ctx) {
         return;
     }
     if (const uint32_t error = locate(guest_path, location)) { ctx->r[2] = error; return; }
-    g_current_device = location.device;
-    g_working_dirs[location.device] = location.inside;
+    g_thread_folders[current_thread_id()] = folder_text(location);
 }
-void sceIoAssign(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceIoUnassign(CpuContext* ctx) { ctx->r[2] = 0; }
+
+/// "ms0" of "ms0:", or nothing without a colon.
+std::optional<std::string> drive_name(const std::string& text) {
+    const size_t start = text.find_first_not_of(' '), colon = text.find(':');
+    if (colon == std::string::npos || colon - start >= 31u) return std::nullopt;
+    return plain_device_name(text.substr(start, colon - start));
+}
+
+/// sceIoAssign(name, block device, file system, mode, …) gives a device one more name (uOFW iofilemgr.c). Programs take
+/// a name away first, for example to open the flash for writing. What is on the block device is not looked at here.
+void sceIoAssign(CpuContext* ctx) {
+    ctx->r[2] = SCE_KERNEL_ERROR_NODEV;
+    std::string written, block, system;
+    try {
+        if (ctx->r[4] == 0u || (ctx->r[5] == 0u && ctx->r[6] != 0u)) return;
+        written = ctx->mem->read_cstr(ctx->r[4]);
+        if (ctx->r[5]) block = ctx->mem->read_cstr(ctx->r[5]);
+        if (ctx->r[6]) system = ctx->mem->read_cstr(ctx->r[6]);
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR;
+        return;
+    }
+    const auto name = drive_name(written), below = drive_name(block);
+    if (!name) return;
+    if (g_drive_names.contains(*name)) { ctx->r[2] = SCE_KERNEL_ERROR_ALIAS_USED; return; }
+    auto device = system.empty() ? below : drive_name(system);
+    if (!below || !device) return;
+    if (const auto given = g_drive_names.find(*device); given != g_drive_names.end()) device = given->second;
+    if (!find_device(*device)) return;
+    // The system's own names only go to file systems on the right memory.
+    const bool on_flash = name->size() == 6u && name->starts_with("flash"), on_stick = *name == "ms0";
+    if (first_drive_names().contains(*name) && system.empty()) return;
+    if ((on_flash && !below->starts_with("lflash")) || (on_stick && !below->starts_with("msstor"))) return;
+    g_drive_names[*name] = *device;
+    ctx->r[2] = 0;
+}
+
+/// sceIoUnassign(name)
+void sceIoUnassign(CpuContext* ctx) {
+    ctx->r[2] = SCE_KERNEL_ERROR_NODEV;
+    if (ctx->r[4] == 0u) return;
+    try {
+        const auto name = drive_name(ctx->mem->read_cstr(ctx->r[4]));
+        if (name && g_drive_names.erase(*name) != 0u) ctx->r[2] = 0;
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR;
+    }
+}
 
 /// Body of the thread that carries out an operation.
 void run_operation(CpuContext* ctx) {
@@ -1107,11 +1276,12 @@ void sceIoOpenAsync(CpuContext* ctx) {
     const int32_t fd = available_fd();
     if (fd < 0) { ctx->r[2] = SCE_KERNEL_ERROR_MFILE; return; }
     const int32_t flags = static_cast<int32_t>(ctx->r[5]);
+    const uint32_t mode = ctx->r[6];
     g_files[fd] = std::make_unique<OpenFile>();
-    start_operation(ctx, fd, device_time(0), [=](CpuContext*) -> int64_t {
+    start_operation(ctx, fd, device_time(0), [=](CpuContext* worker) -> int64_t {
         OpenFile* file = find_file(fd);
         if (!file) return as_result(SCE_KERNEL_ERROR_BADF);
-        const uint32_t result = error ? error : open_file(location, flags, *file);
+        const uint32_t result = error ? error : open_location(worker, location, flags, mode, *file);
         if (result) file->operation->closes = true;
         return result ? as_result(result) : fd;
     });
@@ -1138,9 +1308,9 @@ void sceIoWriteAsync(CpuContext* ctx) { transfer_async(ctx, true); }
 void seek_async(CpuContext* ctx, int64_t offset, int32_t whence) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     if (in_handler(ctx) || !idle_file(ctx, fd)) return;
-    start_operation(ctx, fd, device_time(0), [=](CpuContext*) -> int64_t {
+    start_operation(ctx, fd, device_time(0), [=](CpuContext* worker) -> int64_t {
         OpenFile* file = find_file(fd);
-        return file ? seek_file(*file, offset, whence) : as_result(SCE_KERNEL_ERROR_BADF);
+        return file ? seek_file(worker, *file, offset, whence) : as_result(SCE_KERNEL_ERROR_BADF);
     });
 }
 void sceIoLseekAsync(CpuContext* ctx) { seek_async(ctx, offset_argument(ctx), static_cast<int32_t>(ctx->r[8])); }
@@ -1151,7 +1321,11 @@ void sceIoLseek32Async(CpuContext* ctx) {
 void sceIoCloseAsync(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     if (in_handler(ctx) || !idle_file(ctx, fd)) return;
-    start_operation(ctx, fd, device_time(0), [](CpuContext*) -> int64_t { return 0; }, true);
+    start_operation(ctx, fd, device_time(0), [fd](CpuContext* worker) -> int64_t {
+        const OpenFile* file = find_file(fd);
+        const auto added = file ? file->added : nullptr;
+        return added ? added->call(worker, DriveFunction::Close) : 0;
+    }, true);
 }
 
 void put_output(CpuContext* ctx, uint32_t addr, uint32_t value) { ctx->mem->write_u32(addr, value); }
@@ -1164,6 +1338,9 @@ struct ControlArguments {
 int64_t control_file(CpuContext* ctx, int32_t fd, const ControlArguments& a) {
     OpenFile* file = find_file(fd);
     if (!file) return as_result(SCE_KERNEL_ERROR_BADF);
+    if (const auto added = file->added) {
+        return added->call(ctx, DriveFunction::Control, {a.command, a.in, a.in_size, a.out, a.out_size});
+    }
     const auto output = [&](uint32_t value) {
         if (a.out == 0 || a.out_size < 4u) return as_result(SCE_ERRNO_EINVAL);
         put_output(ctx, a.out, value);
@@ -1193,7 +1370,7 @@ int64_t control_file(CpuContext* ctx, int32_t fd, const ControlArguments& a) {
         SeekArguments seek_to;
         if (a.in == 0 || a.in_size < sizeof seek_to) return as_result(SCE_ERRNO_EINVAL);
         ctx->mem->read_block(a.in, &seek_to, sizeof seek_to);
-        const int64_t result = seek_file(*file, seek_to.offset, static_cast<int32_t>(seek_to.whence));
+        const int64_t result = seek_file(ctx, *file, seek_to.offset, static_cast<int32_t>(seek_to.whence));
         return result < 0 ? result : 0;
     };
     const auto read = [&](uint32_t unit) -> int64_t {
@@ -1365,7 +1542,16 @@ void sceIoDevctl(CpuContext* ctx) {
         ctx->r[2] = 0;
         return;
     }
-    const std::string device = plain_device_name(name.substr(0, name.find(':')));
+    const size_t colon = name.find(':');
+    const std::string device = plain_device_name(name.substr(0, colon));
+    if (const auto drive = added_drives::find(device)) {
+        const added_drives::Handle handle(ctx, drive, added_drives::number_of(device), 0x01000000u);
+        const std::string path = colon == std::string::npos ? "" : name.substr(colon + 1);
+        ctx->r[2] = static_cast<uint32_t>(
+            handle.call_with_path(ctx, DriveFunction::DeviceControl, path,
+                                  {arguments.command, arguments.in, arguments.in_size, arguments.out, arguments.out_size}));
+        return;
+    }
     if (device.starts_with("flash")) { // flashfat1: is the drive below flash1:
         constexpr uint32_t kFlush = 0x5802u;
         ctx->r[2] = arguments.command == kFlush ? 0u : SCE_KERNEL_ERROR_UNSUP;
@@ -1412,6 +1598,7 @@ FILETIME to_filetime(const FileTimestamp& t) {
 #endif
 
 void sceIoChstat(CpuContext* ctx) {
+    if (call_added_drive(ctx, DriveFunction::ChangeStat, ctx->r[5], ctx->r[6])) return;
     constexpr uint32_t mode = 1, attr = 2, size = 4, ctime = 8, atime = 16, mtime = 32, private_data = 64;
     Location location;
     if (!locate_writable(ctx, ctx->r[4], location)) return;
@@ -1488,6 +1675,56 @@ void sceIoChstat(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+bool is_system_drive(const std::string& name) {
+    static const std::set<std::string> kNames{"ms", "host", "flash", "flashfat", "fatms", "isofs", "disc", "umd", "tty", "msstor"};
+    return kNames.contains(name) && !g_removed_devices.contains(name);
+}
+
+/// sceIoAddDrv(table)
+void sceIoAddDrv(CpuContext* ctx) {
+    try {
+        const std::string name = lower_case(ctx->mem->read_cstr(ctx->mem->read_u32(ctx->r[4])));
+        ctx->r[2] = added_drives::add(ctx, ctx->r[4], name, is_system_drive(name));
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR;
+    }
+}
+
+/// sceIoDelDrv(name). Programs take one of the system's drives away to put their own in its place.
+void sceIoDelDrv(CpuContext* ctx) {
+    std::string name;
+    if (!read_guest_path(ctx, ctx->r[4], name)) return;
+    name = lower_case(name);
+    const bool system = is_system_drive(name);
+    if (system) g_removed_devices.insert(name);
+    ctx->r[2] = system ? 0u : added_drives::remove(ctx, name);
+}
+
+/// sceIoChangeThreadCwd(thread, path). uOFW shows that a PSP keeps the path without its device here, which no later
+/// path could start from; it is kept with the device, as sceIoChdir does.
+void sceIoChangeThreadCwd(CpuContext* ctx) {
+    const uint32_t thread = ctx->r[4] ? ctx->r[4] : current_thread_id();
+    Location location;
+    if (!locate_argument(ctx, ctx->r[5], location)) return;
+    if (thread != current_thread_id() && !thread_exists(thread)) { ctx->r[2] = SCE_KERNEL_ERROR_NO_MEMORY; return; }
+    g_thread_folders[thread] = folder_text(location);
+    ctx->r[2] = 0;
+}
+
+/// sceIoGetThreadCwd(thread, text, size) returns the size of the whole text, or 0 when the thread has no folder.
+void sceIoGetThreadCwd(CpuContext* ctx) {
+    const auto found = g_thread_folders.find(ctx->r[4] ? ctx->r[4] : current_thread_id());
+    if (found == g_thread_folders.end()) { ctx->r[2] = 0; return; }
+    const std::string& folder = found->second;
+    const uint32_t size = static_cast<uint32_t>(folder.size()) + 1u;
+    try { ctx->mem->write_block(ctx->r[5], folder.c_str(), std::min(size, ctx->r[6])); }
+    catch (const MemoryAccessError&) { ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR; return; }
+    ctx->r[2] = size;
+}
+
+/// sceIoGetIobUserLevel(block), for the functions of a drive
+void sceIoGetIobUserLevel(CpuContext* ctx) { ctx->r[2] = ctx->mem->read_u32(ctx->r[4] + added_drives::kUserLevel); }
+
 void sceIoCancel(CpuContext* ctx) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
     ctx->r[2] = g_files.contains(fd) ? 0x80020325u : SCE_KERNEL_ERROR_BADF;
@@ -1554,31 +1791,22 @@ bool vfs_has_disc() {
     return g_disc || (!g_vfs_root.empty() && fs::is_regular_file(fs::path(g_vfs_root) / "disc0" / "UMD_DATA.BIN", ec));
 }
 uint32_t vfs_disc_type() { return disc_type(); }
-void start_on_disc() {
-    g_current_device = "disc0";
-    g_working_dirs["disc0"] = kDiscFolder;
-}
+void vfs_forget_thread(uint32_t thread) { g_thread_folders.erase(thread); }
 std::string vfs_full_path(const std::string& guest_path) {
     Location location;
     if (locate(guest_path, location) != 0) return guest_path;
     return location.device + ":/" + location.inside;
 }
-void start_in_folder_of(const std::string& guest_path) {
-    Location location;
-    if (locate(guest_path, location) != 0) return;
-    const auto slash = location.inside.rfind('/');
-    g_current_device = location.device;
-    g_working_dirs[location.device] = slash == std::string::npos ? "" : location.inside.substr(0, slash);
-}
 void reset_vfs_handles() {
     g_files.clear();
     g_dirs.clear();
     g_operations.clear();
+    added_drives::reset();
+    g_removed_devices.clear();
+    g_drive_names = first_drive_names();
     g_default_async_priority = -1;
     g_next_dfd = 1;
-    g_current_device = "ms0";
-    g_working_dirs.clear();
-    g_working_dirs["ms0"] = kProgramFolder;
+    g_thread_folders.clear();
 }
 
 bool vfs_is_valid_fd(int32_t fd) {
@@ -1611,8 +1839,8 @@ void io_kernel_stub(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // IoFileMgrForKernel exports share the real IoFileMgrForUser handlers and VFS
 // state. The remaining kernel-only exports have no counterpart implemented
-// here and stay documented safe stubs (return 0; no async list, driver table,
-// reopen, or per-thread cwd state is modelled).
+// here and stay documented safe stubs (return 0; threads have no working
+// folders of their own).
 void reg_io_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForKernel", "sceIoAssign", &sceIoAssign, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoChdir", &sceIoChdir, true);
@@ -1639,16 +1867,16 @@ void reg_io_kernel_aliases(nid::NidRegistry& reg) {
     reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsync", &sceIoWaitAsync, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoWaitAsyncCB", &sceIoWaitAsyncCB, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoWrite", &sceIoWrite, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoAddDrv", &io_kernel_stub, false);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoDelDrv", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoAddDrv", &sceIoAddDrv, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoDelDrv", &sceIoDelDrv, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoCloseAll", &sceIoCloseAll, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoReopen", &sceIoReopen, true);
     reg.register_by_name("IoFileMgrForKernel", "sceIoChangeAsyncPriority", &sceIoChangeAsyncPriority, true);
     reg.register_by_name("StdioForKernel", "sceKernelStdoutReopen", &reopen_console<1>, true);
     reg.register_by_name("StdioForKernel", "sceKernelStderrReopen", &reopen_console<2>, true);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoGetThreadCwd", &io_kernel_stub, false);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoChangeThreadCwd", &io_kernel_stub, false);
-    reg.register_by_name("IoFileMgrForKernel", "sceIoGetIobUserLevel", &io_kernel_stub, false);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoGetThreadCwd", &sceIoGetThreadCwd, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoChangeThreadCwd", &sceIoChangeThreadCwd, true);
+    reg.register_by_name("IoFileMgrForKernel", "sceIoGetIobUserLevel", &sceIoGetIobUserLevel, true);
 }
 
 void register_sce_io(nid::NidRegistry& reg) {

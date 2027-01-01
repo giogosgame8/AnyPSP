@@ -35,14 +35,11 @@ bool vfs_has_disc();
 /// What is on the disc, as bits: 0x10 a game, 0x20 a video, 0x40 music.
 uint32_t vfs_disc_type();
 
-/// The program comes from the disc, so relative paths start in the disc's folder for data.
-void start_on_disc();
-
 /// The path with its device, also when it is relative.
 std::string vfs_full_path(const std::string& guest_path);
 
-/// Relative paths start in the folder of this file.
-void start_in_folder_of(const std::string& guest_path);
+/// A thread has ended for good, and with it its current folder.
+void vfs_forget_thread(uint32_t thread);
 
 /// Resets open VFS file handles (useful in unit tests).
 void reset_vfs_handles();

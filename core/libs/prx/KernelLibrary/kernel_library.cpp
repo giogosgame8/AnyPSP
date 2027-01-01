@@ -106,9 +106,14 @@ void sceKernelMemcpy(CpuContext* ctx) {
     const uint32_t len = ctx->r[6];
     if (ctx->mem && dst != 0 && src != 0 && len > 0 && len <= 0x04000000u) {
         try {
-            std::vector<uint8_t> tmp(len);
-            ctx->mem->read_block(src, tmp.data(), len);
-            ctx->mem->write_block(dst, tmp.data(), len);
+            if (dst > src && dst - src < len) {
+                // From the start to the end, as recorded on a PSP: what is copied onto the source is copied again.
+                for (uint32_t i = 0; i < len; ++i) ctx->mem->write_u8(dst + i, ctx->mem->read_u8(src + i));
+            } else {
+                std::vector<uint8_t> tmp(len);
+                ctx->mem->read_block(src, tmp.data(), len);
+                ctx->mem->write_block(dst, tmp.data(), len);
+            }
         } catch (const MemoryAccessError&) {
         }
     }

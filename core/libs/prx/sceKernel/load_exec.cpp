@@ -227,7 +227,6 @@ void take_start_request(const char* file) {
     std::error_code error;
     fs::remove(file, error); // what is there when this program has ended is its own request
     if (!g_request) throw std::runtime_error("Cannot read which program to start");
-    start_in_folder_of(g_request->path);
 }
 
 const std::optional<StartRequest>& start_request() { return g_request; }

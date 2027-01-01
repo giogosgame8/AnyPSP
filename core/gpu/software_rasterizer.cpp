@@ -137,10 +137,9 @@ float ge_product(float a, float b) {
 using Factors = SoftwareGeBackend::Factors;
 
 /// Gets four numbers ready for ge_row().
-Factors factors(const std::array<float, 4>& v) {
-    Factors f;
 #if ANYPSP_GPU_SSE2
-    const __m128 numbers = _mm_loadu_ps(v.data());
+Factors factors_of(const __m128& numbers) {
+    Factors f;
     const __m128i exponent = _mm_srli_epi32(_mm_slli_epi32(_mm_castps_si128(numbers), 1), 24);
     const __m128i none = _mm_cmpeq_epi32(exponent, _mm_setzero_si128()); // counts as 0
     const __m128 values = _mm_andnot_ps(_mm_castsi128_ps(none), numbers);
@@ -148,7 +147,11 @@ Factors factors(const std::array<float, 4>& v) {
     _mm_storeu_pd(f.value.data() + 2, _mm_cvtps_pd(_mm_movehl_ps(values, values)));
     _mm_storeu_si128(reinterpret_cast<__m128i*>(f.exponent.data()), _mm_or_si128(exponent, _mm_and_si128(none, _mm_set1_epi32(-1000))));
     return f;
-#endif
+}
+Factors factors(const std::array<float, 4>& v) { return factors_of(_mm_loadu_ps(v.data())); }
+#else
+Factors factors(const std::array<float, 4>& v) {
+    Factors f;
     for (size_t i = 0; i < 4; ++i) {
         uint32_t bits = 0;
         std::memcpy(&bits, &v[i], sizeof(bits));
@@ -159,6 +162,7 @@ Factors factors(const std::array<float, 4>& v) {
     }
     return f;
 }
+#endif
 
 double double_power_of_two(int32_t exponent) {
     const uint64_t bits = static_cast<uint64_t>(exponent + 1023) << 52;
@@ -281,7 +285,14 @@ float ge_inverse_root(float v) {
     return static_cast<float>(steps) * power_of_two(-16 - (exponent >> 1));
 }
 
-Factors factors(const Vec3& v) { return factors({ge_float(v[0]), ge_float(v[1]), ge_float(v[2]), 0.0f}); }
+Factors factors(const Vec3& v) {
+#if ANYPSP_GPU_SSE2
+    // Not through memory: reading four numbers at once right after writing them one by one makes the CPU wait.
+    return factors_of(_mm_and_ps(_mm_setr_ps(v[0], v[1], v[2], 0.0f), _mm_castsi128_ps(_mm_set1_epi32(~0xFF))));
+#else
+    return factors({ge_float(v[0]), ge_float(v[1]), ge_float(v[2]), 0.0f});
+#endif
+}
 
 /// Gives a direction the length 1, like the GE. Returns how long it was; 0 leaves it alone.
 float ge_normalize(Vec3& v, float square) {
@@ -309,7 +320,28 @@ float ge_normalize(Vec3& v) {
     return ge_normalize(v, ge_row(f, f));
 }
 
+/// ge_add() of all three.
 Vec3 ge_sum(const Vec3& a, const Vec3& b) {
+#if ANYPSP_GPU_SSE2
+    const __m128 first = _mm_setr_ps(a[0], a[1], a[2], 1.0f), second = _mm_setr_ps(b[0], b[1], b[2], 1.0f);
+    const __m128 sizes = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
+    const __m128 one = _mm_and_ps(first, sizes), other = _mm_and_ps(second, sizes), larger = _mm_max_ps(one, other);
+    // Anything very small, very large or not a number goes the long way below.
+    const __m128 usual = _mm_and_ps(_mm_and_ps(_mm_cmpgt_ps(larger, _mm_set1_ps(1.0e-30f)), _mm_cmplt_ps(larger, _mm_set1_ps(1.0e30f))),
+                                    _mm_cmpord_ps(first, second));
+    if (_mm_movemask_ps(usual) == 15) {
+        const __m128i exponent = _mm_and_si128(_mm_castps_si128(larger), _mm_set1_epi32(0x7F800000));
+        const __m128 step = _mm_castsi128_ps(_mm_sub_epi32(exponent, _mm_set1_epi32(15 << 23)));
+        const __m128 per_step = _mm_castsi128_ps(_mm_sub_epi32(_mm_set1_epi32((254 + 15) << 23), exponent));
+        const __m128i sum = _mm_add_epi32(_mm_cvttps_epi32(_mm_mul_ps(first, per_step)), _mm_cvttps_epi32(_mm_mul_ps(second, per_step)));
+        // Without a second number the first one stays as it is.
+        const __m128 alone = _mm_cmpeq_ps(second, _mm_setzero_ps()), added = _mm_mul_ps(_mm_cvtepi32_ps(sum), step);
+        const __m128 cut = _mm_and_ps(_mm_or_ps(_mm_and_ps(alone, first), _mm_andnot_ps(alone, added)), _mm_castsi128_ps(_mm_set1_epi32(~0xFF)));
+        std::array<float, 4> out;
+        _mm_storeu_ps(out.data(), cut);
+        return {out[0], out[1], out[2]};
+    }
+#endif
     return {ge_float(ge_add(a[0], b[0])), ge_float(ge_add(a[1], b[1])), ge_float(ge_add(a[2], b[2]))};
 }
 
@@ -362,6 +394,7 @@ struct LightColor {
                                                         _mm_add_epi32(_mm_slli_epi32(other.parts, 1), one)), 10));
     }
     static LightColor gray(uint32_t v) { return LightColor(_mm_set1_epi32(static_cast<int>(v))); }
+    bool is_black() const { return _mm_movemask_epi8(_mm_cmpeq_epi32(parts, _mm_setzero_si128())) == 0xFFFF; }
 #else
     std::array<uint32_t, 4> parts{};
 
@@ -376,6 +409,7 @@ struct LightColor {
         for (size_t i = 0; i < 3; ++i) out.parts[i] = mul_channel(parts[i], other.parts[i]);
         return out;
     }
+    bool is_black() const { return (parts[0] | parts[1] | parts[2]) == 0u; }
     static LightColor gray(uint32_t v) {
         LightColor out;
         out.parts.fill(v);
@@ -1090,7 +1124,8 @@ void SoftwareGeBackend::light_vertex(const GeVertex& in, const Factors& place, c
         float toward = toward_normal(to_light);
         if (light.component == 2u) toward = ge_pow(toward, shine_exponent_);
         add(primary, light.diffuse, diffuse, toward);
-        if (light.component == 1u && toward >= 0.0f) {
+        const LightColor shine = light.component == 1u ? LightColor(light.specular).times(LightColor(specular)) : LightColor();
+        if (toward >= 0.0f && !shine.is_black()) {
             Vec3 half = ge_sum(to_light, viewer_);
             if (ge_normalize(half) == 0.0f) half = {0.0f, 0.0f, 1.0f};
             add(secondary, light.specular, specular, ge_pow(toward_normal(half), shine_exponent_));

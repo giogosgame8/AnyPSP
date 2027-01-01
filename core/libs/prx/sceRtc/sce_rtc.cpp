@@ -354,12 +354,18 @@ void sceRtcGetDaysInMonth(CpuContext* ctx) {
 }
 
 void sceRtcGetDayOfWeek(CpuContext* ctx) {
-    const int32_t y = static_cast<int32_t>(ctx->r[4]);
-    const int32_t m = static_cast<int32_t>(ctx->r[5]);
-    const int32_t d = static_cast<int32_t>(ctx->r[6]);
-    // 0001-01-01 was Monday (1). PSP returns 0=Sunday..6=Saturday.
-    const int64_t days = ymd_to_days(y, m, d);
-    ctx->r[2] = static_cast<uint32_t>((days + 1) % 7);
+    // Months that do not exist also have an answer on a PSP. PPSSPP (GPL 2 or later) found the rule in the recordings: 0 counts
+    // like August, and after December come 31, 31, 30, 31 and 30 days, again and again.
+    uint32_t month = ctx->r[5] == 0u ? 8u : ctx->r[5];
+    int64_t day = ctx->r[6];
+    if (month > 12u) {
+        constexpr std::array<int64_t, 5> kDaysBefore = {0, 31, 62, 92, 123};
+        day += (month - 12u) / 5u * int64_t{153} + kDaysBefore[(month - 12u) % 5u];
+        month = 12u;
+    }
+    // 0001-01-01 was a Monday. Sunday is 0.
+    const int64_t days = ymd_to_days(static_cast<int32_t>(ctx->r[4]), static_cast<int32_t>(month), 1) + day;
+    ctx->r[2] = static_cast<uint32_t>((days % 7 + 7) % 7);
 }
 
 void sceRtcCheckValid(CpuContext* ctx) {
