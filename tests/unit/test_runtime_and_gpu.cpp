@@ -2825,7 +2825,7 @@ void run_runtime_and_gpu_tests() {
             EXPECT_TRUE(intr_lvl && intr_stack && intr_tbl && intr_um && intr_log && intr_clr && intr_occ);
             if (intr_lvl && intr_stack && intr_tbl && intr_um && intr_log && intr_clr && intr_occ) {
                 ctx.r[4] = 3u; intr_lvl->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
-                intr_stack->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x08F00000u);
+                intr_stack->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x083FFFC0u);
                 ctx.r[4] = 0x08921000u; intr_tbl->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 ctx.r[4] = 0u; intr_um->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 ctx.r[4] = 1u; intr_log->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
@@ -3056,7 +3056,7 @@ void run_runtime_and_gpu_tests() {
                 get_qtgp3 && sdk_ver && allow_get && dnas_set) {
                 get_info->handler(&ctx);
                 const uint32_t info_addr = ctx.r[2];
-                EXPECT_EQ(info_addr, 0x08FF0000u);
+                EXPECT_TRUE(info_addr >= 0x08000000u && info_addr < 0x08300000u); // the kernel's memory
                 EXPECT_EQ(mem.read_u32(info_addr + 0u), 220u);
                 EXPECT_EQ(mem.read_u32(info_addr + 64u), 0u);
                 EXPECT_EQ(mem.read_cstr(info_addr + 68u, 16), std::string("ULUS00001"));
@@ -3374,7 +3374,7 @@ void run_runtime_and_gpu_tests() {
         // LoadCoreForKernel lock/unlock and load-core CB query: uofw models
         // these on the CPU interrupt state and the static g_loadCore control
         // block; AnyPSP uses a load-core-local interrupt flag and a zeroed
-        // synthetic region at 0x08FF2000.
+        // block of the kernel's memory.
         {
             auto* lc_lock = nids.lookup("LoadCoreForKernel", 0x1999032Fu);
             auto* lc_unlock = nids.lookup("LoadCoreForKernel", 0xB6C037EAu);
@@ -3401,9 +3401,10 @@ void run_runtime_and_gpu_tests() {
                 ctx.r[4] = 1u; lc_unlock->handler(&ctx); // leave enabled
                 // QueryLoadCoreCB: dedicated zeroed synthetic region.
                 lc_cb->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], 0x08FF2000u);
+                const uint32_t load_core = ctx.r[2];
+                EXPECT_TRUE(load_core >= 0x08000000u && load_core < 0x08300000u);
                 for (uint32_t off = 0; off < 16; off += 4) {
-                    EXPECT_EQ(mem.read_u32(0x08FF2000u + off), 0u);
+                    EXPECT_EQ(mem.read_u32(load_core + off), 0u);
                 }
             }
         }

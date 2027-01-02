@@ -2,6 +2,7 @@
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_sleep.hpp"
@@ -317,6 +318,7 @@ void sceCtrlGetButtonIntercept(CpuContext* ctx) { ctx->r[2] = g_button_intercept
 
 void set_ctrl_state(uint32_t buttons, uint8_t lx, uint8_t ly) {
     std::lock_guard<std::mutex> lock(g_ctrl_mutex);
+    if (buttons != g_buttons) reset_power_idle_timer(); // uOFW, power/idleTimer.c
     const bool changed = buttons != g_buttons || lx != g_lx || ly != g_ly;
     g_buttons = buttons;
     g_lx = lx;

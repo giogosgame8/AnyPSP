@@ -9,6 +9,7 @@
 #include "libs/prx/sceKernel/load_exec.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/fiber.hpp"
@@ -4109,6 +4110,7 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     if (g_guest_running) throw std::logic_error("run_guest_main is not reentrant");
     constexpr uint32_t kKernelModule = 0x1000u;
     sysmem::reset(program.image_end, ctx->mem);
+    reset_power_idle_timer();
     sysmem::set_kernel_program((program.attributes & kKernelModule) != 0u);
     g_threads.clear();
     g_alarms.clear();

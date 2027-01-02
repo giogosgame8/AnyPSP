@@ -1,6 +1,7 @@
 #include "libs/prx/guest_printf.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -313,12 +314,10 @@ void sceKernelLoadCoreUnlock(CpuContext* ctx) {
 // uofw loadcore.c: sceKernelQueryLoadCoreCB returns &g_loadCore, the static
 // load-core control block (registered libraries/modules, unlinked stub libs,
 // syscall table). AnyPSP loads no guest modules, so the control block is
-// modelled as a dedicated zeroed guest region: an all-zero g_loadCore means
-// "nothing registered, no pending links, no syscall table". The region
-// follows kUsersysLibWorkAddr (0x08FF1000) in sce_kernel_wave_c.cpp and
-// kGameInfoAddress (0x08FF0000) in sce_vsh_hw.cpp.
-constexpr uint32_t kLoadCoreCbAddr = 0x08FF2000u;
-void sceKernelQueryLoadCoreCB(CpuContext* ctx) { ctx->r[2] = kLoadCoreCbAddr; }
+// modelled as zeroed kernel memory: an all-zero g_loadCore means
+// "nothing registered, no pending links, no syscall table".
+sysmem::KernelBlock g_load_core;
+void sceKernelQueryLoadCoreCB(CpuContext* ctx) { ctx->r[2] = g_load_core.get(*ctx->mem, 0x1000u); }
 // Constant on a PSP too: uOFW (loadcore.c) returns 0 for both.
 void sceKernelLoadCoreMode(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelMaskLibraryEntries(CpuContext* ctx) { ctx->r[2] = 0; }

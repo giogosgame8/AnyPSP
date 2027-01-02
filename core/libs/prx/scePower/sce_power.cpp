@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 
@@ -18,7 +19,7 @@ BatteryState g_battery;
 
 // Timers since the last sign of the user, as in uOFW's idleTimer.c: 0 puts the PSP to sleep, 1 and 2 belong to the screen.
 constexpr uint32_t kIdleTimers = 8;
-std::array<uint64_t, kIdleTimers> g_idle_since{};
+std::array<std::atomic<uint64_t>, kIdleTimers> g_idle_since{}; // also set when a button changes, by the window
 uint32_t g_idle_enabled = (1u << kIdleTimers) - 1u;
 
 // Codes from PSPSDK's public pspkerror.h (SCE_ERROR_*).
@@ -277,7 +278,11 @@ void scePowerGetIdleTimer(CpuContext* ctx) {
         ctx->r[2] = kErrInvalidIndex;
         return;
     }
-    const uint64_t now = host_now_us(), idle = now - g_idle_since[slot];
+    if ((ctx->r[5] | ctx->r[6]) >= 0x80000000u) {
+        ctx->r[2] = kErrPrivRequired;
+        return;
+    }
+    const uint64_t since = g_idle_since[slot], now = host_now_us(), idle = now - since;
     const auto put = [&](uint32_t address, uint64_t value) {
         if (address == 0) return;
         ctx->mem->write_u32(address, static_cast<uint32_t>(value));
@@ -314,7 +319,7 @@ uint32_t used_slot_error(uint32_t slot) {
 /// scePowerGetCallbackMode(slot, s32* mode)
 void scePowerGetCallbackMode(CpuContext* ctx) {
     const uint32_t slot = ctx->r[4];
-    ctx->r[2] = used_slot_error(slot);
+    ctx->r[2] = ctx->r[5] >= 0x80000000u ? kErrPrivRequired : used_slot_error(slot);
     if (ctx->r[2] == 0 && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], g_callback_modes[slot]);
 }
 /// scePowerSetCallbackMode(slot, mode)
@@ -428,7 +433,9 @@ void sceKernelPowerUnlock(CpuContext* ctx) {
 
 float pll_clock_mhz() { return g_pll_mhz; }
 
-void reset_power_idle_timer() { g_idle_since.fill(host_now_us()); }
+void reset_power_idle_timer() {
+    for (auto& since : g_idle_since) since = host_now_us();
+}
 
 void restart_console(CpuContext* ctx) {
     ctx->r[2] = 0;

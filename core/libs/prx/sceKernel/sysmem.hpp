@@ -60,6 +60,17 @@ uint32_t block_at(uint32_t partition, uint32_t address);
 /// Frees the block that starts at `address`. Returns false when there is none.
 bool release(uint32_t address);
 
+/// Memory for a structure of the kernel that programs get to see. It is taken, and cleared, on the first `get` of a
+/// running program.
+class KernelBlock {
+public:
+    uint32_t get(GuestMemory& mem, uint32_t size);
+    uint32_t address() const; // 0 before the first `get`
+
+private:
+    uint32_t m_address = 0, m_program = 0;
+};
+
 uint32_t largest_free(uint32_t partition);
 uint32_t total_free(uint32_t partition);
 

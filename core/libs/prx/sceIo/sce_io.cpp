@@ -1805,8 +1805,9 @@ void set_system_folder(const std::string& host_dir) { g_system_folder = host_dir
 fs::path vfs_system_folder() { return g_system_folder.empty() || g_vfs_root.empty() ? g_vfs_root : g_system_folder; }
 std::string vfs_disc_image() { return g_disc ? g_disc_file : std::string(); }
 void set_disc_image(const std::string& image) {
-    g_disc_file = image;
+    // A file that is no disc throws, and the old disc stays.
     g_disc = image.empty() ? nullptr : std::make_shared<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
+    g_disc_file = image;
 }
 void vfs_drop_empty_program_folder() {
     std::error_code ignored; // a folder with files in it stays

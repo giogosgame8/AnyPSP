@@ -58,6 +58,7 @@ template <typename F> void free_ranges(const Partition& partition, F visit) {
     if (partition.end > cursor) visit(cursor, partition.end);
 }
 
+uint32_t g_resets = 1; // one for each program
 uint32_t g_image_end = 0; // of the program, which starts at kUserStart
 bool g_kernel_program = false;
 
@@ -94,7 +95,18 @@ bool called_from_kernel(const CpuContext* ctx) {
     return g_kernel_program || (stub >= 0x08000000u && stub < kUserStart);
 }
 
+uint32_t KernelBlock::address() const { return m_program == g_resets ? m_address : 0u; }
+
+uint32_t KernelBlock::get(GuestMemory& mem, uint32_t size) {
+    if (const uint32_t known = address()) return known;
+    m_program = g_resets;
+    m_address = allocate(1u, Placement::High, size);
+    for (uint32_t at = 0; m_address != 0u && at < size; ++at) mem.write_u8(m_address + at, 0);
+    return m_address;
+}
+
 void reset(uint32_t image_end, const GuestMemory* memory) {
+    ++g_resets;
     partitions() = Partitions{};
     partitions().user.end = user_end(memory);
     g_image_end = image_end;

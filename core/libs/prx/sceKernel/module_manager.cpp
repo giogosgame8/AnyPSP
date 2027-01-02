@@ -510,6 +510,22 @@ uint32_t run_module_function(CpuContext* ctx, const Module& module, bool start, 
     return outcome;
 }
 
+/// What changes in the kernel's SceModules: the next one in the list and the state, in the numbers of uOFW
+/// (modulemgr.c). Modules that nobody has asked about yet are not in the list.
+void update_descriptions(CpuContext* ctx) {
+    constexpr uint32_t kUserModule = 0x100;
+    uint32_t next = 0;
+    for (auto it = g_modules.rbegin(); it != g_modules.rend(); ++it) {
+        const Module& module = it->second;
+        if (module.description == 0u) continue;
+        const uint32_t state = module.state == State::Loaded ? 3u : module.state == State::Started ? 5u : 7u;
+        const bool user = (module.info.attributes & kKernelModule) == 0u;
+        ctx->mem->write_u32(module.description, next);
+        ctx->mem->write_u32(module.description + 0x24u, state | (user ? kUserModule : 0u));
+        next = module.description;
+    }
+}
+
 void remove_module(CpuContext* ctx, uint32_t id) {
     Module& module = g_modules.at(id);
     for (const uint32_t stub : module.stubs) {
@@ -531,8 +547,11 @@ void remove_module(CpuContext* ctx, uint32_t id) {
         }
         sysmem::release(module.block);
     }
-    if (module.description != 0u) sysmem::release(module.description);
+    const uint32_t description = module.description;
     g_modules.erase(id);
+    if (description == 0u) return;
+    update_descriptions(ctx);
+    sysmem::release(description);
 }
 
 bool bad_status_pointer(uint32_t address) { return kernel_address(address); }
@@ -691,7 +710,7 @@ void sceKernelGetModuleGPByAddressForKernel(CpuContext* ctx) {
 /// (loadcore.h), which is also the one in the PSPSDK and JPCSP. Kernel programs read it and follow its list. What AnyPSP
 /// does not know stays 0: the second id, the thread, the ids of the memory and the tables of libraries.
 uint32_t describe_module(CpuContext* ctx, uint32_t wanted) {
-    constexpr uint32_t kBytes = 228, kKernelPartition = 1, kUserModule = 0x100, kNotSet = 0xFFFFFFFFu;
+    constexpr uint32_t kBytes = 228, kKernelPartition = 1, kNotSet = 0xFFFFFFFFu;
     if (!find_module(wanted)) return 0u;
     for (auto& [id, module] : g_modules) {
         if (module.description != 0u) continue;
@@ -725,14 +744,7 @@ uint32_t describe_module(CpuContext* ctx, uint32_t wanted) {
         }
         ctx->mem->write_block(module.description, out.data(), out.size());
     }
-    // What changes later: the next module in the list and the state, in the numbers of uOFW (modulemgr.c).
-    for (auto it = g_modules.begin(); it != g_modules.end(); ++it) {
-        const Module& module = it->second;
-        const uint32_t state = module.state == State::Loaded ? 3u : module.state == State::Started ? 5u : 7u;
-        const bool user = (module.info.attributes & kKernelModule) == 0u;
-        ctx->mem->write_u32(module.description, std::next(it) == g_modules.end() ? 0u : std::next(it)->second.description);
-        ctx->mem->write_u32(module.description + 0x24u, state | (user ? kUserModule : 0u));
-    }
+    update_descriptions(ctx);
     return g_modules.at(wanted).description;
 }
 

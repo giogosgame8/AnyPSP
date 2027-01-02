@@ -196,6 +196,16 @@ void disc_change_tests() {
     };
     const auto open = [&] { return program.call("IoFileMgrForUser", "sceIoOpen", {kFile, 1, 0}); };
 
+    // The game's own memory stays as it is, and the drive keeps its disc when the new one is no disc.
+    program.mem.write_block(0x08FF0000, std::string(256, '\xA5').data(), 256);
+    umd("sceUmdReplacePermit", {});
+    umd("sceUmdReplaceProhibit", {});
+    for (uint32_t at = 0; at < 256; at += 4) EXPECT_EQ(program.mem.read_u32(0x08FF0000 + at), 0xA5A5A5A5u);
+    bool refused = false;
+    try { prx::set_disc_image((folder / "missing.iso").string()); }
+    catch (const std::exception&) { refused = true; }
+    EXPECT_TRUE(refused && prx::vfs_disc_image() == first);
+
     const uint32_t callback = program.call("ThreadManForUser", "sceKernelCreateCallback", {kName, 0x08804000, 0});
     EXPECT_EQ(umd("sceUmdRegisterUMDCallBack", {callback}), 0u);
     EXPECT_EQ(program.call("sceUmd", 0xA55109DDu, {}), callback); // drivers see the same one

@@ -331,18 +331,27 @@ struct GameInfoState {
 };
 static_assert(sizeof(GameInfoState) == 220, "SceGameInfo layout must stay 220 bytes");
 GameInfoState g_game_info;
-constexpr uint32_t kGameInfoAddress = 0x08FF0000u;
+sysmem::KernelBlock g_game_info_block;
 
+/// Programs that asked for the structure see the changes in it.
 void sync_game_info(const CpuContext* ctx) {
-    if (ctx != nullptr && ctx->mem != nullptr) {
-        ctx->mem->write_block(kGameInfoAddress, &g_game_info, sizeof(g_game_info));
-    }
+    if (ctx == nullptr || ctx->mem == nullptr) return;
+    if (const uint32_t address = g_game_info_block.address())
+        ctx->mem->write_block(address, &g_game_info, sizeof(g_game_info));
 }
 
 // Synthetic UID control blocks handed out by sceKernelGetUIDcontrolBlock*.
 // Each slot is 64 bytes of SceSysmemUidCB header plus 64 bytes for the name.
-std::unordered_map<int32_t, uint32_t> g_uid_cb_addrs;
-std::unordered_map<int32_t, uint32_t> g_uid_type_cb_addrs;
+constexpr uint32_t kUidCbSize = 128;
+std::unordered_map<int32_t, sysmem::KernelBlock> g_uid_cbs;
+std::unordered_map<int32_t, sysmem::KernelBlock> g_uid_type_cbs;
+
+void forget_uid_cb(std::unordered_map<int32_t, sysmem::KernelBlock>& blocks, int32_t uid) {
+    const auto block = blocks.find(uid);
+    if (block == blocks.end()) return;
+    if (const uint32_t address = block->second.address()) sysmem::release(address);
+    blocks.erase(block);
+}
 
 std::string read_guest_string(const CpuContext* ctx, uint32_t addr, size_t max_len = 64) {
     if (ctx->mem == nullptr || addr == 0) return {};
@@ -383,8 +392,8 @@ void vh_sysmem_delete_uid(CpuContext* ctx) {
     const int32_t uid = static_cast<int32_t>(ctx->r[4]);
     const bool erased = (g_uid_objects.erase(uid) != 0) || (g_uid_type_names.erase(uid) != 0);
     g_uid_type_parent.erase(uid);
-    g_uid_cb_addrs.erase(uid);
-    g_uid_type_cb_addrs.erase(uid);
+    forget_uid_cb(g_uid_cbs, uid);
+    forget_uid_cb(g_uid_type_cbs, uid);
     ctx->r[2] = erased ? 0u : kErrNotFound;
 }
 
@@ -477,7 +486,7 @@ void vh_sysmem_delete_uid_type(CpuContext* ctx) {
     const int32_t id = static_cast<int32_t>(ctx->r[4]);
     const bool erased = g_uid_type_names.erase(id) != 0;
     g_uid_type_parent.erase(id);
-    g_uid_type_cb_addrs.erase(id);
+    forget_uid_cb(g_uid_type_cbs, id);
     for (auto& entry : g_uid_type_parent) {
         if (entry.second == id) entry.second = 0;
     }
@@ -554,7 +563,7 @@ uint32_t g_intr_level = 0;
 bool g_intr_logging = false;
 bool g_usermode_intr_acceptable = true;
 uint32_t g_syscall_table = 0;
-constexpr uint32_t kSyntheticUserIntrStack = 0x08F00000u;
+constexpr uint32_t kUserIntrStack = sysmem::kVolatileStart - 0x40u; // where handlers start, see sce_kernel.cpp
 
 void vh_intr_set_level(CpuContext* ctx) {
     g_intr_level = ctx->r[4];
@@ -564,7 +573,7 @@ void vh_intr_set_usermode_acceptable(CpuContext* ctx) {
     g_usermode_intr_acceptable = (ctx->r[4] != 0);
     ctx->r[2] = 0;
 }
-void vh_intr_get_user_stack(CpuContext* ctx) { ctx->r[2] = kSyntheticUserIntrStack; }
+void vh_intr_get_user_stack(CpuContext* ctx) { ctx->r[2] = kUserIntrStack; }
 void vh_intr_register_syscall_table(CpuContext* ctx) { vh_store(ctx, g_syscall_table); }
 void vh_intr_set_logging(CpuContext* ctx) {
     g_intr_logging = (ctx->r[4] != 0);
@@ -703,8 +712,8 @@ void vh_io_get_uid(CpuContext* ctx) {
 // aliases and UMD replace/medium state.
 // ---------------------------------------------------------------------------
 void vh_sysmem_get_game_info(CpuContext* ctx) {
+    ctx->r[2] = g_game_info_block.get(*ctx->mem, sizeof(g_game_info));
     sync_game_info(ctx);
-    ctx->r[2] = kGameInfoAddress;
 }
 
 void vh_sysmem_copy_game_info(CpuContext* ctx) {
@@ -790,18 +799,8 @@ void vh_sysmem_memset(CpuContext* ctx) {
     ctx->r[2] = dst;
 }
 
-uint32_t g_uid_cb_cursor = 0x08F80000u;
-constexpr uint32_t kUidCbRegionEnd = 0x08FF0000u;
-
-uint32_t alloc_uid_cb_slot() {
-    if (g_uid_cb_cursor + 128u > kUidCbRegionEnd) return 0;
-    const uint32_t addr = g_uid_cb_cursor;
-    g_uid_cb_cursor += 128u;
-    return addr;
-}
-
 void write_uid_cb(CpuContext* ctx, uint32_t addr, uint32_t meta, int32_t uid, const std::string& name) {
-    std::vector<uint8_t> zero(128, 0);
+    std::vector<uint8_t> zero(kUidCbSize, 0);
     ctx->mem->write_block(addr, zero.data(), static_cast<uint32_t>(zero.size()));
     const uint32_t name_addr = addr + 64u;
     write_guest_string(ctx, name_addr, name, 64u);
@@ -820,15 +819,8 @@ void write_uid_cb(CpuContext* ctx, uint32_t addr, uint32_t meta, int32_t uid, co
 
 uint32_t ensure_uid_type_cb(CpuContext* ctx, int32_t type_id) {
     if (ctx->mem == nullptr || g_uid_type_names.count(type_id) == 0) return 0;
-    auto it = g_uid_type_cb_addrs.find(type_id);
-    uint32_t addr = 0;
-    if (it != g_uid_type_cb_addrs.end()) {
-        addr = it->second;
-    } else {
-        addr = alloc_uid_cb_slot();
-        if (addr == 0) return 0;
-        g_uid_type_cb_addrs[type_id] = addr;
-    }
+    const uint32_t addr = g_uid_type_cbs[type_id].get(*ctx->mem, kUidCbSize);
+    if (addr == 0) return 0;
     write_uid_cb(ctx, addr, 0u, type_id, g_uid_type_names[type_id]);
     return addr;
 }
@@ -837,15 +829,8 @@ uint32_t ensure_uid_cb(CpuContext* ctx, int32_t uid) {
     if (ctx->mem == nullptr) return 0;
     auto it = g_uid_objects.find(uid);
     if (it == g_uid_objects.end()) return 0;
-    auto cit = g_uid_cb_addrs.find(uid);
-    uint32_t addr = 0;
-    if (cit != g_uid_cb_addrs.end()) {
-        addr = cit->second;
-    } else {
-        addr = alloc_uid_cb_slot();
-        if (addr == 0) return 0;
-        g_uid_cb_addrs[uid] = addr;
-    }
+    const uint32_t addr = g_uid_cbs[uid].get(*ctx->mem, kUidCbSize);
+    if (addr == 0) return 0;
     const uint32_t meta = ensure_uid_type_cb(ctx, it->second.type);
     write_uid_cb(ctx, addr, meta, uid, it->second.name);
     return addr;
