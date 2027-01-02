@@ -185,27 +185,34 @@ void sceUriParse(CpuContext* ctx) {
 }
 
 // int sceUriBuild(char *uri, uint32_t *uriLen, uint32_t uriSize, const SceUriElement *elem, uint32_t flags)
+// The flags say which parts are wanted. They, the slashes and that a usual port is left out are as in JPCSP and PPSSPP.
 void sceUriBuild(CpuContext* ctx) {
     if (!ctx->mem || !ctx->r[7]) {
         ctx->r[2] = SCE_URI_ERROR_INVALID_ARG;
         return;
     }
     const uint32_t elem = ctx->r[7];
-    auto rd_str = [&](uint32_t off) -> std::string {
-        const uint32_t ptr = ctx->mem->read_u32(elem + off);
+    const uint32_t flags = ctx->r[8];
+    const auto part = [&](uint32_t off, uint32_t flag) -> std::string {
+        const uint32_t ptr = (flags & flag) != 0 ? ctx->mem->read_u32(elem + off) : 0u;
         return ptr ? ctx->mem->read_cstr(ptr, 1024) : std::string{};
     };
-    const std::string scheme = rd_str(4);
-    const std::string user = rd_str(8);
-    const std::string pass = rd_str(12);
-    const std::string host = rd_str(16);
-    const std::string path = rd_str(20);
-    const std::string query = rd_str(24);
-    const std::string fragment = rd_str(28);
-    const uint16_t port = ctx->mem->read_u16(elem + 32);
+    const std::string scheme = part(4, 0x01u);
+    const std::string user = part(8, 0x10u);
+    const std::string pass = part(12, 0x20u);
+    const std::string host = part(16, 0x02u);
+    const std::string path = part(20, 0x08u);
+    const std::string query = part(24, 0x40u);
+    const std::string fragment = part(28, 0x80u);
+    uint32_t port = (flags & 0x04u) != 0 ? ctx->mem->read_u16(elem + 32) : 0u;
+    if (const uint32_t at = ctx->mem->read_u32(elem + 4); at != 0 && port != 0) {
+        const std::string name = ctx->mem->read_cstr(at, 1024);
+        if ((name == "http" && port == 80) || (name == "https" && port == 443)) port = 0;
+    }
 
     std::string out;
-    if (!scheme.empty()) out += scheme + (ctx->mem->read_u32(elem) != 0 ? ":" : "://");
+    if (!scheme.empty()) out += scheme + ":";
+    if (ctx->mem->read_u32(elem) == 0) out += "//";
     if (!user.empty()) {
         out += user;
         if (!pass.empty()) out += ":" + pass;
@@ -213,9 +220,7 @@ void sceUriBuild(CpuContext* ctx) {
     }
     out += host;
     if (port != 0) out += ":" + std::to_string(port);
-    if (!path.empty()) out += path;
-    if (!query.empty()) out += (query[0] == '?' ? "" : "?") + query;
-    if (!fragment.empty()) out += (fragment[0] == '#' ? "" : "#") + fragment;
+    out += path + query + fragment; // sceUriParse leaves "?" and "#" in them
 
     const uint32_t needed = static_cast<uint32_t>(out.size() + 1);
     if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], needed);

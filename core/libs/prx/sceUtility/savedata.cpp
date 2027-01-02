@@ -40,6 +40,7 @@ constexpr uint32_t kKey = 1500, kSecureVersion = 1516, kIdList = 1524, kFileList
 constexpr uint32_t kSizeWithFree = 1500, kFullSize = 1536;
 constexpr uint32_t kSaveNameSize = 20;
 
+constexpr uint32_t kBound = 1021; // what a PSP writes there; what it means is not known
 constexpr uint32_t kCancelled = 1;
 constexpr uint32_t kAutomaticUpdates = 120;
 constexpr uint32_t kWorkingVblanks = 60; // a guess: a PSP says "Saving..." for as long as its memory stick needs
@@ -284,25 +285,44 @@ void save(const Request& request, bool secure, bool create) {
     info.write(folder);
 }
 
+/// Gives the program the pictures and the sound of a save that it has room for.
+void load_pictures(const Request& request, const fs::path& folder) {
+    for (uint32_t i = 0; i < kPictureNames.size(); ++i) {
+        const uint32_t picture = request.param + kPictures + i * 16;
+        const uint32_t buffer = request.mem.read_u32(picture), room = request.mem.read_u32(picture + 4);
+        if (buffer == 0 || !is_file(folder / kPictureNames[i])) continue;
+        const auto data = read_host_file(folder / kPictureNames[i], Problem::NoFile);
+        const auto size = static_cast<uint32_t>(std::min<size_t>(data.size(), room));
+        if (size != 0) request.mem.write_block(buffer, data.data(), size);
+        request.mem.write_u32(picture + 8, size);
+    }
+}
+
+/// What a program gets besides the data, and that data which does not fit counts as broken, is as in PPSSPP.
 void load(const Request& request) {
     GuestMemory& mem = request.mem;
     const bool secure = request.mode != ReadData;
     const uint8_t protection = secure ? request.protection() : uint8_t{0};
     const fs::path folder = request.existing_folder();
     const SaveInfo info = SaveInfo::read(folder);
-    if (request.file.empty()) return;
-    const auto data = read_host_file(request.data_file(folder), Problem::NoFile);
-    if (const auto* entry = info.find(request.file)) {
-        if (!secure || info.protection != protection || entry->digest != checksum(request, protection, data)) {
+    if (!request.file.empty()) {
+        const auto data = read_host_file(request.data_file(folder), Problem::NoFile);
+        mem.write_u32(request.param + kDataSize, 0); // when it cannot be loaded
+        if (const auto* entry = info.find(request.file)) {
+            if (!secure || info.protection != protection || entry->digest != checksum(request, protection, data)) {
+                throw Problem::Broken;
+            }
+        } else if (request.mode == ReadDataSecure) {
             throw Problem::Broken;
         }
-    } else if (request.mode == ReadDataSecure) {
-        throw Problem::Broken;
+        if (request.buffer != 0) {
+            if (data.size() > mem.read_u32(request.param + kBufferSize)) throw Problem::Broken;
+            if (!data.empty()) mem.write_block(request.buffer, data.data(), data.size());
+        }
+        mem.write_u32(request.param + kDataSize, static_cast<uint32_t>(data.size()));
     }
-    const uint32_t room = mem.read_u32(request.param + kBufferSize);
-    const auto size = static_cast<uint32_t>(std::min<size_t>(data.size(), room));
-    if (size != 0) mem.write_block(request.buffer, data.data(), size);
-    mem.write_u32(request.param + kDataSize, size);
+    mem.write_u32(request.param + kBind, kBound);
+    load_pictures(request, folder);
     write_fixed(mem, request.param + kTitle, info.sfo.text("TITLE"), 128);
     write_fixed(mem, request.param + kSaveTitle, info.sfo.text("SAVEDATA_TITLE"), 128);
     write_fixed(mem, request.param + kDetail, info.sfo.text("SAVEDATA_DETAIL"), 1024);
@@ -405,7 +425,7 @@ void list_files(const Request& request) {
         }
         mem.write_u32(list + 12 + kind * 4, count);
     }
-    mem.write_u32(request.param + kBind, 0x3fdu);
+    mem.write_u32(request.param + kBind, kBound);
 }
 
 uint64_t clusters(uint64_t bytes) { return (bytes + kClusterSize - 1) / kClusterSize; }

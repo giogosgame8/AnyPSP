@@ -223,6 +223,27 @@ void savedata_tests(Fixture& f) {
     EXPECT_EQ(m.read_cstr(kData), std::string("second"));
     EXPECT_EQ(m.read_cstr(kParam + 76), std::string("A2"));
 
+    // A program gets the pictures it has room for, and nothing of data that it has no room for.
+    f.save_param(1, "P", "twelve bytes");
+    f.mem.write_block(0x08a80000u, "picture", 7);
+    f.mem.write_u32(kParam + 1412, 0x08a80000u);
+    f.mem.write_u32(kParam + 1416, 7);
+    f.mem.write_u32(kParam + 1420, 7);
+    EXPECT_EQ(f.run_save(), 0u);
+    f.save_param(0, "P");
+    f.mem.write_u32(kParam + 1412, 0x08a80100u);
+    f.mem.write_u32(kParam + 1416, 4);
+    f.mem.write_u32(kParam + 1420, 0);
+    EXPECT_EQ(f.run_save(), 0u);
+    EXPECT_EQ(f.mem.read_u32(kParam + 124), 12u);
+    EXPECT_EQ(f.mem.read_u32(kParam + 52), 1021u);
+    EXPECT_EQ(f.mem.read_u32(kParam + 1420), 4u);
+    EXPECT_EQ(f.mem.read_cstr(0x08a80100u), std::string("pict"));
+    f.mem.write_u32(kParam + 120, 11);
+    EXPECT_EQ(f.run_save(), 0x80110306u);
+    EXPECT_EQ(f.mem.read_u32(kParam + 124), 0u);
+    fs::remove_all(f.folder("P"));
+
     // Without a save the dialog says so, until the user goes back.
     f.save_param(2, "B");
     EXPECT_EQ(f.call("SavedataInitStart", kParam), 0u);

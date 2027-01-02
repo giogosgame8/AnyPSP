@@ -196,9 +196,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("sceImpose_driver", "sceImposeGetParam", &kd_ok, true);
     // sceMePower_driver (1 APIs)
     reg.register_by_name("sceMePower_driver", "sceMePowerControlAvcPower", &kd_ok, true);
-    // sceOpenPSID_driver (2 APIs)
-    reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetOpenPSID", &kd_ok, true);
-    reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetPSID", &kd_ok, true);
     // sceRtc_driver (1 APIs)
     reg.register_by_name("sceRtc_driver", "sceRtcSetAlarmTick", &kd_ok, true);
     // sceSysEventForKernel (2 APIs)
