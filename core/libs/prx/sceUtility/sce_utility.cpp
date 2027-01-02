@@ -1,9 +1,11 @@
 #include "libs/prx/sceUtility/sce_utility.hpp"
+#include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceCtrl/sce_ctrl.hpp"
 #include "libs/prx/sceDisplay/sce_display.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceNetAdhoc/adhoc.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
@@ -22,6 +24,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -131,23 +134,51 @@ void sceUtilitySetSystemParamString(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-// Module load bookkeeping: tracks which optional system modules are loaded so
-// repeated loads/unloads are observable by guests (idempotent loads).
-constexpr uint32_t kErrModuleLoaded = 0x80111102u;
-constexpr uint32_t kErrModuleNotLoaded = 0x80111103u;
+// Optional system libraries. Only their numbers are kept: the libraries themselves are always there. The numbers,
+// what needs what, and the errors are those of PPSSPP (sceUtility.cpp). Modules for sound and video are in one list
+// with the others: LoadAvModule(n) and LoadModule(0x300 + n) mean the same one.
+constexpr uint32_t kErrModuleUnknown = 0x80111101u, kErrModuleLoaded = 0x80111102u, kErrModuleNotLoaded = 0x80111103u;
+constexpr uint32_t kErrAvModuleUnknown = 0x80110F01u, kErrAvModuleLoaded = 0x80110F02u, kErrAvModuleNotLoaded = 0x80110F03u;
+constexpr uint32_t kErrLibraryNotFound = 0x8002013Cu;
+constexpr uint32_t kFirstAvModule = 0x300, kAvModules = 8;
 constexpr uint64_t kModuleLoadMicroseconds = 1000;
-std::set<uint32_t> g_loaded_modules;
-std::set<uint32_t> g_loaded_net_modules;
-std::set<uint32_t> g_loaded_av_modules;
-std::set<uint32_t> g_loaded_usb_modules;
 
-void module_load(std::set<uint32_t>& set, CpuContext* ctx) {
-    set.insert(ctx->r[4]);
-    ctx->r[2] = 0;
+const std::map<uint32_t, std::vector<uint32_t>> kModulesAndNeeds = {
+    {0x100, {}}, {0x101, {}}, {0x102, {}}, {0x103, {}}, {0x104, {}},
+    {0x105, {0x102, 0x103, 0x104}}, // HTTP: inet, parse URI, parse HTTP
+    {0x106, {0x102}},               // SSL: inet
+    {0x107, {}},
+    {0x108, {0x100, 0x102, 0x103, 0x104, 0x105}}, // HTTP storage
+    {0x200, {}}, {0x201, {}}, {0x202, {}}, {0x203, {}}, {0x2ff, {}}, {0x300, {}}, {0x301, {}},
+    {0x302, {0x300}}, {0x303, {0x300}}, // ATRAC3+ and MPEG: AVCODEC
+    {0x304, {}}, {0x305, {}}, {0x306, {}}, {0x307, {}},
+    {0x308, {0x300}}, // MP4
+    {0x3fe, {}}, {0x3ff, {}}, {0x400, {}}, {0x401, {}}, {0x402, {}}, {0x403, {}}, {0x500, {}}, {0x600, {}}, {0x601, {}},
+};
+
+/// The modules that the running program has loaded. The next program starts without them.
+std::set<uint32_t>& loaded_modules() {
+    static std::set<uint32_t> loaded;
+    static uint32_t known = 0;
+    if (std::exchange(known, program_number()) != program_number()) loaded.clear();
+    return loaded;
 }
-void module_unload(std::set<uint32_t>& set, CpuContext* ctx) {
-    set.erase(ctx->r[4]);
-    ctx->r[2] = 0;
+
+uint32_t load_error(uint32_t number, bool av) {
+    const auto module = kModulesAndNeeds.find(number);
+    if (module == kModulesAndNeeds.end()) return av ? kErrAvModuleUnknown : kErrModuleUnknown;
+    auto& loaded = loaded_modules();
+    if (loaded.contains(number)) return av ? kErrAvModuleLoaded : kErrModuleLoaded;
+    const auto& needs = module->second;
+    if (!std::all_of(needs.begin(), needs.end(), [&](uint32_t other) { return loaded.contains(other); }))
+        return kErrLibraryNotFound;
+    loaded.insert(number);
+    return 0;
+}
+
+uint32_t unload_error(uint32_t number, bool av) {
+    if (!kModulesAndNeeds.contains(number)) return av ? kErrAvModuleUnknown : kErrModuleUnknown;
+    return loaded_modules().erase(number) != 0u ? 0u : av ? kErrAvModuleNotLoaded : kErrModuleNotLoaded;
 }
 
 /// Reading a module from the PSP's flash memory lets other threads run, and so does unloading.
@@ -158,31 +189,32 @@ void module_delay(CpuContext* ctx) {
 }
 
 void sceUtilityLoadModule(CpuContext* ctx) {
-    ctx->r[2] = g_loaded_modules.insert(ctx->r[4]).second ? 0u : kErrModuleLoaded;
+    ctx->r[2] = load_error(ctx->r[4], false);
     module_delay(ctx);
 }
 void sceUtilityUnloadModule(CpuContext* ctx) {
-    ctx->r[2] = g_loaded_modules.erase(ctx->r[4]) != 0u ? 0u : kErrModuleNotLoaded;
-    module_delay(ctx);
-}
-void sceUtilityLoadNetModule(CpuContext* ctx) {
-    module_load(g_loaded_net_modules, ctx);
-    module_delay(ctx);
-}
-void sceUtilityUnloadNetModule(CpuContext* ctx) {
-    module_unload(g_loaded_net_modules, ctx);
+    ctx->r[2] = unload_error(ctx->r[4], false);
     module_delay(ctx);
 }
 void sceUtilityLoadAvModule(CpuContext* ctx) {
-    module_load(g_loaded_av_modules, ctx);
+    ctx->r[2] = ctx->r[4] < kAvModules ? load_error(kFirstAvModule + ctx->r[4], true) : kErrAvModuleUnknown;
     module_delay(ctx);
 }
 void sceUtilityUnloadAvModule(CpuContext* ctx) {
-    module_unload(g_loaded_av_modules, ctx);
+    ctx->r[2] = ctx->r[4] < kAvModules ? unload_error(kFirstAvModule + ctx->r[4], true) : kErrAvModuleUnknown;
     module_delay(ctx);
 }
-void sceUtilityLoadUsbModule(CpuContext* ctx) { module_load(g_loaded_usb_modules, ctx); }
-void sceUtilityUnloadUsbModule(CpuContext* ctx) { module_unload(g_loaded_usb_modules, ctx); }
+// These always succeed: no source tells when a PSP refuses. The libraries are there anyway.
+void sceUtilityLoadNetModule(CpuContext* ctx) {
+    ctx->r[2] = 0;
+    module_delay(ctx);
+}
+void sceUtilityUnloadNetModule(CpuContext* ctx) {
+    ctx->r[2] = 0;
+    module_delay(ctx);
+}
+void sceUtilityLoadUsbModule(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceUtilityUnloadUsbModule(CpuContext* ctx) { ctx->r[2] = 0; }
 
 // ---------------------------------------------------------------------------
 // Dialogs. The PSP runs one at a time, and all of them share its state: every call but
@@ -204,9 +236,9 @@ constexpr uint32_t kOpeningUpdates = 8;
 constexpr uint32_t kAutomaticUpdates = 120;
 
 enum class DialogType {
-    None, Message, Keyboard, SaveData, Network, GameSharing, Screenshot, DataInstall, Signin,
+    None, Message, Keyboard, SaveData, Network, GameSharing, Screenshot, DataInstall, Signin, Install,
 };
-enum DialogStatus : uint32_t { StatusNone, StatusInit, StatusRunning, StatusFinished, StatusShutdown };
+enum DialogStatus : uint32_t { StatusNone, StatusInit, StatusRunning, StatusFinished, StatusShutdown, StatusWaiting };
 
 struct Dialog {
     DialogType type = DialogType::None;
@@ -224,6 +256,7 @@ struct Dialog {
     std::optional<SavedataDialog> savedata;
     OnScreenKeyboard keyboard;
     bool connecting = false; // of the network dialog
+    std::optional<DataInstall> install;
 };
 Dialog g_dialog;
 std::string g_osk_text;
@@ -366,11 +399,52 @@ void update_keyboard(CpuContext* ctx, bool automatic) {
     show_keyboard(picture);
 }
 
-// Network dialog: SceUtilityNetconfParam. The numbers of the actions are those of the PSPSDK. What the
-// dialog looks like and how long it stays has not been recorded.
+// Network dialog: SceUtilityNetconfParam. The numbers of the actions are those of the PSPSDK, the last two those of
+// PPSSPP. What the dialog looks like and how long it stays has not been recorded.
 constexpr uint32_t kNetworkAction = 48, kNetworkGroup = 52;
 constexpr uint32_t kCircle = 0x2000, kCross = 0x4000; // as in SceCtrlData
-enum NetworkAction : uint32_t { kConnectAccessPoint = 0, kShowStatus = 1, kConnectAdhoc = 2, kConnectLastAccessPoint = 3 };
+enum NetworkAction : uint32_t {
+    kConnectAccessPoint = 0, kShowStatus = 1, kConnectAdhoc = 2, kConnectLastAccessPoint = 3, kCreateAdhoc = 4, kJoinAdhoc = 5,
+};
+constexpr uint32_t kAdhocBusy = 0x80410b10u;
+
+uint32_t call_library(CpuContext* ctx, const char* library, const char* name, std::initializer_list<uint32_t> arguments) {
+    uint32_t reg = 4;
+    for (const uint32_t value : arguments) ctx->r[reg++] = value;
+    ctx->nids->lookup(library, nid::compute_nid(name))->handler(ctx);
+    return ctx->r[2];
+}
+
+/// Looks for the group and joins it once another console is in it, as PPSSPP does. Returns 0 while that goes on.
+uint32_t join_group(CpuContext* ctx, uint32_t name_address) {
+    Dialog& d = g_dialog;
+    if (d.connecting) return 0;
+    adhoc::GroupName name{};
+    const std::string text = ctx->mem->read_cstr(name_address, static_cast<uint32_t>(name.size()));
+    std::copy_n(text.begin(), std::min(text.size(), name.size()), name.begin());
+    uint32_t result = kAdhocBusy;
+    const auto groups = adhoc::groups_around();
+    const auto found = std::find_if(groups.begin(), groups.end(), [&](const adhoc::Group& group) {
+        return group.name == name && group.mode == adhoc::GroupMode::Normal;
+    });
+    if (found != groups.end()) {
+        constexpr uint32_t kScanInfoSize = 32; // SceNetAdhocctlScanInfo has 28 bytes
+        ctx->r[29] -= kScanInfoSize;
+        const uint32_t info = ctx->r[29];
+        for (uint32_t at = 0; at < kScanInfoSize; at += 4) ctx->mem->write_u32(info + at, 0);
+        ctx->mem->write_u32(info + 4u, found->channel);
+        ctx->mem->write_block(info + 8u, found->name.data(), found->name.size());
+        adhoc::write_mac(*ctx->mem, info + 16u, found->id);
+        result = call_library(ctx, "sceNetAdhocctl", "sceNetAdhocctlJoin", {info});
+        ctx->r[29] += kScanInfoSize;
+        d.connecting = result == 0;
+    } else if (inet::access_in_use()) {
+        return kCancelled; // the radio is taken
+    } else {
+        result = call_library(ctx, "sceNetAdhocctl", "sceNetAdhocctlScan", {});
+    }
+    return result == kAdhocBusy ? 0u : result; // the scan before still runs
+}
 
 /// Connects and shows that; O cancels. Ends when the connection is there or cannot be.
 void update_network(CpuContext* ctx, uint32_t pressed) {
@@ -380,22 +454,110 @@ void update_network(CpuContext* ctx, uint32_t pressed) {
         d.updates_left = 1;
     };
     const uint32_t action = param_word(ctx, kNetworkAction);
-    const bool access_point = action == kConnectAccessPoint || action == kConnectLastAccessPoint;
-    if (!access_point && action != kConnectAdhoc) return close(kCancelled); // showing the status, and what later firmware added
-    const auto there = [&] { return access_point ? inet::access_connected() : adhoc::connected(); };
-    if (there()) return close(0);
-    if (!std::exchange(d.connecting, true)) {
-        const uint32_t group = param_word(ctx, kNetworkGroup);
-        const uint32_t error = access_point ? (inet::access_initialized() ? inet::access_connect(ctx, 1) : kCancelled)
-                               : group != 0 ? adhoc::start_connecting(ctx, group)
-                                            : kCancelled;
-        if (error != 0) return close(kCancelled); // as if the user had left it
-        d.screen.title = "Network";
-        d.screen.text = "Connecting...";
-        d.screen.hint = d.cross_confirms ? "O: cancel" : "X: cancel";
+    // PPSSPP connects for kShowStatus too. What a PSP shows there is not known.
+    const bool access_point = action == kConnectAccessPoint || action == kShowStatus || action == kConnectLastAccessPoint;
+    if (!access_point && action != kConnectAdhoc && action != kCreateAdhoc && action != kJoinAdhoc) return close(kCancelled);
+    if (access_point ? inet::access_connected() : adhoc::connected()) return close(0);
+    const uint32_t group = access_point ? 0u : param_word(ctx, kNetworkGroup);
+    uint32_t error = 0;
+    if (action == kJoinAdhoc) {
+        error = group != 0 ? join_group(ctx, group) : kCancelled;
+    } else if (!std::exchange(d.connecting, true)) {
+        if (access_point) error = inet::access_initialized() ? inet::access_connect(ctx, 1) : kCancelled;
+        else if (group == 0) error = kCancelled;
+        else if (action == kCreateAdhoc) error = call_library(ctx, "sceNetAdhocctl", "sceNetAdhocctlCreate", {group});
+        else error = adhoc::start_connecting(ctx, group);
     }
+    if (error != 0) return close(kCancelled); // as if the user had left it
+    d.screen.title = "Network";
+    d.screen.text = "Connecting...";
+    d.screen.hint = d.cross_confirms ? "O: cancel" : "X: cancel";
     if (access_point && inet::access_idle()) return close(kCancelled);
     if ((pressed & (d.cross_confirms ? kCircle : kCross)) != 0) close(kCancelled);
+}
+
+// Installing data from the disc on the memory stick.
+constexpr uint32_t kInstallMode = 48, kInstallShowsProgress = 1;
+constexpr uint32_t kErrInstallMode = 0x80111908u;
+
+/// The names and sizes of the files in a folder; nothing when it is missing.
+std::vector<DataInstall::File> files_in(CpuContext* ctx, const std::string& folder) {
+    constexpr uint32_t kPathRoom = 64, kEntrySize = 352, kSizeOffset = 8, kNameOffset = 88, kFolderBit = 0x1000;
+    std::vector<DataInstall::File> files;
+    const uint32_t stack = ctx->r[29];
+    const uint32_t path = stack - kPathRoom, entry = path - kEntrySize;
+    ctx->r[29] = entry;
+    ctx->mem->write_block(path, folder.c_str(), folder.size() + 1u);
+    const uint32_t handle = call_library(ctx, "IoFileMgrForUser", "sceIoDopen", {path});
+    if (static_cast<int32_t>(handle) >= 0) {
+        for (uint32_t at = 0; at < kEntrySize; at += 4) ctx->mem->write_u32(entry + at, 0);
+        while (static_cast<int32_t>(call_library(ctx, "IoFileMgrForUser", "sceIoDread", {handle, entry})) > 0) {
+            if ((ctx->mem->read_u32(entry) & kFolderBit) != 0) continue;
+            const uint64_t size = ctx->mem->read_u32(entry + kSizeOffset) |
+                                  uint64_t{ctx->mem->read_u32(entry + kSizeOffset + 4u)} << 32u;
+            files.push_back({ctx->mem->read_cstr(entry + kNameOffset, 255), size});
+        }
+        call_library(ctx, "IoFileMgrForUser", "sceIoDclose", {handle});
+    }
+    ctx->r[29] = stack;
+    return files;
+}
+
+/// Copies a part at each call. In the mode that shows something a PSP asks first and then shows how far it is, as
+/// JPCSP has it. That look is not documented, so AnyPSP does not ask and uses its own plain box.
+void update_install(CpuContext* ctx, uint32_t pressed) {
+    Dialog& d = g_dialog;
+    const auto close = [&](uint32_t result) {
+        d.result = result;
+        d.updates_left = 1;
+    };
+    const auto mode = static_cast<int32_t>(param_word(ctx, kInstallMode));
+    if (mode > static_cast<int32_t>(kInstallShowsProgress)) return close(kErrInstallMode);
+    if (!d.install) {
+        d.install.emplace(d.param, files_in(ctx, DataInstall::kFolder));
+        // PPSSPP lets InitStart fail then, which does not come from a PSP. Here it ends as if the user had left it.
+        if (d.install->empty()) return close(kCancelled);
+    }
+    if (const auto result = d.install->update(ctx)) return close(*result);
+    if (mode != static_cast<int32_t>(kInstallShowsProgress)) return;
+    d.screen.title = "Install";
+    d.screen.text = "Installing... " + std::to_string(d.install->percent()) + "%";
+    d.screen.hint = d.cross_confirms ? "O: cancel" : "X: cancel";
+    if ((pressed & (d.cross_confirms ? kCircle : kCross)) != 0) close(kCancelled);
+}
+
+// Screenshots: SceUtilityScreenshotParams as JPCSP documents it.
+constexpr uint32_t kShotMode = 48, kShotSaves = 1, kShotGoesOn = 100;
+
+void update_screenshot(CpuContext* ctx) {
+    Dialog& d = g_dialog;
+    const uint32_t mode = param_word(ctx, kShotMode);
+    if (mode == kShotGoesOn) { // until sceUtilityScreenshotContStart
+        d.status = StatusWaiting;
+        return;
+    }
+    // The other modes ask the user for a name or show what there is: as if the user had left them.
+    d.result = mode == kShotSaves && save_screenshot(ctx, d.param) ? 0u : kCancelled;
+    d.updates_left = 1;
+}
+
+// Starting a program that the game has put on the memory stick: SceUtilityInstallParams and what follows are from JPCSP.
+// How a PSP checks the program with the key in the parameters is not known, so nothing is checked.
+constexpr uint32_t kInstallProgram = 52, kInstallProgramSize = 13;
+
+void update_program_start(CpuContext* ctx) {
+    Dialog& d = g_dialog;
+    constexpr uint32_t kPathRoom = 64, kStatRoom = 96;
+    const std::string path = "ms0:/PSP/GAME/" + ctx->mem->read_cstr(d.param + kInstallProgram, kInstallProgramSize) + "/EBOOT.PBP";
+    const uint32_t stack = ctx->r[29];
+    const uint32_t name = stack - kPathRoom, stat = name - kStatRoom;
+    ctx->r[29] = stat;
+    ctx->mem->write_block(name, path.c_str(), path.size() + 1u);
+    const bool there = call_library(ctx, "IoFileMgrForUser", "sceIoGetstat", {name, stat}) == 0;
+    if (there) call_library(ctx, "LoadExecForUser", "sceKernelLoadExec", {name, 0u}); // does not come back when it works
+    ctx->r[29] = stack;
+    d.result = kCancelled;
+    d.updates_left = 1;
 }
 
 void update_open_dialog(CpuContext* ctx) {
@@ -418,12 +580,16 @@ void update_open_dialog(CpuContext* ctx) {
         }
         return; // draws for itself
     case DialogType::Network: update_network(ctx, pressed); break;
+    case DialogType::DataInstall: update_install(ctx, pressed); break;
+    case DialogType::Screenshot: update_screenshot(ctx); return;
+    case DialogType::Install: update_program_start(ctx); return;
     default: // there is no store and nothing to install: as if the user had left it
         d.result = kCancelled;
         d.updates_left = 1;
         return;
     }
-    if (d.updates_left != 0) hide_dialog();
+    const bool silent = d.type == DialogType::DataInstall && param_word(ctx, kInstallMode) != kInstallShowsProgress;
+    if (d.updates_left != 0 || silent) hide_dialog();
     else if (d.type != DialogType::Keyboard) show_dialog(d.screen);
 }
 
@@ -449,12 +615,13 @@ bool dialog_ready(CpuContext* ctx, DialogType type, std::optional<DialogStatus> 
     return false;
 }
 
+/// No `sizes` means that it is not known which ones a PSP takes.
 void dialog_init(CpuContext* ctx, DialogType type, std::initializer_list<uint32_t> sizes) {
     if (g_dialog.type != DialogType::None) refresh_dialog(ctx);
     if (g_dialog.status != StatusNone) { ctx->r[2] = kErrInvalidStatus; return; }
     const uint32_t param = ctx->r[4];
     const uint32_t size = param != 0 ? ctx->mem->read_u32(param) : 0u;
-    if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) { ctx->r[2] = kErrInvalidSize; return; }
+    if (param == 0 || (sizes.size() != 0 && std::find(sizes.begin(), sizes.end(), size) == sizes.end())) { ctx->r[2] = kErrInvalidSize; return; }
     Dialog& d = g_dialog = Dialog{};
     d.type = type;
     d.status = StatusInit;
@@ -517,7 +684,7 @@ void dialog_shutdown(CpuContext* ctx, DialogType type) {
 void dialog_abort(CpuContext* ctx, DialogType type) {
     if (!dialog_ready(ctx, type, StatusRunning)) return;
     if (g_dialog.updates_left == 0) {
-        close_dialog(0);
+        close_dialog(type == DialogType::DataInstall ? kCancelled : 0u); // not all files are there, and PPSSPP gives 1
         hide_dialog();
     }
     ctx->r[2] = 0;
@@ -545,7 +712,17 @@ void gamesharing_update(CpuContext* ctx) { dialog_update(ctx, DialogType::GameSh
 void gamesharing_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::GameSharing); }
 void gamesharing_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::GameSharing); }
 void screenshot_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Screenshot, {0x1b4, 0x3a0, 0x3a4}); }
-void screenshot_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Screenshot); }
+void screenshot_update(CpuContext* ctx) {
+    if (g_dialog.type == DialogType::Screenshot && g_dialog.status == StatusWaiting) ctx->r[2] = 0; // nothing to do
+    else dialog_update(ctx, DialogType::Screenshot);
+}
+/// Ends the waiting of the mode for several pictures, as JPCSP and PPSSPP have it from a trace of a PSP.
+void screenshot_contstart(CpuContext* ctx) {
+    if (!dialog_ready(ctx, DialogType::Screenshot, StatusWaiting)) return;
+    g_dialog.status = StatusFinished;
+    ctx->mem->write_u32(g_dialog.param + kResultOffset, 0u);
+    ctx->r[2] = 0;
+}
 void screenshot_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Screenshot); }
 void screenshot_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Screenshot); }
 void datainstall_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::DataInstall, {0x590, 0x598}); }
@@ -553,6 +730,10 @@ void datainstall_update(CpuContext* ctx) { dialog_update(ctx, DialogType::DataIn
 void datainstall_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::DataInstall); }
 void datainstall_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::DataInstall); }
 void datainstall_abort(CpuContext* ctx) { dialog_abort(ctx, DialogType::DataInstall); }
+void install_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Install, {}); }
+void install_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Install); }
+void install_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Install); }
+void install_shutdownstart(CpuContext* ctx) { dialog_shutdown(ctx, DialogType::Install); }
 void signin_initstart(CpuContext* ctx) { dialog_init(ctx, DialogType::Signin, {0x40}); }
 void signin_update(CpuContext* ctx) { dialog_update(ctx, DialogType::Signin); }
 void signin_getstatus(CpuContext* ctx) { dialog_get_status(ctx, DialogType::Signin); }
@@ -589,7 +770,7 @@ void sceUtilityGetNetParamLatestID(CpuContext* ctx) {
 }
 
 // Shared stubs for the remaining niche utility dialogs (Netplay, Auth,
-// AutoConnect, DNAS, Install, PS3Scan, Psn, RssReader/RssSubscriber,
+// AutoConnect, DNAS, PS3Scan, Psn, RssReader/RssSubscriber,
 // SavedataErr, StoreCheckout).
 // Verdict: these are documented safe stubs, not real
 // implementations - they return OK (Init/Update/Shutdown) or FINISHED
@@ -706,10 +887,10 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilityGamedataInstallShutdownStart", &datainstall_shutdownstart, true);
     reg.register_by_name("sceUtility", "sceUtilityGamedataInstallAbort", &datainstall_abort, true);
     reg.register_by_name("sceUtility", "sceUtilityGetNetParamLatestID", &sceUtilityGetNetParamLatestID, true);
-    reg.register_by_name("sceUtility", "sceUtilityInstallInitStart", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityInstallUpdate", &util_ok, false);
-    reg.register_by_name("sceUtility", "sceUtilityInstallGetStatus", &util_finished, false);
-    reg.register_by_name("sceUtility", "sceUtilityInstallShutdownStart", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityInstallInitStart", &install_initstart, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallUpdate", &install_update, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallGetStatus", &install_getstatus, true);
+    reg.register_by_name("sceUtility", "sceUtilityInstallShutdownStart", &install_shutdownstart, true);
     reg.register_by_name("sceUtility", "sceUtilityNpSigninInitStart", &signin_initstart, true);
     reg.register_by_name("sceUtility", "sceUtilityNpSigninUpdate", &signin_update, true);
     reg.register_by_name("sceUtility", "sceUtilityNpSigninGetStatus", &signin_getstatus, true);
@@ -736,7 +917,7 @@ void register_sce_utility(nid::NidRegistry& reg) {
     reg.register_by_name("sceUtility", "sceUtilitySavedataErrGetStatus", &util_finished, false);
     reg.register_by_name("sceUtility", "sceUtilitySavedataErrShutdownStart", &util_ok, false);
     reg.register_by_name("sceUtility", "sceUtilityScreenshotInitStart", &screenshot_initstart, true);
-    reg.register_by_name("sceUtility", "sceUtilityScreenshotContStart", &util_ok, false);
+    reg.register_by_name("sceUtility", "sceUtilityScreenshotContStart", &screenshot_contstart, true);
     reg.register_by_name("sceUtility", "sceUtilityScreenshotUpdate", &screenshot_update, true);
     reg.register_by_name("sceUtility", "sceUtilityScreenshotGetStatus", &screenshot_getstatus, true);
     reg.register_by_name("sceUtility", "sceUtilityScreenshotShutdownStart", &screenshot_shutdownstart, true);

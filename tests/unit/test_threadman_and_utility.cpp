@@ -448,6 +448,21 @@ void utility_tests(TmFixture& f) {
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadNetModule", 1u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadAvModule", 1u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadAvModule", 1u), 0u);
+    // Sound and video are in the same list, with errors of their own. Some need others.
+    const auto module = [&](const char* name, uint32_t number) { return f.call("sceUtility", name, number); };
+    EXPECT_EQ(module("sceUtilityLoadModule", 0x302u), 0x8002013cu); // ATRAC3+ without AVCODEC
+    EXPECT_EQ(module("sceUtilityLoadAvModule", 2u), 0x8002013cu);
+    EXPECT_EQ(module("sceUtilityLoadAvModule", 0u), 0u);
+    EXPECT_EQ(module("sceUtilityLoadAvModule", 0u), 0x80110f02u);
+    EXPECT_EQ(module("sceUtilityLoadModule", 0x300u), 0x80111102u);
+    EXPECT_EQ(module("sceUtilityLoadModule", 0x302u), 0u);
+    EXPECT_EQ(module("sceUtilityUnloadAvModule", 2u), 0u);
+    EXPECT_EQ(module("sceUtilityUnloadAvModule", 2u), 0x80110f03u);
+    EXPECT_EQ(module("sceUtilityUnloadModule", 0x300u), 0u);
+    EXPECT_EQ(module("sceUtilityLoadAvModule", 8u), 0x80110f01u);
+    EXPECT_EQ(module("sceUtilityUnloadAvModule", 8u), 0x80110f01u);
+    EXPECT_EQ(module("sceUtilityLoadModule", 0x309u), 0x80111101u);
+    EXPECT_EQ(module("sceUtilityUnloadModule", 0x309u), 0x80111101u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadUsbModule", 1u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadUsbModule", 1u), 0u);
 

@@ -7,6 +7,8 @@
 #include "libs/prx/sceUtility/on_screen_keyboard.hpp"
 #include "libs/prx/sceUtility/original_screen.hpp"
 #include "libs/prx/sceUtility/savedata.hpp"
+#include "libs/prx/sceNetAdhoc/adhoc.hpp"
+#include "gpu/texture_files.hpp"
 #include "media/resource_file.hpp"
 #include "loader/param_sfo.hpp"
 #include "libs/prx/sceUtility/sce_utility.hpp"
@@ -46,6 +48,8 @@ struct Fixture {
     Fixture() {
         register_all_prx_modules(nids);
         ctx.mem = &mem;
+        ctx.nids = &nids;
+        ctx.r[29] = 0x09000000u;
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         root = fs::temp_directory_path() / ("anypsp-dialog-test-" + std::to_string(suffix));
         set_vfs_root(root.string());
@@ -560,6 +564,154 @@ void keyboard_tests() {
     hide_dialog();
 }
 
+/// Calls a function of any library.
+uint32_t call_in(Fixture& f, const char* library, uint32_t nid, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
+    const auto* entry = f.nids.lookup(library, nid);
+    EXPECT_TRUE(entry && entry->handler);
+    if (!entry || !entry->handler) return 0xffffffffu;
+    f.ctx.r[4] = a;
+    f.ctx.r[5] = b;
+    f.ctx.r[6] = c;
+    entry->handler(&f.ctx);
+    return f.ctx.r[2];
+}
+
+/// Making and joining a group. Nothing runs here but the calls, so the requests stay open.
+void group_tests(Fixture& f) {
+    constexpr uint32_t kBusy = 0x80410b10u;
+    const auto start = [&](uint32_t action) {
+        f.clear(kParam, 0x44);
+        f.mem.write_u32(kParam, 0x44);
+        f.mem.write_u32(kParam + 8, 1);
+        f.mem.write_u32(kParam + 48, action);
+        f.mem.write_u32(kParam + 52, kData);
+        f.text(kData, "GROUP1");
+        f.clear(kList, 16);
+        EXPECT_EQ(call_in(f, "sceNetAdhocctl", anypsp::nid::compute_nid("sceNetAdhocctlInit"), 0x2000, 0x30, kList), 0u);
+        EXPECT_EQ(f.call("NetconfInitStart", kParam), 0u);
+        EXPECT_EQ(f.call("NetconfGetStatus"), kRunning);
+        for (int i = 0; i < 3; ++i) EXPECT_EQ(f.call("NetconfUpdate", 1), 0u);
+        EXPECT_EQ(f.call("NetconfGetStatus"), kRunning);
+        EXPECT_EQ(call_in(f, "sceNetAdhocctl", anypsp::nid::compute_nid("sceNetAdhocctlScan")), kBusy); // it asked for something
+    };
+    start(4);
+    adhoc::GroupName name{'G', 'R', 'O', 'U', 'P', '1'};
+    adhoc::enter_group(adhoc::new_group(name, adhoc::GroupMode::Normal));
+    EXPECT_EQ(f.finish("Netconf"), 0u);
+    EXPECT_EQ(call_in(f, "sceNetAdhocctl", anypsp::nid::compute_nid("sceNetAdhocctlTerm")), 0u);
+    start(5); // nobody has made the group
+    EXPECT_EQ(f.finish("Netconf", PSP_CTRL_CIRCLE), 1u);
+    EXPECT_EQ(call_in(f, "sceNetAdhocctl", anypsp::nid::compute_nid("sceNetAdhocctlTerm")), 0u);
+}
+
+void install_tests(Fixture& f) {
+    const auto install = [&](uint32_t mode) {
+        f.clear(kParam, 0x598);
+        f.mem.write_u32(kParam, 0x598);
+        f.mem.write_u32(kParam + 8, 1);
+        f.mem.write_u32(kParam + 48, mode);
+        f.text(kParam + 52, "TEST00001");
+        f.text(kParam + 68, "INSTALL");
+        f.text(kParam + 88, "Test game");
+        f.text(kParam + 216, "Game data");
+        f.mem.write_u32(kParam + 1368, 3);
+        EXPECT_EQ(f.call("GamedataInstallInitStart", kParam), 0u);
+    };
+    const fs::path source = f.root / "disc0/PSP_GAME/INSDIR", target = f.folder("INSTALL");
+    fs::remove_all(source);
+    install(0);
+    EXPECT_EQ(f.finish("GamedataInstall"), 1u); // nothing to install
+    fs::create_directories(source);
+    std::ofstream(source / "A.BIN", std::ios::binary) << std::string(3000, 'a');
+    std::ofstream(source / "B.BIN", std::ios::binary) << "bb";
+    install(2);
+    EXPECT_EQ(f.finish("GamedataInstall"), 0x80111908u);
+    EXPECT_TRUE(!fs::exists(target));
+    for (const uint32_t mode : {0u, 1u}) {
+        fs::remove_all(target);
+        install(mode);
+        EXPECT_EQ(f.finish("GamedataInstall"), 0u);
+        EXPECT_EQ(f.mem.read_u32(kParam + 1372), 100u);
+        EXPECT_EQ(f.mem.read_u32(kParam + 1376), 0u);
+        std::vector<uint8_t> data;
+        EXPECT_EQ(vfs_read_file("ms0:/PSP/SAVEDATA/TEST00001INSTALL/A.BIN", data), 0u);
+        EXPECT_TRUE(data == std::vector<uint8_t>(3000, 'a'));
+        EXPECT_TRUE(fs::file_size(target / "B.BIN") == 2u);
+        EXPECT_EQ(vfs_read_file("ms0:/PSP/SAVEDATA/TEST00001INSTALL/PARAM.SFO", data), 0u);
+        const auto sfo = ParamSfo::parse(data);
+        EXPECT_TRUE(sfo && sfo->text("SAVEDATA_TITLE") == "Game data" && sfo->text("SAVEDATA_DIRECTORY") == "TEST00001INSTALL" &&
+                    sfo->text("CATEGORY") == "MS" && sfo->number("PARENTAL_LEVEL") == 3u);
+    }
+    install(0);
+    EXPECT_EQ(f.call("GamedataInstallGetStatus"), kRunning);
+    EXPECT_EQ(f.call("GamedataInstallAbort"), 0u);
+    EXPECT_EQ(f.finish("GamedataInstall"), 1u);
+
+    // Starting a program that is not there.
+    f.clear(kParam, 0x64);
+    f.mem.write_u32(kParam, 0x64);
+    f.text(kParam + 52, "TEST00002");
+    EXPECT_EQ(f.call("InstallInitStart", kParam), 0u);
+    EXPECT_EQ(f.call("MsgDialogGetStatus"), 0x80110005u);
+    EXPECT_EQ(f.finish("Install"), 1u);
+}
+
+void screenshot_tests(Fixture& f) {
+    const auto start = [&](uint32_t mode) {
+        f.clear(kParam, 0x1b4);
+        f.mem.write_u32(kParam, 0x1b4);
+        f.mem.write_u32(kParam + 48, mode);
+        f.mem.write_u32(kParam + 56, 1); // PNG
+        f.mem.write_u32(kParam + 64, kData);
+        f.mem.write_u32(kParam + 68, 4);
+        f.mem.write_u32(kParam + 84, 2);
+        f.mem.write_u32(kParam + 88, 2);
+        f.text(kParam + 92, "TEST00001");
+        f.text(kParam + 104, "SHOT");
+        f.mem.write_u32(kParam + 296, 1); // with a number
+        EXPECT_EQ(f.call("ScreenshotInitStart", kParam), 0u);
+    };
+    start(0); // asks the user
+    EXPECT_EQ(f.call("ScreenshotContStart", kParam), 0x80110001u);
+    EXPECT_EQ(f.finish("Screenshot"), 1u);
+    start(100);
+    EXPECT_EQ(f.call("ScreenshotGetStatus"), kRunning);
+    EXPECT_EQ(f.call("ScreenshotUpdate", 1), 0u);
+    EXPECT_EQ(f.call("ScreenshotGetStatus"), 5u); // waits
+    EXPECT_EQ(f.call("ScreenshotShutdownStart"), 0x80110001u);
+    EXPECT_EQ(f.call("ScreenshotContStart", kParam), 0u);
+    EXPECT_EQ(f.finish("Screenshot"), 0u);
+#ifdef _WIN32
+    f.clear(kData, 32);
+    f.mem.write_u16(kData, 0xf800);     // blue in 5650
+    f.mem.write_u16(kData + 10, 0x001f); // red in the second row
+    for (const char* name : {"SHOT_0001.png", "SHOT_0002.png"}) {
+        start(1);
+        EXPECT_EQ(f.finish("Screenshot"), 0u);
+        anypsp::gpu::TextureImage image;
+        EXPECT_TRUE(anypsp::gpu::read_picture(f.root / "ms0/PSP/SCREENSHOT/TEST00001" / name, image));
+        EXPECT_TRUE(image.width == 2 && image.height == 2);
+        EXPECT_TRUE(image.rgba == std::vector<uint32_t>({0xffff0000u, 0xff000000u, 0xff000000u, 0xff0000ffu}));
+    }
+#endif
+}
+
+/// Without an account there is a refusal and no made-up data. In this order: the age, the limits for chatting, and a
+/// request for a ticket, its ticket, its end and its removal.
+void account_tests(Fixture& f) {
+    constexpr uint32_t kNotSignedIn = 0x8055050bu;
+    f.mem.write_u32(kData, 0x12345678u);
+    EXPECT_EQ(call_in(f, "sceNp", 0xBB069A87u, kData, kData), kNotSignedIn);
+    EXPECT_EQ(call_in(f, "sceNp", 0xBB069A87u, kData, 0), 0x80550003u);
+    EXPECT_EQ(call_in(f, "sceNp", 0x1D60AE4Bu, kData), kNotSignedIn);
+    EXPECT_EQ(call_in(f, "sceNpAuth", 0xCD86A656u, kData), kNotSignedIn);
+    EXPECT_EQ(call_in(f, "sceNpAuth", 0xCD86A656u, 0), 0x80550311u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", 0x3F1C1F70u, 1, kData, 4), 0x80550480u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", 0xD99455DDu, 1), 0u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", 0x72BB0467u, 1), 0u);
+    EXPECT_EQ(f.mem.read_u32(kData), 0x12345678u);
+}
+
 /// A resource file with one picture, one text and one page, all made up here.
 std::vector<uint8_t> made_up_resource() {
     std::vector<uint8_t> file(0xa4);
@@ -701,6 +853,10 @@ void run_utility_dialog_tests() {
     sfo_tests();
     Fixture f;
     dialog_tests(f);
+    group_tests(f);
+    install_tests(f);
+    screenshot_tests(f);
+    account_tests(f);
     savedata_tests(f);
     save_menu_tests(f);
     shared_stick_tests(f);

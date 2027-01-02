@@ -3,6 +3,8 @@
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,5 +70,43 @@ private:
     size_t chosen_ = 0;
     uint32_t result_ = 0; // what the message on screen is about
 };
+
+/// One use of the dialog that installs a game's data: copies the files of `disc0:/PSP_GAME/INSDIR` to a folder of its own
+/// among the saves and describes it in PARAM.SFO. What is copied, where to and the file's entries are as in PPSSPP, the
+/// fields of the parameters as in JPCSP.
+class DataInstall {
+public:
+    static constexpr const char* kFolder = "disc0:/PSP_GAME/INSDIR";
+    struct File {
+        std::string name;
+        uint64_t size = 0;
+    };
+
+    /// `param` is the program's SceUtilityGamedataInstallParams.
+    DataInstall(uint32_t param, std::vector<File> files);
+    bool empty() const { return total_ == 0; }
+
+    /// Copies the next part. Returns the result once everything is over.
+    std::optional<uint32_t> update(CpuContext* ctx);
+    uint32_t percent() const { return total_ != 0 ? static_cast<uint32_t>(copied_ * 100u / total_) : 100u; }
+
+private:
+    void start(CpuContext* ctx);
+    void copy_part();
+    void finish(CpuContext* ctx);
+
+    uint32_t param_;
+    std::vector<File> files_;
+    uint64_t total_ = 0, copied_ = 0;
+    size_t file_ = 0;              ///< the one that is copied now
+    std::filesystem::path folder_; ///< on the memory stick, empty before the start
+    std::vector<uint8_t> data_;    ///< of this file
+    size_t written_ = 0;
+    std::ofstream out_;
+};
+
+/// Saves the picture that a program describes in its SceUtilityScreenshotParams as a PNG file in `ms0:/PSP/SCREENSHOT`,
+/// with the name JPCSP gives it. False when that is not possible, also for JPEG, which AnyPSP cannot write.
+bool save_screenshot(CpuContext* ctx, uint32_t param);
 
 } // namespace anypsp::prx
