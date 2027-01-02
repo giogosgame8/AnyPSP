@@ -332,10 +332,8 @@ void run_ge(CpuContext* ctx) {
     // when somebody looks at video memory.
     const bool can_wait = g_active_backend == &g_default_sw_backend && g_default_sw_backend.renders_to_memory();
     if (!can_wait) tracked.flush();
-    else if (g_default_sw_backend.is_waiting()) {
-        ctx->mem->set_video_memory_pending([] { g_default_sw_backend.flush(); });
-    } else {
-        g_default_sw_backend.flush(); // only tells the card that programs may write now
+    else if (g_default_sw_backend.is_waiting() || g_default_sw_backend.has_drawer()) {
+        ctx->mem->watch_video_memory([](uint32_t start, uint32_t size) { return g_default_sw_backend.touch_memory(start, size); });
     }
     g_ge.position = parser.next_pc;
     g_ge.interrupt = parser.finished || parser.signaled;

@@ -3,6 +3,7 @@
 #include "audio/music_alarm.hpp"
 #include "runtime/guest_registry.hpp"
 
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -65,8 +66,14 @@ public:
     uint8_t* device_ptr(uint32_t addr, size_t size) const { return find(addr, size); }
     /// The same, or null when not all of it is there.
     uint8_t* device_ptr_if_there(uint32_t addr, size_t size) const { return locate(addr, size); }
-    /// `finish` is called once, before anything else looks at video memory.
-    void set_video_memory_pending(std::function<void()> finish) { finish_video_ = std::move(finish); }
+    /// Called with a start and a size in video memory before anything else looks there or writes to it, once for each of its blocks
+    /// of 4096 bytes. True when nobody needs to be asked for the other blocks either.
+    using VideoMemoryWatch = std::function<bool(uint32_t start, uint32_t size)>;
+    /// From now on the whole of video memory is watched again.
+    void watch_video_memory(VideoMemoryWatch watch) {
+        video_watch_ = std::move(watch);
+        video_asked_.fill(false);
+    }
 
     /// Changes when the system has written to memory or the program made its writes visible to other
     /// processors. Until then those need not look at the same data again.
@@ -121,8 +128,9 @@ private:
     uint8_t* locate(uint32_t addr, size_t size) const; // null when it is not there
     uint8_t* find(uint32_t addr, size_t size) const;   // throws then
     void finish_video_memory() const {
-        if (finish_video_) std::exchange(finish_video_, nullptr)();
+        if (video_watch_) std::exchange(video_watch_, nullptr)(0, VRAM_SIZE);
     }
+    void ask_video_watch(uint32_t offset, size_t size) const;
     uint32_t vram_mirror_offset(uint32_t offset) const;
 
     mutable std::vector<uint8_t> scratchpad_;
@@ -130,7 +138,9 @@ private:
     mutable std::vector<uint8_t> ram_;
     uint32_t ram_size_ = USER_RAM_SIZE;
     uint32_t vram_translation_ = 0x400u;
-    mutable std::function<void()> finish_video_;
+    static constexpr uint32_t kVideoBlock = 4096;
+    mutable VideoMemoryWatch video_watch_;
+    mutable std::array<bool, VRAM_SIZE / kVideoBlock> video_asked_{};
     uint32_t data_version_ = 0;
     GuestRegistry registry_;
     std::map<uint32_t, uint32_t> paf_allocations_;

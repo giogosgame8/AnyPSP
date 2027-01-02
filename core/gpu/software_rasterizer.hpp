@@ -104,6 +104,9 @@ public:
     bool on_bounding_box(uint32_t vertex_count, uint32_t vaddr, uint32_t iaddr) override;
     void on_finish() override;
     void flush() override;
+    /// Before others look at a part of video memory or write to it. What is drawn there comes first. True when everything is done,
+    /// so that they can do what they want until the next display list.
+    bool touch_memory(uint32_t start, uint32_t size);
 
     void set_deferred(bool deferred) { deferred_ = deferred; }
     /// Depth values change places in memory inside aligned blocks of this many bytes (a power of two).
@@ -302,6 +305,8 @@ private:
     // Shapes that wait to be drawn, all on the same target, and the states they use.
     std::vector<Shape> shapes_;
     std::vector<std::unique_ptr<DrawState>> states_;
+    std::vector<std::unique_ptr<DrawState>> spare_states_; // to use again
+    void forget_states();
     bool state_changed_ = true;
     bool deferred_ = false;
     GeTiming timing_;
@@ -328,6 +333,13 @@ private:
 
     std::array<uint8_t, 1024> clut_ram_{};
     bool clut_loaded_ = false;
+    struct Palette {
+        std::vector<uint32_t> colors;
+        std::array<uint64_t, 2> hash{};
+    };
+    std::map<std::array<uint64_t, 3>, Palette> palettes_; // by clut_hash_ and how it is read
+    std::array<uint64_t, 2> clut_hash_{};
+    bool clut_hashed_ = false;
     bool texture_enabled_ = false;
     bool texture_dirty_ = true;
     bool texture_valid_ = false;

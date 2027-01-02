@@ -73,8 +73,22 @@ void describe_error([[maybe_unused]] std::span<const uint8_t> ram) {
 } // namespace
 
 uint8_t* GuestMemory::translate(uint32_t addr, size_t size) const {
-    if (finish_video_ && mask_addr(addr) - VRAM_BASE < 4u * VRAM_SIZE) finish_video_memory();
+    if (const uint32_t offset = mask_addr(addr) - VRAM_BASE; video_watch_ && offset < 4u * VRAM_SIZE) ask_video_watch(offset, size);
     return find(addr, size);
+}
+
+void GuestMemory::ask_video_watch(uint32_t offset, size_t size) const {
+    // The first mirror and the third show other blocks in other orders.
+    const bool plain = offset / VRAM_SIZE % 2u == 0u && offset % VRAM_SIZE + size <= VRAM_SIZE;
+    const uint32_t first = plain ? offset % VRAM_SIZE / kVideoBlock : 0u;
+    const uint32_t last = plain ? (offset % VRAM_SIZE + static_cast<uint32_t>(std::max<size_t>(size, 1)) - 1u) / kVideoBlock
+                                : VRAM_SIZE / kVideoBlock - 1u;
+    const auto begin = video_asked_.begin() + first, end = video_asked_.begin() + last + 1;
+    if (std::all_of(begin, end, [](bool asked) { return asked; })) return;
+    VideoMemoryWatch watch = std::exchange(video_watch_, nullptr); // it looks at memory too
+    if (watch(first * kVideoBlock, (last - first + 1u) * kVideoBlock)) return;
+    std::fill(begin, end, true);
+    video_watch_ = std::move(watch);
 }
 
 uint8_t* GuestMemory::locate(uint32_t addr, size_t size) const {

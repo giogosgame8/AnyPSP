@@ -58,9 +58,9 @@ public:
     /// Compares the textures on the card with those of the CPU. Waits for the card.
     virtual TextureCheck check_textures() = 0;
     /// Is something on the card that `vram` does not have yet?
-    virtual bool has_news() const = 0;
+    virtual bool has_news(uint32_t start = 0, uint32_t end = kVramSize) const = 0;
     /// Somebody else may have written to video memory.
-    virtual void memory_changed() = 0;
+    virtual void memory_changed(uint32_t start = 0, uint32_t end = kVramSize) = 0;
     /// Draws `scale` x `scale` places inside each pixel from now on. Programs still see one of them.
     /// With `smooth` the card also remembers colors that 16 bits are too few for. Returns the scale that
     /// there is memory for, or 0.

@@ -163,8 +163,8 @@ public:
     std::shared_ptr<const MipLevel> copy_texture(const Picture& picture, const uint8_t* vram) override;
     void read_textures() override;
     TextureCheck check_textures() override;
-    bool has_news() const override { return m_news.any(); }
-    void memory_changed() override { m_memory_changed = true; }
+    bool has_news(uint32_t start, uint32_t end) const override { return m_news.any() && was_drawn(start, end); }
+    void memory_changed(uint32_t start, uint32_t end) override;
     uint32_t set_quality(uint32_t scale, bool smooth, uint8_t* vram) override;
     void set_look(const Look& look) override { m_look = look; }
     bool show_picture(const WindowPlace& place, const Picture& picture, const uint32_t* pixels, const uint8_t* vram) override;
@@ -262,7 +262,7 @@ private:
     };
     std::vector<Drawn> m_drawn;
     void add_drawn(const Drawn& area);
-    bool m_memory_changed = true;
+    std::bitset<kBlocks> m_changed; // where others may have written since upload_changes()
     bool m_all_changed = true;
 };
 
@@ -530,7 +530,8 @@ bool D3d11Drawer::make_vram(uint32_t scale, bool smooth) {
     m_vram = std::move(vram);
     m_vram_view = std::move(view);
     m_scale = scale;
-    m_memory_changed = m_all_changed = true;
+    m_all_changed = true;
+    m_changed.set();
     return true;
 }
 
@@ -548,7 +549,11 @@ uint32_t D3d11Drawer::set_quality(uint32_t scale, bool smooth, uint8_t* vram) {
 
 /// Copies what programs wrote.
 void D3d11Drawer::upload_changes(const uint8_t* vram) {
-    if (std::exchange(m_memory_changed, false)) upload_blocks(vram, std::bitset<kBlocks>{}.set());
+    if (m_changed.any()) upload_blocks(vram, std::exchange(m_changed, {}));
+}
+
+void D3d11Drawer::memory_changed(uint32_t start, uint32_t end) {
+    for (uint32_t block = start / kBlock; block * kBlock < std::min(end, kVramSize); ++block) m_changed[block] = true;
 }
 
 /// Blocks with news differ from the card, but not from m_known.
@@ -636,7 +641,7 @@ bool D3d11Drawer::show_picture(const WindowPlace& place, const Picture& picture,
         info.from_pixels = 1;
     } else {
         upload_changes(vram);
-        m_memory_changed = true; // the program goes on, and may write without telling
+        m_changed.set(); // once for each picture, in case somebody kept a pointer and writes without telling
     }
     ID3D11ShaderResourceView* shown = m_pixel_buffer.view();
     if (m_look.smooth_edges || m_look.crispness != 0u || m_look.enlarged_width != 0u) {
@@ -747,7 +752,7 @@ bool D3d11Drawer::make_picture(CardPicture& info, size_t& at) {
 bool D3d11Drawer::read_picture(const Picture& picture, const uint8_t* vram, std::vector<uint32_t>& out, uint32_t* width) {
     if (!is_inside(picture)) return false;
     upload_changes(vram);
-    m_memory_changed = true; // as in show_picture()
+    m_changed.set(); // as in show_picture()
     if (m_scene.is_open && m_scene.state.color_base == picture.start) finish_scene();
     CardPicture info = info_of(picture);
     size_t made = 0;

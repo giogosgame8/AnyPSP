@@ -702,6 +702,7 @@ void SoftwareGeBackend::on_command(const GeCommand& cmd) {
         break;
     case GeCmd::LoadClut:
         // The GE copies the palette now; the program may reuse its memory later.
+        clut_hashed_ = false;
         clut_loaded_ = fetch(clut_address(), clut_ram_.data(),
                              std::min<size_t>((cmd.data & 0x3Fu) * 32u, clut_ram_.size()));
         texture_dirty_ = true;
@@ -886,11 +887,30 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
         }
         return decode_color(pal_fmt + 4u, raw);
     };
-    std::vector<uint32_t> palette;
-    if (fmt == 4u || fmt == 5u) {
-        palette.resize(fmt == 4u ? 16u : 256u);
-        for (uint32_t i = 0; i < palette.size(); ++i) palette[i] = palette_entry(i);
+    const auto read_palette = [&] {
+        Palette out;
+        out.colors.resize(fmt == 4u ? 16u : 256u);
+        for (uint32_t i = 0; i < out.colors.size(); ++i) out.colors[i] = palette_entry(i);
+        out.hash = hash_bytes(reinterpret_cast<const uint8_t*>(out.colors.data()), out.colors.size() * 4u);
+        return out;
+    };
+    // Programs change between the same few palettes for nearly every thing they draw.
+    Palette own_palette;
+    const Palette* used_palette = &own_palette;
+    if ((fmt == 4u || fmt == 5u) && clut_loaded_) {
+        if (!std::exchange(clut_hashed_, true)) clut_hash_ = hash_bytes(clut_ram_.data(), clut_ram_.size());
+        constexpr size_t kMostPalettes = 4096;
+        if (palettes_.size() >= kMostPalettes) palettes_.clear();
+        const auto [known, is_new] = palettes_.try_emplace(
+            {clut_hash_[0], clut_hash_[1], clut_format | (uint64_t{behind} << 32) | (uint64_t{fmt} << 48)});
+        if (is_new) known->second = read_palette();
+        used_palette = &known->second;
+    } else if (fmt == 4u || fmt == 5u) {
+        own_palette = read_palette();
+    } else {
+        own_palette.hash = hash_bytes(nullptr, 0);
     }
+    const std::vector<uint32_t>& palette = used_palette->colors;
 
     // Formats 6 and 7 look up more colors than fit into a list, so all of the palette counts.
     const bool wide_index = fmt == 6u || fmt == 7u;
@@ -898,7 +918,7 @@ std::shared_ptr<const MipLevel> SoftwareGeBackend::find_mip(uint32_t level) {
     key.settings = {w | (h << 16), row_bytes, fmt | (swizzled ? 0x100u : 0u), wide_index ? clut_format : 0u};
     key.data = fingerprint(addr, data, size);
     key.palette = wide_index ? hash_bytes(clut_ram_.data(), clut_ram_.size())
-                             : hash_bytes(reinterpret_cast<const uint8_t*>(palette.data()), palette.size() * 4u);
+                             : used_palette->hash;
     const bool cacheable = !wide_index || clut_loaded_;
     if (const auto known = textures_.find(key); cacheable && known != textures_.end()) {
         CachedMip& cached = known->second;
@@ -1885,8 +1905,17 @@ void SoftwareGeBackend::begin_draw(bool through) {
         depth_start_ = regs_[0x9E] & 0x1FFFF0u;
         depth_stride_ = target.depth_stride;
     }
-    if (shapes_.empty()) states_.clear();
-    auto state = std::make_unique<DrawState>();
+    if (shapes_.empty()) forget_states();
+    std::unique_ptr<DrawState> state;
+    if (spare_states_.empty()) {
+        state = std::make_unique<DrawState>();
+    } else {
+        state = std::move(spare_states_.back());
+        spare_states_.pop_back();
+        state->eye = {};
+        state->sun = {};
+        state->sun_is_set = false;
+    }
     state->regs = regs_;
     state->target = target;
     state->host = &host_;
@@ -1932,6 +1961,14 @@ void SoftwareGeBackend::begin_draw(bool through) {
     state->prepare();
     states_.push_back(std::move(state));
     state_changed_ = false;
+}
+
+void SoftwareGeBackend::forget_states() {
+    for (auto& state : states_) {
+        state->mips.fill(nullptr); // whoever draws looks whether a texture is still in use
+        spare_states_.push_back(std::move(state));
+    }
+    states_.clear();
 }
 
 void SoftwareGeBackend::end_draw() {
@@ -2026,6 +2063,20 @@ void SoftwareGeBackend::flush() {
     drawer_->memory_changed(); // from here on programs write without telling
 }
 
+bool SoftwareGeBackend::touch_memory(uint32_t start, uint32_t size) {
+    if (!drawer_) {
+        flush();
+        return true;
+    }
+    const auto touches = [&](const Range& range) { return start < range.end && start + size > range.start; };
+    if (touches(color_range()) || touches(depth_range()) || drawer_->has_news(start, start + size)) {
+        flush(); // everything at once, because each wait for the graphics card takes long
+    } else {
+        drawer_->memory_changed(start, start + size);
+    }
+    return false;
+}
+
 void SoftwareGeBackend::read_back(uint32_t start, uint32_t end) {
     if (!drawer_ || !drawer_->has_news()) return;
     if (uint8_t* vram = host_ ? host_(0x04000000u, kVramSize) : nullptr) drawer_->read_back(start, end, vram);
@@ -2036,6 +2087,7 @@ ShapeDrawer* SoftwareGeBackend::finished_drawer(uint32_t& scale, bool smooth, co
     if (!memory) return nullptr;
     draw_waiting();
     vram = memory;
+    drawer_->memory_changed(); // the program is not at a display list now, and may write to the same places again
     scale = drawer_->set_quality(scale, smooth, memory);
     return scale != 0u ? drawer_.get() : nullptr;
 }
@@ -2074,7 +2126,7 @@ void SoftwareGeBackend::draw_waiting() {
         }
     }
     shapes_.clear();
-    states_.clear();
+    forget_states();
     waiting_cost_ = 0;
     depth_ = nullptr;
     state_changed_ = true;

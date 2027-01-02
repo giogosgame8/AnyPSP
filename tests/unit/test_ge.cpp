@@ -1083,8 +1083,12 @@ public:
     std::shared_ptr<const anypsp::gpu::MipLevel> copy_texture(const Picture&, const uint8_t*) override { return nullptr; }
     void read_textures() override {}
     anypsp::gpu::TextureCheck check_textures() override { return {}; }
-    bool has_news() const override { return std::find(m_news.begin(), m_news.end(), true) != m_news.end(); }
-    void memory_changed() override {}
+    bool has_news(uint32_t start, uint32_t end) const override {
+        return std::find(m_news.begin() + start / kBlock, m_news.begin() + (std::min(end, kVramSize) + kBlock - 1u) / kBlock, true) !=
+               m_news.begin() + (std::min(end, kVramSize) + kBlock - 1u) / kBlock;
+    }
+    void memory_changed(uint32_t start, uint32_t end) override { m_told += end - start; }
+    uint32_t told() const { return m_told; }
     uint32_t set_quality(uint32_t, bool, uint8_t*) override { return 1; }
     void set_look(const Look&) override {}
     bool read_picture(const Picture&, const uint8_t*, std::vector<uint32_t>&, uint32_t*) override { return false; }
@@ -1093,6 +1097,7 @@ public:
 private:
     static constexpr uint32_t kBlock = 4096;
     std::vector<bool> m_news = std::vector<bool>(kVramSize / kBlock);
+    uint32_t m_told = 0;
     uint32_t& m_waits;
 };
 
@@ -1111,6 +1116,48 @@ void test_copy_waits_once() {
     EXPECT_TRUE(waits >= 1u && waits <= 2u);
     EXPECT_EQ(f.mem.read_u8(0x04088000u), 1u); // what the card had there
     EXPECT_EQ(f.mem.read_u8(0x04088000u + 271u * 2048u), 136u);
+}
+
+/// A program that writes next to a picture does not wait for the card, and the card hears which blocks may have changed.
+void test_video_memory_watch() {
+    Fixture f;
+    uint32_t waits = 0;
+    auto drawer = std::make_unique<CountingDrawer>(waits);
+    CountingDrawer& card = *drawer;
+    f.ge.set_drawer(std::move(drawer));
+    struct Vertex { uint32_t color; int16_t x, y, z, pad; };
+    const Vertex corners[2] = {{0xFF0000FFu, 0, 0, 0, 0}, {0xFF0000FFu, 480, 16, 0, 0}};
+    f.mem.write_block(kVertices, corners, sizeof(corners));
+    f.ge.set_deferred(true);
+    // 16 rows of 2048 bytes at 0x04000000.
+    f.run({0x9C000000u, 0x9D040200u, 0xD2000003u, 0xD4000000u, 0xD5043DDFu, 0x15000000u, 0x16043DDFu,
+           0x1280011Cu, 0x10080000u, 0x01920000u, 0x04060002u}, f.ge);
+    EXPECT_TRUE(f.ge.is_waiting());
+    uint32_t asked = 0;
+    const auto watch = [&](uint32_t start, uint32_t size) {
+        ++asked;
+        return f.ge.touch_memory(start, size);
+    };
+    f.mem.watch_video_memory(watch);
+    const uint32_t told = card.told();
+    f.mem.write_u32(0x04100000u, 5);
+    f.mem.write_u32(0x44100FFCu, 6);
+    EXPECT_EQ(asked, 1u);
+    EXPECT_EQ(card.told(), told + 4096u);
+    f.mem.write_block(0x04101FFEu, corners, 4); // in two blocks
+    f.mem.write_u32(0x04502000u, 7);            // the mirror with the same order
+    EXPECT_EQ(asked, 2u);
+    EXPECT_EQ(card.told(), told + 3u * 4096u);
+    EXPECT_TRUE(waits == 0u && f.ge.is_waiting());
+    f.mem.watch_video_memory(watch); // after the next display list
+    f.mem.write_u32(0x04100000u, 5);
+    EXPECT_EQ(asked, 3u);
+    EXPECT_EQ(f.mem.read_u8(0x04001000u), 2u); // what the card drew
+    EXPECT_TRUE(waits == 1u && !f.ge.is_waiting());
+    f.mem.read_u32(0x04300000u); // a mirror with another order
+    EXPECT_EQ(asked, 5u);
+    f.mem.read_u32(0x04180000u);
+    EXPECT_EQ(asked, 5u);
 }
 
 } // namespace
@@ -1139,6 +1186,7 @@ void run_ge_tests() {
     test_texture_files();
     test_short_rows();
     test_copy_waits_once();
+    test_video_memory_watch();
     test_threads();
     test_shader_file();
     test_wide_shapes();
