@@ -106,10 +106,6 @@ void register_sce_pspsdk_extended(nid::NidRegistry& reg) {
     reg.register_handler("sceKermit_driver", 0xD69C50BBu, "sceKermit_driver_D69C50BB", &pspsdk_pending_stub, false);
     // sceLibFont (1 pending APIs)
     // sceMpeg (5 pending APIs)
-    // sceMpegbase (2 pending APIs)
-    reg.register_handler("sceMpegbase", 0xAC9E717Eu, "sceMpegbase_AC9E717E", &pspsdk_pending_stub, false);
-    // sceMpegbase_driver (10 pending APIs)
-    reg.register_handler("sceMpegbase_driver", 0xAC9E717Eu, "sceMpegbase_driver_AC9E717E", &pspsdk_pending_stub, false);
     // sceNand_driver (39 pending APIs)
     // sceNetInet (6 pending APIs)
     // sceNet_lib (95 pending APIs)

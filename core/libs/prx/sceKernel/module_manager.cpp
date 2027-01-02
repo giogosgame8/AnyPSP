@@ -971,6 +971,21 @@ uint32_t program_number() { return g_program; }
 
 void load_module_stand_in(CpuContext* ctx) { ctx->r[2] = add_stand_in("unknown"); }
 
+void list_provided_modules(std::span<const std::string_view> names) {
+    for (const std::string_view name : names) {
+        const bool there = std::any_of(g_modules.begin(), g_modules.end(),
+                                       [&](const auto& entry) { return entry.second.info.name == name; });
+        if (!there) g_modules.at(add_stand_in(std::string(name))).state = State::Started;
+    }
+}
+
+void unlist_provided_modules(std::span<const std::string_view> names) {
+    std::erase_if(g_modules, [&](const auto& entry) {
+        return entry.second.block == 0u && entry.first != g_program &&
+               std::find(names.begin(), names.end(), entry.second.info.name) != names.end();
+    });
+}
+
 void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {
     for (const auto& [stub, import] : g_imports) {
         if (ctx->dispatch_table) ctx->dispatch_table->remove_function(stub);

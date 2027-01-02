@@ -667,6 +667,14 @@ void stream_library_tests() {
         EXPECT_EQ(base("sceMpegBaseCscAvc", {target, 0, 0, planes}), 0u);
         EXPECT_EQ(text(second_line), 0xFFFFFFu);
     }
+    // The start with a color table of its own (PPSSPP).
+    const auto* with_table = nids.lookup("sceMpegbase", 0xAC9E717Eu);
+    EXPECT_TRUE(with_table && with_table->implemented);
+    constexpr uint32_t table_target = 0x08980000u;
+    EXPECT_EQ(run(with_table, {128, 0}), 0x806101FEu);
+    EXPECT_EQ(run(with_table, {128, parts_at}), 0u);
+    EXPECT_EQ(base("sceMpegBaseCscAvc", {table_target, 0, 0, planes}), 0u);
+    EXPECT_EQ(text(table_target + 128 * 4), 0xFFFFFFu);
 }
 
 /// The decoder that programs call for single pictures.
