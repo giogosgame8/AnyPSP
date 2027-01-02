@@ -241,6 +241,30 @@ void test_firmware_variants(Fixture& f) {
     for (const auto& e : f.nids.entries())
         if (e.library == "scePaf" && e.name == "memcpy" && e.implemented && e.handler == first->handler) ++same;
     EXPECT_TRUE(same > 5);
+    // psplibdoc corrected these names. Without a function of the new name they do nothing.
+    const auto renamed = [&f](const char* library, uint32_t nid, const char* name) {
+        const auto* entry = f.nids.lookup(library, nid);
+        EXPECT_TRUE(entry && !entry->implemented);
+        if (entry) EXPECT_EQ(entry->name, std::string(name));
+    };
+    renamed("sceVshBridge", 0x13299AA5u, "vshDveSetOutputMode");
+    renamed("sceVshBridge", 0x81706DA7u, "vshChkregGetGmshrHash");
+    renamed("sceVshBridge", 0xFCFCAF0Cu, "vshDveSetVBIMode");
+    renamed("sceVshBridge", 0xBC766EA0u, "vshUmdManChangeStateMachineThreadPriority");
+    for (uint32_t nid : {0x086E934Cu, 0x84B9A4BFu, 0xB6D58D98u})
+        renamed("scePaf", nid, "_ZN3paf7PhMicon15ThreadIsRunningEv");
+    renamed("sceUmd", 0x76D356F9u, "sceUmd_76D356F9"); // uOFW: not sceUmdRegisterReplaceCallBack
+    // With one they share it.
+    const auto same_function = [&f](const char* library, uint32_t nid, uint32_t as) {
+        const auto *entry = f.nids.lookup(library, nid), *other = f.nids.lookup(library, as);
+        EXPECT_TRUE(entry && other && entry->implemented && entry->handler == other->handler);
+        if (entry && other) EXPECT_EQ(entry->name, other->name);
+    };
+    same_function("sceCtrl_driver", 0x1C35D4BEu, 0x3BD76EDEu); // sceCtrlReadBufferPositive2
+    same_function("sceCtrl_driver", 0xE0DB61F5u, 0xD4692E77u); // sceCtrlPeekBufferPositive2
+    same_function("KDebugForKernel", 0xCD8423A2u, 0xB7251823u); // sceKernelDeci2pReferOperations
+    for (uint32_t nid : {0xADAE7610u, 0xCC77F137u, 0xDCD2E7D3u})
+        same_function("ModuleMgrForKernel", nid, 0x853A6C16u); // sceKernelLoadModuleForLoadExecVSHDiscEmu
     // Without an implemented source nothing is registered.
     anypsp::nid::NidRegistry reg;
     reg.register_handler("lib", 1, "pending", first->handler, false);
