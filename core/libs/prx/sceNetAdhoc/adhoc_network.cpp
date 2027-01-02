@@ -22,7 +22,7 @@ constexpr uint64_t kSilenceLimit = 12'000'000;  // a console that says nothing l
 constexpr uint64_t kQuietAfterJoining = 40'000; // the others appear only after the event
 constexpr uint64_t kShortestStay = 100'000;     // a console that leaves at once was still there
 constexpr uint64_t kStaysListed = 11'000;     // after it has left (net/adhoc/pair/vanishtiming)
-constexpr uint64_t kAirTime = 2'000;            // there and back takes 4 ms or more (net/adhoc/pair/pingpong)
+constexpr uint64_t kAnswerTime = 4'000;         // there and back takes at least this long (net/adhoc/pair/pingpong)
 constexpr char kFlagName[] = "SceNetAdhoc";
 
 struct Other {
@@ -42,7 +42,6 @@ struct Network {
     };
     std::unique_ptr<ConsoleNetwork> link;
     std::deque<Arriving> arriving;
-    uint64_t looked_at = 0; // for messages
     uint64_t sent_at = 0;
     std::array<Other, ConsoleNetwork::kMostPlaces> others;
     std::optional<Group> group;
@@ -190,11 +189,9 @@ void take_messages() {
     Network& net = network();
     if (!net.link) return;
     const uint64_t now = host_now_us();
-    // When a message came is not known, only that it was after the last look. A program that looks once in each
-    // picture has had its message in the air long enough, and must not get it a picture later. But it can be the answer
-    // to what was sent after that look.
-    const uint64_t due = std::max(net.looked_at, net.sent_at) + kAirTime;
-    net.looked_at = now;
+    // No program may see the answer to what it sent too soon. Everything else is there at once: programs on one computer
+    // have the same clock, so a message that just misses the look of a game in each picture would miss all of them.
+    const uint64_t due = net.sent_at + kAnswerTime;
     while (auto message = net.link->receive())
         if (!message->data.empty()) net.arriving.push_back({due, std::move(*message)});
     while (!net.arriving.empty() && net.arriving.front().due <= now) {

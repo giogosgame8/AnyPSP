@@ -166,7 +166,7 @@ struct OtherConsole {
 
 void pass_time(uint64_t us) { anypsp::host_sleep_until_us(anypsp::host_now_us() + us); }
 
-/// A game that looks once in each picture gets what came since the last one, but never an answer at once. And a console
+/// A message can be read as soon as it has come, but an answer never at once. And a console
 /// stays on the list for a moment after it has left.
 void test_arriving() {
     using namespace anypsp::prx::adhoc;
@@ -198,15 +198,14 @@ void test_arriving() {
         say();
         EXPECT_EQ(hear(), 0u);
         EXPECT_EQ(handlers.mem.read_u32(kLength), 2u);
-        say(); // an answer to something sent just now
-        EXPECT_EQ(hear(), kWouldBlock);
-        pass_time(2'000);
+        say(); // just after a look, but not an answer
         EXPECT_EQ(hear(), 0u);
-        pass_time(16'683);
-        send(Channel::Matching, Mac{2, 0, 0, 0, 0, 2}, Writer()); // without a look for messages
+        send(Channel::Matching, Mac{2, 0, 0, 0, 0, 2}, Writer());
         say();
         EXPECT_EQ(hear(), kWouldBlock);
-        pass_time(2'000);
+        pass_time(3'900);
+        EXPECT_EQ(hear(), kWouldBlock);
+        pass_time(100);
         EXPECT_EQ(hear(), 0u);
 
         pass_time(100'000); // one that leaves at once stays for longer
