@@ -2537,8 +2537,10 @@ void run_runtime_and_gpu_tests() {
         auto* umd_get_status = nids.lookup("sceUmd", 0xB7BF4C31u);
         auto* umd_set_error = nids.lookup("sceUmd", 0x07E98AF8u);
         auto* umd_get_error = nids.lookup("sceUmd", 0x666580EAu);
-        EXPECT_TRUE(umd_set_status && umd_get_status && umd_set_error && umd_get_error);
-        if (umd_set_status && umd_get_status && umd_set_error && umd_get_error) {
+        auto* umd_clear_status = nids.lookup("sceUmd", 0x6EDF57F1u);
+        EXPECT_TRUE(umd_set_status && umd_get_status && umd_clear_status && umd_set_error && umd_get_error);
+        if (umd_set_status && umd_get_status && umd_clear_status && umd_set_error && umd_get_error) {
+            ctx.r[4] = 0xFFFFFFFFu; umd_clear_status->handler(&ctx); // setting only adds bits (uOFW mediaman)
             ctx.r[4] = 0x12u; umd_set_status->handler(&ctx);
             EXPECT_EQ(ctx.r[2], 0u);
             umd_get_status->handler(&ctx);

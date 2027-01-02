@@ -35,45 +35,48 @@ void run_ge_tests();
 void run_host_settings_tests();
 void run_launcher_tests();
 
+static const char* g_group = ""; // that runs now
+#define RUN(group) (g_group = #group, group())
+
 static void run_all() {
-    run_nid_and_loader_tests();
-    run_mips_decoder_tests();
-    run_vfpu_tests();
-    run_runtime_and_gpu_tests();
-    run_music_common_tests();
-    run_sce_mp3_tests();
-    run_font_tests();
-    run_small_library_tests();
-    run_home_network_tests();
-    run_local_network_tests();
-    run_cheat_tests();
-    run_http_tests();
-    run_inet_stack_tests();
-    run_media_tests();
-    run_program_file_tests();
-    run_sound_decoder_tests();
-    run_sce_io_tests();
-    run_hash_utility_tests();
-    run_random_utility_tests();
-    run_rtc_format_tests();
-    run_deflt_tests();
-    run_driver_export_tests();
-    run_firmware_export_tests();
-    run_threadman_and_utility_tests();
-    run_utility_dialog_tests();
-    run_guest_runtime_tests();
-    run_paf_library_tests();
-    run_ge_tests();
-    run_host_settings_tests();
-    run_launcher_tests();
-    run_menu_tests(); // last: from then on, this program was started by another one
+    RUN(run_nid_and_loader_tests);
+    RUN(run_mips_decoder_tests);
+    RUN(run_vfpu_tests);
+    RUN(run_runtime_and_gpu_tests);
+    RUN(run_music_common_tests);
+    RUN(run_sce_mp3_tests);
+    RUN(run_font_tests);
+    RUN(run_small_library_tests);
+    RUN(run_home_network_tests);
+    RUN(run_local_network_tests);
+    RUN(run_cheat_tests);
+    RUN(run_http_tests);
+    RUN(run_inet_stack_tests);
+    RUN(run_media_tests);
+    RUN(run_program_file_tests);
+    RUN(run_sound_decoder_tests);
+    RUN(run_sce_io_tests);
+    RUN(run_hash_utility_tests);
+    RUN(run_random_utility_tests);
+    RUN(run_rtc_format_tests);
+    RUN(run_deflt_tests);
+    RUN(run_driver_export_tests);
+    RUN(run_firmware_export_tests);
+    RUN(run_threadman_and_utility_tests);
+    RUN(run_utility_dialog_tests);
+    RUN(run_guest_runtime_tests);
+    RUN(run_paf_library_tests);
+    RUN(run_ge_tests);
+    RUN(run_host_settings_tests);
+    RUN(run_launcher_tests);
+    RUN(run_menu_tests); // last: from then on, this program was started by another one
 }
 
 int main() {
     try {
         run_all();
     } catch (const std::exception& ex) {
-        std::cerr << "[FAIL] stopped by an exception: " << ex.what() << "\n";
+        std::cerr << "[FAIL] " << g_group << " stopped by an exception: " << ex.what() << "\n";
         return 1;
     }
     std::cout << "Unit tests finished: " << anypsp_test::g_checks << " checks, "
