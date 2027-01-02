@@ -742,7 +742,9 @@ void module_main(CpuContext* ctx) {
     // What a game has installed for one PSP only: without encryption it loads, otherwise games have to see an error.
     const auto installed = [&](const std::string& file, uint32_t key) {
         mem.write_block(path, file.c_str(), file.size() + 1u);
-        return manager("sceKernelLoadModuleDNAS", {path, key, 0u, 0u});
+        std::copy_n(std::array{path, key, 0u, 0u}.begin(), 4, ctx->r.begin() + 4);
+        g_nids->lookup("ModuleMgrForUser", 0xFEF27DC1u)->handler(ctx); // its name is not the one its number is made of
+        return ctx->r[2];
     };
     EXPECT_EQ(installed("ms0:/user.prx", 0u), 0x800200D3u);
     EXPECT_EQ(installed("ms0:/missing.prx", args), 0x80010002u);

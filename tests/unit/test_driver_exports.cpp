@@ -43,8 +43,9 @@ void run_driver_export_tests() {
     EXPECT_EQ(mem.read_u32(buf + 4), 0x00400000u);
     EXPECT_EQ(call(power, 0x37DB9C37u), 0x802B0200u);
     EXPECT_EQ(call(power, 0x189269CEu), 0u);
-    EXPECT_EQ(call(power, 0x21361196u), 0u);
-    EXPECT_EQ(call(power, 0x775EBCF8u), 0u);
+    call(power, 0x21361196u, 3); // the idle timers up to this one go off
+    EXPECT_EQ(call(power, 0x21361196u, 3), 0u);
+    EXPECT_EQ(call(power, 0x775EBCF8u, 8), 0x80000102u); // there are eight
     EXPECT_EQ(call(power, 0x25C15BDDu), 0u);
     EXPECT_EQ(call(power, 0x6C4F9920u), 0u);
     EXPECT_EQ(call(power, 0x2638EF48u), 0u);
@@ -59,7 +60,8 @@ void run_driver_export_tests() {
     battery.milliamps = -200;
     prx::set_battery_state(battery);
     EXPECT_EQ(call(power, 0x2CBFA597u), 5u);
-    EXPECT_EQ(call(power, 0x7658EE77u), static_cast<uint32_t>(-200));
+    EXPECT_EQ(call(power, 0x7658EE77u, buf), 0u);
+    EXPECT_EQ(mem.read_u32(buf), static_cast<uint32_t>(-200));
     EXPECT_EQ(call(power, 0x279492B3u), 1u);
     EXPECT_EQ(call(power, 0xF36E1F37u), 1u);
     battery.online = battery.charging = true;
@@ -73,7 +75,7 @@ void run_driver_export_tests() {
     battery.present = false;
     prx::set_battery_state(battery);
     EXPECT_EQ(call(power, 0x81DCA5A5u), 0u);
-    EXPECT_EQ(call(power, 0xE5F8596Eu), 0u);
+    EXPECT_EQ(call(power, 0xE5F8596Eu), 0x802B0100u); // no battery
     prx::set_battery_state({});
 
     EXPECT_EQ(call(impose, 0x01EF0650u, 7), 0u);

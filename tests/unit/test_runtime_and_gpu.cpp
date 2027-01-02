@@ -3284,7 +3284,7 @@ void run_runtime_and_gpu_tests() {
         }
 
         // Wave 5: named pending trace-catalog NIDs promoted to real handlers.
-        // ModuleMgrForKernel LoadModule family (synthetic module ids), the
+        // ModuleMgrForKernel LoadModule family, the
         // SysMemForKernel user-library work area, and the LoadCoreForKernel
         // unlink alias (uofw: sceKernelUnlinkLibraryEntries always returns OK).
         {
@@ -3303,10 +3303,10 @@ void run_runtime_and_gpu_tests() {
                 load_for_kernel->handler(&ctx);
                 EXPECT_TRUE(ctx.r[2] >= 0x80000000u); // there is no such file
                 load_buffer_for_kernel->handler(&ctx);
-                const uint32_t id2 = ctx.r[2];
-                EXPECT_TRUE(id2 >= 100u);
+                EXPECT_TRUE(ctx.r[2] >= 0x80000000u); // nor a module in the buffer
+                ctx.r[4] = 0u; ctx.r[5] = 0x08927000u;
                 load_ms6->handler(&ctx);
-                EXPECT_TRUE(ctx.r[2] > id2);
+                EXPECT_TRUE(ctx.r[2] >= 0x80000000u);
             }
 
             // sceKernelGetUsersystemLibWork hands back a pointer to a dedicated

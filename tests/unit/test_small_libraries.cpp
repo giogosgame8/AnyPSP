@@ -28,7 +28,10 @@ struct Program {
     anypsp::GuestMemory mem;
     anypsp::CpuContext ctx;
 
-    Program() { ctx.mem = &mem; }
+    Program() {
+        ctx.mem = &mem;
+        ctx.r[29] = 0x09F00000; // callbacks need a stack
+    }
 
     uint32_t call(const char* library, const std::string& name, std::initializer_list<uint32_t> arguments) {
         return call(library, anypsp::nid::compute_nid(name), arguments);
