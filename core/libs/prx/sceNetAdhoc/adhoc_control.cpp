@@ -201,8 +201,8 @@ void run_request(CpuContext* ctx) {
         return;
     }
     case Request::Scan:
-        // It goes from channel to channel, a third of the time each. Our groups are on the last one, so it finds one that
-        // appears after 0.6 s (net/adhoc/pair/gamemodescan) and misses one that appears late.
+        // Recorded is that a scan finds a group that appears 0.6 s after its start (net/adhoc/pair/gamemodescan). That it
+        // looks only once, at this moment and for all channels, is assumed.
         if (!p.looked && elapsed() >= kScanTime * 5u / 6u) {
             p.looked = true;
             g_control.scanned = groups_around();

@@ -30,6 +30,8 @@ public:
     struct Message {
         uint32_t place = 0;
         std::vector<uint8_t> data;
+        /// Microseconds since it was sent, or nothing when the sender has another clock.
+        std::optional<uint64_t> age_us{};
     };
     /// The next message that has arrived. Never waits.
     virtual std::optional<Message> receive() = 0;

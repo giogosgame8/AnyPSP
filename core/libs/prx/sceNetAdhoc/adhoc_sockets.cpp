@@ -206,6 +206,7 @@ void sceNetAdhocPdpSend(CpuContext* ctx) {
     if (socket->alerts & kAlertSend) { ctx->r[2] = kAlerted; return; }
     std::vector<uint8_t> bytes(size);
     if (size != 0) ctx->mem->read_block(data, bytes.data(), size);
+    program_sends(to);
     send(Channel::Pdp, to, Writer().number(socket->port).number(static_cast<uint16_t>(port)).bytes(bytes));
     if (to == local_mac()) wake(ctx);
     ctx->r[2] = 0;
@@ -362,6 +363,7 @@ void sceNetAdhocPtpOpen(CpuContext* ctx) {
         return o->goodbye && o->port == s.port && o->peer == s.peer && o->peer_port == s.peer_port;
     });
     g_sockets.ptp.push_back(std::move(made));
+    program_sends(s.peer);
     send_open(s); // it does not wait for sceNetAdhocPtpConnect
     wake(ctx);
     ctx->r[2] = id;
@@ -451,6 +453,7 @@ void sceNetAdhocPtpSend(CpuContext* ctx) {
             if (s->out.empty()) s->progress_at = host_now_us();
             s->out.insert(s->out.end(), bytes.begin(), bytes.end());
             done += now;
+            program_sends(s->peer);
             send_data(*s);
         }
         return done == size ? std::optional(0u) : std::nullopt;

@@ -91,6 +91,9 @@ private:
 /// Sends to one console, which can be this one, or to all others. Messages can be lost. Only
 /// consoles that have this one in their list of peers take anything but Control messages.
 void send(Channel channel, const Mac& to, const Writer& message);
+/// Before a send that the program asked for, and not for what the libraries send by themselves: what comes next from
+/// there may be the answer.
+void program_sends(const Mac& to);
 
 /// Takes the messages that have arrived and does what is due. Other threads may run.
 void pump(CpuContext* ctx);
