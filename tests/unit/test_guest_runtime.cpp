@@ -1150,6 +1150,29 @@ void sas_vag_tests() {
     EXPECT_EQ(sas("__sceSasGetEndFlag", {}), 0xFFFFFFFFu);
 }
 
+/// The C++ code that the recompiler writes for `words` at `base`.
+std::string recompiled_source(uint32_t base, const std::vector<uint32_t>& words) {
+    anypsp::loader::LoadedElf elf;
+    anypsp::loader::Segment segment;
+    segment.type = 1;
+    segment.vaddr = base;
+    segment.filesz = segment.memsz = static_cast<uint32_t>(words.size() * 4u);
+    segment.flags = 5;
+    segment.data.resize(segment.memsz);
+    std::memcpy(segment.data.data(), words.data(), segment.data.size());
+    elf.segments.push_back(segment);
+    elf.entry_point = base;
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("anypsp-emit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    anypsp::recompiler::emit_cpp_project(elf, anypsp::recompiler::analyze_cfg(elf), {dir.string(), false, "test"});
+    std::ifstream in(dir / "recomp_funcs.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    return source;
+}
+
 /// A branch in the delay slot of another one, with results from cpu/delayslot/branch of pspautotests. Each place
 /// that runs sets its bits in $t0: 1 and 2 behind the two, 4 at the first one's target, 16 at the second one's.
 void branch_in_delay_slot_tests() {
@@ -1242,6 +1265,25 @@ void branch_in_delay_slot_tests() {
     ctx.r[31] = kEnd;
     anypsp::dispatch(&ctx, base);
     EXPECT_EQ(ctx.r[8], 4u);
+
+    // A real call with data behind it, which the called code reads and skips.
+    const uint32_t skips[] = {
+        0x03E0C825u, 0x04110005u, 0u, 0x12345678u, // or $t9, $ra, $zero; bgezal $zero, sub; nop; the data
+        0x35080008u, 0x03200008u, 0u,              // ori $t0, $t0, 8; jr $t9; nop
+        0x8FEA0000u, 0x27FF0004u, 0x03E00008u, 0u, // sub: lw $t2, 0($ra); addiu $ra, $ra, 4; jr $ra; nop
+    };
+    mem.write_block(base, skips, sizeof(skips));
+    ctx.r[8] = ctx.r[10] = 0u;
+    ctx.r[31] = kEnd;
+    ctx.r[29] = 0x08951000u;
+    anypsp::dispatch(&ctx, base);
+    EXPECT_EQ(ctx.r[10], 0x12345678u);
+    EXPECT_EQ(ctx.r[8], 8u);
+    EXPECT_TRUE(!ctx.halted);
+
+    // Recompiled code leaves the two branches to the interpreter.
+    const std::string source = recompiled_source(base, {beq1, j2, 0u, 0x03E00008u, 0u, 0u, 0u, 0u, 0x03E00008u, 0u, 0u, 0u, 0x03E00008u, 0u});
+    EXPECT_TRUE(source.find("anypsp::run_interpreter(ctx, 0x08958000u); return;") != std::string::npos);
 }
 
 /// misc/dcache of pspautotests, and functions that nobody knows (modules/unresolved).
@@ -1329,28 +1371,11 @@ void control_flow_tests() {
         0, 0, 0, 0, 0, 0,
         base + 0x38u, base + 0x3Cu,  // 60 jump table
     };
-    anypsp::loader::LoadedElf elf;
-    anypsp::loader::Segment segment;
-    segment.type = 1;
-    segment.vaddr = base;
-    segment.filesz = segment.memsz = static_cast<uint32_t>(words.size() * 4u);
-    segment.flags = 5;
-    segment.data.resize(segment.memsz);
-    std::memcpy(segment.data.data(), words.data(), segment.data.size());
-    elf.segments.push_back(segment);
-    elf.entry_point = base;
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("anypsp-emit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    anypsp::recompiler::emit_cpp_project(elf, anypsp::recompiler::analyze_cfg(elf), {dir.string(), false, "test"});
-    std::ifstream in(dir / "recomp_funcs.cpp");
-    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    in.close();
+    const std::string source = recompiled_source(base, words);
     EXPECT_TRUE(source.find("_taken = (false)") == std::string::npos);
     EXPECT_TRUE(source.find("_taken = ((ctx->fcr31 & anypsp::FPU_CONDITION_BIT) == 0u)") != std::string::npos);
     EXPECT_TRUE(source.find("case 0x08960038u: goto L_08960038;") != std::string::npos);
     EXPECT_TRUE(source.find("case 0x0896003Cu: goto L_0896003C;") != std::string::npos);
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 void replaced_code_tests() {

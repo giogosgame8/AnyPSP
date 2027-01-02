@@ -426,11 +426,19 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uin
         if (!several || calls.back() == sp) calls.pop_back();
         return true;
     };
-    // Branches that were no calls: a return to `target` does not belong to them.
+    // Whether the function that this run started with, or a call before the last one, returns to `target`. A run
+    // that does not know where it goes on takes every place for it.
+    const auto returns_further_out = [&](uint32_t target) {
+        return back == 0u || target == back ||
+               std::any_of(calls.begin(), calls.end() - 1, [&](const Call& call) { return call.back == target; });
+    };
+    // Branches that were no calls: a return to `target` does not belong to them. One to a place that nobody waits
+    // at does: the called code has skipped data that is behind the branch.
     const auto drop_plain_branches = [&](uint32_t target) {
         const uint32_t sp = ctx->r[29];
         while (!calls.empty() && calls.back().branch &&
-               (calls.back().sp < sp || (calls.back() == sp && target != calls.back().back))) calls.pop_back();
+               (calls.back().sp < sp ||
+                (calls.back() == sp && target != calls.back().back && returns_further_out(target)))) calls.pop_back();
     };
     // Runs a recompiled function and returns where to go on.
     const auto call = [&](uint32_t target, uint32_t after) {
