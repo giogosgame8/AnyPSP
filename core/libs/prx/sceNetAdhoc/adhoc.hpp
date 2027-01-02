@@ -1,11 +1,13 @@
 #pragma once
 
+#include "runtime/console_network.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -97,6 +99,8 @@ void wake(CpuContext* ctx);
 void changed(); // the same, at the end of the current pump()
 /// True when there can be other consoles.
 bool shared();
+/// For tests: starts afresh, with these as the other consoles.
+void use_network(std::unique_ptr<ConsoleNetwork> link);
 
 constexpr uint32_t kWouldBlock = 0x80410709u, kTimeout = 0x80410715u;
 /// Calls `attempt` until it returns something. Blocking calls end after `timeout_us`

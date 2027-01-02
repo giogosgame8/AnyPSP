@@ -29,7 +29,7 @@ constexpr uint32_t kStateNone = 0, kStateConnected = 1, kStateScan = 2, kStateGa
 // How long a PSP takes, in microseconds.
 constexpr uint64_t kCreateTime = 1'100'000, kJoinTime = 600'000, kConnectTime = 1'000'000, kConnectAloneTime = 3'800'000,
                    kScanTime = 990'000, kDisconnectTime = 105'000, kScanStateDelay = 500;
-constexpr uint64_t kGameVisible = 2'000'000, kGameShortest = 4'350'000, kGameLastStep = 1'200'000, kGameExitTime = 650'000;
+constexpr uint64_t kGameVisible = 2'000'000, kGameShortest = 4'350'000, kGameLastStep = 1'340'000, kGameExitTime = 650'000;
 constexpr uint64_t kDiscoverDelay = 1'000'000, kDiscoverShortest = 3'500'000, kDiscoverCreate = 2'000'000,
                    kDiscoverWait = 10'000'000;
 
@@ -201,8 +201,9 @@ void run_request(CpuContext* ctx) {
         return;
     }
     case Request::Scan:
-        // It goes from channel to channel, so it misses a group that appears late.
-        if (!p.looked && elapsed() >= kScanTime / 2) {
+        // It goes from channel to channel, a third of the time each. Our groups are on the last one, so it finds one that
+        // appears after 0.6 s (net/adhoc/pair/gamemodescan) and misses one that appears late.
+        if (!p.looked && elapsed() >= kScanTime * 5u / 6u) {
             p.looked = true;
             g_control.scanned = groups_around();
         }

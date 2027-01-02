@@ -37,7 +37,7 @@ enum Event : uint32_t {
 
 // How long a PSP takes, in microseconds. Getting the address depends on the access point.
 constexpr uint64_t kScanTime = 1'500'000, kJoinTime = 2'600'000, kAddressTime = 400'000, kDisconnectTime = 1'100'000,
-                   kGiveUpTime = 1'000'000;
+                   kGiveUpTime = 1'000'000, kConnectCallTime = 11'000;
 
 constexpr uint32_t kHandlers = 2;   // that a program can add
 constexpr uint32_t kEntries = 20;   // ids from here on are wrong, not just unused
@@ -235,8 +235,22 @@ void sceNetApctlGetState(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+/// Why no connection can be made with these settings, or 0.
+uint32_t connect_error(int32_t profile) {
+    if (profile < 0) return kBadProfile;
+    if (!profile_exists(profile)) return kNoProfile;
+    if (!adhoc::switched_on()) return kSwitchedOff;
+    return g_control.state >= kJoining || planned(Job::Connect) ? uint32_t{kNotDisconnected} : 0u;
+}
+
 void sceNetApctlConnect(CpuContext* ctx) {
-    if (ready(ctx)) ctx->r[2] = access_connect(ctx, static_cast<int32_t>(arg(ctx, 0)));
+    if (!ready(ctx)) return;
+    const auto profile = static_cast<int32_t>(arg(ctx, 0));
+    ctx->r[2] = connect_error(profile);
+    if (ctx->r[2] != 0) return;
+    // The call itself takes this long, and the state changes only after it (pspautotests net/inet/timing).
+    if (guest_runtime_active() && guest_wait_error() == 0) guest_delay_us(ctx, kConnectCallTime);
+    if (ready(ctx)) ctx->r[2] = access_connect(ctx, profile);
 }
 
 void sceNetApctlDisconnect(CpuContext* ctx) {
@@ -390,12 +404,9 @@ bool access_in_use() { return g_control.state >= kJoining; }
 bool profile_exists(int32_t profile) { return (profile == 0 || profile == 1) && internet_allowed(); }
 
 uint32_t access_connect(CpuContext* ctx, int32_t profile) {
-    if (profile < 0) return kBadProfile;
-    if (!profile_exists(profile)) return kNoProfile;
-    if (!adhoc::switched_on()) return kSwitchedOff;
-    if (g_control.state >= kJoining || planned(Job::Connect)) return kNotDisconnected;
-    plan(ctx, Job::Connect);
-    return 0;
+    const uint32_t error = connect_error(profile);
+    if (error == 0) plan(ctx, Job::Connect);
+    return error;
 }
 
 std::string address_text(uint32_t ip) {

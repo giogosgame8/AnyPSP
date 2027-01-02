@@ -21,6 +21,7 @@ constexpr uint64_t kBeaconInterval = 100'000;
 constexpr uint64_t kSilenceLimit = 12'000'000;  // a console that says nothing leaves the list
 constexpr uint64_t kQuietAfterJoining = 40'000; // the others appear only after the event
 constexpr uint64_t kShortestStay = 100'000;     // a console that leaves at once was still there
+constexpr uint64_t kStaysListed = 11'000;     // after it has left (net/adhoc/pair/vanishtiming)
 constexpr uint64_t kAirTime = 1'000;            // a PSP takes 4 ms or more, so programs never see an answer at once
 constexpr char kFlagName[] = "SceNetAdhoc";
 
@@ -41,6 +42,7 @@ struct Network {
     };
     std::unique_ptr<ConsoleNetwork> link;
     std::deque<Arriving> arriving;
+    uint64_t looked_at = 0; // for messages
     std::array<Other, ConsoleNetwork::kMostPlaces> others;
     std::optional<Group> group;
     bool leaving = false;
@@ -128,7 +130,7 @@ void update_listing(Other& other) {
         other.gone_at = 0;
         changed();
     } else if (!here && other.listed && other.gone_at == 0) {
-        other.gone_at = std::max(now, other.listed_at + kShortestStay);
+        other.gone_at = std::max(now + kStaysListed, other.listed_at + kShortestStay);
     }
 }
 
@@ -187,8 +189,12 @@ void take_messages() {
     Network& net = network();
     if (!net.link) return;
     const uint64_t now = host_now_us();
+    // When a message came is not known, only that it was after the last look. A program that looks once in each
+    // picture has had its message in the air long enough, and must not get it a picture later.
+    const uint64_t due = net.looked_at + kAirTime;
+    net.looked_at = now;
     while (auto message = net.link->receive())
-        if (!message->data.empty()) net.arriving.push_back({now + kAirTime, std::move(*message)});
+        if (!message->data.empty()) net.arriving.push_back({due, std::move(*message)});
     while (!net.arriving.empty() && net.arriving.front().due <= now) {
         const std::optional message = std::move(net.arriving.front().message);
         net.arriving.pop_front();
@@ -243,6 +249,12 @@ Mac local_mac() {
 bool switched_on() {
     const char* setting = std::getenv("ANYPSP_ADHOC");
     return !setting || std::string_view(setting) != "off";
+}
+void use_network(std::unique_ptr<ConsoleNetwork> link) {
+    const uint32_t flag = network().flag;
+    network() = {};
+    network().flag = flag;
+    network().link = std::move(link);
 }
 bool shared() { return network().link != nullptr; }
 
@@ -362,8 +374,10 @@ Group new_group(const GroupName& name, GroupMode mode) {
     Group group;
     group.name = name;
     group.mode = mode;
-    // The recordings have 1, 6 or 11. Ridge Racer 2 takes 11 for the setting "automatic" and overlooks other groups.
-    group.channel = 11;
+    // The recordings have 1, 6 or 11. Ridge Racer 2 overlooks groups on another channel than the one in the system
+    // settings, and takes 11 for "automatic".
+    const uint32_t chosen = system_setting(2);
+    group.channel = chosen == 1u || chosen == 6u ? chosen : 11u;
     std::random_device random;
     for (uint8_t& byte : group.id) byte = static_cast<uint8_t>(random());
     group.id[0] = static_cast<uint8_t>((group.id[0] & 0xfcu) | 2u); // an address that nobody was given
