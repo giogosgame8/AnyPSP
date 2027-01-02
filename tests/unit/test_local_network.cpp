@@ -200,7 +200,13 @@ void test_arriving() {
         EXPECT_EQ(handlers.mem.read_u32(kLength), 2u);
         say(); // an answer to something sent just now
         EXPECT_EQ(hear(), kWouldBlock);
-        pass_time(1'000);
+        pass_time(2'000);
+        EXPECT_EQ(hear(), 0u);
+        pass_time(16'683);
+        send(Channel::Matching, Mac{2, 0, 0, 0, 0, 2}, Writer()); // without a look for messages
+        say();
+        EXPECT_EQ(hear(), kWouldBlock);
+        pass_time(2'000);
         EXPECT_EQ(hear(), 0u);
 
         pass_time(100'000); // one that leaves at once stays for longer
