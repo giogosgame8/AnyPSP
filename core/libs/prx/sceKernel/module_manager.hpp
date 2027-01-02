@@ -27,6 +27,9 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program);
 /// For loading functions with unknown arguments: gives an id that can be started and stopped.
 void load_module_stand_in(CpuContext* ctx);
 
+/// Registered where the placeholders of the same library cannot take its place again.
+void sceKernelLoadModuleDNAS(CpuContext* ctx);
+
 /// A number that is new for every program that starts.
 uint32_t program_number();
 

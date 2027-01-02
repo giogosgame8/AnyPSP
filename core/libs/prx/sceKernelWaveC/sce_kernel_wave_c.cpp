@@ -1,3 +1,4 @@
+#include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
@@ -114,26 +115,6 @@ void sm_get_qtgp2(CpuContext* ctx) { ctx->r[2] = g_qtgp[2]; }
 void sm_set_qtgp3(CpuContext* ctx) { g_qtgp[3] = ctx->r[4]; ctx->r[2] = 0; }
 void sm_get_qtgp3(CpuContext* ctx) { ctx->r[2] = g_qtgp[3]; }
 
-// sceKernelGetUsersystemLibWork (uofw sysmem.c) returns the address of a static
-// SceKernelUsersystemLibWork work area that the GE user library fills in via
-// sceKernelSetUsersystemLibWork (cmdList, lazy-sync callback, lazy data, size).
-// The setter is not present in the trace catalog, so the emulator models the
-// area as a dedicated zeroed guest region: the guest sees a valid pointer to an
-// all-zero work struct, the state a console would be in when no user library
-// ever registered a command list.
-constexpr uint32_t kUsersysLibWorkAddr = 0x08FF1000u;
-struct WcUsersystemLibWork {
-    uint32_t cmd_list;       // s32* cmdList
-    uint32_t lazy_sync_addr; // sceGeListUpdateStallAddr_lazy callback
-    uint32_t lazy_addr;      // SceGeLazy* lazySyncData
-    uint32_t size;           // sizeof(SceKernelUsersystemLibWork)
-};
-void wc_usersys_work(CpuContext* ctx) {
-    WcUsersystemLibWork work{};
-    if (ctx->mem) ctx->mem->write_block(kUsersysLibWorkAddr, &work, sizeof(work));
-    ctx->r[2] = kUsersysLibWorkAddr;
-}
-
 // ModuleMgrForKernel state
 int32_t g_mm_mode = 0;
 void mm_mode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_mm_mode); }
@@ -187,10 +168,11 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     // (LookupUIDFunction/CallUIDFunction/CallUIDObjFunction/
     // CallUIDObjCommonFunction — no uofw definition; needs the UID-CB/type
     // function-table layout), partition sizing x5 (MemoryOpen/Close/Extend/
-    // ShrinkSize + SizeLockMemoryBlock — needs the partition/segment
+    // ShrinkSize — needs the partition/segment
     // allocator model and SCE_ERROR_KERNEL_* values), API evaluation x4
     // (ApiEvaluationInit/Report, RegisterApiEvaluation, ApiEvaliationAddData —
     // no uofw definition).
+    reg.register_handler("ModuleMgrForUser", 0xFEF27DC1u, "sceKernelLoadModuleDNAS", &sceKernelLoadModuleDNAS, true);
     reg.register_handler("SysMemForKernel", 0x1890BE9Cu, "sceKernelSysMemMemSize", &sm_mem_size, true);
     reg.register_handler("SysMemForKernel", 0x1C4B1713u, "sceKernelMemmove", &sm_memmove, true);
     reg.register_handler("SysMemForKernel", 0x237DBD4Fu, "sceKernelAllocPartitionMemory", &sm_alloc_part, true);
@@ -289,7 +271,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xEF2EE8C1u, "sceKernelGetUserSystemLibWork", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xF4390489u, "sceKernelRebootKernel", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xF77D77CBu, "sceKernelSetCompilerVersion", &wc_ok, true);
-    reg.register_handler("SysMemForKernel", 0xFE3CF2BCu, "sceKernelGetUsersystemLibWork", &wc_usersys_work, true);
     // ModuleMgrForKernel (41 named APIs)
     // 2026-12-27 stub-target audit (git history, "Seventh
     // milestone"): the five ModuleMgrForKernel aliases that resolve to wc_ok -
@@ -340,7 +321,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForKernel", 0xF80F3C96u, "sceKernelLoadModuleBufferBootInitConfig", &load_module_stand_in, true);
     // InterruptManagerForKernel (33 named APIs)
     // 2026-12-27 stub-target audit (git history, "Seventh
-    // milestone"): the nine aliases resolving to wc_ok - CallSubIntrHandler,
+    // milestone"): the eight aliases resolving to wc_ok -
     // CallUserIntrHandler, QueryIntrHandlerInfo, QueryInterruptManCB,
     // UnSupportIntr, SaveThreadContext, ReleaseContextHooks, GetSyscallRA and
     // QuerySystemCall - stay safe stubs: the uofw evidence set has no
@@ -369,7 +350,7 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("InterruptManagerForKernel", 0x8B61808Bu, "sceKernelQuerySystemCall", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0xB386A459u, "sceKernelReleaseDebuggerIntrHandler", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0xB5A15B30u, "sceKernelSetIntrLevel", &wc_ok, true);
-    reg.register_handler("InterruptManagerForKernel", 0xCDC86B64u, "sceKernelCallSubIntrHandler", &wc_ok, true);
+    reg.register_handler("InterruptManagerForKernel", 0xCDC86B64u, "sceKernelCallSubIntrHandler", &sceKernelCallSubIntrHandler, true);
     reg.register_handler("InterruptManagerForKernel", 0xD6878EB6u, "sceKernelGetUserIntrStack", &wc_ok, true);
     reg.register_handler("InterruptManagerForKernel", 0xE9E652A9u, "_sceKernelGetCpuClockCounterHigh", &intr_clk_high, true);
     reg.register_handler("InterruptManagerForKernel", 0xF4454E44u, "sceKernelCallUserIntrHandler", &wc_ok, true);

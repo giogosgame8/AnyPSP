@@ -17,8 +17,10 @@
 #include "runtime/host_sleep.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1749,6 +1751,14 @@ void sceKernelExtendThreadStack(CpuContext* ctx) {
         std::tie(self->second.stack_addr, self->second.stack_size) = outer;
     }
     if (g_guest_running) sysmem::release(stack);
+}
+
+/// sceKernelExtendKernelStack(type, function, argument): the same with a fixed size. What the type does is not known;
+/// PPSSPP ignores it, too.
+void sceKernelExtendKernelStack(CpuContext* ctx) {
+    constexpr uint32_t kSize = 0x4000;
+    ctx->r[4] = kSize;
+    sceKernelExtendThreadStack(ctx);
 }
 
 void sceKernelDonateWakeupThread(CpuContext* ctx) {
@@ -3699,8 +3709,168 @@ void sceKernelSetSysClockAlarm(CpuContext* ctx) {
     set_alarm_common(ctx, delay);
 }
 
+// ---------------------------------------------------------------------------
+// SysTimerForKernel: four timers of the hardware for drivers. What the functions do is documented by uOFW
+// (systimer/systimer.c). A timer counts up 48 times per microsecond (JPCSP's MMIOHandlerTimer), or slower by a ratio,
+// and starts again at zero when it reaches the cycle.
+// ---------------------------------------------------------------------------
+constexpr uint32_t TM_ERR_NO_TIMER = 0x80020096u;
+constexpr uint32_t TM_ERR_ILLEGAL_TIMER_ID = 0x80020097u;
+constexpr uint32_t TM_ERR_ILLEGAL_PRESCALE = 0x80020099u;
+constexpr uint32_t TM_ERR_TIMER_BUSY = 0x8002009Au;
+
+struct SystemTimer {
+    static constexpr uint32_t kLargestCount = 0x3FFFFFu;
+
+    uint32_t id = 0; // 0 while nobody uses it
+    uint32_t cycle = kLargestCount + 1u;
+    std::optional<uint32_t> next_cycle; // from the next interrupt on
+    uint32_t numerator = 1, denominator = 1;
+    uint32_t handler = 0, common = 0;
+    uint32_t total = 0; // ticks of the finished cycles that the handler has been told about
+    bool running = false;
+    uint64_t started = 0;
+    int64_t counted = 0; // before that
+
+    double ticks_per_us() const { return 48.0 * numerator / denominator; }
+    int64_t ticks() const {
+        return running ? counted + static_cast<int64_t>(static_cast<double>(tm_now_us() - started) * ticks_per_us()) : counted;
+    }
+    uint32_t count() const { return static_cast<uint32_t>(std::max<int64_t>(ticks(), 0) % cycle); }
+    void set_count(int64_t value) {
+        counted = value;
+        started = tm_now_us();
+    }
+    void stop() {
+        set_count(count());
+        running = false;
+    }
+    std::optional<uint64_t> due() const {
+        if (!running || handler == 0) return std::nullopt;
+        return started + static_cast<uint64_t>(std::ceil(static_cast<double>(cycle - counted) / ticks_per_us()));
+    }
+};
+
+constexpr uint32_t kFirstSystemTimer = 0x00352341u;
+std::array<SystemTimer, 4> g_system_timers;
+uint32_t g_next_system_timer = kFirstSystemTimer;
+
+/// The timer with the id in $a0, or nullptr with the error in $v0.
+SystemTimer* find_system_timer(CpuContext* ctx) {
+    SystemTimer& timer = g_system_timers[ctx->r[4] & 3u];
+    const bool found = timer.id != 0u && timer.id == ctx->r[4];
+    ctx->r[2] = found ? TM_OK : TM_ERR_ILLEGAL_TIMER_ID;
+    return found ? &timer : nullptr;
+}
+
+void sceSTimerAlloc(CpuContext* ctx) {
+    if (in_interrupt(ctx)) return;
+    for (uint32_t i = 0; i < g_system_timers.size(); ++i) {
+        if (g_system_timers[i].id != 0u) continue;
+        g_system_timers[i] = {};
+        ctx->r[2] = g_system_timers[i].id = ((g_next_system_timer << 2) | i) & 0x7FFFFFFFu;
+        g_next_system_timer += 7u;
+        return;
+    }
+    ctx->r[2] = TM_ERR_NO_TIMER;
+}
+
+void sceSTimerFree(CpuContext* ctx) {
+    if (in_interrupt(ctx)) return;
+    if (SystemTimer* const timer = find_system_timer(ctx)) *timer = {};
+}
+
+void sceSTimerStartCount(CpuContext* ctx) {
+    SystemTimer* const timer = find_system_timer(ctx);
+    if (!timer) return;
+    if (timer->running) {
+        ctx->r[2] = TM_ERR_TIMER_BUSY;
+        return;
+    }
+    timer->started = tm_now_us();
+    timer->running = true;
+}
+
+void sceSTimerStopCount(CpuContext* ctx) {
+    if (SystemTimer* const timer = find_system_timer(ctx)) timer->stop();
+}
+
+void sceSTimerResetCount(CpuContext* ctx) {
+    SystemTimer* const timer = find_system_timer(ctx);
+    if (!timer) return;
+    timer->set_count(0);
+    timer->total = 0;
+}
+
+void sceSTimerGetCount(CpuContext* ctx) {
+    if (const SystemTimer* const timer = find_system_timer(ctx)) ctx->mem->write_u32(ctx->r[5], timer->count());
+}
+
+// sceSTimerSetPrscl(timer, numerator, denominator): at most one tick for every twelve of the clock.
+void sceSTimerSetPrscl(CpuContext* ctx) {
+    SystemTimer* const timer = find_system_timer(ctx);
+    if (!timer) return;
+    const uint32_t numerator = ctx->r[5], denominator = ctx->r[6];
+    if (numerator == 0u || denominator == 0u || denominator / numerator < 12u) {
+        ctx->r[2] = TM_ERR_ILLEGAL_PRESCALE;
+    } else if (timer->running) {
+        ctx->r[2] = TM_ERR_TIMER_BUSY;
+    } else {
+        timer->numerator = numerator;
+        timer->denominator = denominator;
+    }
+}
+
+// sceSTimerSetHandler(timer, cycle, handler, common)
+void sceSTimerSetHandler(CpuContext* ctx) {
+    SystemTimer* const timer = find_system_timer(ctx);
+    if (!timer) return;
+    timer->handler = ctx->r[6];
+    timer->common = timer->handler ? ctx->r[7] : 0u;
+    if (timer->handler == 0u) {
+        timer->total = 0;
+        timer->stop();
+        return;
+    }
+    const uint32_t cycle = std::min(ctx->r[5], SystemTimer::kLargestCount);
+    timer->cycle = cycle ? cycle : SystemTimer::kLargestCount + 1u;
+    timer->next_cycle.reset();
+    timer->set_count(0);
+}
+
+// sceSTimerSetTMCY(timer, cycle): the cycle that has begun keeps its length.
+void sceSTimerSetTMCY(CpuContext* ctx) {
+    SystemTimer* const timer = find_system_timer(ctx);
+    if (!timer) return;
+    const uint32_t cycle = std::min(ctx->r[5] - 1u, SystemTimer::kLargestCount);
+    const uint32_t length = cycle ? cycle : SystemTimer::kLargestCount + 1u;
+    if (timer->due()) timer->next_cycle = length;
+    else timer->cycle = length;
+}
+
+/// Calls the handlers of the timers that have finished a cycle. One that returns anything but -1 stops its timer.
+void run_due_system_timers(CpuContext* ctx) {
+    for (SystemTimer& timer : g_system_timers) {
+        const auto due = timer.due();
+        if (!due || *due > tm_now_us()) continue;
+        const int64_t cycles = std::max<int64_t>(timer.ticks() / timer.cycle, 1);
+        timer.total += static_cast<uint32_t>(cycles * timer.cycle);
+        timer.counted -= cycles * timer.cycle;
+        if (timer.next_cycle) timer.cycle = *timer.next_cycle;
+        timer.next_cycle.reset();
+        const uint32_t ticks = timer.total + static_cast<uint32_t>(std::max<int64_t>(timer.ticks(), 0));
+        const uint32_t again = call_guest_interrupt(ctx, timer.handler, timer.id, ticks, timer.common);
+        complete_waits();
+        if (again != UINT32_MAX) timer.stop();
+    }
+}
+
 std::optional<uint64_t> next_alarm_time() {
     std::optional<uint64_t> next;
+    for (const SystemTimer& timer : g_system_timers) {
+        const auto due = timer.due();
+        if (due && (!next || *due < *next)) next = due;
+    }
     for (const auto& [id, alarm] : g_alarms) {
         if (!next || alarm.due() < *next) next = alarm.due();
     }
@@ -3714,8 +3884,11 @@ std::optional<uint64_t> next_alarm_time() {
 /// Runs expired alarm handlers. A handler returns the delay in microseconds until
 /// its next call, or 0 to delete the alarm.
 void run_due_alarms() {
-    if ((g_alarms.empty() && g_vtimers.empty()) || !g_guest_running || g_interrupt_depth) return;
+    if (!g_guest_running || g_interrupt_depth) return;
+    const bool system_timer = std::any_of(g_system_timers.begin(), g_system_timers.end(), [](const SystemTimer& t) { return t.running; });
+    if (g_alarms.empty() && g_vtimers.empty() && !system_timer) return;
     CpuContext* ctx = interrupt_context();
+    if (system_timer) run_due_system_timers(ctx);
     run_due_vtimers(ctx);
     const uint64_t now = tm_now_us();
     std::vector<int32_t> due;
@@ -3859,9 +4032,10 @@ void sceKernelReferGlobalProfiler(CpuContext* ctx) {
     ctx->r[2] = TM_OK;
 }
 
+/// Like its sibling: no pointer on a PSP from a shop (pspautotests threads/threads/profiler).
 void sceKernelReferThreadProfiler(CpuContext* ctx) {
     ensure_tm();
-    ctx->r[2] = static_cast<uint32_t>(g_current_thread);
+    ctx->r[2] = 0u;
 }
 
 void sceKernelReferCallbackStatus(CpuContext* ctx) {
@@ -3929,6 +4103,8 @@ int32_t run_guest_main(CpuContext* ctx, uint32_t entry, const ProgramInfo& progr
     g_threads.clear();
     g_alarms.clear();
     g_vtimers.clear();
+    g_system_timers = {};
+    g_next_system_timer = kFirstSystemTimer;
     g_callbacks.clear();
     g_tls_pools.clear();
     g_root_stack_size = (program.start_stack + 0xFFu) & ~0xFFu;
@@ -4515,6 +4691,16 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("ThreadManForUser", "sceKernelDeleteTlspl", &sceKernelDeleteTlspl, true);
     reg.register_by_name("ThreadManForUser", "sceKernelDonateWakeupThread", &sceKernelDonateWakeupThread, true);
     reg.register_by_name("ThreadManForUser", "sceKernelExtendThreadStack", &sceKernelExtendThreadStack, true);
+    reg.register_by_name("ThreadManForKernel", "sceKernelExtendKernelStack", &sceKernelExtendKernelStack, true);
+    reg.register_handler("SysTimerForKernel", 0xC99073E3u, "sceSTimerAlloc", &sceSTimerAlloc, true);
+    reg.register_handler("SysTimerForKernel", 0xC105CF38u, "sceSTimerFree", &sceSTimerFree, true);
+    reg.register_handler("SysTimerForKernel", 0xA95143E2u, "sceSTimerStartCount", &sceSTimerStartCount, true);
+    reg.register_handler("SysTimerForKernel", 0x4A01F9D3u, "sceSTimerStopCount", &sceSTimerStopCount, true);
+    reg.register_handler("SysTimerForKernel", 0x54BB5DB4u, "sceSTimerResetCount", &sceSTimerResetCount, true);
+    reg.register_handler("SysTimerForKernel", 0x228EDAE4u, "sceSTimerGetCount", &sceSTimerGetCount, true);
+    reg.register_handler("SysTimerForKernel", 0x975D8E84u, "sceSTimerSetHandler", &sceSTimerSetHandler, true);
+    reg.register_handler("SysTimerForKernel", 0xB53534B4u, "sceSTimerSetPrscl", &sceSTimerSetPrscl, true);
+    reg.register_handler("SysTimerForKernel", 0x53231A15u, "sceSTimerSetTMCY", &sceSTimerSetTMCY, true);
     reg.register_by_name("ThreadManForUser", "sceKernelFreeTlspl", &sceKernelFreeTlspl, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetCallbackCount", &sceKernelGetCallbackCount, true);
     reg.register_by_name("ThreadManForUser", "sceKernelGetCallbackNest", &sceKernelGetCallbackNest, true);
@@ -4578,7 +4764,6 @@ void register_sce_kernel(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemUserForUser", "sceKernelSetPTRIG", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelQueryMemoryInfo", &tm_stub_ok, true);
     reg.register_by_name("SysMemUserForUser", "sceKernelSetCompilerVersion", &tm_stub_ok, true);
-    reg.register_by_name("SysMemUserForUser", "sceKernelSetUsersystemLibWork", &tm_stub_ok, true);
 
     // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
     reg.register_handler("SysMemForKernel", 0x5E8DCA05u, "sceKernelDevkitVersion",

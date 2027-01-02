@@ -305,16 +305,20 @@ uint32_t place_module(CpuContext* ctx, std::span<const uint8_t> file, loader::Lo
     return id;
 }
 
+constexpr size_t kEncryptedHeader = 0x150;
+bool is_encrypted(std::span<const uint8_t> file) {
+    return file.size() >= kEncryptedHeader && std::memcmp(file.data(), "~PSP", 4) == 0;
+}
+
 /// Loads a file's contents and returns the module id or an error.
 uint32_t load_module(CpuContext* ctx, std::span<const uint8_t> file, Place place, bool of_menu = false) {
-    constexpr size_t kEncryptedHeader = 0x150;
     // Encrypted modules can have another header around them: "~SCE" and its size.
     if (uint32_t header = 0; file.size() >= 8 && std::memcmp(file.data(), "~SCE", 4) == 0) {
         std::memcpy(&header, file.data() + 4, sizeof(header));
         if (header < 8u || header >= file.size()) return kErrUnsupportedType;
         file = file.subspan(header);
     }
-    if (file.size() >= kEncryptedHeader && std::memcmp(file.data(), "~PSP", 4) == 0) {
+    if (is_encrypted(file)) {
         const char* name = reinterpret_cast<const char*>(file.data()) + 0x0A;
         return add_stand_in(std::string(name, strnlen(name, 28)), static_cast<uint16_t>(file[8] | (file[9] << 8)));
     }
@@ -408,6 +412,39 @@ void sceKernelLoadModuleBufferUsbWlan(CpuContext* ctx) {
     ctx->mem->read_block(buffer, file.data(), size);
     ctx->r[2] = load_module(ctx, file, wanted_place(ctx, options));
 }
+
+} // namespace
+
+// sceKernelLoadModuleDNAS(path, key, flags, options): loads what a game has installed for this PSP only, such as its
+// updates. As in PPSSPP, a file that is not encrypted loads like any other. Encrypted ones give an error, upon which games
+// go on without them; an empty module in their place would be started instead.
+void sceKernelLoadModuleDNAS(CpuContext* ctx) {
+    constexpr uint32_t kKeySize = 16, kOptionSize = 20;
+    constexpr uint32_t kErrFile = 0x80020130u, kErrProtectedHeader = 0x80510204u;
+    if (refuse_to_wait(ctx)) return;
+    const uint32_t path = ctx->r[4], key = ctx->r[5], options = ctx->r[7];
+    const auto readable = [&](uint32_t address, uint32_t size) {
+        if (address == 0u || kernel_address(address)) return false;
+        try {
+            (void)ctx->mem->host_ptr(address, size);
+            return true;
+        } catch (const MemoryAccessError&) {
+            return false;
+        }
+    };
+    if (!readable(path, 1) || !readable(key, kKeySize) || (options != 0u && !readable(options, kOptionSize))) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    std::vector<uint8_t> file;
+    if (const uint32_t error = vfs_read_file(ctx->mem->read_cstr(path), file)) ctx->r[2] = error;
+    else if (file.empty()) ctx->r[2] = kErrFile;
+    else if (file.size() >= 4 && std::memcmp(file.data(), "\0PGD", 4) == 0) ctx->r[2] = kErrProtectedHeader;
+    else if (is_encrypted(file) || std::memcmp(file.data(), "~SCE", std::min<size_t>(file.size(), 4)) == 0) ctx->r[2] = kErrUnsupportedType;
+    else ctx->r[2] = load_module(ctx, file, wanted_place(ctx, options));
+}
+
+namespace {
 
 struct ThreadOptions {
     uint32_t priority = 0x20;

@@ -396,13 +396,27 @@ void main_thread(CpuContext* ctx) {
     EXPECT_EQ(console("sceKernelStderr", {}), 2u);
     EXPECT_EQ(console("sceKernelStdoutReopen", {kFileA, kCreate, 0x1FFu}), 1u);
     EXPECT_EQ(io("sceIoWrite", {1u, kScratch, 3u}), 3u);
+    // Tabs reach the next eighth column and lines end in "\r\n".
+    mem.write_block(kScratch + 0x340u, "\na\tb\0%d\n", 9);
+    EXPECT_EQ(console("fdputs", {kScratch + 0x340u, 1u}), 0u); // 11 characters
+    EXPECT_EQ(console("fdprintf", {1u, kScratch + 0x345u, 42u}), 3u); // 4
+    EXPECT_EQ(console("putchar", {'\n'}), 10u); // 2
+    EXPECT_EQ(console("sceKernelStdoutReset", {}), 0u);
+    EXPECT_EQ(console("puts", {kScratch + 0x340u}), 0u); // no longer into the file
     call(ctx, "IoFileMgrForKernel", "sceIoCloseAll", {});
     EXPECT_EQ(io("sceIoClose", {file}), 0x80020323u);
     EXPECT_EQ(io("sceIoWrite", {1u, kScratch, 0u}), 0u); // the console again
-    for (const auto& [path, size] : {std::pair{kFileA, 3u}, {kFileB, 5u}}) {
+    for (const auto& [path, size] : {std::pair{kFileA, 20u}, {kFileB, 5u}}) {
         EXPECT_EQ(io("sceIoGetstat", {path, kScratch + 0x100u}), 0u);
         EXPECT_EQ(mem.read_u32(kScratch + 0x108u), size);
     }
+    const uint32_t lines = io("sceIoOpen", {kFileB, 1u, 0u});
+    EXPECT_EQ(console("fdgetc", {lines}), static_cast<uint32_t>('h'));
+    EXPECT_EQ(console("fdgets", {kScratch + 0x340u, lines}), kScratch + 0x340u);
+    EXPECT_EQ(mem.read_cstr(kScratch + 0x340u), std::string("ello"));
+    EXPECT_EQ(console("fdgets", {kScratch + 0x340u, lines}), 0u);
+    EXPECT_EQ(console("fdgetc", {lines}), 0xFFFFFFFFu);
+    EXPECT_EQ(io("sceIoClose", {lines}), 0u);
 
     // The callback for the end of the program (uOFW loadexec.c).
     constexpr uint32_t kCheckExit = 0x2E96EDF8u, kInvokeExit = 0x1F08547Au, kForgetExit = 0x2124A18Du;
@@ -672,6 +686,23 @@ void module_main(CpuContext* ctx) {
     EXPECT_EQ(manager("sceKernelUnloadModule", {encrypted}), encrypted);
     const uint32_t wrapped = load("ms0:/wrapped.prx");
     EXPECT_EQ(manager("sceKernelStartModule", {wrapped, 0u, 0u, 0u, 0u}), wrapped);
+
+    // What a game has installed for one PSP only: without encryption it loads, otherwise games have to see an error.
+    const auto installed = [&](const std::string& file, uint32_t key) {
+        mem.write_block(path, file.c_str(), file.size() + 1u);
+        return manager("sceKernelLoadModuleDNAS", {path, key, 0u, 0u});
+    };
+    EXPECT_EQ(installed("ms0:/user.prx", 0u), 0x800200D3u);
+    EXPECT_EQ(installed("ms0:/missing.prx", args), 0x80010002u);
+    EXPECT_EQ(installed("ms0:/encrypted.prx", args), 0x80020148u);
+    EXPECT_EQ(installed("ms0:/wrapped.prx", args), 0x80020148u);
+    EXPECT_EQ(installed("ms0:/protected.prx", args), 0x80510204u);
+    EXPECT_EQ(installed("ms0:/nothing.prx", args), 0x80020130u);
+    const uint32_t update = installed("ms0:/user.prx", args);
+    mem.write_u32(info, 0x60u);
+    EXPECT_EQ(manager("sceKernelQueryModuleInfo", {update, info}), 0u);
+    EXPECT_EQ(mem.read_cstr(info + 68u), std::string("user"));
+    EXPECT_TRUE(mem.read_u32(info + 48u) != 0u);
     call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {5u});
 }
 
@@ -688,6 +719,8 @@ void module_tests() {
     std::vector<uint8_t> encrypted(0x200, 0); // only the marker of an encrypted file
     std::memcpy(encrypted.data(), "~PSP", 4);
     save("encrypted.prx", encrypted);
+    save("protected.prx", {0, 'P', 'G', 'D', 0, 0, 0, 0});
+    save("nothing.prx", {});
     encrypted.insert(encrypted.begin(), 0x40, 0); // the same with another header around it
     std::memcpy(encrypted.data(), "~SCE\x40", 5);
     save("wrapped.prx", encrypted);
