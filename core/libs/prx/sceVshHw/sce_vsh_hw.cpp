@@ -3,6 +3,7 @@
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceMedia/media_engine.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
@@ -627,15 +628,6 @@ void vh_me_boot_start(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-uint32_t g_umd_drive_status = 0;
-constexpr uint32_t kUmdDetectCallbackId = 0x00000100u;
-uint32_t g_umd_detect_cb_id = kUmdDetectCallbackId;
-
-void vh_umd_clear_drive_status(CpuContext* ctx) { g_umd_drive_status = 0; ctx->r[2] = 0; }
-void vh_umd_get_detect_cb_id(CpuContext* ctx) { ctx->r[2] = g_umd_detect_cb_id; }
-void vh_umd_set_detect_cb_id(CpuContext* ctx) { vh_store(ctx, g_umd_detect_cb_id); }
-void vh_umd_get_event_flag_id(CpuContext* ctx) { ctx->r[2] = 0x00000200u; }
-
 uint32_t g_gprof_fn = 0;
 uint32_t g_gcov_fn = 0;
 uint32_t g_get_id_fn = 0;
@@ -922,34 +914,12 @@ void vh_me_power_ctrl_avc_power(CpuContext* ctx) {
 
 void vh_ge_edram_get_addr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 
-bool g_umd_medium_present = true;
-
-void vh_umd_get_disc_info(CpuContext* ctx) {
-    if (ctx->mem == nullptr || ctx->r[4] == 0) {
-        ctx->r[2] = kErrInvalidArgument;
-        return;
-    }
-    if (!g_umd_medium_present) {
-        ctx->r[2] = kErrNotFound;
-        return;
-    }
-    ctx->mem->write_u32(ctx->r[4] + 4u, 0x10u); // PSP_UMD_TYPE_GAME
-    ctx->r[2] = 0;
-}
-
-void vh_umd_replace_permit(CpuContext* ctx) {
-    g_game_info.allow_replace_umd = 1;
-    sync_game_info(ctx);
-    ctx->r[2] = 0;
-}
-
-void vh_umd_replace_prohibit(CpuContext* ctx) {
-    g_game_info.allow_replace_umd = 0;
-    sync_game_info(ctx);
-    ctx->r[2] = 0;
-}
-
 } // namespace
+
+void set_allow_replace_umd(CpuContext* ctx, bool allow) {
+    g_game_info.allow_replace_umd = allow ? 1u : 0u;
+    sync_game_info(ctx);
+}
 
 void register_sce_vsh_hw(nid::NidRegistry& reg) {
     // Registered at the real hardware NIDs observed in the VSH trace (not the
@@ -1123,8 +1093,8 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("sceMeCore_driver", 0x5DFF5C50u, "sceMeBootStart", &vh_me_boot_start, true);
 
     // sceUmd - wave 2 (2 stateful handlers)
-    reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", &vh_umd_clear_drive_status, true);
-    reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", &vh_umd_get_detect_cb_id, true);
+    reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", &umd::clear_drive_status, true);
+    reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", &umd::get_callback_id, true);
 
     // SysMemForKernel - wave 3 (19 stateful handlers)
     reg.register_handler("SysMemForKernel", 0x982A4779u, "sceKernelSetDNAS", &vh_sysmem_set_dnas, true);
@@ -1143,8 +1113,8 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0x76DA16E3u, "sceIoTerminateFd", &vh_io_terminate_fd, true);
 
     // sceUmd - wave 3 (2 stateful handlers)
-    reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", &vh_umd_set_detect_cb_id, true);
-    reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", &vh_umd_get_event_flag_id, true);
+    reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", &umd::set_callback_id, true);
+    reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", &umd::get_event_flag_id, true);
 
     // SysMemForKernel - wave 4 (13 stateful handlers)
     reg.register_handler("SysMemForKernel", 0xEF29061Cu, "sceKernelGetGameInfo", &vh_sysmem_get_game_info, true);
@@ -1179,9 +1149,9 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0xDCCD6185u, "sceIoGetUID", &vh_io_get_uid, true);
 
     // sceUmd - wave 4 (4 stateful handlers)
-    reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &vh_umd_get_disc_info, true);
-    reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &vh_umd_replace_permit, true);
-    reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &vh_umd_replace_prohibit, true);
+    reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &umd::get_disc_info, true);
+    reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &umd::replace_permit, true);
+    reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &umd::replace_prohibit, true);
 
     // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
 }

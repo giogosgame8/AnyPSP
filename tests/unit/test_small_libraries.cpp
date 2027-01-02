@@ -2,16 +2,23 @@
 #include "libs/nid/nid_registry.hpp"
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "unit/disc_fixture.hpp"
 #include "unit/test_framework.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <string>
+#include <system_error>
+#include <vector>
 
 namespace {
 
@@ -23,8 +30,12 @@ struct Program {
     Program() { ctx.mem = &mem; }
 
     uint32_t call(const char* library, const std::string& name, std::initializer_list<uint32_t> arguments) {
+        return call(library, anypsp::nid::compute_nid(name), arguments);
+    }
+
+    uint32_t call(const char* library, uint32_t nid, std::initializer_list<uint32_t> arguments) {
         std::copy(arguments.begin(), arguments.end(), ctx.r.begin() + 4);
-        const auto* entry = nids.lookup(library, anypsp::nid::compute_nid(name));
+        const auto* entry = nids.lookup(library, nid);
         EXPECT_TRUE(entry != nullptr);
         if (!entry) return 0xDEADBEEFu;
         entry->handler(&ctx);
@@ -151,9 +162,102 @@ void finish_by_name_tests() {
     }
 }
 
+/// A game on two discs: the drive is empty for 200 ms, and files of the first disc are gone with it.
+void disc_change_tests() {
+    namespace prx = anypsp::prx;
+    constexpr uint32_t kName = 0x08900000, kFile = 0x08900020, kBuffer = 0x08900100, kStatus = 0x08900200;
+    constexpr uint32_t kNotPresent = 1, kPresentReady = 0x12, kActive = 0x32, kChanged = 0x26;
+    Program program;
+    prx::register_all_prx_modules(program.nids);
+    const auto umd = [&](const char* name, std::initializer_list<uint32_t> arguments) {
+        return program.call("sceUmdUser", name, arguments);
+    };
+    const auto folder = std::filesystem::temp_directory_path() / "anypsp_disc_change_test";
+    std::filesystem::create_directories(folder);
+    const auto make = [&](const char* name, const std::string& text) {
+        std::ofstream(folder / name, std::ios::binary) << disc_fixture::make_disc({{"DISC.TXT", text}}, {});
+        return (folder / name).string();
+    };
+    const std::string first = make("first.iso", "one"), second = make("second.iso", "two");
+    const std::string file = "disc0:/PSP_GAME/DISC.TXT";
+    program.mem.write_block(kName, "disc0:", 7);
+    program.mem.write_block(kFile, file.c_str(), static_cast<uint32_t>(file.size() + 1u));
+    prx::set_disc_in_drive(true);
+    prx::set_vfs_root(folder.string());
+    prx::set_disc_image(first);
+    const auto read = [&](uint32_t fd) {
+        program.call("IoFileMgrForUser", "sceIoLseek32", {fd, 0, 0});
+        const uint32_t count = program.call("IoFileMgrForUser", "sceIoRead", {fd, kBuffer, 3});
+        return count == 3u ? program.mem.read_cstr(kBuffer, 3) : std::to_string(count);
+    };
+    const auto open = [&] { return program.call("IoFileMgrForUser", "sceIoOpen", {kFile, 1, 0}); };
+
+    const uint32_t callback = program.call("ThreadManForUser", "sceKernelCreateCallback", {kName, 0x08804000, 0});
+    EXPECT_EQ(umd("sceUmdRegisterUMDCallBack", {callback}), 0u);
+    EXPECT_EQ(program.call("sceUmd", 0xA55109DDu, {}), callback); // drivers see the same one
+    EXPECT_EQ(umd("sceUmdActivate", {1, kName}), 0u);
+    const uint32_t old_file = open();
+    EXPECT_TRUE(read(old_file) == "one");
+    const auto notified = [&] {
+        program.mem.write_u32(kStatus, 56);
+        EXPECT_EQ(program.call("ThreadManForUser", "sceKernelReferCallbackStatus", {callback, kStatus}), 0u);
+        return program.mem.read_u32(kStatus + 52);
+    };
+
+    std::string error;
+    EXPECT_TRUE(!prx::disc_change_permitted() && !prx::change_disc(second, error) && !error.empty());
+    EXPECT_EQ(umd("sceUmdReplacePermit", {}), 0u);
+    EXPECT_TRUE(prx::disc_change_permitted());
+    EXPECT_EQ(program.call("SysMemForKernel", 0x4972F9D1u, {}), 1u);
+    EXPECT_TRUE(!prx::change_disc((folder / "missing.iso").string(), error));
+    EXPECT_TRUE(prx::change_disc(second, error));
+    EXPECT_EQ(umd("sceUmdGetDriveStat", {}), kActive); // not before the program's own time goes on
+
+    prx::service_disc_change(&program.ctx, 1'000'000);
+    EXPECT_EQ(umd("sceUmdGetDriveStat", {}), kNotPresent);
+    EXPECT_EQ(umd("sceUmdCheckMedium", {}), 0u);
+    EXPECT_EQ(umd("sceUmdWaitDriveStatWithTimer", {kNotPresent, 1000}), 0u);
+    EXPECT_EQ(notified(), kChanged);
+    prx::service_disc_change(&program.ctx, 1'199'999);
+    EXPECT_EQ(umd("sceUmdCheckMedium", {}), 0u);
+    prx::service_disc_change(&program.ctx, 1'200'000);
+    EXPECT_EQ(umd("sceUmdCheckMedium", {}), 1u);
+    EXPECT_EQ(umd("sceUmdGetDriveStat", {}), kActive);
+    EXPECT_TRUE(read(old_file) == std::to_string(0x80010005u));
+    const uint32_t new_file = open();
+    EXPECT_TRUE(read(new_file) == "two");
+
+    EXPECT_EQ(umd("sceUmdUnuseUMDInMsUsbWlan", {}), 0u);
+    EXPECT_TRUE(!prx::disc_change_permitted());
+
+    // Drivers share the state, and set and clear single bits of it.
+    EXPECT_EQ(umd("sceUmdDeactivate", {1, kName}), 0u);
+    EXPECT_EQ(program.call("sceUmd", 0xB7BF4C31u, {}), kPresentReady);
+    EXPECT_EQ(program.call("sceUmd", 0x982272FEu, {0x20}), 0u);
+    EXPECT_EQ(umd("sceUmdGetDriveStat", {}), kActive);
+    program.call("sceUmd", 0x6EDF57F1u, {0x20});
+    EXPECT_EQ(umd("sceUmdGetDriveStat", {}), kPresentReady);
+    EXPECT_EQ(program.call("sceUmd", 0x07E98AF8u, {0x80010087}), 0u);
+    program.call("SysMemUserForUser", "sceKernelSetCompiledSdkVersion", {0x06060010});
+    EXPECT_EQ(umd("sceUmdGetErrorStat", {}), 0x80010087u);
+    program.call("SysMemUserForUser", "sceKernelSetCompiledSdkVersion", {0});
+    EXPECT_EQ(umd("sceUmdGetErrorStat", {}), 0x8001007Bu); // the number of firmware 1.50
+    EXPECT_EQ(umd("sceUmdActivate", {1, kName}), 0u);
+    EXPECT_EQ(umd("sceUmdGetErrorStat", {}), 0u);
+
+    for (const uint32_t fd : {old_file, new_file}) program.call("IoFileMgrForUser", "sceIoClose", {fd});
+    EXPECT_EQ(umd("sceUmdUnRegisterUMDCallBack", {callback}), callback); // without an SDK version
+    program.call("ThreadManForUser", "sceKernelDeleteCallback", {callback});
+    prx::set_disc_in_drive(true);
+    prx::set_vfs_root({});
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+
 } // namespace
 
 void run_small_library_tests() {
+    disc_change_tests();
     surround_tests();
     finish_by_name_tests();
     heap_tests();

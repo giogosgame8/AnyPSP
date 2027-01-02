@@ -1,4 +1,5 @@
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -12,21 +13,15 @@ void wd_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void wd_one(CpuContext* ctx) { ctx->r[2] = 1; }
 
 // sceUmd / sceUmdMan_driver state
-uint32_t g_umd_drive_status = 0x32u; // PSP_UMD_READY | PSP_UMD_INITED | PSP_UMD_PRESENT
 uint32_t g_umd_assigned = 1;
 uint32_t g_umd_power = 1;
 uint32_t g_umd_suspend_mode = 0;
-uint32_t g_umd_error_status = 0;
 std::unordered_map<uint32_t, uint32_t> g_umd_cbs;
 
-void umd_set_status(CpuContext* ctx) { g_umd_drive_status = ctx->r[4]; ctx->r[2] = 0; }
-void umd_get_status(CpuContext* ctx) { ctx->r[2] = g_umd_drive_status; }
 void umd_set_assigned(CpuContext* ctx) { g_umd_assigned = ctx->r[4]; ctx->r[2] = 0; }
 void umd_get_assigned(CpuContext* ctx) { ctx->r[2] = g_umd_assigned; }
 void umd_set_suspend(CpuContext* ctx) { g_umd_suspend_mode = ctx->r[4]; ctx->r[2] = 0; }
 void umd_get_suspend(CpuContext* ctx) { ctx->r[2] = g_umd_suspend_mode; }
-void umd_set_error(CpuContext* ctx) { g_umd_error_status = ctx->r[4]; ctx->r[2] = 0; }
-void umd_get_error(CpuContext* ctx) { ctx->r[2] = g_umd_error_status; }
 void umd_get_power(CpuContext* ctx) { ctx->r[2] = g_umd_power; }
 void umd_set_power(CpuContext* ctx) { g_umd_power = ctx->r[4]; ctx->r[2] = 0; }
 void umd_reg_cb(CpuContext* ctx) { g_umd_cbs[ctx->r[4]] = ctx->r[4]; ctx->r[2] = 0; }
@@ -49,29 +44,29 @@ void nand_verify_ecc(CpuContext* ctx) { ctx->r[2] = 0; }
 void register_sce_umd_nand(nid::NidRegistry& reg) {
     reg.stands_for_missing(&wd_ok);
     // sceUmd (63 named APIs)
-    reg.register_handler("sceUmd", 0x075F1E0Bu, "sceUmdSetDetectUMDCallBackId", &wd_ok, true);
+    reg.register_handler("sceUmd", 0x075F1E0Bu, "sceUmdSetDetectUMDCallBackId", &umd::set_callback_id, true);
     reg.register_handler("sceUmd", 0x086DDC0Du, "sceUmdRegisterActivateCallBack", &umd_reg_cb, true);
-    reg.register_handler("sceUmd", 0x230666E3u, "sceUmdSetDriveStatus", &umd_set_status, true);
+    reg.register_handler("sceUmd", 0x230666E3u, "sceUmdSetDriveStatus", &umd::set_drive_status, true);
     reg.register_handler("sceUmd", 0x27A764A1u, "sceUmdUnRegisterGetUMDInfoCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x2D81508Du, "sceUmdRegisterDeactivateCallBack", &umd_reg_cb, true);
     reg.register_handler("sceUmd", 0x319ED97Cu, "sceUmdUnRegisterActivateCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x3925CBD8u, "sceUmdSetAssignedFlag", &umd_set_assigned, true);
-    reg.register_handler("sceUmd", 0x3D0DECD5u, "sceUmdGetUserEventFlagId", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x4832ABF3u, "sceUmdRegisterReplaceCallBack", &umd_reg_cb, true);
-    reg.register_handler("sceUmd", 0x4BA25F4Au, "sceUmdUnRegisterReplaceCallBack", &umd_unreg_cb, true);
+    reg.register_handler("sceUmd", 0x3D0DECD5u, "sceUmdGetUserEventFlagId", &umd::get_event_flag_id, true);
+    reg.register_handler("sceUmd", 0x4832ABF3u, "sceUmdRegisterReplaceCallBack", &umd::register_replace_callback, true);
+    reg.register_handler("sceUmd", 0x4BA25F4Au, "sceUmdUnRegisterReplaceCallBack", &umd::unregister_replace_callback, true);
     reg.register_handler("sceUmd", 0x4C952ACFu, "sceUmdSetSuspendResumeMode", &umd_set_suspend, true);
     reg.register_handler("sceUmd", 0x5469DC37u, "sceUmdUnRegisterMediaPresentCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x6A41ED25u, "sceUmdGetSuspendResumeMode", &umd_get_suspend, true);
-    reg.register_handler("sceUmd", 0x71F81482u, "sceUmdGetErrorStatus", &umd_get_error, true);
+    reg.register_handler("sceUmd", 0x71F81482u, "sceUmdGetErrorStatus", &umd::get_error_status, true);
     reg.register_handler("sceUmd", 0x7850F057u, "sceUmdRegisterGetUMDInfoCallBack", &umd_reg_cb, true);
-    reg.register_handler("sceUmd", 0x87533940u, "sceUmdReplaceProhibit", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x9B22AED7u, "sceUmdSetErrorStatus", &umd_set_error, true);
-    reg.register_handler("sceUmd", 0xAE53DC2Du, "sceUmdClearDriveStatus", &wd_ok, true);
+    reg.register_handler("sceUmd", 0x87533940u, "sceUmdReplaceProhibit", &umd::replace_prohibit, true);
+    reg.register_handler("sceUmd", 0x9B22AED7u, "sceUmdSetErrorStatus", &umd::set_error_status, true);
+    reg.register_handler("sceUmd", 0xAE53DC2Du, "sceUmdClearDriveStatus", &umd::clear_drive_status, true);
     reg.register_handler("sceUmd", 0xBBB5F05Cu, "sceUmdUnRegisterDeactivateCallBack", &umd_unreg_cb, true);
-    reg.register_handler("sceUmd", 0xCBE9F02Au, "sceUmdReplacePermit", &wd_ok, true);
+    reg.register_handler("sceUmd", 0xCBE9F02Au, "sceUmdReplacePermit", &umd::replace_permit, true);
     reg.register_handler("sceUmd", 0xD01B2DC6u, "sceUmdGetAssignedFlag", &umd_get_assigned, true);
-    reg.register_handler("sceUmd", 0xD45D1FE6u, "sceUmdGetDriveStatus", &umd_get_status, true);
-    reg.register_handler("sceUmd", 0xEB56097Eu, "sceUmdGetDetectUMDCallBackId", &wd_ok, true);
+    reg.register_handler("sceUmd", 0xD45D1FE6u, "sceUmdGetDriveStatus", &umd::get_drive_status, true);
+    reg.register_handler("sceUmd", 0xEB56097Eu, "sceUmdGetDetectUMDCallBackId", &umd::get_callback_id, true);
     reg.register_handler("sceUmd", 0xF8352373u, "sceUmdRegisterMediaPresentCallBack", &umd_reg_cb, true);
     reg.register_handler("sceUmd", 0x003E3396u, "sceUmdGetUMDPower", &umd_get_power, true);
     reg.register_handler("sceUmd", 0x04D1AAD9u, "sceUmdUnRegisterPowerOnOffUMDCallBack", &umd_unreg_cb, true);
@@ -85,7 +80,7 @@ void register_sce_umd_nand(nid::NidRegistry& reg) {
     reg.register_handler("sceUmd", 0x3342000Cu, "sceUmdIsUMD", &wd_ok, true);
     reg.register_handler("sceUmd", 0x3BA4EC53u, "sceUmdUnuseUMDDetectIntr", &wd_ok, true);
     reg.register_handler("sceUmd", 0x3CE40626u, "sceUmdGetIntrStateFlag", &wd_ok, true);
-    reg.register_handler("sceUmd", 0x659587F7u, "sceUmdConvErrno", &wd_ok, true);
+    reg.register_handler("sceUmd", 0x659587F7u, "sceUmdConvErrno", &umd::convert_error, true);
     reg.register_handler("sceUmd", 0x725DFB14u, "sceUmdEnableUMDDetectIntr", &wd_ok, true);
     reg.register_handler("sceUmd", 0x7AA26C9Au, "sceUmdUnRegisterActivateDVDCallBack", &umd_unreg_cb, true);
     reg.register_handler("sceUmd", 0x7F38693Eu, "sceUmdSetDeactivateData", &wd_ok, true);
@@ -100,7 +95,7 @@ void register_sce_umd_nand(nid::NidRegistry& reg) {
     reg.register_handler("sceUmd", 0xB8479844u, "sceUmdCallBackInit", &wd_ok, true);
     reg.register_handler("sceUmd", 0xBE17B77Cu, "sceUmdRegisterInsertEjectUMDCallBack", &umd_reg_cb, true);
     reg.register_handler("sceUmd", 0xE71270FAu, "sceUmdUnRegisterSuspendResumeUMDCallBack", &umd_unreg_cb, true);
-    reg.register_handler("sceUmd", 0xF0C51280u, "sceUmdUnuseUMDInMsUsbWlan", &wd_ok, true);
+    reg.register_handler("sceUmd", 0xF0C51280u, "sceUmdUnuseUMDInMsUsbWlan", &umd::replace_prohibit, true);
     reg.register_handler("sceUmd", 0xFD3878D6u, "sceUmdSetSuspendStatus", &wd_ok, true);
     // sceUmdMan_driver (122 named APIs)
     reg.register_handler("sceUmdMan_driver", 0x08BD78C1u, "sceUmdManExecAtaCmd", &wd_ok, true);

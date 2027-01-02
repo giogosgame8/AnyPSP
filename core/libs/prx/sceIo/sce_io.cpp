@@ -110,6 +110,7 @@ struct OpenFile {
     bool append = false;
     bool in_flash = false;     // on flash0: or flash1:
     bool debug_link = false;   // host0: the development cable, writes to it do not wait
+    std::shared_ptr<loader::DiscImage> disc; // Disc and Sectors: the one it was opened on
     uint32_t first_sector = 0; // Disc
     uint64_t size = 0;         // Disc: bytes, Sectors: sectors
     int64_t position = 0;
@@ -125,7 +126,7 @@ using loader::DiscImage;
 constexpr const char* kProgramFolder = "PSP/GAME/HOMEBREW";
 std::string g_vfs_root;
 std::string g_system_folder; // instead of the root, for what all programs share
-std::unique_ptr<DiscImage> g_disc;
+std::shared_ptr<DiscImage> g_disc;
 std::string g_disc_file; // the image it reads
 std::set<std::string> g_removed_devices; // names without numbers
 std::unordered_map<uint32_t, std::string> g_thread_folders; // with the device; a thread has none until it chooses one
@@ -570,6 +571,7 @@ int64_t read_file(CpuContext* ctx, OpenFile& file, uint32_t addr, uint32_t size)
         if (file.stream.bad()) return as_result(SCE_ERRNO_EIO);
     } else {
         const uint64_t start = static_cast<uint64_t>(file.first_sector) * DiscImage::kSectorSize;
+        if (file.disc != g_disc) return as_result(SCE_ERRNO_EIO); // that disc is no longer in the drive
         try { g_disc->read(start + position * unit, out, static_cast<size_t>(count * unit)); }
         catch (const std::runtime_error&) { return as_result(SCE_ERRNO_EIO); }
     }
@@ -586,6 +588,7 @@ uint32_t read_rest(OpenFile& file, std::vector<uint8_t>& data) {
         file.stream.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
         if (!file.stream) return SCE_ERRNO_EIO;
     } else {
+        if (file.disc != g_disc) return SCE_ERRNO_EIO;
         try { g_disc->read(uint64_t{file.first_sector} * DiscImage::kSectorSize + position, data.data(), data.size()); }
         catch (const std::runtime_error&) { return SCE_ERRNO_EIO; }
     }
@@ -638,6 +641,7 @@ bool parse_sector_name(const std::string& name, uint32_t& sector, uint32_t& size
 uint32_t open_disc_file(const Location& location, bool write, OpenFile& file) {
     if (write) return SCE_ERRNO_EROFS;
     file.kind = OpenFile::Kind::Disc;
+    file.disc = g_disc;
     if (location.kind == Location::Kind::RawDisc) {
         // The device itself is read in sectors, a file name on it in bytes.
         if (location.is_root()) file.kind = OpenFile::Kind::Sectors;
@@ -1780,7 +1784,7 @@ fs::path vfs_system_folder() { return g_system_folder.empty() || g_vfs_root.empt
 std::string vfs_disc_image() { return g_disc ? g_disc_file : std::string(); }
 void set_disc_image(const std::string& image) {
     g_disc_file = image;
-    g_disc = image.empty() ? nullptr : std::make_unique<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
+    g_disc = image.empty() ? nullptr : std::make_shared<DiscImage>(fs::path(std::u8string(image.begin(), image.end())));
 }
 void vfs_drop_empty_program_folder() {
     std::error_code ignored; // a folder with files in it stays
