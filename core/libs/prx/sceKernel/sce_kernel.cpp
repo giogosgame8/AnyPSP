@@ -3713,6 +3713,11 @@ void sceKernelSetSysClockAlarm(CpuContext* ctx) {
 // SysTimerForKernel: four timers of the hardware for drivers. What the functions do is documented by uOFW
 // (systimer/systimer.c). A timer counts up 48 times per microsecond (JPCSP's MMIOHandlerTimer), or slower by a ratio,
 // and starts again at zero when it reaches the cycle.
+//   Handler: uOFW calls it with the timer's id, the count, the common argument and a fourth value that it passes on from
+// the interrupt and marks as unknown. AnyPSP assumes 0 for that one. A result of -1 lets the timer go on, others stop it.
+//   Count without a handler: uOFW and the PSPSDK (pspsystimer.h) only say that counting begins and that the counter has 22
+// bits. AnyPSP assumes that it uses all of them; JPCSP stays at 0 as long as no cycle is set.
+//   Count of a stopped timer: assumed to stay as it was.
 // ---------------------------------------------------------------------------
 constexpr uint32_t TM_ERR_NO_TIMER = 0x80020096u;
 constexpr uint32_t TM_ERR_ILLEGAL_TIMER_ID = 0x80020097u;
@@ -4073,6 +4078,11 @@ void sceKernelIcacheInvalidateAll(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 void sceKernelIcacheInvalidateRange(CpuContext* ctx) {
+    // uOFW (sysmem/utils.c): programs get an error for the kernel's addresses.
+    if (((ctx->r[4] | ctx->r[5] | (ctx->r[4] + ctx->r[5])) & 0x80000000u) != 0u && !sysmem::called_from_kernel(ctx)) {
+        ctx->r[2] = 0x800200D3u;
+        return;
+    }
     // Other old code cannot be in the cache any more either when as much as it holds goes through it. A game unpacks
     // 218 KB of code and only names the first 16 KB (https://github.com/hrydgard/ppsspp/pull/23053).
     constexpr uint32_t kCacheSize = 16u * 1024u;

@@ -54,6 +54,9 @@ void reset(uint32_t image_end, const GuestMemory* memory = nullptr);
 /// Placement::Address and the alignment for the aligned placements.
 uint32_t allocate(uint32_t partition, Placement placement, uint32_t size, uint32_t argument = 0);
 
+/// The id of the block that holds an address, or 0.
+uint32_t block_at(uint32_t partition, uint32_t address);
+
 /// Frees the block that starts at `address`. Returns false when there is none.
 bool release(uint32_t address);
 

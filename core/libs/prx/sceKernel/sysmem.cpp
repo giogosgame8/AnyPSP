@@ -198,6 +198,10 @@ uint32_t block_id_at(uint32_t partition, uint32_t address) {
 
 } // namespace
 
+uint32_t sysmem::block_at(uint32_t partition, uint32_t address) {
+    return partition_exists(partition) ? block_id_at(partition, address) : 0u;
+}
+
 void sysmem::forget_block(uint32_t address) {
     std::erase_if(g_blocks, [address](const auto& entry) { return entry.second.address == address; });
 }
@@ -421,6 +425,8 @@ void sceKernelResizeMemoryBlock(CpuContext* ctx) {
 }
 
 // sceKernelSeparateMemoryBlock(id, at_end, size): the block keeps `size` bytes at its start or end. The rest gets a new id.
+// The error for a size of 0 is AnyPSP's own: uOFW has no check for it and would leave a block without any memory, whose
+// address is that of the rest. Freeing one of them would free the other here.
 void sceKernelSeparateMemoryBlock(CpuContext* ctx) {
     Block* const block = find_block(ctx);
     if (!block) return;
@@ -497,16 +503,33 @@ void sceKernelGetUsersystemLibWork(CpuContext* ctx) {
     ctx->r[2] = work.address;
 }
 
-// The layout of this structure is not documented and is AnyPSP's own:
-//   system info:    u32 total RAM, u32 free user memory, u32 used user memory
+// sceKernelGetSysMemoryInfo(partition, start, SceSysMemoryInfo*): goes through the pieces of a partition, used and free
+// ones, as documented by uOFW (sysmem/sysmem.c). The call with `start` gives their number and the size of the partition,
+// each later one the address and size of the next piece. Bit 0 of the size marks a free piece; a call after the last one
+// gives the start of the partition and 1. The structure keeps the place: for uOFW a pointer to the kernel's note about
+// the piece, here its address. Bit 1, for memory with such notes, is never set: AnyPSP keeps them outside of the guest.
 void sceKernelGetSysMemoryInfo(CpuContext* ctx) {
-    if (const uint32_t out = ctx->r[4]) {
-        const uint32_t available = total_free(kUserPartition);
-        ctx->mem->write_u32(out + 0, ctx->mem->main_memory_size());
-        ctx->mem->write_u32(out + 4, available);
-        ctx->mem->write_u32(out + 8, user_end() - kUserStart - available);
+    constexpr uint32_t kFree = 1u, kSize = 4u, kNext = 12u;
+    const Partition* const partition = find(ctx->r[4]);
+    const uint32_t out = ctx->r[6];
+    if (!partition || out == 0u) return;
+    std::map<uint32_t, uint32_t> pieces = partition->blocks;
+    free_ranges(*partition, [&](uint32_t low, uint32_t high) { pieces[low] = (high - low) | kFree; });
+    if (ctx->r[5] != 0u) {
+        ctx->mem->write_u32(out, static_cast<uint32_t>(pieces.size()));
+        ctx->mem->write_u32(out + kSize, partition->end - partition->start);
+        ctx->mem->write_u32(out + kNext, pieces.begin()->first);
+        return;
     }
-    ctx->r[2] = 0u;
+    const auto piece = pieces.find(ctx->mem->read_u32(out + kNext));
+    if (piece == pieces.end()) {
+        ctx->mem->write_u32(out, partition->start);
+        ctx->mem->write_u32(out + kSize, kFree);
+        return;
+    }
+    ctx->mem->write_u32(out, piece->first);
+    ctx->mem->write_u32(out + kSize, piece->second);
+    ctx->mem->write_u32(out + kNext, std::next(piece) == pieces.end() ? 0u : std::next(piece)->first);
 }
 
 } // namespace

@@ -653,6 +653,58 @@ void module_main(CpuContext* ctx) {
     EXPECT_EQ(manager("sceKernelGetModuleGPByAddress", {text + 0x10u, kScratch}), 0u);
     EXPECT_EQ(kernel_manager("LoadCoreForKernel", 0xA6D40F56u, text + 0x10u), ctx->mem->read_u32(kScratch));
     EXPECT_EQ(kernel_manager("LoadCoreForKernel", 0xA6D40F56u, 0x09F00000u), 0u);
+
+    // The kernel's own description of a module, with the layout of uOFW (loadcore.h).
+    const auto kernel = [&](const char* library, uint32_t nid, std::array<uint32_t, 4> arguments) {
+        std::copy(arguments.begin(), arguments.end(), ctx->r.begin() + 4);
+        g_nids->lookup(library, nid)->handler(ctx);
+        return ctx->r[2];
+    };
+    const char* const load_core = "LoadCoreForKernel";
+    const uint32_t described = kernel(load_core, 0xF6B1BF0Fu, {kScratch + 0x300u}); // sceKernelFindModuleByName
+    EXPECT_TRUE(described != 0u);
+    EXPECT_EQ(kernel(load_core, 0xF6B1BF0Fu, {kScratch + 0x305u}), 0u);
+    EXPECT_EQ(kernel(load_core, 0xBC99C625u, {text + 0x10u}), described); // ...ByAddress
+    EXPECT_EQ(kernel(load_core, 0xBC99C625u, {0x09F00000u}), 0u);
+    EXPECT_EQ(kernel(load_core, 0x40972E6Eu, {user}), described); // ...ByUID
+    EXPECT_EQ(kernel(load_core, 0x40972E6Eu, {1u}), 0u);
+    EXPECT_EQ(mem.read_cstr(described + 0x08u), std::string("user"));
+    EXPECT_EQ(mem.read_u32(described + 0x24u), 0x105u); // started, for programs
+    EXPECT_EQ(mem.read_u32(described + 0x2Cu), user);
+    EXPECT_EQ(mem.read_u32(described + 0x6Cu), text);
+    EXPECT_EQ(mem.read_u32(described + 0x70u), mem.read_u32(info + 52u));
+    EXPECT_EQ(mem.read_u32(described + 0x80u), text);
+    EXPECT_EQ(mem.read_u32(described), 0u); // the last one of the list
+    const uint32_t before = kernel(load_core, 0x40972E6Eu, {library});
+    EXPECT_EQ(mem.read_u32(before), described);
+
+    // Lists of modules: this program, the library and its user.
+    constexpr uint32_t ids = kScratch + 0x400u, count = kScratch + 0x440u;
+    EXPECT_EQ(kernel(load_core, 0x82CE54EDu, {}), 3u); // sceKernelModuleCount
+    EXPECT_EQ(kernel(load_core, 0x37E6F41Bu, {ids, 8u, count, 1u}), 0u); // sceKernelGetModuleIdListForKernel
+    EXPECT_EQ(mem.read_u32(count), 2u);
+    EXPECT_EQ(mem.read_u32(ids + 4u), library);
+    EXPECT_EQ(kernel(load_core, 0x37E6F41Bu, {ids, 8u, 0u, 1u}), 0x800200D3u);
+    const uint32_t list = kernel(load_core, 0x3FE631F0u, {count}); // sceKernelGetModuleListWithAlloc
+    EXPECT_EQ(mem.read_u32(count), 3u);
+    const uint32_t list_address = call(ctx, "SysMemForKernel", "sceKernelGetBlockHeadAddr", {list});
+    EXPECT_TRUE(list_address != 0u);
+    EXPECT_EQ(mem.read_u32(list_address + 8u), user);
+    EXPECT_EQ(call(ctx, "SysMemForKernel", "sceKernelFreePartitionMemory", {list}), 0u);
+
+    EXPECT_EQ(kernel("ModuleMgrForUser", 0xCDE1C1FEu, {}), 1u); // sceKernelCheckTextSegment
+    // Functions that the kernel calls for others: sceKernelSetBootCallbackLevel and the keys of protected programs.
+    constexpr uint32_t callback = kScratch + 0x900u;
+    ctx->dispatch_table->register_function(callback, [](CpuContext* c) { c->r[2] = c->r[4] + 6u; });
+    EXPECT_EQ(kernel(load_core, 0xF976EF41u, {callback, 0u, count}), 0u);
+    EXPECT_EQ(mem.read_u32(count), 7u);
+    const char* const kernel_modules = "ModuleMgrForKernel";
+    constexpr uint32_t kSetKeyFunction = 0xA40EC254u, kGetKey = 0xC3DDABEFu;
+    EXPECT_EQ(kernel(kernel_modules, kGetKey, {5u, ids, count}), 0x80020001u);
+    EXPECT_EQ(kernel(kernel_modules, kSetKeyFunction, {callback}), 0u);
+    EXPECT_EQ(kernel(kernel_modules, kGetKey, {5u, 0u, count}), 0x800200D3u);
+    EXPECT_EQ(kernel(kernel_modules, kGetKey, {5u, ids, count}), 0u);
+    EXPECT_EQ(kernel(kernel_modules, kGetKey, {0x80000000u, ids, count}), 0x80000006u);
     EXPECT_EQ(manager("sceKernelStopModule", {user, 0u, 0u, 0u, 0u}), 0u);
     EXPECT_EQ(manager("sceKernelUnloadModule", {user}), user);
     EXPECT_EQ(mem.read_u32(text), 0x0000004Du); // a break instruction
@@ -703,6 +755,30 @@ void module_main(CpuContext* ctx) {
     EXPECT_EQ(manager("sceKernelQueryModuleInfo", {update, info}), 0u);
     EXPECT_EQ(mem.read_cstr(info + 68u), std::string("user"));
     EXPECT_TRUE(mem.read_u32(info + 48u) != 0u);
+
+    // From memory, and with the kind of program in front (uOFW, modulemgr_kernel.h). Each is a real module, no stand-in.
+    const std::vector<uint8_t> image = make_module("user", false);
+    constexpr uint32_t buffer = kScratch + 0x1000u;
+    mem.write_block(buffer, image.data(), image.size());
+    const uint32_t bytes = static_cast<uint32_t>(image.size());
+    mem.write_block(path, "ms0:/user.prx", 14);
+    const auto real = [&](uint32_t id) {
+        mem.write_u32(info, 0x60u);
+        EXPECT_EQ(manager("sceKernelQueryModuleInfo", {id, info}), 0u);
+        EXPECT_EQ(mem.read_cstr(info + 68u), std::string("user"));
+        EXPECT_TRUE(mem.read_u32(info + 48u) != 0u);
+        EXPECT_EQ(manager("sceKernelUnloadModule", {id}), id);
+    };
+    for (const uint32_t nid : {0x1196472Eu, 0x24EC0641u}) { // sceKernelLoadModuleBufferMs and ...App
+        real(kernel("ModuleMgrForUser", nid, {bytes, buffer, 0u, 0u}));
+        EXPECT_EQ(kernel("ModuleMgrForUser", nid, {bytes, 0u, 0u, 0u}), 0x800200D3u);
+    }
+    real(kernel(kernel_modules, 0xBA889C07u, {buffer, bytes, 0u, 0u})); // sceKernelLoadModuleBuffer
+    real(kernel(kernel_modules, 0xC6DE0B9Cu, {bytes, buffer, 0u, 0u})); // sceKernelLoadModuleBufferVSH
+    real(kernel(kernel_modules, 0x7BD53193u, {0x141u, path, 0u, 0u}));  // sceKernelLoadModuleForLoadExecVSHMs2
+
+    // Starting a protected program is starting a program: it checks the address.
+    EXPECT_EQ(kernel("LoadExecForUser", 0xAA5FC85Bu, {0u}), 0x800200D3u); // sceKernelLoadExecNpDrm
     call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {5u});
 }
 
@@ -1338,6 +1414,22 @@ void cache_range_and_unknown_import_tests() {
     EXPECT_EQ(util(invalidate, 0x08900020u, 64u), 0x8002044Cu);
     EXPECT_EQ(util(invalidate, 0x7FFFFFFFu, 64u), 0x800200D3u);
     EXPECT_EQ(util(invalidate, 0x08900040u, 0u - 64u), 0x800200D3u);
+    // The same for one of the caches (uOFW, sysmem/start.S and utils.c).
+    for (const char* name : {"sceKernelL1DcacheWritebackRange", "sceKernelL1DcacheWritebackInvalidateRange"}) {
+        EXPECT_EQ(util(name, 0x08900004u, 4u), 0u);
+        EXPECT_EQ(util(name, 0x08900004u, 0xFFFFFFFCu), 0x80000104u);
+    }
+    for (const char* name : {"sceKernelL1DcacheInvalidateRange", "sceKernelL1DcachePurgeRange", "sceKernelDcachePurgeRange"}) {
+        EXPECT_EQ(util(name, 0x08900040u, 64u), 0u);
+        EXPECT_EQ(util(name, 0x08900020u, 64u), 0x8002044Cu);
+        EXPECT_EQ(util(name, 0x88900040u, 64u), 0x800200D3u);
+    }
+    EXPECT_EQ(util("sceKernelL2cacheWritebackRange", 0x08900004u, 0xFFFFFFFCu), 0u);
+    EXPECT_EQ(util("sceKernelIcacheInvalidateRange", 0x08900004u, 3u), 0u);
+    EXPECT_EQ(util("sceKernelIcacheInvalidateRange", 0x88900000u, 64u), 0x800200D3u);
+    ctx.r[4] = 0x08900004u, ctx.r[5] = 64u;
+    g_nids->lookup("UtilsForKernel", 0xF192F2ECu)->handler(&ctx); // sceKernelL2cacheInvalidateRange
+    EXPECT_EQ(ctx.r[2], 0x8002044Cu);
 
     ctx.nids = g_nids;
     anypsp::call_guest_import(&ctx, "sceRtc", 0xDEADBEEFu);

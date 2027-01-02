@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace anypsp::prx {
@@ -283,6 +284,17 @@ std::unordered_map<uint32_t, std::vector<uint8_t>> g_sha1_streams;
 
 void util_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 
+// Guests see the memory itself and no cache of data, so nothing is ever in it: 0 is what a PSP says about such an address
+// (uOFW, sysmem/start.S), also as the tag of an unused line.
+void not_in_cache(CpuContext* ctx) { ctx->r[2] = 0; }
+
+// The second cache, which only some hardware has. uOFW checks nothing but this.
+void sceKernelL2cacheInvalidateRange(CpuContext* ctx) {
+    constexpr uint32_t kNotWholeLines = 0x8002044Cu, kLineMask = 63;
+    ctx->r[2] = ((ctx->r[4] | ctx->r[5]) & kLineMask) != 0u ? kNotWholeLines : 0u;
+}
+
+// The switches of a machine for developers. Without them a PSP reads 0, as in JPCSP (UtilsForUser).
 void sceKernelGetGPI(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceKernelSetGPIMask(CpuContext* ctx) { g_gpi_mask = ctx->r[4]; ctx->r[2] = 0; }
 void sceKernelGetGPO(CpuContext* ctx) { ctx->r[2] = g_gpo_val; }
@@ -363,6 +375,50 @@ void sceKernelReleaseLibcRtcFunc(CpuContext* ctx) { g_libc_rtc_func = 0; ctx->r[
 void sceKernelRegisterRtcFunc(CpuContext* ctx) { g_rtc_func = ctx->r[4]; ctx->r[2] = 0; }
 void sceKernelReleaseRtcFunc(CpuContext* ctx) { g_rtc_func = 0; ctx->r[2] = 0; }
 
+/// The functions for only one of the caches do what those for both do and check the same (uOFW, sysmem/start.S).
+void register_cache_functions(nid::NidRegistry& reg) {
+    constexpr uint32_t kWritebackAll = 0x79D1C3FAu, kWritebackInvalidateAll = 0xB435DEC5u, kWritebackRange = 0x3EE30821u,
+                       kWritebackInvalidateRange = 0x34B9FA9Eu, kInvalidateRange = 0xBFA98062u;
+    struct Same {
+        uint32_t nid;
+        const char* name;
+        uint32_t as;
+    };
+    constexpr Same kSame[] = {
+        {0x3FD3D324u, "sceKernelL1DcacheWritebackAll", kWritebackAll},
+        {0xAF3766BBu, "sceKernelL1DcacheWritebackInvalidateAll", kWritebackInvalidateAll},
+        {0x004D4DEEu, "sceKernelL1DcacheWritebackRange", kWritebackRange},
+        {0x1B0592A3u, "sceKernelL1DcacheWritebackInvalidateRange", kWritebackInvalidateRange},
+        {0x157A383Au, "sceKernelL1DcacheInvalidateRange", kInvalidateRange},
+        {0x99134C3Fu, "sceKernelL1DcachePurgeRange", kInvalidateRange},
+        {0xB83A1E76u, "sceKernelDcachePurgeRange", kInvalidateRange},
+        // These have no errors for sizes.
+        {0x0939D45Cu, "sceKernelL2cacheWritebackAll", kWritebackAll},
+        {0x485E430Au, "sceKernelL2cacheWritebackInvalidateAll", kWritebackInvalidateAll},
+        {0x601E43E6u, "sceKernelL2cacheWritebackRange", kWritebackAll},
+        {0x7C5DC253u, "sceKernelL2cacheWritebackInvalidateRange", kWritebackInvalidateAll},
+    };
+    constexpr std::pair<uint32_t, const char*> kQuestions[] = {
+        {0x80001C4Cu, "sceKernelDcacheProbe"},        {0x740DF7F0u, "sceKernelL1DcacheProbe"},
+        {0x77DFF087u, "sceKernelDcacheProbeRange"},   {0xDBBE9A46u, "sceKernelL1DcacheProbeRange"},
+        {0x4FD31C9Du, "sceKernelIcacheProbe"},        {0xF0155BCAu, "sceKernelL1IcacheProbe"},
+        {0x16641D70u, "sceKernelDcacheReadTag"},      {0x515B4FAFu, "sceKernelL1DcacheReadTag"},
+        {0xFB05FAD0u, "sceKernelIcacheReadTag"},      {0x5C7F2B1Au, "sceKernelL1IcacheReadTag"},
+    };
+    for (const char* library : {"UtilsForUser", "UtilsForKernel"}) {
+        for (const Same& function : kSame) {
+            reg.register_handler(library, function.nid, function.name, reg.lookup("UtilsForUser", function.as)->handler, true);
+        }
+        for (const auto& [nid, name] : kQuestions) reg.register_handler(library, nid, name, &not_in_cache, true);
+    }
+    reg.register_handler("UtilsForKernel", 0x2F80288Eu, "sceKernelL2cacheProbeRange", &not_in_cache, true);
+    reg.register_handler("UtilsForKernel", 0xEC86074Du, "sceKernelL2cacheProbe", &not_in_cache, true);
+    reg.register_handler("UtilsForKernel", 0xF192F2ECu, "sceKernelL2cacheInvalidateRange",
+                         &sceKernelL2cacheInvalidateRange, true);
+    reg.register_handler("UtilsForKernel", 0x80FE032Eu, "sceUtilsKernelDcacheWBinvRange",
+                         reg.lookup("UtilsForUser", kWritebackInvalidateRange)->handler, true);
+}
+
 } // namespace
 
 void register_sce_dmac_man(nid::NidRegistry& reg) {
@@ -403,57 +459,35 @@ void register_sce_dmac_man(nid::NidRegistry& reg) {
     reg.register_handler("sceCtrl_driver", 0x5130DAE3u, "sceCtrlSetButtonEmulation", &sceCtrlSetButtonEmulation, true);
     reg.register_handler("sceCtrl_driver", 0xDB76878Du, "sceCtrlSetAnalogEmulation", &sceCtrlSetAnalogEmulation, true);
 
-    // UtilsForKernel (42 real APIs: cache, GPIO, PTRIG, SHA1, clock, logging)
-    reg.register_handler("UtilsForKernel", 0x16641D70u, "sceKernelDcacheReadTag", &util_ok, true);
+    // UtilsForKernel: cache, GPIO, PTRIG, SHA1, clock, logging. What is left with util_ok throws away what the cache holds,
+    // or waits for the memory: there is nothing to do.
+    register_cache_functions(reg);
+    reg.register_handler("UtilsForUser", 0x37FB5C42u, "sceKernelGetGPI", &sceKernelGetGPI, true);
     reg.register_handler("UtilsForKernel", 0x193D4036u, "sceKernelSetGPIMask", &sceKernelSetGPIMask, true);
     reg.register_handler("UtilsForKernel", 0x346F6DA8u, "sceKernelUtilsSha1BlockUpdate", &sceKernelUtilsSha1BlockUpdate, true);
     reg.register_handler("UtilsForKernel", 0x37FB5C42u, "sceKernelGetGPI", &sceKernelGetGPI, true);
-    reg.register_handler("UtilsForKernel", 0x4FD31C9Du, "sceKernelIcacheProbe", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x585F1C09u, "sceKernelUtilsSha1BlockResult", &sceKernelUtilsSha1BlockResult, true);
     reg.register_handler("UtilsForKernel", 0x6151A7C3u, "sceKernelReleaseLibcRtcFunc", &sceKernelReleaseLibcRtcFunc, true);
     reg.register_handler("UtilsForKernel", 0x6AD345D7u, "sceKernelSetGPO", &sceKernelSetGPO, true);
     reg.register_handler("UtilsForKernel", 0x71EC4271u, "sceKernelLibcGettimeofday", &k_sceKernelLibcGettimeofday, true);
     reg.register_handler("UtilsForKernel", 0x7B7ED3FDu, "sceKernelRegisterLibcRtcFunc", &sceKernelRegisterLibcRtcFunc, true);
-    reg.register_handler("UtilsForKernel", 0x80001C4Cu, "sceKernelDcacheProbe", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x80FE032Eu, "sceUtilsKernelDcacheWBinvRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x864A9D72u, "sceKernelDcacheInvalidateAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x95035FEFu, "sceKernelSetGPOMask", &sceKernelSetGPOMask, true);
     reg.register_handler("UtilsForKernel", 0xF8FCD5BAu, "sceKernelUtilsSha1BlockInit", &sceKernelUtilsSha1BlockInit, true);
-    reg.register_handler("UtilsForKernel", 0xFB05FAD0u, "sceKernelIcacheReadTag", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x004D4DEEu, "sceKernelL1DcacheWritebackRange", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x0939D45Cu, "sceKernelL2cacheWritebackAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x136F2419u, "sceKernelSetPTRIGMask", &sceKernelSetPTRIGMask, true);
-    reg.register_handler("UtilsForKernel", 0x157A383Au, "sceKernelL1DcacheInvalidateRange", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x1B0592A3u, "sceKernelL1DcacheWritebackInvalidateRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x23A0C5BAu, "sceKernelRegisterRtcFunc", &sceKernelRegisterRtcFunc, true);
-    reg.register_handler("UtilsForKernel", 0x2F80288Eu, "sceKernelL2cacheProbeRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x39F49610u, "sceKernelGetPTRIG", &sceKernelGetPTRIG, true);
-    reg.register_handler("UtilsForKernel", 0x3FD3D324u, "sceKernelL1DcacheWritebackAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x41887EF4u, "sceKernelReleaseRtcFunc", &sceKernelReleaseRtcFunc, true);
     reg.register_handler("UtilsForKernel", 0x43C9A8DBu, "sceKernelL1IcacheInvalidateRange", &sceKernelIcacheInvalidateRange, true);
-    reg.register_handler("UtilsForKernel", 0x485E430Au, "sceKernelL2cacheWritebackInvalidateAll", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x515B4FAFu, "sceKernelL1DcacheReadTag", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x5C7F2B1Au, "sceKernelL1IcacheReadTag", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x601E43E6u, "sceKernelL2cacheWritebackRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x6231A71Du, "sceKernelSetPTRIG", &sceKernelSetPTRIG, true);
     reg.register_handler("UtilsForKernel", 0x66463BECu, "sceKernelDdrFlush", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x7333E539u, "sceKernelL1IcacheInvalidateAll", &sceKernelIcacheInvalidateAll, true);
-    reg.register_handler("UtilsForKernel", 0x740DF7F0u, "sceKernelL1DcacheProbe", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x77DFF087u, "sceKernelDcacheProbeRange", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0x7C5DC253u, "sceKernelL2cacheWritebackInvalidateRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0x87E81561u, "sceKernelPutUserLog", &sceKernelPutUserLog, true);
     reg.register_handler("UtilsForKernel", 0x92282A47u, "sceKernelRegisterUserLogHandler", &sceKernelRegisterUserLogHandler, true);
-    reg.register_handler("UtilsForKernel", 0x99134C3Fu, "sceKernelL1DcachePurgeRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0xAA9AF5CFu, "sceKernelL1DcacheInvalidateAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0xAF0C0173u, "sceKernelL2cacheInvalidateAll", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0xAF3616C0u, "sceKernelGetGPO", &sceKernelGetGPO, true);
-    reg.register_handler("UtilsForKernel", 0xAF3766BBu, "sceKernelL1DcacheWritebackInvalidateAll", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0xB83A1E76u, "sceKernelDcachePurgeRange", &util_ok, true);
     reg.register_handler("UtilsForKernel", 0xBDBFCA89u, "sceKernelRtcGetTick", &sceKernelRtcGetTick, true);
-    reg.register_handler("UtilsForKernel", 0xDBBE9A46u, "sceKernelL1DcacheProbeRange", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0xEC86074Du, "sceKernelL2cacheProbe", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0xF0155BCAu, "sceKernelL1IcacheProbe", &util_ok, true);
-    reg.register_handler("UtilsForKernel", 0xF192F2ECu, "sceKernelL2cacheInvalidateRange", &util_ok, true);
 }
 
 } // namespace anypsp::prx

@@ -2149,20 +2149,6 @@ void run_runtime_and_gpu_tests() {
         dip_clr->handler(&ctx);
         dip_get->handler(&ctx);
         EXPECT_EQ(ctx.r[2], 0u);
-
-        auto* lc_alloc = nids.lookup("LoadCoreForKernel", 0x44B292ABu);
-        auto* lc_cnt = nids.lookup("LoadCoreForKernel", 0x82CE54EDu);
-        auto* lc_free = nids.lookup("LoadCoreForKernel", 0xBD61D4D5u);
-        EXPECT_TRUE(lc_alloc && lc_cnt && lc_free);
-        lc_alloc->handler(&ctx);
-        const uint32_t muid = ctx.r[2];
-        EXPECT_TRUE(muid >= 1u);
-        lc_cnt->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 1u);
-        ctx.r[4] = muid;
-        lc_free->handler(&ctx);
-        lc_cnt->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
     }
 
     // Wave B: InitForKernel, ThreadManForKernel KTLS, sceSysreg_driver
@@ -3004,9 +2990,25 @@ void run_runtime_and_gpu_tests() {
                 ctx.r[4] = 9u; qpart->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], 0x80020001u);
 
-                ctx.r[4] = 0x08922320u; sysinfo->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], 0u);
-                EXPECT_EQ(mem.read_u32(0x08922320u), 0x02000000u);
+                // Goes through the whole partition piece by piece (uOFW, sysmem/sysmem.c).
+                constexpr uint32_t info_at = 0x08922320u;
+                const auto next_piece = [&](uint32_t start) {
+                    ctx.r[4] = 1u; ctx.r[5] = start; ctx.r[6] = info_at; sysinfo->handler(&ctx);
+                    return std::pair{mem.read_u32(info_at), mem.read_u32(info_at + 4u)};
+                };
+                const auto [pieces, partition_size] = next_piece(1u);
+                EXPECT_TRUE(pieces >= 2u);
+                EXPECT_EQ(partition_size, 0x00300000u);
+                uint32_t expected_address = 0x08000000u, used = 0u, unused = 0u;
+                for (uint32_t i = 0; i < pieces; ++i) {
+                    const auto [address, size] = next_piece(0u);
+                    EXPECT_EQ(address, expected_address);
+                    expected_address += size & ~3u;
+                    ((size & 1u) != 0u ? unused : used)++;
+                }
+                EXPECT_EQ(expected_address, 0x08300000u);
+                EXPECT_TRUE(used >= 1u && unused >= 1u);
+                EXPECT_TRUE(next_piece(0u) == std::pair(0x08000000u, 1u));
                 ctx.r[4] = 0x1234u; setdnas->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 getdnas->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x1234u);
                 ctx.r[4] = 0u; setdnas->handler(&ctx);

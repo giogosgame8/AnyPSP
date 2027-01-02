@@ -402,6 +402,14 @@ void sceKernelLoadExec(CpuContext* ctx) {
 
 // The numbers of these functions in different versions of the firmware: see sceFirmwareNids.
 void register_menu_starts(nid::NidRegistry& reg) {
+    // sceKernelLoadExecNpDrm(file, SceKernelLoadExecParam*) starts programs from the PlayStation Store. uOFW (loadexec.c) and
+    // JPCSP do what sceKernelLoadExec does, after asking for the key. One that is still encrypted gives an error here.
+    for (const uint32_t nid : {0xAA5FC85Bu, 0x8ADA38D3u}) {
+        reg.register_handler("LoadExecForUser", nid, "sceKernelLoadExecNpDrm", &sceKernelLoadExec, true);
+    }
+    // uOFW: sceKernelExitGame is this one with 0. What the kernel's restart does with another argument is not known.
+    reg.register_handler("LoadExecForUser", 0xD1FB50DCu, "LoadExecForUser_D1FB50DC",
+                         reg.lookup("LoadExecForUser", 0x05572A5Fu)->handler, true);
     reg.register_variants("LoadExecForKernel", "sceKernelExitVSHVSH", &sceKernelExitVSHVSH,
                           {0xA3D5E142u, 0x08F7166Cu, 0x5154628Du, 0x5AA1A6D2u, 0x94A1C627u,
                            0xAEFEF0F4u, 0xD1E9A3D9u});

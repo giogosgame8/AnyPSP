@@ -74,6 +74,7 @@ struct Module {
     std::optional<std::array<uint32_t, 4>> start_thread, stop_thread; // count, priority, stack, attributes
     std::vector<uint32_t> stubs;
     std::vector<Export> exports, variables;
+    uint32_t description = 0; // the kernel's SceModule about it, once somebody has asked
 
     bool contains(uint32_t address) const {
         if (info.segments.empty()) return false;
@@ -365,7 +366,7 @@ bool refuse_to_wait(CpuContext* ctx) {
 void load_module_file(CpuContext* ctx, const std::string& path, uint32_t options);
 void sceKernelLoadModule(CpuContext* ctx) {
     if (refuse_to_wait(ctx)) return;
-    if (ctx->r[4] == 0 || kernel_address(ctx->r[4])) {
+    if (ctx->r[4] == 0 || (kernel_address(ctx->r[4]) && !sysmem::called_from_kernel(ctx))) {
         ctx->r[2] = kErrIllegalAddress;
         return;
     }
@@ -404,13 +405,27 @@ void sceKernelLoadModuleByID(CpuContext* ctx) {
 void sceKernelLoadModuleBufferUsbWlan(CpuContext* ctx) {
     if (refuse_to_wait(ctx)) return;
     const uint32_t size = ctx->r[4], buffer = ctx->r[5], options = ctx->r[7];
-    if (buffer == 0 || kernel_address(buffer) || size > sysmem::user_end() - sysmem::kUserStart) {
+    if (buffer == 0 || (kernel_address(buffer) && !sysmem::called_from_kernel(ctx)) ||
+        size > sysmem::user_end() - sysmem::kUserStart) {
         ctx->r[2] = kErrIllegalAddress;
         return;
     }
     std::vector<uint8_t> file(size);
     ctx->mem->read_block(buffer, file.data(), size);
     ctx->r[2] = load_module(ctx, file, wanted_place(ctx, options));
+}
+
+// sceKernelLoadModuleBuffer(buffer, size, flags, options), as in JPCSP (ModuleMgrForKernel): the first two are swapped.
+void sceKernelLoadModuleBuffer(CpuContext* ctx) {
+    std::swap(ctx->r[4], ctx->r[5]);
+    sceKernelLoadModuleBufferUsbWlan(ctx);
+}
+
+// sceKernelLoadModuleForLoadExec...(kind of program, path, flags, options): with these the kernel loads the next program.
+// uOFW (modulemgr_kernel.h) documents the arguments. AnyPSP does not tell the kinds apart.
+void load_module_of_kind(CpuContext* ctx) {
+    for (uint32_t i = 4; i < 7; ++i) ctx->r[i] = ctx->r[i + 1];
+    sceKernelLoadModule(ctx);
 }
 
 } // namespace
@@ -516,6 +531,7 @@ void remove_module(CpuContext* ctx, uint32_t id) {
         }
         sysmem::release(module.block);
     }
+    if (module.description != 0u) sysmem::release(module.description);
     g_modules.erase(id);
 }
 
@@ -669,6 +685,139 @@ void sceKernelSearchModuleByAddress(CpuContext* ctx) {
 void sceKernelGetModuleGPByAddressForKernel(CpuContext* ctx) {
     const uint32_t id = module_at(ctx->r[4]);
     ctx->r[2] = id ? g_modules.at(id).info.gp : 0u;
+}
+
+/// The address of the kernel's SceModule about a module, or 0 when there is no such module. Its layout is that of uOFW
+/// (loadcore.h), which is also the one in the PSPSDK and JPCSP. Kernel programs read it and follow its list. What AnyPSP
+/// does not know stays 0: the second id, the thread, the ids of the memory and the tables of libraries.
+uint32_t describe_module(CpuContext* ctx, uint32_t wanted) {
+    constexpr uint32_t kBytes = 228, kKernelPartition = 1, kUserModule = 0x100, kNotSet = 0xFFFFFFFFu;
+    if (!find_module(wanted)) return 0u;
+    for (auto& [id, module] : g_modules) {
+        if (module.description != 0u) continue;
+        // At the end, so that modules of the kernel still get the addresses that they had before.
+        module.description = sysmem::allocate(kKernelPartition, sysmem::Placement::High, kBytes);
+        if (module.description == 0u) return 0u;
+        const ProgramInfo& info = module.info;
+        const uint32_t segments = static_cast<uint32_t>(std::min<size_t>(info.segments.size(), 4));
+        std::array<uint8_t, kBytes> out{};
+        const auto put = [&out](uint32_t offset, std::initializer_list<uint32_t> values) {
+            for (const uint32_t value : values) {
+                std::memcpy(out.data() + offset, &value, sizeof(value));
+                offset += 4u;
+            }
+        };
+        put(0x04, {info.attributes | static_cast<uint32_t>(info.version) << 16});
+        std::memcpy(out.data() + 0x08, info.name.data(), std::min<size_t>(info.name.size(), 27));
+        put(0x2C, {id});
+        put(0x50, {module.start.value_or(kNotSet), module.stop.value_or(kNotSet), kNotSet, kNotSet, kNotSet});
+        put(0x64, {module.entry, info.gp, segments ? info.segments[0].first : 0u});
+        put(0x70, {info.text_size, info.data_size, info.bss_size, segments});
+        for (uint32_t i = 0; i < segments; ++i) {
+            put(0x80 + i * 4, {info.segments[i].first});
+            put(0x90 + i * 4, {info.segments[i].second});
+        }
+        uint32_t offset = 0xB0; // priority, stack size and attributes of the threads for start, stop and restart
+        for (const auto& thread : {module.start_thread, module.stop_thread, decltype(module.stop_thread){}}) {
+            if (thread) put(offset, {(*thread)[1], (*thread)[2], (*thread)[3]});
+            else put(offset, {kNotSet, kNotSet, kNotSet});
+            offset += 12u;
+        }
+        ctx->mem->write_block(module.description, out.data(), out.size());
+    }
+    // What changes later: the next module in the list and the state, in the numbers of uOFW (modulemgr.c).
+    for (auto it = g_modules.begin(); it != g_modules.end(); ++it) {
+        const Module& module = it->second;
+        const uint32_t state = module.state == State::Loaded ? 3u : module.state == State::Started ? 5u : 7u;
+        const bool user = (module.info.attributes & kKernelModule) == 0u;
+        ctx->mem->write_u32(module.description, std::next(it) == g_modules.end() ? 0u : std::next(it)->second.description);
+        ctx->mem->write_u32(module.description + 0x24u, state | (user ? kUserModule : 0u));
+    }
+    return g_modules.at(wanted).description;
+}
+
+// LoadCoreForKernel, as documented by uOFW (loadcore/module.c): these give the address of a SceModule, or 0.
+void sceKernelFindModuleByName(CpuContext* ctx) {
+    uint32_t found = 0;
+    if (ctx->r[4] != 0u) {
+        const std::string name = ctx->mem->read_cstr(ctx->r[4], 64);
+        for (const auto& [id, module] : g_modules) {
+            if (module.info.name == name) found = id; // the newest one
+        }
+    }
+    ctx->r[2] = describe_module(ctx, found);
+}
+void sceKernelFindModuleByAddress(CpuContext* ctx) { ctx->r[2] = describe_module(ctx, module_at(ctx->r[4])); }
+void sceKernelFindModuleByUID(CpuContext* ctx) { ctx->r[2] = describe_module(ctx, ctx->r[4]); }
+
+void sceKernelModuleCount(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_modules.size()); }
+
+/// Writes the ids of as many modules as fit and returns their number.
+uint32_t write_module_ids(CpuContext* ctx, uint32_t out, uint32_t room, bool only_user) {
+    uint32_t written = 0;
+    for (const auto& [id, module] : g_modules) {
+        if (written >= room) break;
+        if (only_user && (module.info.attributes & kKernelModule) != 0u) continue;
+        ctx->mem->write_u32(out + written++ * 4u, id);
+    }
+    return written;
+}
+
+// sceKernelGetModuleList(size in bytes, ids) of the PSPSDK (psploadcore.h)
+void sceKernelGetModuleList(CpuContext* ctx) {
+    write_module_ids(ctx, ctx->r[5], ctx->r[4] / 4u, false);
+    ctx->r[2] = 0u;
+}
+
+// sceKernelGetModuleIdListForKernel(ids, size in bytes, count, only modules for programs)
+void sceKernelGetModuleIdListForKernel(CpuContext* ctx) {
+    const uint32_t out = ctx->r[4], count = ctx->r[6];
+    if (out == 0u || count == 0u) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    ctx->mem->write_u32(count, write_module_ids(ctx, out, ctx->r[5] / 4u, ctx->r[7] != 0u));
+    ctx->r[2] = 0u;
+}
+
+// sceKernelGetModuleListWithAlloc(count): the id of a new block of memory with the ids, which the caller frees
+void sceKernelGetModuleListWithAlloc(CpuContext* ctx) {
+    constexpr uint32_t kKernelPartition = 1;
+    const uint32_t count = ctx->r[4], modules = static_cast<uint32_t>(g_modules.size());
+    if (count == 0u) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    ctx->mem->write_u32(count, modules);
+    const uint32_t list = sysmem::allocate(kKernelPartition, sysmem::Placement::High, modules * 4u);
+    if (list != 0u) write_module_ids(ctx, list, modules, false);
+    ctx->r[2] = list != 0u ? sysmem::block_at(kKernelPartition, list) : kErrAllocFailed;
+}
+
+// sceKernelCheckTextSegment(): whether the code is still what was loaded. uOFW (modulemgr.c) says yes as long as no module
+// has asked for a checksum of its code. AnyPSP does not read that wish, so it always says yes.
+void sceKernelCheckTextSegment(CpuContext* ctx) { ctx->r[2] = 1u; }
+
+// The kernel asks the driver of protected programs for the key of a file. As documented by uOFW (modulemgr.c).
+uint32_t g_module_key_function = 0;
+void sceKernelSetNpDrmGetModuleKeyFunction(CpuContext* ctx) {
+    g_module_key_function = ctx->r[4];
+    ctx->r[2] = 0u;
+}
+void sceKernelNpDrmGetModuleKey(CpuContext* ctx) {
+    if (ctx->r[5] == 0u || ctx->r[6] == 0u) ctx->r[2] = kErrIllegalAddress;
+    else if (g_module_key_function == 0u) ctx->r[2] = kErrError;
+    else ctx->r[2] = call_guest_function(ctx, g_module_key_function, {ctx->r[4], ctx->r[5], ctx->r[6]}).first;
+    if (static_cast<int32_t>(ctx->r[2]) > 0) ctx->r[2] = 0u;
+}
+
+// sceKernelSetBootCallbackLevel(function, flags, result): once the system has started, the kernel calls the function right
+// away, as documented by uOFW (loadcore.c).
+void sceKernelSetBootCallbackLevel(CpuContext* ctx) {
+    const uint32_t result = ctx->r[6];
+    const uint32_t value = call_guest_function(ctx, ctx->r[4], {1u, 0u, 0u}).first;
+    if (result != 0u) ctx->mem->write_u32(result, value);
+    ctx->r[2] = 0u;
 }
 
 // sceKernelGetModuleIdList(ids, size in bytes, count)
@@ -828,12 +977,62 @@ void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) 
     }
     g_imports.clear();
     g_modules.clear();
+    g_module_key_function = 0;
     g_program = g_next_module++;
     Module& module = g_modules[g_program];
     module.info = program;
     module.state = State::Started;
     module.entry = entry;
     for (const auto& import : program.imports) link_import(ctx, import.library, import.nid, import.stub);
+}
+
+void register_kernel_modules(nid::NidRegistry& reg) {
+    constexpr const char *kLoadCore = "LoadCoreForKernel", *kManager = "ModuleMgrForKernel";
+    reg.register_handler(kLoadCore, 0xCF8A41B1u, "sceKernelFindModuleByName", &sceKernelFindModuleByName, true);
+    reg.register_handler(kLoadCore, 0xFB8AE27Du, "sceKernelFindModuleByAddress", &sceKernelFindModuleByAddress, true);
+    reg.register_handler(kLoadCore, 0xCCE4A157u, "sceKernelFindModuleByUID", &sceKernelFindModuleByUID, true);
+    reg.register_handler(kLoadCore, 0xF32A2940u, "sceKernelModuleFromUID", &sceKernelFindModuleByUID, true);
+    reg.register_handler(kLoadCore, 0x52A86C21u, "sceKernelGetModuleFromUID", &sceKernelFindModuleByUID, true);
+    reg.register_handler(kLoadCore, 0x82CE54EDu, "sceKernelModuleCount", &sceKernelModuleCount, true);
+    reg.register_handler(kLoadCore, 0xC0584F0Cu, "sceKernelGetModuleList", &sceKernelGetModuleList, true);
+    reg.register_handler(kLoadCore, 0x05D915DBu, "sceKernelGetModuleIdListForKernel",
+                         &sceKernelGetModuleIdListForKernel, true);
+    reg.register_handler(kLoadCore, 0x929B5C69u, "sceKernelGetModuleListWithAlloc",
+                         &sceKernelGetModuleListWithAlloc, true);
+    reg.register_handler(kLoadCore, 0x616FCCCDu, "sceKernelSetBootCallbackLevel", &sceKernelSetBootCallbackLevel, true);
+
+    // uOFW's modulemgr_kernel.h: sceKernelLoadModuleBufferMs and ...App take (size, buffer, flags, options) like the one for
+    // USB and WLAN. They differ in which programs may call them.
+    reg.register_handler("ModuleMgrForUser", 0x1196472Eu, "sceKernelLoadModuleBufferMs",
+                         &sceKernelLoadModuleBufferUsbWlan, true);
+    reg.register_handler("ModuleMgrForUser", 0x24EC0641u, "sceKernelLoadModuleBufferApp",
+                         &sceKernelLoadModuleBufferUsbWlan, true);
+    reg.register_handler("ModuleMgrForUser", 0xFEF27DC1u, "sceKernelLoadModuleDNAS", &sceKernelLoadModuleDNAS, true);
+    reg.register_handler("ModuleMgrForUser", 0xCDE1C1FEu, "sceKernelCheckTextSegment", &sceKernelCheckTextSegment, true);
+
+    reg.register_handler(kManager, 0xBA889C07u, "sceKernelLoadModuleBuffer", &sceKernelLoadModuleBuffer, true);
+    reg.register_handler(kManager, 0xF0CAC59Eu, "sceKernelLoadModuleBufferVSH",
+                         &sceKernelLoadModuleBufferUsbWlan, true);
+    reg.register_handler(kManager, 0x4E62C48Au, "sceKernelLoadModuleBufferForKernel",
+                         &sceKernelLoadModuleBufferUsbWlan, true);
+    reg.register_handler(kManager, 0xEF7A7F02u, "sceKernelLoadModuleBufferBootInitBtcnf",
+                         &sceKernelLoadModuleBufferUsbWlan, true);
+    reg.register_handler(kManager, 0x91B87FAEu, "sceKernelLoadModuleVSHByID", &sceKernelLoadModuleByID, true);
+    reg.register_handler(kManager, 0xAB77DC5Au, "sceKernelLoadModuleBootInitConfig", &sceKernelLoadModule, true);
+    reg.register_handler(kManager, 0xA1A78C58u, "sceKernelLoadModuleForLoadExecVSHDisc", &sceKernelLoadModule, true);
+    reg.register_handler(kManager, 0x896C15B6u, "sceKernelLoadModuleForLoadExecVSHDiscUpdater",
+                         &sceKernelLoadModule, true);
+    reg.register_handler(kManager, 0x6DE9FF11u, "sceKernelLoadModuleForLoadExecForUser", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0x853A6C16u, "sceKernelLoadModuleForLoadExecVSHDiscEmu", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0x6723BBFFu, "sceKernelLoadModuleForLoadExecVSHMs1", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0x49C5B9E1u, "sceKernelLoadModuleForLoadExecVSHMs2", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0xECC2EAA9u, "sceKernelLoadModuleForLoadExecVSHMs3", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0x0CE03872u, "sceKernelLoadModuleForLoadExecVSHMs5", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &load_module_of_kind, true);
+    reg.register_handler(kManager, 0xA40EC254u, "sceKernelSetNpDrmGetModuleKeyFunction",
+                         &sceKernelSetNpDrmGetModuleKeyFunction, true);
+    reg.register_handler(kManager, 0xC3DDABEFu, "sceKernelNpDrmGetModuleKey", &sceKernelNpDrmGetModuleKey, true);
 }
 
 void register_module_manager(nid::NidRegistry& reg) {
