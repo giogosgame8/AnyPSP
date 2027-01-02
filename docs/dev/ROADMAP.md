@@ -114,6 +114,7 @@ from start to end ([state of each game](../user/GAMES.md)).
 - [ ] **7. Last: the download** (block 8)
   - [x] Building games without Visual Studio, or else nobody can use a download
   - [x] The first beta (2027-01-01): [0.1.0-beta.1](https://github.com/giogosgame8/AnyPSP/releases), built by GitHub from its tag
+  - [x] The second beta (2027-01-02): 0.1.0-beta.2, with everything up to then. The public file was downloaded and built and ran a real game with nothing but its own compiler
   - [ ] The full release, together with a short video
 
 **Telling people about it** (wish of the project owner: a post and a video with real recordings). First a devlog that shows how far it is
