@@ -162,9 +162,13 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] Texture packs that load in the background (2027-01-01): two threads read the files, and the game's own texture is drawn until
     then. In 98 seconds of Midnight Club 3 with 862 detailed pictures of 4 times the size, 2 and 4 pictures of the game came late
     instead of 12 and 7; without a pack it was 4
-  - [ ] 60 pictures a second for games made for 30, and wider screens. First a try with one 3D game: wider screens by changing the
-    projection that the game gives to the graphics chip, which works without knowing the game. To find out: which games then leave
-    things out at the sides, and what happens to flat pictures such as speed and lives
+  - [ ] Smoother pictures as a choice for each game in the launcher: off (as on a PSP, the default), 60 pictures a second, or as many
+    as the screen shows. The game keeps its speed, because most games count time in pictures; AnyPSP draws more pictures between two
+    of the game's own. First a try with one 3D game. To find out: how much later buttons are seen, and what happens to text, menus
+    and fast movement
+  - [ ] Wider screens as a choice. First a try with one 3D game: changing the projection that the game gives to the graphics chip,
+    which works without knowing the game. To find out: which games then leave things out at the sides, and what happens to flat
+    pictures such as speed and lives
   - [ ] DLSS, reflections, ray tracing: only what works without changing every single game
 - [ ] **5. Playing over the internet** (block 5). After steps 2 to 4, as the project owner wishes (2027-01-02)
   - [ ] Ad hoc between two real computers in one home network; a second one with Debian is there for it
