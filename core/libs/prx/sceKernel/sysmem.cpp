@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <string>
 
 namespace anypsp::prx {
 namespace sysmem {
@@ -60,6 +61,13 @@ template <typename F> void free_ranges(const Partition& partition, F visit) {
 uint32_t g_image_end = 0; // of the program, which starts at kUserStart
 bool g_kernel_program = false;
 
+/// What the library for programs (usersystemlib) tells the kernel, and where the kernel keeps it.
+struct UserLibraryWork {
+    uint32_t address = 0;
+    std::array<uint32_t, 4> values{}; // size, display list, function, state of delayed updates
+};
+UserLibraryWork g_user_library_work;
+
 uint32_t align_up(uint32_t value, uint32_t alignment) {
     return (value + alignment - 1u) & ~(alignment - 1u);
 }
@@ -90,6 +98,7 @@ void reset(uint32_t image_end, const GuestMemory* memory) {
     partitions() = Partitions{};
     partitions().user.end = user_end(memory);
     g_image_end = image_end;
+    g_user_library_work = {};
     if (image_end > kUserStart) {
         partitions().user.blocks[kUserStart] = align_up(image_end, kGranularity) - kUserStart;
     }
@@ -133,15 +142,6 @@ bool release(uint32_t address) {
     return false;
 }
 
-/// Size of the block that starts at `address`, or nullptr.
-uint32_t* block_size(uint32_t address) {
-    for (const uint32_t id : {kUserPartition, 5u, 1u, 4u}) {
-        auto& blocks = find(id)->blocks;
-        if (const auto it = blocks.find(address); it != blocks.end()) return &it->second;
-    }
-    return nullptr;
-}
-
 uint32_t largest_free(uint32_t id) {
     uint32_t largest = 0;
     if (const Partition* partition = find(id)) {
@@ -172,8 +172,11 @@ struct Block {
     uint32_t partition = 0;
     uint32_t address = 0;
     uint32_t size = 0;
-    uint32_t type = 0;
+    std::string name{};
+    uint32_t attributes = 0;
+    bool size_locked = false;
 };
+constexpr uint32_t kMadeByUser = 0xFFu; // every right for programs; the kernel's own blocks have none
 
 std::map<uint32_t, Block> g_blocks;
 uint32_t g_next_block = 0x1000;
@@ -189,7 +192,7 @@ uint32_t block_id_at(uint32_t partition, uint32_t address) {
     if (it == blocks.begin() || address - std::prev(it)->first >= std::prev(it)->second) return 0u;
     --it;
     const uint32_t id = g_next_block++;
-    g_blocks[id] = Block{partition, it->first, it->second, 0u};
+    g_blocks[id] = Block{partition, it->first, it->second};
     return id;
 }
 
@@ -202,7 +205,7 @@ void sysmem::forget_block(uint32_t address) {
 namespace {
 
 /// Common part of the two allocation calls. `type` has already been limited by the caller.
-uint32_t create_block(uint32_t partition, uint32_t type, uint32_t size, uint32_t argument) {
+uint32_t create_block(CpuContext* ctx, uint32_t partition, uint32_t name, uint32_t type, uint32_t size, uint32_t argument) {
     if (type > 4u) return kErrIllegalType;
     const bool aligned = type >= 3u;
     if (aligned && (argument == 0u || (argument & (argument - 1u)) != 0u)) return kErrIllegalAlignment;
@@ -210,7 +213,12 @@ uint32_t create_block(uint32_t partition, uint32_t type, uint32_t size, uint32_t
     if (!address) return kErrAllocFailed;
     size = align_up(size, kGranularity);
     const uint32_t id = g_next_block++;
-    g_blocks[id] = Block{partition, address, size, type};
+    Block& block = g_blocks[id] = Block{partition, address, size};
+    block.attributes = called_from_kernel(ctx) ? 0u : kMadeByUser;
+    try {
+        if (name != 0u) block.name = ctx->mem->read_cstr(name, 31);
+    } catch (const MemoryAccessError&) {
+    }
     return id;
 }
 
@@ -234,7 +242,7 @@ void alloc_partition_memory(CpuContext* ctx, bool kernel) {
         ctx->r[2] = kErrPartitionInUse;
         return;
     }
-    ctx->r[2] = create_block(partition, ctx->r[6], ctx->r[7], ctx->r[8]);
+    ctx->r[2] = create_block(ctx, partition, ctx->r[5], ctx->r[6], ctx->r[7], ctx->r[8]);
 }
 
 void sceKernelAllocPartitionMemory(CpuContext* ctx) { alloc_partition_memory(ctx, false); }
@@ -272,7 +280,7 @@ void sceKernelAllocMemoryBlock(CpuContext* ctx) {
     if (name == 0u) ctx->r[2] = kErrIllegalArgument;
     else if (type > 1u) ctx->r[2] = kErrIllegalType;
     else if (options != 0u && ctx->mem->read_u32(options) != 4u) ctx->r[2] = kErrIllegalPartition;
-    else ctx->r[2] = create_block(kUserPartition, type, size, 0u);
+    else ctx->r[2] = create_block(ctx, kUserPartition, name, type, size, 0u);
 }
 
 void sceKernelGetMemoryBlockAddr(CpuContext* ctx) {
@@ -315,131 +323,188 @@ void sceKernelQueryMemoryInfo(CpuContext* ctx) {
     ctx->r[2] = 0u;
 }
 
-// Kernel-only block management. The layouts of the query structures are not documented
-// and are AnyPSP's own:
-//   block info:     u32 address, u32 size, u32 partition, u32 type
-//   partition info: u32 total, u32 free, u32 used
-//   heap info:      u32 free, u32 total
-//   system info:    u32 total RAM, u32 free user memory, u32 used user memory
+// Kernel-only block management, as documented by uOFW (sysmem/memory.c and partition.c).
+constexpr uint32_t kErrSizeLocked = 0x800200DAu;
+constexpr uint32_t kErrResizeFailed = 0x800200DBu;
+constexpr uint32_t kErrNotAdjacent = 0x800200E1u;
+constexpr uint32_t kErrCannotJoin = 0x800200E2u;
+constexpr uint32_t kErrCannotSeparate = 0x800200E3u;
+
+/// The block with the id in $a0, or nullptr with the error in $v0.
+Block* find_block(CpuContext* ctx) {
+    const auto it = g_blocks.find(ctx->r[4]);
+    ctx->r[2] = it == g_blocks.end() ? kErrUnknownUid : 0u;
+    return it == g_blocks.end() ? nullptr : &it->second;
+}
+
+/// Gives the memory of a block another place without changing any ids. Returns false when something else is there.
+bool move_block(Block& block, uint32_t address, uint32_t size) {
+    Partition& partition = *find(block.partition);
+    partition.blocks.erase(block.address);
+    bool is_free = false;
+    free_ranges(partition, [&](uint32_t low, uint32_t high) {
+        is_free |= address >= low && address < high && size <= high - address;
+    });
+    if (is_free) {
+        block.address = address;
+        block.size = size;
+    }
+    partition.blocks[block.address] = block.size;
+    return is_free;
+}
+
+// sceKernelQueryMemoryBlockInfo(id, info)
 void sceKernelQueryMemoryBlockInfo(CpuContext* ctx) {
-    const auto it = g_blocks.find(ctx->r[4]);
-    if (it == g_blocks.end()) {
-        ctx->r[2] = kErrUnknownUid;
+    constexpr uint32_t kSize = 56;
+    const uint32_t out = ctx->r[5];
+    if (out == 0u || ctx->mem->read_u32(out) != kSize) {
+        ctx->r[2] = kErrIllegalArgument;
         return;
     }
-    if (const uint32_t out = ctx->r[5]) {
-        ctx->mem->write_u32(out + 0, it->second.address);
-        ctx->mem->write_u32(out + 4, it->second.size);
-        ctx->mem->write_u32(out + 8, it->second.partition);
-        ctx->mem->write_u32(out + 12, it->second.type);
-    }
-    ctx->r[2] = 0u;
+    const Block* const block = find_block(ctx);
+    if (!block) return;
+    std::array<char, 32> name{};
+    std::copy_n(block->name.data(), std::min<size_t>(block->name.size(), name.size() - 1), name.data());
+    ctx->mem->write_block(out + 4, name.data(), name.size());
+    ctx->mem->write_u32(out + 36, block->attributes);
+    ctx->mem->write_u32(out + 40, block->address);
+    ctx->mem->write_u32(out + 44, block->size);
+    ctx->mem->write_u32(out + 48, block->size_locked ? 1u : 0u);
+    ctx->mem->write_u32(out + 52, 1u); // in use
 }
 
+// sceKernelQueryMemoryPartitionInfo(partition, info)
 void sceKernelQueryMemoryPartitionInfo(CpuContext* ctx) {
+    constexpr uint32_t kSize = 16, kForKernel = 0xC, kForAll = 0xF;
     const Partition* partition = find(ctx->r[4]);
-    if (!partition) {
-        ctx->r[2] = kErrIllegalPartition;
+    const uint32_t out = ctx->r[5];
+    if (!partition || out == 0u || ctx->mem->read_u32(out) != kSize) {
+        ctx->r[2] = kErrIllegalArgument;
         return;
     }
-    if (const uint32_t out = ctx->r[5]) {
-        const uint32_t size = partition->end - partition->start;
-        const uint32_t available = total_free(ctx->r[4]);
-        ctx->mem->write_u32(out + 0, size);
-        ctx->mem->write_u32(out + 4, available);
-        ctx->mem->write_u32(out + 8, size - available);
-    }
+    ctx->mem->write_u32(out + 4, partition->start);
+    ctx->mem->write_u32(out + 8, partition->end - partition->start);
+    ctx->mem->write_u32(out + 12, partition->start < kVolatileStart ? kForKernel : kForAll);
     ctx->r[2] = 0u;
 }
 
+/// SysMemForKernel_CC31DEAD(id), whose name is not known: the size of a block, or 0.
+void sceKernelGetBlockSize(CpuContext* ctx) {
+    const Block* const block = find_block(ctx);
+    ctx->r[2] = block ? block->size : 0u;
+}
+
+/// A block whose size is locked cannot be resized, separated or joined any more. Nothing unlocks it.
+void sceKernelSizeLockMemoryBlock(CpuContext* ctx) {
+    if (Block* const block = find_block(ctx)) block->size_locked = true;
+}
+
+// sceKernelResizeMemoryBlock(id, left, right): moves both ends outwards, or inwards when negative.
 void sceKernelResizeMemoryBlock(CpuContext* ctx) {
-    const auto it = g_blocks.find(ctx->r[4]);
-    if (it == g_blocks.end()) {
-        ctx->r[2] = kErrUnknownUid;
+    const auto whole = [](uint32_t shift) { return static_cast<int64_t>(static_cast<int32_t>(shift)) / 256 * 256; };
+    const int64_t left = whole(ctx->r[5]), right = whole(ctx->r[6]);
+    if (left == 0 && right == 0) {
+        ctx->r[2] = 0u;
         return;
     }
-    Block& block = it->second;
-    const uint32_t size = align_up(ctx->r[5], kGranularity);
-    if (size == 0u) {
-        ctx->r[2] = kErrAllocFailed;
+    Block* const block = find_block(ctx);
+    if (!block) return;
+    if (block->size_locked) {
+        ctx->r[2] = kErrSizeLocked;
         return;
     }
-    // Growing needs the memory right behind the block to be free.
-    if (size > block.size &&
-        !allocate(block.partition, Placement::Address, size - block.size, block.address + block.size)) {
-        ctx->r[2] = kErrAllocFailed;
-        return;
-    }
-    if (size > block.size) release(block.address + block.size);
-    *block_size(block.address) = size;
-    block.size = size;
-    ctx->r[2] = 0u;
+    const Partition& partition = *find(block->partition);
+    const int64_t start = block->address - left, end = static_cast<int64_t>(block->address) + block->size + right;
+    const bool possible = start >= partition.start && end <= partition.end && start < end &&
+                          move_block(*block, static_cast<uint32_t>(start), static_cast<uint32_t>(end - start));
+    ctx->r[2] = possible ? 0u : kErrResizeFailed;
 }
 
+// sceKernelSeparateMemoryBlock(id, at_end, size): the block keeps `size` bytes at its start or end. The rest gets a new id.
 void sceKernelSeparateMemoryBlock(CpuContext* ctx) {
-    const auto it = g_blocks.find(ctx->r[4]);
-    if (it == g_blocks.end()) {
-        ctx->r[2] = kErrUnknownUid;
+    Block* const block = find_block(ctx);
+    if (!block) return;
+    if (block->size_locked) {
+        ctx->r[2] = kErrSizeLocked;
         return;
     }
-    Block& head = it->second;
-    const uint32_t size = align_up(ctx->r[5], kGranularity);
-    if (size == 0u || size >= head.size) {
-        ctx->r[2] = kErrAllocFailed;
+    const uint64_t rounded = (static_cast<uint64_t>(ctx->r[6]) + kGranularity - 1u) & ~static_cast<uint64_t>(kGranularity - 1u);
+    if (rounded == 0u || rounded >= block->size) {
+        ctx->r[2] = kErrCannotSeparate;
         return;
     }
-    Block tail = head;
-    tail.address += size;
-    tail.size -= size;
-    head.size = size;
-    *block_size(head.address) = size;
-    allocate(tail.partition, Placement::Address, tail.size, tail.address);
+    const uint32_t kept = static_cast<uint32_t>(rounded);
+    const bool at_end = ctx->r[5] != 0u;
+    Block rest = *block;
+    rest.size -= kept;
+    if (!at_end) rest.address += kept;
+    move_block(*block, at_end ? block->address + rest.size : block->address, kept);
+    find(rest.partition)->blocks[rest.address] = rest.size;
     const uint32_t id = g_next_block++;
-    g_blocks[id] = tail;
+    g_blocks[id] = std::move(rest);
     ctx->r[2] = id;
 }
 
+// sceKernelJointMemoryBlock(first, second): both ids are replaced by a new one.
 void sceKernelJointMemoryBlock(CpuContext* ctx) {
-    auto first = g_blocks.find(ctx->r[4]);
-    auto second = g_blocks.find(ctx->r[5]);
-    if (first == g_blocks.end() || second == g_blocks.end() || first == second) {
+    const auto first = g_blocks.find(ctx->r[4]), second = g_blocks.find(ctx->r[5]);
+    if (first == g_blocks.end() || second == g_blocks.end()) {
         ctx->r[2] = kErrUnknownUid;
         return;
     }
-    if (first->second.address > second->second.address) std::swap(first, second);
-    if (first->second.address + first->second.size != second->second.address) {
-        ctx->r[2] = kErrAllocFailed; // not adjacent
+    const Block &low = first->second, &high = second->second;
+    if (find(low.partition) != find(high.partition) || low.address + low.size != high.address) {
+        ctx->r[2] = kErrNotAdjacent;
         return;
     }
-    first->second.size += second->second.size;
-    release(second->second.address); // also drops its id
-    *block_size(first->second.address) = first->second.size;
-    ctx->r[2] = first->first;
-}
-
-void sceKernelGetSysmemIdList(CpuContext* ctx) {
-    uint32_t written = 0;
-    for (const auto& [id, block] : g_blocks) {
-        if (ctx->r[4] == 0u || written >= ctx->r[5]) break;
-        ctx->mem->write_u32(ctx->r[4] + written++ * 4u, id);
+    if (low.size_locked || high.size_locked) {
+        ctx->r[2] = kErrSizeLocked;
+        return;
     }
-    ctx->r[2] = written;
+    if (low.attributes != high.attributes) {
+        ctx->r[2] = kErrCannotJoin;
+        return;
+    }
+    Block joined = low;
+    joined.size += high.size;
+    auto& blocks = find(joined.partition)->blocks;
+    blocks.erase(high.address);
+    blocks[joined.address] = joined.size;
+    g_blocks.erase(first);
+    g_blocks.erase(second);
+    const uint32_t id = g_next_block++;
+    g_blocks[id] = std::move(joined);
+    ctx->r[2] = id;
 }
 
+// sceKernelSetUsersystemLibWork(list, update, state): uOFW sysmem/sysmem.c
+void sceKernelSetUsersystemLibWork(CpuContext* ctx) {
+    if (((ctx->r[4] | ctx->r[5] | ctx->r[6]) & 0x80000000u) != 0u && !called_from_kernel(ctx)) {
+        ctx->r[2] = kErrIllegalAddress;
+        return;
+    }
+    g_user_library_work.values = {16u, ctx->r[4], ctx->r[5], ctx->r[6]};
+    if (const uint32_t out = g_user_library_work.address) ctx->mem->write_block(out, g_user_library_work.values.data(), 16);
+    ctx->r[2] = 0u;
+}
+
+void sceKernelGetUsersystemLibWork(CpuContext* ctx) {
+    UserLibraryWork& work = g_user_library_work;
+    if (work.address == 0u) {
+        work.address = allocate(1u, Placement::Low, 16u);
+        if (work.address != 0u) ctx->mem->write_block(work.address, work.values.data(), 16);
+    }
+    ctx->r[2] = work.address;
+}
+
+// The layout of this structure is not documented and is AnyPSP's own:
+//   system info:    u32 total RAM, u32 free user memory, u32 used user memory
 void sceKernelGetSysMemoryInfo(CpuContext* ctx) {
     if (const uint32_t out = ctx->r[4]) {
         const uint32_t available = total_free(kUserPartition);
         ctx->mem->write_u32(out + 0, ctx->mem->main_memory_size());
         ctx->mem->write_u32(out + 4, available);
         ctx->mem->write_u32(out + 8, user_end() - kUserStart - available);
-    }
-    ctx->r[2] = 0u;
-}
-
-void sceKernelQueryHeapInfo(CpuContext* ctx) {
-    if (const uint32_t out = ctx->r[4]) {
-        ctx->mem->write_u32(out + 0, total_free(1u));
-        ctx->mem->write_u32(out + 4, partitions().kernel.end - partitions().kernel.start);
     }
     ctx->r[2] = 0u;
 }
@@ -505,8 +570,6 @@ void register_sysmem(nid::NidRegistry& reg) {
                          &sceKernelPartitionTotalFreeMemSize, true);
     reg.register_handler("SysMemForKernel", 0x7BE9653Eu, "sceKernelPartitionTotalFreeMemSize",
                          &sceKernelPartitionTotalFreeMemSize, true);
-    reg.register_handler("SysMemForKernel", 0x01810023u, "sceKernelHeapTotalFreeSize",
-                         &sceKernelMaxFreeMemSize, true);
     reg.register_handler("SysMemForKernel", 0xA291F107u, "sceKernelMaxFreeMemSize",
                          &sceKernelMaxFreeMemSize, true);
     reg.register_handler("SysMemForKernel", 0x03072750u, "sceKernelSysMemMaxFreeMemSize",
@@ -531,12 +594,14 @@ void register_sysmem(nid::NidRegistry& reg) {
                          &sceKernelJointMemoryBlock, true);
     reg.register_handler("SysMemForKernel", 0x57FA5AF4u, "sceKernelGetSysMemoryInfo",
                          &sceKernelGetSysMemoryInfo, true);
-    reg.register_handler("SysMemForKernel", 0x79BD1975u, "sceKernelQueryHeapInfo",
-                         &sceKernelQueryHeapInfo, true);
-    reg.register_handler("SysMemForKernel", 0x476B244Fu, "sceKernelQueryLowheapInfo",
-                         &sceKernelQueryHeapInfo, true);
-    reg.register_handler("SysMemForKernel", 0xF5228C40u, "sceKernelGetSysmemIdList",
-                         &sceKernelGetSysmemIdList, true);
+    reg.register_handler("SysMemForKernel", 0xEE867074u, "sceKernelSizeLockMemoryBlock",
+                         &sceKernelSizeLockMemoryBlock, true);
+    reg.register_handler("SysMemForKernel", 0x8E742787u, "sceKernelSizeLockMemoryBlock",
+                         &sceKernelSizeLockMemoryBlock, true);
+    reg.register_handler("SysMemForKernel", 0xCC31DEADu, "SysMemForKernel_CC31DEAD", &sceKernelGetBlockSize, true);
+    reg.register_by_name("SysMemUserForUser", "sceKernelSetUsersystemLibWork", &sceKernelSetUsersystemLibWork, true);
+    reg.register_handler("SysMemForKernel", 0xFE3CF2BCu, "sceKernelGetUsersystemLibWork",
+                         &sceKernelGetUsersystemLibWork, true);
 }
 
 } // namespace anypsp::prx
