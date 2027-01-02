@@ -55,7 +55,8 @@ NOT_FIRMWARE = {"guglue"}
 
 # uOFW (mediaman.c, 6.60) has this beside sceUmdRegisterReplaceCallBack (3748C4DB) as a function of its own, without
 # a known name. psplibdoc gives both that name.
-WRONG_NAME = {("sceUmd", 0x76D356F9)}
+# CC31DEAD gives the size of a memory block there (sysmem/memory.c); two of the databases call it sceKernelMemset.
+WRONG_NAME = {("sceUmd", 0x76D356F9), ("SysMemForKernel", 0xCC31DEAD)}
 
 # PSPLibDoc's name disagrees with both uOFW and PRO CFW, which call the 6.60
 # export sceCodecSetHeadphoneVolume.

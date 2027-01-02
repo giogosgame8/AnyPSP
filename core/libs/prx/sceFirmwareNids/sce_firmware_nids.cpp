@@ -170,7 +170,7 @@ static void reg_firmware_0(nid::NidRegistry& reg) {
     reg.register_firmware_variants("SysMemForKernel", "sceKernelMemcpy", "InterruptManagerForKernel", 0x1839852Au, {0x181065ABu});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelMemmove", "SysMemForKernel", 0x1C4B1713u, {0x08F96A1Bu, 0x62813BDCu, 0x653512FDu, 0x91C0A827u, 0xA537B07Eu, 0xAAA9D414u, 0xD4C94458u});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelMemmoveWithFill", "SysMemForKernel", 0x0D1D8AC8u, {0x123E74A9u, 0x13CD48DAu, 0x243D161Bu, 0x31D082B0u, 0x6880279Du, 0x88F32A12u, 0x93EAD67Cu});
-    reg.register_firmware_variants("SysMemForKernel", "sceKernelMemset", "SysMemForKernel", 0x8AE776AFu, {0x10652B45u, 0x2358E4B1u, 0x2CFE3B22u, 0x48BC0048u, 0x5432F5EFu, 0x74F3DC82u, 0xA089ECA4u, 0xB232294Au, 0xCC31DEADu, 0xCFF98084u, 0xFA5025B5u, 0xFBA73BE7u});
+    reg.register_firmware_variants("SysMemForKernel", "sceKernelMemset", "SysMemForKernel", 0x8AE776AFu, {0x10652B45u, 0x2358E4B1u, 0x2CFE3B22u, 0x48BC0048u, 0x5432F5EFu, 0x74F3DC82u, 0xA089ECA4u, 0xB232294Au, 0xCFF98084u, 0xFA5025B5u, 0xFBA73BE7u});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelMemset32", "SysMemForKernel", 0x2F808748u, {0x09DF9219u, 0x18D7F644u, 0x722DE08Du, 0x8D34BBDAu, 0x9CCA041Eu, 0x9ED1D840u, 0xF75BE1B2u});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelPartitionMaxFreeMemSize", "SysMemForKernel", 0x13F4A0DEu, {0x651733CEu, 0x7A225A27u, 0x8C2C0E71u, 0xBCDA7C0Au, 0xE4E881B1u});
     reg.register_firmware_variants("SysMemForKernel", "sceKernelPartitionTotalFreeMemSize", "SysMemForKernel", 0x35588461u, {0x0115B0F8u, 0x182E3565u, 0x205AD4BCu, 0x40F41273u, 0x869EBE58u, 0xB2D14F3Bu});
