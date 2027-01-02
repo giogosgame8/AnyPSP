@@ -9,15 +9,12 @@ namespace {
 // Clean-room Wave H: all remaining documented named PSP PRX APIs (excluding scePaf).
 void wh_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void wh_zero(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Refuses. No public source has the number a PSP gives.
 void wh_offline(CpuContext* ctx) { ctx->r[2] = 0x80430001u; }
 
 void reg_wave_h_chunk_0(nid::NidRegistry& reg) {
     reg.register_handler("LflashFatfmt", 0xB7A424A4u, "sceLflashFatfmtStartFatfmt", &wh_ok, true);
     reg.register_handler("RebootForKernel", 0x72E280A8u, "sceKernelReboot", &wh_ok, true);
-    reg.register_handler("UtilsForKernel", 0x23FFC828u, "sceKernelGzipGetCompressedData", &wh_ok, true);
-    reg.register_handler("UtilsForKernel", 0x8C1FBE04u, "sceKernelGzipGetComment", &wh_ok, true);
-    reg.register_handler("UtilsForKernel", 0xE0CE3E29u, "sceKernelGzipIsValid", &wh_ok, true);
-    reg.register_handler("UtilsForKernel", 0xE0E6BA96u, "sceKernelGzipGetName", &wh_ok, true);
     reg.register_handler("UtilsForKernel", 0x6C6887EEu, "sceKernelLzrc4Decode", &wh_ok, true);
     reg.register_handler("UtilsForKernel", 0x7DD07271u, "sceKernelLzrcDecode", &wh_ok, true);
     reg.register_handler("mcore", 0x31074E7Eu, "nsnp_InitTrack", &wh_ok, true);
@@ -323,7 +320,6 @@ void reg_wave_h_chunk_1(nid::NidRegistry& reg) {
     reg.register_handler("sceHVSlim_Library", 0xD2270E78u, "slim_clib_initialize", &wh_ok, true);
     reg.register_handler("sceHVSlim_Library", 0xD611E938u, "slim_memset", &wh_ok, true);
     reg.register_handler("sceHVSlim_Library", 0xD62C3861u, "slim_cs_hash", &wh_ok, true);
-    reg.register_handler("sceHprm", 0x444ED0B7u, "sceHprmUnregisterCallback", &wh_ok, true);
     reg.register_handler("sceHprm_driver", 0x1C5BC5A0u, "sceHprmInit", &wh_ok, true);
     reg.register_handler("sceHprm_driver", 0x2C7B8B05u, "sceHprmResume", &wh_ok, true);
     reg.register_handler("sceHprm_driver", 0x526BB7F4u, "sceHprmSuspend", &wh_ok, true);
@@ -1231,6 +1227,8 @@ void reg_wave_h_chunk_4(nid::NidRegistry& reg) {
 
 void register_sce_wave_h(nid::NidRegistry& reg) {
     reg.stands_for_missing(&wh_ok);
+    reg.stands_for_missing(&wh_zero);
+    reg.stands_for_missing(&wh_offline);
     reg_wave_h_chunk_0(reg);
     reg_wave_h_chunk_1(reg);
     reg_wave_h_chunk_2(reg);

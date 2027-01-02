@@ -8,12 +8,13 @@ namespace {
 
 // Clean-room Wave F: offline sceSsl_lib, sceVshBridge, sceWlanDrv_*, sceUsbBus_driver & sceCodec_driver.
 void wf_ok(CpuContext* ctx) { ctx->r[2] = 0; }
-void wf_err_offline(CpuContext* ctx) { ctx->r[2] = 0x80435001u; } // offline / unavailable
+void wf_err_offline(CpuContext* ctx) { ctx->r[2] = 0x80435001u; } // the library was not started (SCE_SSL_ERROR_NOT_INIT)
 
 } // namespace
 
 void register_sce_wave_f(nid::NidRegistry& reg) {
     reg.stands_for_missing(&wf_ok);
+    reg.stands_for_missing(&wf_err_offline);
     // sceSsl_lib (167 named APIs)
     reg.register_handler("sceSsl_lib", 0x0217E73Cu, "PEM_ASN1_read_bio", &wf_err_offline, true);
     reg.register_handler("sceSsl_lib", 0x047AB6BBu, "CRYPTO_time_cmp", &wf_ok, true);
