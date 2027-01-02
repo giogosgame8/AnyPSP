@@ -152,6 +152,8 @@ from start to end ([state of each game](../user/GAMES.md)).
     - Build several games one after another
     - A guide for the first start: where games go, what "encrypted" means, and how to choose the keys
     - Unknown functions in the report at the end of a run
+  - [ ] After the launcher: the functions that are still missing, those that games use first. Signing in to the PlayStation Network
+    and its store come last, since nothing here should depend on Sony's servers
   - [x] The launcher with a gamepad only (2027-01-01): Square goes to the buttons, held directions repeat. Only the window that chooses a folder is from Windows and needs a mouse or keyboard
   - [x] Measure the delay between a button and the picture (2027-01-01). Buttons are read at every vertical blank, and the next sample the
     game gets has them, as on a PSP. A finished picture was on a 160 Hz screen after 5 ms (middle of 816 pictures, 12 ms at most), by
