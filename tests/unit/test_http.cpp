@@ -6,6 +6,7 @@
 #include "libs/prx/sceHttp/http_text.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 #include "runtime/host_internet.hpp"
 #include "runtime/secure_client.hpp"
@@ -116,6 +117,24 @@ void check_responses() {
     check("HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n", false, "bad");
     check("SSH-2.0-server\r\n\r\n", false, "bad");
     check("", true, "bad");
+    const auto stays = [](std::string_view text) {
+        Response response;
+        response.receive(bytes(text));
+        return response.connection_stays();
+    };
+    EXPECT_TRUE(stays("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na"));
+    EXPECT_TRUE(!stays("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\na"));
+    EXPECT_TRUE(!stays("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na"));
+    EXPECT_TRUE(!stays("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nab"));
+    EXPECT_TRUE(!stays("HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\na"));
+    EXPECT_TRUE(stays("HTTP/1.0 200 OK\r\nContent-Length: 1\r\nConnection: Keep-Alive\r\n\r\na"));
+    // The example of RFC 7617, and other lengths
+    EXPECT_EQ(basic_credentials("Aladdin", "open sesame"), std::string("Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="));
+    EXPECT_EQ(basic_credentials("a", "b"), std::string("Basic YTpi"));
+    EXPECT_EQ(basic_credentials("a", "bc"), std::string("Basic YTpiYw=="));
+    EXPECT_TRUE(basic_realm("Basic realm=\"my \\\"place\\\"\"") == std::optional<std::string>("my \"place\""));
+    EXPECT_TRUE(basic_realm("basic charset=x, realm=here, y=1") == std::optional<std::string>("here"));
+    EXPECT_TRUE(!basic_realm("Digest realm=\"x\""));
     Response endless;
     endless.receive(bytes(std::string(300'000, 'x')));
     EXPECT_TRUE(endless.bad());
@@ -134,6 +153,7 @@ public:
         if (m_thread.joinable()) m_thread.join();
     }
     uint16_t port() const { return m_listener ? m_listener->port() : uint16_t{0}; }
+    int connections() const { return m_connections; }
 
 private:
     static void pause() { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
@@ -141,11 +161,16 @@ private:
         while (!m_stop) {
             uint32_t ip = 0;
             uint16_t from = 0;
-            if (const auto client = m_listener->accept(ip, from)) serve(*client);
-            else pause();
+            if (const auto client = m_listener->accept(ip, from)) {
+                ++m_connections;
+                while (serve(*client)) {}
+            } else {
+                pause();
+            }
         }
     }
-    void serve(HostSocket& client) {
+    /// Returns whether the connection stays for the next request.
+    bool serve(HostSocket& client) {
         std::string request;
         const auto complete = [&] {
             const size_t end = request.find("\r\n\r\n"), length = request.find("Content-Length: ");
@@ -157,7 +182,7 @@ private:
             std::vector<uint8_t> data;
             const auto status = client.receive(4096, data);
             if (status == HostSocket::Status::Wait) pause();
-            else if (status != HostSocket::Status::Ok || data.empty()) return;
+            else if (status != HostSocket::Status::Ok || data.empty()) return false;
             request.append(data.begin(), data.end());
         }
         const std::string answer = encrypted() ? "HTTP/1.1 400 What?\r\n\r\n" : m_answer(request);
@@ -166,16 +191,19 @@ private:
             size_t sent = 0;
             // In small pieces, so that the console has to wait in between.
             const auto status = client.send(bytes(std::string_view(answer).substr(done, 40)), sent);
-            if (status != HostSocket::Status::Ok && status != HostSocket::Status::Wait) return;
+            if (status != HostSocket::Status::Ok && status != HostSocket::Status::Wait) return false;
             done += sent;
             pause();
         }
+        if (answer.find("Connection: keep-alive") != answer.npos && !request.starts_with("GET /bye ") && !m_stop) return true;
         client.finish();
+        return false;
     }
 
     std::function<std::string(const std::string&)> m_answer;
     std::unique_ptr<HostSocket> m_listener;
     std::atomic<bool> m_stop{false};
+    std::atomic<int> m_connections{0};
     std::thread m_thread;
 };
 
@@ -337,6 +365,7 @@ void check_calls() {
     EXPECT_EQ(psp.value("sceHttpGetNetworkErrno", request), 111u);
     request = psp.request("https://10.0.0.3:" + std::to_string(server.port()) + "/", 0);
     EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0x80431075u);
+    EXPECT_EQ(psp.value("sceHttpsGetSslError", request), 0x80435061u); // it did not get to encryption
     request = psp.request("http://example.com/", 2);
     EXPECT_EQ(psp.call("sceHttpSetProxy", {request, 1, 1, psp.text("10.0.0.3"), server.port()}), 0u);
     EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
@@ -344,6 +373,100 @@ void check_calls() {
 
     EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("gopher://a/"), 0}), 0x80431061u);
     EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("http://a:x/"), 0}), 0x80433060u);
+}
+
+std::string g_seen;            // by the functions of the program below
+uint32_t g_redirect_result = 0;
+void on_redirect(CpuContext* ctx) {
+    g_seen += std::to_string(ctx->r[5]) + " " + std::to_string(ctx->mem->read_u32(ctx->r[6])) + " " + ctx->mem->read_cstr(ctx->r[7]) +
+              " " + std::to_string(ctx->r[8]) + ";";
+    ctx->r[2] = g_redirect_result;
+}
+/// The first password is wrong.
+void on_password(CpuContext* ctx) {
+    const bool first = g_seen.empty();
+    g_seen += std::to_string(ctx->r[5]) + " " + ctx->mem->read_cstr(ctx->r[6]) + " " + std::to_string(ctx->r[9]) + " " +
+              std::to_string(ctx->mem->read_u32(ctx->r[29] + 4)) + ";";
+    ctx->mem->write_block(ctx->r[7], "me", 3);
+    ctx->mem->write_block(ctx->r[8], first ? "no" : "yes", first ? 3 : 4);
+    ctx->mem->write_u32(ctx->mem->read_u32(ctx->r[29]), 1); // keep it
+    ctx->r[2] = 0;
+}
+
+/// Connections that stay, and functions of the program for redirects and passwords.
+void check_choices() {
+    Server server([&](const std::string& request) -> std::string {
+        const auto asks = [&](const char* start) { return request.starts_with(start); };
+        const std::string stay = request.find("\r\nConnection: keep-alive\r\n") != request.npos ? "Connection: keep-alive\r\n" : "";
+        if (asks("GET /moved ")) return "HTTP/1.1 302 Found\r\nLocation: hello\r\nContent-Length: 0\r\n\r\n";
+        if (asks("GET /secret ") && request.find("\r\nAuthorization: Basic bWU6eWVz\r\n") == request.npos)
+            return "HTTP/1.1 401 Who?\r\nWWW-Authenticate: Digest realm=\"x\"\r\nWWW-Authenticate: Basic realm=\"place\"\r\nContent-Length: 0\r\n\r\n";
+        return "HTTP/1.1 200 OK\r\n" + stay + "Content-Length: 2\r\n\r\nok";
+    });
+    Console psp;
+    DispatchTable table;
+    constexpr uint32_t kOnRedirect = 0x08800100u, kOnPassword = 0x08800200u, kInvalidId = 0x80431100u;
+    table.register_function(kOnRedirect, &on_redirect);
+    table.register_function(kOnPassword, &on_password);
+    psp.ctx.dispatch_table = &table;
+    psp.ctx.r[29] = 0x08b00000u;
+    const std::string place = "http://10.0.0.3:" + std::to_string(server.port());
+
+    // Every request has a connection of its own, unless the program wants to keep it.
+    const uint32_t from = psp.call("sceHttpCreateTemplate", {psp.text("tester"), 1, 0});
+    psp.call("sceHttpSetRecvTimeOut", {from, 5'000'000});
+    const auto ask_from = [&](uint32_t connection, const char* path) {
+        const uint32_t request = psp.call("sceHttpCreateRequestWithURL", {connection, 0, psp.text(place + path), 0, 0, 0});
+        EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+        EXPECT_EQ(psp.read_all(request), std::string("ok"));
+        EXPECT_EQ(psp.call("sceHttpDeleteRequest", {request}), 0u);
+    };
+    const auto connections_for = [&](uint32_t keep, const char* change, const char* path) {
+        const int before = server.connections();
+        const uint32_t connection = psp.call("sceHttpCreateConnectionWithURL", {from, psp.text(place), keep});
+        if (change) EXPECT_EQ(psp.call(change, {connection}), 0u);
+        for (int i = 0; i < 3; ++i) ask_from(connection, path);
+        EXPECT_EQ(psp.call("sceHttpDeleteConnection", {connection}), 0u);
+        return server.connections() - before;
+    };
+    EXPECT_EQ(connections_for(0, nullptr, "/a"), 3);
+    EXPECT_EQ(connections_for(1, nullptr, "/a"), 1);
+    EXPECT_EQ(connections_for(0, "sceHttpEnableKeepAlive", "/a"), 1);
+    EXPECT_EQ(connections_for(1, "sceHttpDisableKeepAlive", "/a"), 3);
+    EXPECT_EQ(connections_for(1, nullptr, "/bye"), 3); // the server leaves although it said that it stays
+
+    for (const char* name : {"sceHttpEnableKeepAlive", "sceHttpDisableAuth", "sceHttpEnableCache", "sceHttpDisableNagle",
+                             "sceHttpSetRedirectCallback", "sceHttpSetAuthInfoCB", "sceHttpsGetSslError"})
+        EXPECT_EQ(psp.call(name, {0x00FFFFFFu, 0, 0}), kInvalidId);
+
+    uint32_t request = psp.request(place + "/moved", 0);
+    EXPECT_EQ(psp.call("sceHttpSetRedirectCallback", {request, kOnRedirect, 7}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 200u);
+    EXPECT_EQ(g_seen, std::string("302 0 hello 7;"));
+    g_redirect_result = 0xFFFFFFFFu;
+    request = psp.request(place + "/moved", 0);
+    EXPECT_EQ(psp.call("sceHttpSetRedirectCallback", {request, kOnRedirect, 7}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 302u);
+
+    g_seen.clear();
+    request = psp.request(place + "/secret", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 401u);
+    request = psp.request(place + "/secret", 0);
+    EXPECT_EQ(psp.call("sceHttpSetAuthInfoCallback", {request, kOnPassword, 9}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 200u);
+    EXPECT_EQ(g_seen, std::string("0 place 0 9;0 place 0 9;"));
+    // It was kept, so the next request needs no question. And none at all without passwords.
+    request = psp.request(place + "/secret", 0);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 200u);
+    request = psp.request(place + "/secret", 0);
+    EXPECT_EQ(psp.call("sceHttpDisableAuth", {request}), 0u);
+    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
+    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 401u);
 }
 
 /// The computer's encryption. That it works with real servers, and refuses wrong certificates, was tried by hand.
@@ -422,6 +545,7 @@ void run_http_tests() {
     check_encryption();
     set_internet_variable("here");
     check_calls();
+    check_choices();
     check_menu_calls();
     set_internet_variable("");
 }

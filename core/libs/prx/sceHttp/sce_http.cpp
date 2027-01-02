@@ -1,6 +1,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceHttp/http_cookies.hpp"
 #include "libs/prx/sceHttp/http_text.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceNetInet/inet.hpp"
@@ -35,7 +36,8 @@
 // Cookies follow RFC 6265 and are forgotten when the program stops the library. That they are kept without being asked for
 // is taken from JPCSP. The PSP's own list of them, which programs can load and save, has no documented form and stays out.
 //
-// Left out: passwords, and storing pages.
+// Passwords are asked for only when the server takes them plainly ("Basic"); programs get no question for "Digest". Left out:
+// storing pages.
 
 namespace anypsp::prx {
 namespace {
@@ -45,16 +47,25 @@ constexpr uint32_t kNoSuchHeader = 0x80431025u, kNotSent = 0x80431065u, kHasRequ
 constexpr uint32_t kUnknownScheme = 0x80431061u, kNetworkError = 0x80431063u, kBadResponse = 0x80431064u,
                    kSentAlready = 0x80431066u, kTimedOut = 0x80431068u, kUnknownMethod = 0x8043106bu, kReadOfHead = 0x8043106fu,
                    kNoLength = 0x80431071u, kSslError = 0x80431075u, kAborted = 0x80431080u, kBadUrl = 0x80433060u, kNoMemory = 0x80431077u, kListNotLoaded = 0x80431078u,
-                   kTooSmall = 0x80431104u;
+                   kTooSmall = 0x80431104u, kHandshakeFailed = 0x80435061u;
 constexpr const char* kMethods[] = {"GET", "POST", "HEAD"};
 constexpr uint32_t kPost = 1, kHead = 2;
 constexpr uint32_t kReplaceHeader = 0;
 constexpr uint32_t kMostRedirects = 6; // our choice, as the default times below
+constexpr uint32_t kMostQuestions = 6; // for a password; the PS Vita's headers have this as SCE_HTTP_DEFAULT_TRY_AUTH_MAX
+constexpr uint32_t kLongestName = 256; // of names and passwords, from there too
 constexpr size_t kLongestText = 4096;
+
+/// A function of the program.
+struct Callback {
+    uint32_t function = 0, argument = 0;
+};
 
 struct Settings {
     std::string agent;
-    bool version_1_1 = true, redirect = true, cookies = true;
+    bool version_1_1 = true, redirect = true, cookies = true, passwords = true;
+    bool keep_alive = false; // whether a connection stays for the next request
+    Callback on_redirect, on_password;
     // In microseconds
     uint64_t resolve_timeout = 10'000'000, connect_timeout = 30'000'000, send_timeout = 120'000'000, receive_timeout = 120'000'000;
     uint32_t resolve_retries = 0;
@@ -72,10 +83,18 @@ struct HttpObject {
 
     http::Url url; // of connections and requests
 
+    // Connections: what their last request left for the next one
+    int32_t spare_socket = 0;
+    std::unique_ptr<SecureClient> spare_secure;
+    std::string spare_server;
+
     // Requests
     uint32_t method = 0;
     uint64_t length = 0, sent = 0; // of the content
-    bool started = false, aborted = false;
+    bool started = false, aborted = false, reused = false;
+    std::string credentials; // the answer to the server's question for a password
+    std::string server;      // at the other end of the socket
+    uint32_t ssl_error = 0;
     int32_t socket = 0;
     std::unique_ptr<SecureClient> secure; // for https
     std::optional<http::Response> response;
@@ -86,6 +105,7 @@ struct HttpObject {
 using Object = std::shared_ptr<HttpObject>;
 std::map<uint32_t, Object> g_objects;
 http::CookieJar g_cookies;
+std::map<std::string, std::string> g_credentials; // that the program wanted to be kept, by server and realm
 
 bool is_live(uint32_t id, std::initializer_list<Kind> kinds) {
     return g_objects.contains(id) &&
@@ -128,6 +148,39 @@ void close_socket(CpuContext* ctx, HttpObject& request) {
     request.secure.reset();
 }
 
+void close_spare(CpuContext* ctx, HttpObject& connection) {
+    if (connection.spare_socket > 0) inet::close_stream(ctx, connection.spare_socket);
+    connection.spare_socket = 0;
+    connection.spare_secure.reset();
+}
+
+/// The response is complete. The socket stays for the next request of the connection, if all sides want that.
+void leave_socket(CpuContext* ctx, HttpObject& request) {
+    const auto connection = g_objects.find(request.parent);
+    if (!request.settings.keep_alive || request.aborted || request.socket <= 0 || connection == g_objects.end() ||
+        !request.response->connection_stays()) {
+        close_socket(ctx, request);
+        return;
+    }
+    close_spare(ctx, *connection->second);
+    connection->second->spare_socket = std::exchange(request.socket, 0);
+    connection->second->spare_secure = std::move(request.secure);
+    connection->second->spare_server = request.server;
+}
+
+/// Takes what an earlier request to the same server left.
+bool take_spare(CpuContext* ctx, HttpObject& request) {
+    const auto connection = g_objects.find(request.parent);
+    if (!request.settings.keep_alive || connection == g_objects.end() || connection->second->spare_socket <= 0) return false;
+    if (connection->second->spare_server != request.server) {
+        close_spare(ctx, *connection->second);
+        return false;
+    }
+    request.socket = std::exchange(connection->second->spare_socket, 0);
+    request.secure = std::move(connection->second->spare_secure);
+    return true;
+}
+
 void give_up(CpuContext* ctx, HttpObject& request) {
     request.aborted = true;
     if (request.socket > 0) inet::abort_stream(ctx, request.socket);
@@ -159,7 +212,8 @@ http::Headers headers_to_send(const HttpObject& request, const http::Url& url) {
     add("User-Agent", request.settings.agent);
     if (request.settings.cookies) add("Cookie", g_cookies.for_request(url, url.scheme == "https", std::time(nullptr)));
     if (request.method == kPost) add("Content-Length", std::to_string(request.length));
-    add("Connection", "close"); // every request has its own connection
+    add("Authorization", request.credentials);
+    add("Connection", request.settings.keep_alive ? "keep-alive" : "close");
     return result;
 }
 
@@ -208,8 +262,7 @@ uint32_t begin_secure(CpuContext* ctx, HttpObject& request) {
     return request.secure->state() == State::Ready ? 0u : kSslError;
 }
 
-/// Connects and sends everything before the content.
-uint32_t begin(CpuContext* ctx, HttpObject& request, const http::Url& url) {
+uint32_t connect(CpuContext* ctx, HttpObject& request, const http::Url& url) {
     const Settings& settings = request.settings;
     if (url.scheme != "http") {
         if (!settings.proxy) request.secure = SecureClient::create(url.host);
@@ -229,8 +282,20 @@ uint32_t begin(CpuContext* ctx, HttpObject& request, const http::Url& url) {
     if (request.socket < 0) return network_result(request, std::exchange(request.socket, 0));
     int32_t result = inet::connect_stream(ctx, request.socket, ip, settings.proxy ? settings.proxy_port : url.port, settings.connect_timeout);
     if (result < 0 || request.aborted) return network_result(request, result);
-    if (request.secure)
-        if (const uint32_t error = begin_secure(ctx, request)) return error;
+    return request.secure ? begin_secure(ctx, request) : 0u;
+}
+
+/// Connects, if the last request has left no connection, and sends everything before the content.
+uint32_t begin(CpuContext* ctx, HttpObject& request, const http::Url& url) {
+    const Settings& settings = request.settings;
+    request.server = url.scheme + "://" + url.host + ":" + std::to_string(url.port);
+    if (settings.proxy) request.server = "proxy " + settings.proxy_host + ":" + std::to_string(settings.proxy_port);
+    request.reused = take_spare(ctx, request);
+    if (!request.reused) {
+        const uint32_t error = connect(ctx, request, url);
+        request.ssl_error = error == kSslError ? kHandshakeFailed : 0u;
+        if (error != 0) return error;
+    }
     const std::string text = http::request_text(kMethods[request.method], settings.proxy ? http::to_text(url) : url.path,
                                                 settings.version_1_1, headers_to_send(request, url));
     return send(ctx, request, {text.begin(), text.end()});
@@ -243,7 +308,7 @@ uint32_t receive_more(CpuContext* ctx, HttpObject& request) {
     if (data.empty()) request.response->end();
     else request.response->receive(data);
     if (request.response->bad()) return kBadResponse;
-    if (request.response->complete()) close_socket(ctx, request);
+    if (request.response->complete()) leave_socket(ctx, request);
     return 0;
 }
 
@@ -257,14 +322,97 @@ uint32_t receive_head(CpuContext* ctx, HttpObject& request, const http::Url& url
     return 0;
 }
 
-uint32_t exchange(CpuContext* ctx, HttpObject& request, uint32_t data, uint32_t size) {
-    http::Url url = request.url;
-    if (!request.started) {
-        if (request.method >= std::size(kMethods)) return kUnknownMethod;
-        if (const uint32_t error = begin(ctx, request, url)) return error;
-        request.started = true;
+/// Sends a request without content and waits for the headers of the response.
+uint32_t ask(CpuContext* ctx, HttpObject& request, const http::Url& url) {
+    for (;;) {
+        request.response.reset();
+        uint32_t error = begin(ctx, request, url);
+        if (error == 0) error = receive_head(ctx, request, url);
+        const bool no_answer = error != 0 && (!request.response || request.response->head().empty());
+        if (!no_answer || !request.reused || request.aborted || error == kTimedOut) return error;
+        close_socket(ctx, request); // the server had closed the connection in the meantime: once more with a new one
     }
+}
+
+/// Memory of the program while one of its functions runs.
+class Loan {
+public:
+    explicit Loan(uint32_t size) : m_at(sysmem::allocate(sysmem::kUserPartition, sysmem::Placement::High, size)) {}
+    ~Loan() {
+        if (m_at != 0) sysmem::release(m_at);
+    }
+    Loan(const Loan&) = delete;
+    Loan& operator=(const Loan&) = delete;
+    uint32_t at() const { return m_at; }
+
+private:
+    uint32_t m_at;
+};
+
+/// Tells the program that the server sends it elsewhere. The arguments are those in the PS Vita's headers. They do not say
+/// what the result means: a negative number, which is an error everywhere else, is taken as a wish to stay.
+bool may_redirect(CpuContext* ctx, uint32_t id, HttpObject& request, const std::string& link) {
+    const Callback callback = request.settings.on_redirect;
+    if (callback.function == 0) return true;
+    const auto size = static_cast<uint32_t>(link.size()) + 1u;
+    const Loan memory(4u + size);
+    if (memory.at() == 0) return true;
+    ctx->mem->write_u32(memory.at(), request.method);
+    ctx->mem->write_block(memory.at() + 4u, link.c_str(), size);
+    const auto result = call_guest_function(ctx, callback.function,
+                                            {id, static_cast<uint32_t>(request.response->status()), memory.at(), memory.at() + 4u,
+                                             callback.argument});
+    const uint32_t method = ctx->mem->read_u32(memory.at());
+    if (method < std::size(kMethods) && method != kPost) request.method = method;
+    return static_cast<int32_t>(result.first) >= 0;
+}
+
+/// Asks the program for a name and a password (PspHttpPasswordCB of PSPSDK's psphttp.h). Returns whether there is an answer
+/// to try. A negative result is taken as none, see may_redirect().
+bool find_password(CpuContext* ctx, uint32_t id, HttpObject& request, uint32_t question) {
+    if (!request.settings.passwords || request.response->status() != 401) return false;
+    std::optional<std::string> realm;
+    for (const http::Header& header : request.response->headers())
+        if (!realm && http::same_name(header.name, "WWW-Authenticate")) realm = http::basic_realm(header.value);
+    if (!realm) return false;
+    const std::string place = request.server + " " + *realm;
+    if (const auto kept = g_credentials.find(place); question == 0 && kept != g_credentials.end()) {
+        request.credentials = kept->second;
+        return true;
+    }
+    const Callback callback = request.settings.on_password;
+    if (callback.function == 0) return false;
+    constexpr uint32_t kBasic = 0, kNoContentWanted = 0, kNumbers = 12;
+    const uint32_t realm_size = static_cast<uint32_t>(realm->size()) + 1u, size = kNumbers + 2u * kLongestName + realm_size;
+    const Loan memory(size);
+    if (memory.at() == 0) return false;
+    const std::vector<uint8_t> zeros(size);
+    ctx->mem->write_block(memory.at(), zeros.data(), size);
+    const uint32_t content = memory.at(), content_size = content + 4u, keep = content + 8u, name = content + kNumbers,
+                   password = name + kLongestName, realm_at = password + kLongestName;
+    ctx->mem->write_block(realm_at, realm->c_str(), realm_size);
+    const auto result = call_guest_function(ctx, callback.function,
+                                            {id, kBasic, realm_at, name, password, kNoContentWanted, content, content_size, keep,
+                                             callback.argument});
+    if (static_cast<int32_t>(result.first) < 0) return false;
+    request.credentials = http::basic_credentials(ctx->mem->read_cstr(name, kLongestName), ctx->mem->read_cstr(password, kLongestName));
+    if (ctx->mem->read_u32(keep) != 0) g_credentials[place] = request.credentials;
+    return true;
+}
+
+uint32_t exchange(CpuContext* ctx, uint32_t id, HttpObject& request, uint32_t data, uint32_t size) {
+    http::Url url = request.url;
+    if (request.method < std::size(kMethods) && request.method != kPost) {
+        if (const uint32_t error = ask(ctx, request, url)) return error;
+    }
+    if (request.method >= std::size(kMethods)) return kUnknownMethod;
     if (request.method == kPost) {
+        // Not over a connection that the server may have closed: the content could not be sent again.
+        if (!request.started) {
+            if (const auto connection = g_objects.find(request.parent); connection != g_objects.end()) close_spare(ctx, *connection->second);
+            if (const uint32_t error = begin(ctx, request, url)) return error;
+            request.started = true;
+        }
         // The content can come with one call or with several.
         const auto part = static_cast<uint32_t>(std::min<uint64_t>(data != 0 ? size : 0u, request.length - request.sent));
         std::vector<uint8_t> content(part);
@@ -273,21 +421,26 @@ uint32_t exchange(CpuContext* ctx, HttpObject& request, uint32_t data, uint32_t 
         if (request.aborted) return kAborted;
         request.sent += part;
         if (request.sent < request.length) return 0;
+        return receive_head(ctx, request, url);
     }
-    if (const uint32_t error = receive_head(ctx, request, url)) return error;
-    for (uint32_t i = 0; i < kMostRedirects && request.settings.redirect && request.method != kPost; ++i) {
+    for (uint32_t redirects = 0, questions = 0;;) {
         const int status = request.response->status();
         const auto link = request.response->header("Location");
-        if (!link || (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)) break;
-        const auto next = http::follow_url(url, *link);
-        if (!next) break;
-        url = *next;
+        if (questions < kMostQuestions && find_password(ctx, id, request, questions)) {
+            ++questions;
+        } else if (link && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
+            const auto next = http::follow_url(url, *link);
+            if (redirects++ == kMostRedirects || !request.settings.redirect || !next || !may_redirect(ctx, id, request, *link)) return 0;
+            if (next->host != url.host || next->port != url.port || next->scheme != url.scheme) request.credentials.clear();
+            url = *next;
+            questions = 0;
+        } else {
+            return 0;
+        }
+        if (request.aborted) return kAborted;
         close_socket(ctx, request);
-        request.response.reset();
-        if (const uint32_t error = begin(ctx, request, url)) return error;
-        if (const uint32_t error = receive_head(ctx, request, url)) return error;
+        if (const uint32_t error = ask(ctx, request, url)) return error;
     }
-    return 0;
 }
 
 /// The program's copy of the headers, or 0.
@@ -303,6 +456,7 @@ uint32_t copy_of_head(CpuContext* ctx, HttpObject& request) {
 void remove(CpuContext* ctx, uint32_t id) {
     const Object object = g_objects[id];
     g_objects.erase(id);
+    close_spare(ctx, *object);
     if (id >> 24 != static_cast<uint32_t>(Kind::Request)) return;
     give_up(ctx, *object);
     close_socket(ctx, *object);
@@ -328,6 +482,7 @@ void sceHttpInit(CpuContext* ctx) {
     g_http_memory = ctx->r[4];
     g_system_list = false;
     g_cookies.clear();
+    g_credentials.clear();
     ctx->r[2] = 0;
 }
 void sceHttpEnd(CpuContext* ctx) {
@@ -337,6 +492,7 @@ void sceHttpEnd(CpuContext* ctx) {
     }
     g_http_user = 0;
     g_cookies.clear();
+    g_credentials.clear();
     while (!g_objects.empty()) remove(ctx, g_objects.begin()->first);
     ctx->r[2] = 0;
 }
@@ -354,7 +510,7 @@ void sceHttpDeleteTemplate(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void create_connection(CpuContext* ctx, const HttpObject& from, const std::string& url) {
+void create_connection(CpuContext* ctx, const HttpObject& from, const std::string& url, bool keep_alive) {
     const auto parsed = http::parse_url(url);
     if (!parsed) {
         const std::string scheme = url.substr(0, url.find("://"));
@@ -363,15 +519,17 @@ void create_connection(CpuContext* ctx, const HttpObject& from, const std::strin
     }
     auto object = child_of(from);
     object->url = *parsed;
+    object->settings.keep_alive = keep_alive;
     ctx->r[2] = create(Kind::Connection, ctx->r[4], std::move(object));
 }
 void sceHttpCreateConnection(CpuContext* ctx) {
     const Object from = find(ctx, {Kind::Template});
     if (!from) return;
-    create_connection(ctx, *from, text_at(ctx, ctx->r[6]) + "://" + text_at(ctx, ctx->r[5]) + ":" + std::to_string(ctx->r[7] & 0xffffu));
+    create_connection(ctx, *from, text_at(ctx, ctx->r[6]) + "://" + text_at(ctx, ctx->r[5]) + ":" + std::to_string(ctx->r[7] & 0xffffu),
+                      ctx->r[8] != 0u);
 }
 void sceHttpCreateConnectionWithURL(CpuContext* ctx) {
-    if (const Object from = find(ctx, {Kind::Template})) create_connection(ctx, *from, text_at(ctx, ctx->r[5]));
+    if (const Object from = find(ctx, {Kind::Template})) create_connection(ctx, *from, text_at(ctx, ctx->r[5]), ctx->r[6] != 0u);
 }
 void sceHttpDeleteConnection(CpuContext* ctx) {
     const uint32_t id = ctx->r[4];
@@ -406,11 +564,12 @@ void sceHttpSendRequest(CpuContext* ctx) {
     if (!request) return;
     if (request->response) { ctx->r[2] = kSentAlready; return; }
     request->aborted = false;
-    const uint32_t result = exchange(ctx, *request, ctx->r[5], ctx->r[6]);
+    const uint32_t result = exchange(ctx, ctx->r[4], *request, ctx->r[5], ctx->r[6]);
     if (result != 0) {
         // It can be sent again from the start.
         close_socket(ctx, *request);
         request->response.reset();
+        request->credentials.clear();
         request->started = false;
         request->sent = 0;
     }
@@ -576,6 +735,11 @@ void sceHttpGetCookie(CpuContext* ctx) {
     if (ctx->r[7] < size) ctx->r[2] = kTooSmall;
     else ctx->mem->write_block(ctx->r[5], text.c_str(), size);
 }
+/// Forgets the passwords that the program wanted to be kept.
+void sceHttpFlushAuthList(CpuContext* ctx) {
+    g_credentials.clear();
+    ctx->r[2] = 0;
+}
 void sceHttpFlushCookie(CpuContext* ctx) {
     g_cookies.clear();
     ctx->r[2] = 0;
@@ -593,8 +757,49 @@ void sceHttpSaveSystemCookie(CpuContext* ctx) {
     ctx->r[2] = g_http_user != program_number() + 1u ? kHttpNotStarted : g_system_list ? 0u : kListNotLoaded;
 }
 
-// These do nothing yet.
-void sceHttpEnableKeepAlive(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Of a template or a connection (PSPSDK). A connection begins with what its last argument says (PPSSPP).
+void sceHttpEnableKeepAlive(CpuContext* ctx) {
+    change(ctx, {Kind::Template, Kind::Connection}, [](Settings& s) { s.keep_alive = true; });
+}
+void sceHttpDisableKeepAlive(CpuContext* ctx) {
+    change(ctx, {Kind::Template, Kind::Connection}, [](Settings& s) { s.keep_alive = false; });
+}
+
+// Which ids the next ones take has not been recorded, so they take all.
+void change_any(CpuContext* ctx, void (*set)(Settings&)) {
+    if (const Object object = find_any(ctx)) {
+        set(object->settings);
+        ctx->r[2] = 0;
+    }
+}
+void sceHttpEnableAuth(CpuContext* ctx) { change_any(ctx, [](Settings& s) { s.passwords = true; }); }
+void sceHttpDisableAuth(CpuContext* ctx) { change_any(ctx, [](Settings& s) { s.passwords = false; }); }
+/// (id, function, its last argument)
+void sceHttpSetAuthInfoCallback(CpuContext* ctx) {
+    if (const Object object = find_any(ctx)) object->settings.on_password = {ctx->r[5], ctx->r[6]}, ctx->r[2] = 0;
+}
+/// The older one has no argument for the function.
+void sceHttpSetAuthInfoCB(CpuContext* ctx) {
+    if (const Object object = find_any(ctx)) object->settings.on_password = {ctx->r[5], 0}, ctx->r[2] = 0;
+}
+void sceHttpSetRedirectCallback(CpuContext* ctx) {
+    if (const Object object = find_any(ctx)) object->settings.on_redirect = {ctx->r[5], ctx->r[6]}, ctx->r[2] = 0;
+}
+// Nothing to do for these: pages are never stored, and the computer decides how it puts small pieces of data together.
+void sceHttpEnableCache(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
+void sceHttpDisableCache(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
+void sceHttpEnableNagle(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
+void sceHttpDisableNagle(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
+/// (id, error, details). The PS Vita's headers have the number for a failed start. The details stay as they are: no source
+/// says what the PSP writes there.
+void sceHttpsGetSslError(CpuContext* ctx) {
+    const Object object = find_any(ctx);
+    if (!object) return;
+    if (ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], object->ssl_error);
+    ctx->r[2] = 0;
+}
+
+// The computer checks certificates with its own list, and the library has no memory of its own.
 void sceHttpsInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsEnd(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsLoadDefaultCert(CpuContext* ctx) { ctx->r[2] = 0; }
@@ -611,37 +816,16 @@ void sceSslEnd(CpuContext* ctx) {
 }
 
 // Additional sceHttp
-void sceHttpDisableAuth(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpDisableCache(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpDisableKeepAlive(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpDisableNagle(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpEnableAuth(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpEnableCache(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpEnableNagle(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpInitCache(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpEndCache(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpSetAuthInfoCB(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpSetAuthInfoCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpSetMallocFunction(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpSetRedirectCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsDisableOption(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceHttpsEnableOption(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpsGetSslError(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], 0);
-    ctx->r[2] = 0;
-}
 void sceHttpsInitWithPath(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceHttpsSetSslCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 
-// Additional sceSsl
-void sceSslGetIssuerName(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetKeyUsage(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetNameEntryCount(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetNameEntryInfo(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetNotAfter(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetNotBefore(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetSerialNumber(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceSslGetSubjectName(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Stands in for everything about certificates. Programs only get those in the function of sceHttpsSetSslCallback, which is
+/// never called: the computer checks them by itself and does not hand them on.
+void about_certificate(CpuContext* ctx) { ctx->r[2] = 0; }
 // The computer encrypts, so the library's own memory stays unused. The error before sceSslInit is from PPSSPP and JPCSP.
 void sceSslGetUsedMemoryCurrent(CpuContext* ctx) {
     ctx->r[2] = g_ssl_user == program_number() + 1u ? 0u : kSslNotStarted;
@@ -711,15 +895,12 @@ void register_sce_http(nid::NidRegistry& reg) {
     reg.register_by_name("sceHttp", "sceHttpsEnableOption", &sceHttpsEnableOption, true);
     reg.register_by_name("sceHttp", "sceHttpsGetSslError", &sceHttpsGetSslError, true);
     reg.register_by_name("sceHttp", "sceHttpsInitWithPath", &sceHttpsInitWithPath, true);
-    reg.register_by_name("sceHttp", "sceHttpsSetSslCallback", &sceHttpsSetSslCallback, true);
-    reg.register_by_name("sceSsl", "sceSslGetIssuerName", &sceSslGetIssuerName, true);
-    reg.register_by_name("sceSsl", "sceSslGetKeyUsage", &sceSslGetKeyUsage, true);
-    reg.register_by_name("sceSsl", "sceSslGetNameEntryCount", &sceSslGetNameEntryCount, true);
-    reg.register_by_name("sceSsl", "sceSslGetNameEntryInfo", &sceSslGetNameEntryInfo, true);
-    reg.register_by_name("sceSsl", "sceSslGetNotAfter", &sceSslGetNotAfter, true);
-    reg.register_by_name("sceSsl", "sceSslGetNotBefore", &sceSslGetNotBefore, true);
-    reg.register_by_name("sceSsl", "sceSslGetSerialNumber", &sceSslGetSerialNumber, true);
-    reg.register_by_name("sceSsl", "sceSslGetSubjectName", &sceSslGetSubjectName, true);
+    reg.register_handler("sceHttp", 0x2C3C82CFu, "sceHttpFlushAuthList", &sceHttpFlushAuthList, true);
+    reg.register_by_name("sceHttp", "sceHttpsSetSslCallback", &about_certificate, true);
+    for (const char* name : {"sceSslGetIssuerName", "sceSslGetKeyUsage", "sceSslGetNameEntryCount", "sceSslGetNameEntryInfo",
+                             "sceSslGetNotAfter", "sceSslGetNotBefore", "sceSslGetSerialNumber", "sceSslGetSubjectName"})
+        reg.register_by_name("sceSsl", name, &about_certificate, true);
+    reg.stands_for_missing(&about_certificate);
     reg.register_by_name("sceSsl", "sceSslGetUsedMemoryCurrent", &sceSslGetUsedMemoryCurrent, true);
     reg.register_by_name("sceSsl", "sceSslGetUsedMemoryMax", &sceSslGetUsedMemoryMax, true);
 }
