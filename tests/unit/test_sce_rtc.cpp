@@ -167,5 +167,24 @@ void run_rtc_format_tests() {
     EXPECT_EQ(driver_call(0xE09880CFu, parsed), 0u);
     EXPECT_EQ(driver_call(0x366669D6u, tick), 0u);
     EXPECT_EQ(call("sceRtcCompareTick", tick, parsed), 0u);
+    EXPECT_EQ(call("sceRtcSetAlarmTick", 0), 0u); // no alarm any more (uOFW, rtc.c)
+    EXPECT_EQ(call("sceRtcIsAlarmed", 0), 0u);
+    EXPECT_EQ(call("sceRtcGetAlarmTick", tick), 0u);
+    EXPECT_EQ(mem.read_u32(tick) | mem.read_u32(tick + 4), 0u);
+    EXPECT_EQ(call("sceRtcGetAlarmTick", 0), 0x80000103u);
     EXPECT_EQ(call("sceRtcSetAlarmTick", date), 0u);
+
+    // Nobody has told the time over the network (uOFW).
+    mem.write_u32(tick, 5);
+    EXPECT_EQ(call("sceRtcGetCurrentNetworkTick", tick), 0x80010001u);
+    EXPECT_EQ(mem.read_u32(tick) | mem.read_u32(tick + 4), 0u);
+
+    // The clock was not set within the last hours, and started anew before that.
+    const auto tick_of = [&](const char* name) {
+        EXPECT_EQ(call(name, tick), 0u);
+        return mem.read_u32(tick) | uint64_t{mem.read_u32(tick + 4)} << 32;
+    };
+    constexpr uint64_t kHour = 3'600'000'000u;
+    EXPECT_TRUE(tick_of("sceRtcGetLastReincarnatedTime") < tick_of("sceRtcGetLastAdjustedTime"));
+    EXPECT_TRUE(tick_of("sceRtcGetLastAdjustedTime") + kHour < tick_of("sceRtcGetCurrentTick"));
 }
