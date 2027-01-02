@@ -46,7 +46,6 @@ struct SubIntrState {
 };
 std::map<uint32_t, SubIntrState> g_sub_intr_handlers; // by sub_intr_key
 uint32_t g_user_intr_stack = 0;
-uint32_t g_user_intr_stack_size = 0;
 
 uint32_t sub_intr_key(uint32_t intno, uint32_t subno) { return (intno << 8) | (subno & 0xffu); }
 
@@ -249,43 +248,35 @@ void sceKernelIsSubInterruptOccurred(CpuContext* ctx) {
                     : 0u;
 }
 
+// sceKernelRegisterUserSpaceIntrStack(address, size, argument), as documented by uOFW (interruptman.c). AnyPSP's
+// handlers have a stack of their own, so only the checks matter.
 void sceKernelRegisterUserSpaceIntrStack(CpuContext* ctx) {
-    g_user_intr_stack = ctx->r[4];
-    g_user_intr_stack_size = ctx->r[5];
-    ctx->r[2] = 0u;
+    constexpr uint32_t kSize = 0x2000, kErrSize = 0x80000104u, kErrStack = 0x8002006Cu, kErrAlreadySet = 0x8002006Du;
+    if (ctx->r[5] != kSize) {
+        ctx->r[2] = kErrSize;
+    } else if (g_user_intr_stack != 0u) {
+        ctx->r[2] = kErrAlreadySet;
+    } else if (((ctx->r[4] | ctx->r[6]) & 0x80000000u) != 0u) {
+        ctx->r[2] = kErrStack;
+    } else {
+        g_user_intr_stack = ctx->r[4] + kSize;
+        ctx->r[2] = 0u;
+    }
 }
 
-// QueryIntrHandlerInfo(intno, subno, SceKernelIntrHandlerInfo* info):
-// writes the registered handler pointer/argument into the guest structure.
-void QueryIntrHandlerInfo(CpuContext* ctx) {
-    const uint32_t intno = ctx->r[4];
-    const uint32_t subno = ctx->r[5];
-    const uint32_t info = ctx->r[6];
-    auto it = g_sub_intr_handlers.find(sub_intr_key(intno, subno));
-    uint32_t handler = 0;
-    uint32_t arg = 0;
-    if (it != g_sub_intr_handlers.end()) {
-        handler = it->second.handler;
-        arg = it->second.arg;
-    } else {
-        auto top = g_intr_handlers.find(intno);
-        if (top != g_intr_handlers.end()) {
-            handler = top->second.handler;
-            arg = top->second.arg;
-        }
+/// The function for programs always fails (uOFW interruptman.c, PPSSPP).
+void QueryIntrHandlerInfo(CpuContext* ctx) { ctx->r[2] = 0x80020001u; }
+
+// sceKernelCallSubIntrHandler(interrupt, number, first, third): calls a handler at once, as documented by uOFW. The
+// handler's own argument comes second.
+void sceKernelCallSubIntrHandler(CpuContext* ctx) {
+    const auto it = g_sub_intr_handlers.find(sub_intr_key(ctx->r[4], ctx->r[5]));
+    if (ctx->r[4] >= kInterruptCount || ctx->r[5] >= kSubInterruptCount || it == g_sub_intr_handlers.end() ||
+        it->second.handler == 0u) {
+        ctx->r[2] = ERR_NOTFOUND_HANDLER;
+        return;
     }
-    if (ctx->mem && info != 0) {
-        try {
-            ctx->mem->write_u32(info + 0, intno);
-            ctx->mem->write_u32(info + 4, subno);
-            ctx->mem->write_u32(info + 8, handler);
-            ctx->mem->write_u32(info + 12, arg);
-        } catch (const MemoryAccessError&) {
-            ctx->r[2] = 0x8002006au; // SCE_KERNEL_ERROR_ILLEGAL_ADDR
-            return;
-        }
-    }
-    ctx->r[2] = 0u;
+    ctx->r[2] = call_guest_interrupt(ctx, it->second.handler, ctx->r[6], it->second.arg, ctx->r[7]);
 }
 
 // InterruptManagerForKernel shares the exact same handlers as Kernel_Library
@@ -321,7 +312,10 @@ bool cpu_interrupts_enabled() { return g_interrupts_enabled; }
 void enable_cpu_interrupts() {
     g_interrupts_enabled = true;
 }
-void reset_sub_interrupts() { g_sub_intr_handlers.clear(); }
+void reset_sub_interrupts() {
+    g_sub_intr_handlers.clear();
+    g_user_intr_stack = 0;
+}
 
 bool has_sub_interrupt_handler(uint32_t interrupt) {
     for (uint32_t sub = 0; sub < kSubInterruptCount; ++sub) {

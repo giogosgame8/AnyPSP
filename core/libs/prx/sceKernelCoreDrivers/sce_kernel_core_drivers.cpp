@@ -1,3 +1,6 @@
+#include "libs/nid/sha1.hpp"
+#include "libs/prx/guest_call.hpp"
+#include "libs/prx/guest_printf.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -5,78 +8,111 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <string>
-#include <unordered_map>
+#include <utility>
 
 namespace anypsp::prx {
 namespace {
 
 // ---------------------------------------------------------------------------
-// StdioForKernel (remaining 11 APIs -> 19/19 100.0%)
+// StdioForKernel, as documented by uOFW (iofilemgr/stdio.c). Everything goes through sceIoWrite and sceIoRead, so it
+// also reaches the file that a program has put in the console's place.
 // ---------------------------------------------------------------------------
 int32_t g_stdout_pipe_fd = -1;
 int32_t g_stderr_pipe_fd = -1;
+uint32_t g_console_column = 0;
 
-void fdputc(CpuContext* ctx) {
-    const int ch = static_cast<int>(ctx->r[4] & 0xFFu);
-    const int32_t fd = static_cast<int32_t>(ctx->r[5]);
-    if (fd == 1) {
-        std::fputc(ch, stdout);
-        std::fflush(stdout);
-    } else if (fd == 2) {
-        std::fputc(ch, stderr);
-        std::fflush(stderr);
+/// Calls one of the file functions with a buffer on the program's stack, and puts back the registers.
+uint32_t with_stack_buffer(CpuContext* ctx, const char* function, uint32_t fd, char* data, uint32_t size) {
+    const auto registers = ctx->r;
+    const uint32_t buffer = (registers[29] - size - 16u) & ~15u;
+    ctx->r[29] = buffer - 32u;
+    ctx->mem->write_block(buffer, data, size);
+    const uint32_t result = call_export(ctx, "IoFileMgrForUser", nid::compute_nid(function), {fd, buffer, size});
+    ctx->mem->read_block(buffer, data, size);
+    ctx->r = registers;
+    return result;
+}
+
+void write_text(CpuContext* ctx, uint32_t fd, std::string text) {
+    constexpr uint32_t kPiece = 128; // as much as the kernel's buffer holds
+    for (uint32_t at = 0; at < text.size(); at += kPiece) {
+        const uint32_t size = std::min(kPiece, static_cast<uint32_t>(text.size()) - at);
+        with_stack_buffer(ctx, "sceIoWrite", fd, text.data() + at, size);
     }
-    ctx->r[2] = static_cast<uint32_t>(ch);
 }
 
-void fdputs(CpuContext* ctx) {
-    if (!ctx->mem || ctx->r[4] == 0) {
-        ctx->r[2] = 0xFFFFFFFFu;
-        return;
+/// What the console gets for a character: tabs become spaces and every new line starts with a carriage return.
+std::string console_text(char c) {
+    if (c == '\t') {
+        const uint32_t spaces = 8u - (g_console_column & 7u);
+        g_console_column += spaces;
+        return std::string(spaces, ' ');
     }
-    const std::string s = ctx->mem->read_cstr(ctx->r[4], 4096);
-    const int32_t fd = static_cast<int32_t>(ctx->r[5]);
-    if (fd == 2) {
-        std::fputs(s.c_str(), stderr);
-        std::fflush(stderr);
-    } else if (fd == 1) {
-        std::fputs(s.c_str(), stdout);
-        std::fflush(stdout);
+    if (c == '\n') {
+        g_console_column = 0;
+        return "\r\n";
     }
-    ctx->r[2] = static_cast<uint32_t>(s.size());
+    if (c >= ' ' && c <= '~') ++g_console_column;
+    return std::string(1, c);
 }
 
-void fdgetc(CpuContext* ctx) {
-    (void)ctx->r[4];
-    ctx->r[2] = 0xFFFFFFFFu; // non-blocking EOF in headless runtime
+void put_string(CpuContext* ctx, uint32_t address, uint32_t fd) {
+    std::string text;
+    for (const char c : address ? read_guest_string<char>(ctx, address) : std::string("<NULL>")) text += console_text(c);
+    write_text(ctx, fd, std::move(text));
+    ctx->r[2] = 0;
 }
 
-void fdgets(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0 && ctx->r[5] > 0) {
-        ctx->mem->write_u8(ctx->r[4], 0);
+void put_character(CpuContext* ctx, uint32_t c, uint32_t fd) {
+    write_text(ctx, fd, console_text(static_cast<char>(c)));
+    ctx->r[2] = c;
+}
+
+void fdputc(CpuContext* ctx) { put_character(ctx, ctx->r[4], ctx->r[5]); }
+void fdputs(CpuContext* ctx) { put_string(ctx, ctx->r[4], ctx->r[5]); }
+void k_putchar(CpuContext* ctx) { put_character(ctx, ctx->r[4], 1u); }
+void k_puts(CpuContext* ctx) { put_string(ctx, ctx->r[4], 1u); }
+
+/// fdprintf(fd, format, ...) keeps tabs, unlike the others.
+void fdprintf(CpuContext* ctx) {
+    const std::string text = format_guest<char>(ctx, read_guest_string<char>(ctx, ctx->r[5]), GuestVarArgs(ctx, 2));
+    std::string shown;
+    for (const char c : text) shown += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    write_text(ctx, ctx->r[4], std::move(shown));
+    ctx->r[2] = static_cast<uint32_t>(text.size());
+}
+
+/// The next character of a file, or -1. AnyPSP's console has no input.
+int32_t read_character(CpuContext* ctx, uint32_t fd) {
+    char c = 0;
+    return with_stack_buffer(ctx, "sceIoRead", fd, &c, 1u) == 1u ? static_cast<uint8_t>(c) : -1;
+}
+
+/// Reads a line of up to 125 characters without its end. Gives NULL when there is nothing at all.
+void read_line(CpuContext* ctx, uint32_t out, uint32_t fd) {
+    constexpr size_t kLongest = 125;
+    std::string line;
+    int32_t c = read_character(ctx, fd);
+    for (; c >= 0 && c != '\n' && c != '\r'; c = read_character(ctx, fd)) {
+        constexpr int32_t kTakeNext = 0x16, kBackspace = 0x08, kDelete = 0x7F;
+        if (c == kBackspace || c == kDelete) {
+            if (!line.empty()) line.pop_back();
+            continue;
+        }
+        const bool literal = c == kTakeNext; // whatever follows it
+        if (literal) c = read_character(ctx, fd);
+        if (c == '\t' && !literal) c = ' ';
+        if ((literal || (c >= ' ' && c <= '~')) && line.size() < kLongest) line += static_cast<char>(c);
     }
-    ctx->r[2] = 0; // EOF / NULL
+    ctx->mem->write_block(out, line.c_str(), line.size() + 1u);
+    ctx->r[2] = c < 0 && line.empty() ? 0u : out;
 }
 
-void k_putchar(CpuContext* ctx) {
-    const int ch = static_cast<int>(ctx->r[4] & 0xFFu);
-    std::fputc(ch, stdout);
-    std::fflush(stdout);
-    ctx->r[2] = static_cast<uint32_t>(ch);
-}
-
-void k_getchar(CpuContext* ctx) {
-    ctx->r[2] = 0xFFFFFFFFu; // EOF in headless runtime
-}
-
-void k_gets(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        ctx->mem->write_u8(ctx->r[4], 0);
-    }
-    ctx->r[2] = 0; // NULL
-}
+void fdgetc(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(read_character(ctx, ctx->r[4])); }
+void fdgets(CpuContext* ctx) { read_line(ctx, ctx->r[4], ctx->r[5]); }
+void k_getchar(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(read_character(ctx, 0u)); }
+void k_gets(CpuContext* ctx) { read_line(ctx, ctx->r[4], 0u); }
 
 void sceKernelRegisterStdoutPipe(CpuContext* ctx) {
     g_stdout_pipe_fd = static_cast<int32_t>(ctx->r[4]);
@@ -88,119 +124,11 @@ void sceKernelRegisterStderrPipe(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-void sceKernelStdoutReset(CpuContext* ctx) {
-    g_stdout_pipe_fd = -1;
-    ctx->r[2] = 0;
-}
-
-void sceKernelStderrReset(CpuContext* ctx) {
-    g_stderr_pipe_fd = -1;
-    ctx->r[2] = 0;
-}
-
-// ---------------------------------------------------------------------------
-// SysTimerForKernel (9 APIs -> 9/9 100.0%)
-// ---------------------------------------------------------------------------
-struct SysTimerState {
-    uint32_t count = 0;
-    uint32_t prscl_num = 1;
-    uint32_t prscl_den = 1;
-    uint32_t tmcy = 0;
-    uint32_t handler_addr = 0;
-    uint32_t handler_arg = 0;
-    bool running = false;
-};
-
-int32_t g_next_stimer_id = 1;
-std::unordered_map<int32_t, SysTimerState> g_stimers;
-
-void sceSTimerAlloc(CpuContext* ctx) {
-    const int32_t id = g_next_stimer_id++;
-    g_stimers[id] = SysTimerState{};
-    ctx->r[2] = static_cast<uint32_t>(id);
-}
-
-void sceSTimerFree(CpuContext* ctx) {
-    const int32_t id = static_cast<int32_t>(ctx->r[4]);
-    ctx->r[2] = (g_stimers.erase(id) > 0) ? 0u : 0x80020102u;
-}
-
-void sceSTimerStartCount(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    it->second.running = true;
-    ctx->r[2] = 0;
-}
-
-void sceSTimerStopCount(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    it->second.running = false;
-    ctx->r[2] = 0;
-}
-
-void sceSTimerResetCount(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    it->second.count = 0;
-    ctx->r[2] = 0;
-}
-
-void sceSTimerGetCount(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    if (it->second.running) {
-        it->second.count += 1;
-    }
-    if (ctx->mem && ctx->r[5] != 0) {
-        ctx->mem->write_u32(ctx->r[5], it->second.count);
-    }
-    ctx->r[2] = 0;
-}
-
-void sceSTimerSetHandler(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    it->second.tmcy = ctx->r[5];
-    it->second.handler_addr = ctx->r[6];
-    it->second.handler_arg = ctx->r[7];
-    ctx->r[2] = 0;
-}
-
-void sceSTimerSetPrscl(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    it->second.prscl_num = ctx->r[5];
-    it->second.prscl_den = ctx->r[6];
-    ctx->r[2] = 0;
-}
-
-void sceSTimerSetTMCY(CpuContext* ctx) {
-    auto it = g_stimers.find(static_cast<int32_t>(ctx->r[4]));
-    if (it == g_stimers.end()) {
-        ctx->r[2] = 0x80020102u;
-        return;
-    }
-    it->second.tmcy = ctx->r[5];
-    ctx->r[2] = 0;
+/// What is printed goes to the console again, no longer to the file from sceKernelStdoutReopen.
+template <uint32_t Fd> void reset_console(CpuContext* ctx) {
+    (Fd == 1u ? g_stdout_pipe_fd : g_stderr_pipe_fd) = -1;
+    const uint32_t result = call_export(ctx, "IoFileMgrForUser", nid::compute_nid("sceIoClose"), {Fd});
+    ctx->r[2] = static_cast<int32_t>(result) < 0 ? result : 0u;
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +243,8 @@ void sceGeRegisterLogHandler(CpuContext* ctx) {
 } // namespace
 
 void register_sce_kernel_core_drivers(nid::NidRegistry& reg) {
-    // StdioForKernel (11 APIs)
+    reg.register_by_name("StdioForKernel", "puts", &k_puts, true);
+    reg.register_by_name("StdioForKernel", "fdprintf", &fdprintf, true);
     reg.register_handler("StdioForKernel", 0xD2B2A2A7u, "fdgetc", &fdgetc, true);
     reg.register_handler("StdioForKernel", 0x4F78930Au, "fdputc", &fdputc, true);
     reg.register_handler("StdioForKernel", 0x11A5127Au, "fdgets", &fdgets, true);
@@ -325,19 +254,8 @@ void register_sce_kernel_core_drivers(nid::NidRegistry& reg) {
     reg.register_handler("StdioForKernel", 0xBFF7E760u, "gets", &k_gets, true);
     reg.register_handler("StdioForKernel", 0x432D8F5Cu, "sceKernelRegisterStdoutPipe", &sceKernelRegisterStdoutPipe, true);
     reg.register_handler("StdioForKernel", 0x6F797E03u, "sceKernelRegisterStderrPipe", &sceKernelRegisterStderrPipe, true);
-    reg.register_handler("StdioForKernel", 0x2D8551ABu, "sceKernelStdoutReset", &sceKernelStdoutReset, true);
-    reg.register_handler("StdioForKernel", 0x9662BF86u, "sceKernelStderrReset", &sceKernelStderrReset, true);
-
-    // SysTimerForKernel (9 APIs)
-    reg.register_handler("SysTimerForKernel", 0xC99073E3u, "sceSTimerAlloc", &sceSTimerAlloc, true);
-    reg.register_handler("SysTimerForKernel", 0xC105CF38u, "sceSTimerFree", &sceSTimerFree, true);
-    reg.register_handler("SysTimerForKernel", 0xA95143E2u, "sceSTimerStartCount", &sceSTimerStartCount, true);
-    reg.register_handler("SysTimerForKernel", 0x4A01F9D3u, "sceSTimerStopCount", &sceSTimerStopCount, true);
-    reg.register_handler("SysTimerForKernel", 0x54BB5DB4u, "sceSTimerResetCount", &sceSTimerResetCount, true);
-    reg.register_handler("SysTimerForKernel", 0x228EDAE4u, "sceSTimerGetCount", &sceSTimerGetCount, true);
-    reg.register_handler("SysTimerForKernel", 0x975D8E84u, "sceSTimerSetHandler", &sceSTimerSetHandler, true);
-    reg.register_handler("SysTimerForKernel", 0xB53534B4u, "sceSTimerSetPrscl", &sceSTimerSetPrscl, true);
-    reg.register_handler("SysTimerForKernel", 0x53231A15u, "sceSTimerSetTMCY", &sceSTimerSetTMCY, true);
+    reg.register_handler("StdioForKernel", 0x2D8551ABu, "sceKernelStdoutReset", &reset_console<1>, true);
+    reg.register_handler("StdioForKernel", 0x9662BF86u, "sceKernelStderrReset", &reset_console<2>, true);
 
     // sceAudioRouting_driver (4 APIs)
     reg.register_handler("sceAudioRouting_driver", 0x36FD8AA9u, "sceAudioRoutingSetMode", &sceAudioRoutingSetMode, true);

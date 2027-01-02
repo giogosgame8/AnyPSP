@@ -28,6 +28,7 @@ void sceKernelSuspendSubIntr(CpuContext* ctx);
 void sceKernelResumeSubIntr(CpuContext* ctx);
 void sceKernelIsSubInterruptOccurred(CpuContext* ctx);
 void sceKernelRegisterUserSpaceIntrStack(CpuContext* ctx);
+void sceKernelCallSubIntrHandler(CpuContext* ctx);
 void QueryIntrHandlerInfo(CpuContext* ctx);
 
 constexpr uint32_t kVblankInterrupt = 30; // PSP_VBLANK_INT

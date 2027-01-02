@@ -1,14 +1,19 @@
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
+#include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
+#include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 #include "unit/test_framework.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -381,32 +386,27 @@ void interrupt_tests(TmFixture& f) {
     const auto* imk_tid = f.entry("InterruptManagerForKernel", "sceKernelGetThreadId");
     EXPECT_TRUE(kl_tid && imk_tid && kl_tid->handler == imk_tid->handler);
 
-    // Sub-interrupt table + QueryIntrHandlerInfo.
+    // Sub-interrupt table.
     EXPECT_EQ(f.call("InterruptManager", "sceKernelRegisterSubIntrHandler", 30u, 2u, 0x0890beefu, 0x55u), 0u);
-    for (uint32_t off = 0; off < 16; off += 4) m.write_u32(kInfo + off, 0u);
-    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 30u, 2u, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 0), 30u);
-    EXPECT_EQ(m.read_u32(kInfo + 4), 2u);
-    EXPECT_EQ(m.read_u32(kInfo + 8), 0x0890beefu);
-    EXPECT_EQ(m.read_u32(kInfo + 12), 0x55u);
+    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 30u, 2u, kInfo), 0x80020001u); // always fails
     EXPECT_EQ(f.call("InterruptManager", "sceKernelSuspendSubIntr", 30u, 2u), 0u);
     EXPECT_EQ(f.call("InterruptManager", "sceKernelIsSubInterruptOccurred", 30u, 2u), 0u);
     EXPECT_EQ(f.call("InterruptManager", "sceKernelResumeSubIntr", 30u, 2u), 0u);
     EXPECT_EQ(f.call("InterruptManager", "sceKernelDisableSubIntr", 30u, 2u), 0u);
     EXPECT_EQ(f.call("InterruptManager", "sceKernelEnableSubIntr", 30u, 2u), 0u);
     EXPECT_EQ(f.call("InterruptManager", "sceKernelReleaseSubIntrHandler", 30u, 2u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 30u, 2u, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 8), 0u);
+    EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelCallSubIntrHandler", 30u, 2u), 0x80020068u);
 
     // Top-level interrupt handler registration via InterruptManagerForKernel.
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelRegisterIntrHandler", 4u, 0u, 0x0890c0deu, 0x66u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "QueryIntrHandlerInfo", 4u, 0u, kInfo), 0u);
-    EXPECT_EQ(m.read_u32(kInfo + 8), 0x0890c0deu);
-    EXPECT_EQ(m.read_u32(kInfo + 12), 0x66u);
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelDisableIntr", 4u), 0u);
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelEnableIntr", 4u), 0u);
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelReleaseIntrHandler", 4u), 0u);
-    EXPECT_EQ(f.call("InterruptManager", "sceKernelRegisterUserSpaceIntrStack", 0x08950000u, 0x1000u), 0u);
+    const char* const stack = "sceKernelRegisterUserSpaceIntrStack";
+    EXPECT_EQ(f.call("InterruptManager", stack, 0x08950000u, 0x1000u), 0x80000104u);
+    EXPECT_EQ(f.call("InterruptManager", stack, 0x88950000u, 0x2000u), 0x8002006Cu);
+    EXPECT_EQ(f.call("InterruptManager", stack, 0x08950000u, 0x2000u), 0u);
+    EXPECT_EQ(f.call("InterruptManager", stack, 0x08950000u, 0x2000u), 0x8002006Du);
     EXPECT_EQ(f.call("InterruptManagerForKernel", "sceKernelIsIntrContext"), 0u);
 
     // Error codes as recorded on hardware (pspautotests intr/registersub, releasesub, enablesub).
@@ -544,6 +544,162 @@ void io_kernel_alias_tests() {
     fs::remove_all(root, ec);
 }
 
+void kernel_heap_query_tests(TmFixture& f) {
+    auto& m = f.mem;
+    const char* const lib = "SysMemForKernel";
+    const auto by_nid = [&](uint32_t nid, uint32_t a, uint32_t b, uint32_t c = 0, uint32_t d = 0) {
+        f.ctx.r[4] = a, f.ctx.r[5] = b, f.ctx.r[6] = c, f.ctx.r[7] = d;
+        f.nids.lookup(lib, nid)->handler(&f.ctx);
+        return f.ctx.r[2];
+    };
+    constexpr uint32_t kHeapInfo = 0x79BD1975u, kBlockInfo = 0x476B244Fu, kIds = 0xF5228C40u;
+    m.write_block(kName, "drivers", 8);
+    const uint32_t heap = f.call(lib, "sceKernelCreateHeap", 1u, 0x1000u, 1u, kName);
+    const uint32_t piece = f.call(lib, "sceKernelAllocHeapMemory", heap, 0x100u);
+    EXPECT_TRUE(piece != 0u);
+    m.write_u32(kInfo, 60u);
+    EXPECT_EQ(by_nid(kHeapInfo, heap, kInfo), 0x80020001u);
+    m.write_u32(kInfo, 128u);
+    EXPECT_EQ(by_nid(kHeapInfo, heap, kInfo), 0u);
+    EXPECT_EQ(m.read_u32(kInfo), 68u);
+    EXPECT_EQ(m.read_cstr(kInfo + 4), std::string("drivers"));
+    EXPECT_EQ(m.read_u32(kInfo + 40), 1u); // it may grow
+    EXPECT_EQ(m.read_u32(kInfo + 44), 0x1000u);
+    EXPECT_EQ(m.read_u32(kInfo + 52), 0xF00u);
+    EXPECT_EQ(m.read_u32(kInfo + 56), 0xF00u);
+    EXPECT_EQ(m.read_u32(kInfo + 60), 1u);
+    const uint32_t block = m.read_u32(kInfo + 64);
+    m.write_u32(kInfo, 128u);
+    EXPECT_EQ(by_nid(kBlockInfo, block + 4u, kInfo), 0x800200DEu);
+    EXPECT_EQ(by_nid(kBlockInfo, block, kInfo), 2u);
+    EXPECT_EQ(m.read_u32(kInfo), 40u);
+    EXPECT_EQ(m.read_u32(kInfo + 8), 0x100u);
+    EXPECT_EQ(m.read_u32(kInfo + 12), 0xF00u);
+    EXPECT_EQ(m.read_u32(kInfo + 24), piece | 1u);
+    EXPECT_EQ(m.read_u32(kInfo + 28), 0x100u);
+
+    // By the number of every firmware it is the heap's free memory, not the partition's.
+    EXPECT_EQ(by_nid(0x01810023u, heap, 0u), 0xF00u);
+    EXPECT_EQ(by_nid(0xA823047Eu, heap, 0u), 0xF00u);
+
+    EXPECT_EQ(by_nid(kIds, 3u, kWork, 8u, kOut), 0x800201BBu);
+    const uint32_t count = by_nid(kIds, 0u, kWork, 256u, kOut);
+    EXPECT_TRUE(count >= 1u && count <= 256u);
+    EXPECT_EQ(m.read_u32(kWork + (count - 1u) * 4u), heap);
+    EXPECT_EQ(m.read_u32(kOut), count);
+    EXPECT_EQ(by_nid(kIds, 0u, kWork, 0u, kOut), 0u);
+    EXPECT_EQ(m.read_u32(kOut), count);
+    EXPECT_EQ(f.call(lib, "sceKernelDeleteHeap", heap), 0u);
+}
+
+constexpr uint32_t kDriverMain = 0x08900000u, kOnTimer = 0x08900100u, kOnSubInterrupt = 0x08900200u, kOnStack = 0x08900300u;
+const anypsp::nid::NidRegistry* g_driver_nids = nullptr;
+std::vector<std::array<uint32_t, 3>> g_timer_calls;
+std::array<uint32_t, 3> g_sub_interrupt{};
+uint32_t g_outer_stack = 0;
+
+uint32_t driver_call(anypsp::CpuContext* ctx, const char* lib, const char* name, const std::vector<uint32_t>& args) {
+    const auto* const entry = g_driver_nids->lookup(lib, anypsp::nid::compute_nid(name));
+    EXPECT_TRUE(entry && entry->handler);
+    if (!entry || !entry->handler) return 0xFFFFFFFFu;
+    for (size_t i = 0; i < args.size(); ++i) ctx->r[4 + i] = args[i];
+    entry->handler(ctx);
+    return ctx->r[2];
+}
+
+void on_timer(anypsp::CpuContext* ctx) {
+    g_timer_calls.push_back({ctx->r[4], ctx->r[5], ctx->r[6]});
+    ctx->r[2] = g_timer_calls.size() < 3u ? 0xFFFFFFFFu : 0u; // the third one stops the timer
+}
+void on_sub_interrupt(anypsp::CpuContext* ctx) {
+    g_sub_interrupt = {ctx->r[4], ctx->r[5], ctx->r[6]};
+    ctx->r[2] = 321u;
+}
+void on_stack(anypsp::CpuContext* ctx) {
+    EXPECT_EQ(ctx->r[4], 5u);
+    EXPECT_TRUE(ctx->r[29] < g_outer_stack - 0x1000u || ctx->r[29] > g_outer_stack + 0x1000u);
+    ctx->r[2] = 77u;
+}
+
+void driver_main(anypsp::CpuContext* ctx) {
+    auto& m = *ctx->mem;
+    const auto timer = [&](const char* name, const std::vector<uint32_t>& args) { return driver_call(ctx, "SysTimerForKernel", name, args); };
+    const auto wait = [&](uint32_t us) { driver_call(ctx, "ThreadManForUser", "sceKernelDelayThread", {us}); };
+    const auto count = [&](uint32_t id) {
+        EXPECT_EQ(timer("sceSTimerGetCount", {id, kOut}), 0u);
+        return m.read_u32(kOut);
+    };
+    anypsp::host_clock_only_waits(); // so the times below are exact
+    const uint32_t id = timer("sceSTimerAlloc", {});
+    EXPECT_EQ(id, 0x00352341u << 2);
+    EXPECT_EQ(timer("sceSTimerStartCount", {id + 4u}), 0x80020097u);
+    uint64_t start = anypsp::host_now_us();
+    EXPECT_EQ(timer("sceSTimerStartCount", {id}), 0u);
+    EXPECT_EQ(timer("sceSTimerStartCount", {id}), 0x8002009Au);
+    EXPECT_EQ(timer("sceSTimerSetPrscl", {id, 1u, 48u}), 0x8002009Au);
+    wait(1000u);
+    EXPECT_EQ(count(id), static_cast<uint32_t>(anypsp::host_now_us() - start) * 48u);
+    EXPECT_EQ(timer("sceSTimerStopCount", {id}), 0u);
+    const uint32_t stopped = count(id);
+    EXPECT_TRUE(stopped >= 48000u);
+    wait(1000u);
+    EXPECT_EQ(count(id), stopped);
+    EXPECT_EQ(timer("sceSTimerResetCount", {id}), 0u);
+    EXPECT_EQ(count(id), 0u);
+
+    EXPECT_EQ(timer("sceSTimerSetPrscl", {id, 1u, 11u}), 0x80020099u);
+    EXPECT_EQ(timer("sceSTimerSetPrscl", {id, 0u, 11u}), 0x80020099u);
+    EXPECT_EQ(timer("sceSTimerSetPrscl", {id, 1u, 48u}), 0u); // once per microsecond
+    EXPECT_EQ(timer("sceSTimerSetHandler", {id, 1000u, kOnTimer, 0x1234u}), 0u);
+    wait(3000u);
+    EXPECT_TRUE(g_timer_calls.empty()); // not started yet
+    EXPECT_EQ(timer("sceSTimerStartCount", {id}), 0u);
+    wait(10000u);
+    EXPECT_EQ(g_timer_calls.size(), 3u);
+    for (uint32_t i = 0; i < g_timer_calls.size(); ++i) {
+        EXPECT_EQ(g_timer_calls[i][0], id);
+        EXPECT_TRUE(g_timer_calls[i][1] >= 1000u * (i + 1u) && g_timer_calls[i][1] < 1000u * (i + 2u));
+        EXPECT_EQ(g_timer_calls[i][2], 0x1234u);
+    }
+    EXPECT_EQ(timer("sceSTimerSetHandler", {id, 0u, 0u, 0u}), 0u);
+
+    std::array<uint32_t, 3> others{};
+    for (uint32_t& other : others) other = timer("sceSTimerAlloc", {});
+    EXPECT_EQ(others[0], ((0x00352341u + 7u) << 2) | 1u);
+    EXPECT_EQ(timer("sceSTimerAlloc", {}), 0x80020096u); // there are four
+    EXPECT_EQ(timer("sceSTimerFree", {id}), 0u);
+    EXPECT_EQ(timer("sceSTimerFree", {id}), 0x80020097u);
+    for (const uint32_t other : others) EXPECT_EQ(timer("sceSTimerFree", {other}), 0u);
+
+    driver_call(ctx, "InterruptManager", "sceKernelRegisterSubIntrHandler", {30u, 5u, kOnSubInterrupt, 0x55u});
+    EXPECT_EQ(driver_call(ctx, "InterruptManagerForKernel", "sceKernelCallSubIntrHandler", {30u, 5u, 7u, 9u}), 321u);
+    EXPECT_TRUE((g_sub_interrupt == std::array<uint32_t, 3>{7u, 0x55u, 9u}));
+
+    g_outer_stack = ctx->r[29];
+    EXPECT_EQ(driver_call(ctx, "ThreadManForKernel", "sceKernelExtendKernelStack", {0u, kOnStack, 5u}), 77u);
+    EXPECT_EQ(ctx->r[29], g_outer_stack);
+    EXPECT_EQ(driver_call(ctx, "ThreadManForUser", "sceKernelReferThreadProfiler", {}), 0u);
+    EXPECT_EQ(driver_call(ctx, "InitForKernel", "sceKernelApplicationType", {}), 0x200u);
+    anypsp::host_clock_resume();
+    driver_call(ctx, "LoadExecForUser", "sceKernelExitGameWithStatus", {6u});
+}
+
+/// What only drivers call, in a running program.
+void driver_tests() {
+    TmFixture f;
+    g_driver_nids = &f.nids;
+    anypsp::DispatchTable table;
+    table.register_function(kDriverMain, &driver_main);
+    table.register_function(kOnTimer, &on_timer);
+    table.register_function(kOnSubInterrupt, &on_sub_interrupt);
+    table.register_function(kOnStack, &on_stack);
+    f.ctx.nids = &f.nids;
+    f.ctx.dispatch_table = &table;
+    f.ctx.r[29] = 0x09FFFF00u;
+    EXPECT_EQ(anypsp::prx::run_guest_main(&f.ctx, kDriverMain, {.image_end = 0x08A00000u}), 6);
+    g_driver_nids = nullptr;
+}
+
 } // namespace
 
 void run_threadman_and_utility_tests() {
@@ -556,4 +712,6 @@ void run_threadman_and_utility_tests() {
     interrupt_tests(f);
     utility_tests(f);
     io_kernel_alias_tests();
+    kernel_heap_query_tests(f);
+    driver_tests();
 }

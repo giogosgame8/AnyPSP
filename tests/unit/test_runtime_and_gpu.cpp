@@ -2019,31 +2019,8 @@ void run_runtime_and_gpu_tests() {
         ctx.r[4] = 2; ctx.r[5] = 4; set->handler(&ctx);
     }
 
-    // SysTimerForKernel, sceAudioRouting_driver, sceGe_driver
+    // sceAudioRouting_driver, sceGe_driver. SysTimerForKernel is in test_threadman_and_utility.cpp.
     {
-        auto* st_alloc = nids.lookup("SysTimerForKernel", 0xC99073E3u);
-        auto* st_start = nids.lookup("SysTimerForKernel", 0xA95143E2u);
-        auto* st_get = nids.lookup("SysTimerForKernel", 0x228EDAE4u);
-        auto* st_reset = nids.lookup("SysTimerForKernel", 0x54BB5DB4u);
-        auto* st_stop = nids.lookup("SysTimerForKernel", 0x4A01F9D3u);
-        auto* st_free = nids.lookup("SysTimerForKernel", 0xC105CF38u);
-        EXPECT_TRUE(st_alloc && st_start && st_get && st_reset && st_stop && st_free);
-        st_alloc->handler(&ctx);
-        const uint32_t tid = ctx.r[2];
-        EXPECT_TRUE(tid >= 1u);
-        ctx.r[4] = tid;
-        st_start->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        ctx.r[4] = tid; ctx.r[5] = 0x0890C000u;
-        st_get->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-        EXPECT_EQ(mem.read_u32(0x0890C000u), 1u);
-        ctx.r[4] = tid;
-        st_reset->handler(&ctx);
-        st_stop->handler(&ctx);
-        st_free->handler(&ctx);
-        EXPECT_EQ(ctx.r[2], 0u);
-
         auto* ar_set = nids.lookup("sceAudioRouting_driver", 0x36FD8AA9u);
         auto* ar_get = nids.lookup("sceAudioRouting_driver", 0x39240E7Du);
         EXPECT_TRUE(ar_set && ar_get);
@@ -2949,70 +2926,85 @@ void run_runtime_and_gpu_tests() {
             auto* sep = nids.lookup("SysMemForKernel", 0xF7E78B33u);     // sceKernelSeparateMemoryBlock
             auto* joint = nids.lookup("SysMemForKernel", 0x1AB50974u);   // sceKernelJointMemoryBlock
             auto* sysinfo = nids.lookup("SysMemForKernel", 0x57FA5AF4u); // export
-            auto* heapinfo = nids.lookup("SysMemForKernel", 0x79BD1975u);// export
-            auto* idlist = nids.lookup("SysMemForKernel", 0xF5228C40u);  // export
             auto* setdnas = nids.lookup("SysMemForKernel", 0x982A4779u); // export
             auto* getdnas = nids.lookup("SysMemForKernel", 0xBFD53FB7u); // export
-            EXPECT_TRUE(alloc3 && qinfo && qpart && resize && sep && joint && sysinfo && heapinfo &&
-                        idlist && setdnas && getdnas);
-            if (alloc3 && qinfo && qpart && resize && sep && joint && sysinfo && heapinfo &&
-                idlist && setdnas && getdnas) {
+            EXPECT_TRUE(alloc3 && qinfo && qpart && resize && sep && joint && sysinfo && setdnas && getdnas);
+            if (alloc3 && qinfo && qpart && resize && sep && joint && sysinfo && setdnas && getdnas) {
                 ctx.r[4] = 1u; ctx.r[5] = 0u; ctx.r[6] = 0u; ctx.r[7] = 0x400u;
                 alloc3->handler(&ctx);
                 const uint32_t blk = ctx.r[2];
                 EXPECT_TRUE(blk >= 0x1000u);
 
-                ctx.r[4] = blk; ctx.r[5] = 0x08922200u;
-                qinfo->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], 0u);
-                const uint32_t base_addr = mem.read_u32(0x08922200u);
-                EXPECT_EQ(mem.read_u32(0x08922204u), 0x400u);
-                EXPECT_EQ(mem.read_u32(0x08922208u), 1u);
-                EXPECT_EQ(mem.read_u32(0x0892220Cu), 0u);
+                // The structures and arguments that uOFW documents (sysmem/memory.c).
+                const auto address_and_size = [&](uint32_t id, uint32_t size) {
+                    mem.write_u32(0x08922200u, 56u);
+                    ctx.r[4] = id; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
+                    EXPECT_EQ(ctx.r[2], 0u);
+                    EXPECT_EQ(mem.read_u32(0x0892222Cu), size);
+                    EXPECT_EQ(mem.read_u32(0x08922234u), 1u);
+                    return mem.read_u32(0x08922228u);
+                };
+                mem.write_u32(0x08922200u, 16u);
+                ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x80020001u);
+                const uint32_t base_addr = address_and_size(blk, 0x400u);
                 EXPECT_TRUE(base_addr != 0u);
 
-                ctx.r[4] = blk; ctx.r[5] = 0x800u; resize->handler(&ctx);
+                ctx.r[4] = blk; ctx.r[5] = 0u; ctx.r[6] = 0x400u; resize->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], 0u);
-                ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
-                EXPECT_EQ(mem.read_u32(0x08922204u), 0x800u);
+                EXPECT_EQ(address_and_size(blk, 0x800u), base_addr);
+                ctx.r[4] = blk; ctx.r[5] = static_cast<uint32_t>(-0x100); ctx.r[6] = static_cast<uint32_t>(-0x1FF);
+                resize->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(address_and_size(blk, 0x600u), base_addr + 0x100u);
+                ctx.r[4] = blk; ctx.r[5] = 0x100u; ctx.r[6] = 0x100u; resize->handler(&ctx);
+                EXPECT_EQ(address_and_size(blk, 0x800u), base_addr);
+                ctx.r[4] = blk; ctx.r[5] = 0u; ctx.r[6] = 0x01000000u; resize->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200DBu);
 
-                ctx.r[4] = blk; ctx.r[5] = 0x300u; sep->handler(&ctx);
+                ctx.r[4] = blk; ctx.r[5] = 0u; ctx.r[6] = 0x2FFu; sep->handler(&ctx);
                 const uint32_t tail = ctx.r[2];
                 EXPECT_TRUE(tail != 0u && tail != blk);
-                ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
-                EXPECT_EQ(mem.read_u32(0x08922204u), 0x300u);
-                ctx.r[4] = tail; ctx.r[5] = 0x08922210u; qinfo->handler(&ctx);
-                EXPECT_EQ(mem.read_u32(0x08922210u), base_addr + 0x300u);
-                EXPECT_EQ(mem.read_u32(0x08922214u), 0x500u);
+                EXPECT_EQ(address_and_size(blk, 0x300u), base_addr);
+                EXPECT_EQ(address_and_size(tail, 0x500u), base_addr + 0x300u);
+                ctx.r[4] = blk; ctx.r[5] = 0u; ctx.r[6] = 0x300u; sep->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x800200E3u);
+                ctx.r[4] = tail; ctx.r[5] = 1u; ctx.r[6] = 0x100u; sep->handler(&ctx); // keeps the end
+                const uint32_t middle = ctx.r[2];
+                EXPECT_EQ(address_and_size(tail, 0x100u), base_addr + 0x700u);
+                EXPECT_EQ(address_and_size(middle, 0x400u), base_addr + 0x300u);
 
                 ctx.r[4] = blk; ctx.r[5] = tail; joint->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], blk);
+                EXPECT_EQ(ctx.r[2], 0x800200E1u);
+                ctx.r[4] = blk; ctx.r[5] = middle; joint->handler(&ctx);
+                const uint32_t joined = ctx.r[2];
+                EXPECT_TRUE(joined < 0x80000000u && joined != blk && joined != middle);
+                EXPECT_EQ(address_and_size(joined, 0x700u), base_addr);
+                mem.write_u32(0x08922200u, 56u);
                 ctx.r[4] = blk; ctx.r[5] = 0x08922200u; qinfo->handler(&ctx);
-                EXPECT_EQ(mem.read_u32(0x08922204u), 0x800u);
-                ctx.r[4] = blk; ctx.r[5] = 0x600u; resize->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], 0u);
+                EXPECT_EQ(ctx.r[2], 0x800200CBu); // its id is gone
+                auto* block_size = nids.lookup("SysMemForKernel", 0xCC31DEADu);
+                auto* lock = nids.lookup("SysMemForKernel", 0xEE867074u); // sceKernelSizeLockMemoryBlock
+                ctx.r[4] = joined; block_size->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x700u);
+                ctx.r[4] = blk; block_size->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = joined; lock->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
+                ctx.r[4] = joined; ctx.r[5] = 0u; ctx.r[6] = 0x100u;
+                resize->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x800200DAu);
+                sep->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x800200DAu);
+                ctx.r[5] = tail; joint->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x800200DAu);
 
+                mem.write_u32(0x08922300u, 16u);
                 ctx.r[4] = 1u; ctx.r[5] = 0x08922300u; qpart->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], 0u);
-                EXPECT_EQ(mem.read_u32(0x08922300u), 0x00300000u); // kernel partition
-                EXPECT_TRUE(mem.read_u32(0x08922308u) >= 0x600u);
+                EXPECT_EQ(mem.read_u32(0x08922304u), 0x08000000u); // kernel partition
+                EXPECT_EQ(mem.read_u32(0x08922308u), 0x00300000u);
+                EXPECT_EQ(mem.read_u32(0x0892230Cu), 0xCu);
+                ctx.r[4] = 9u; qpart->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0x80020001u);
 
                 ctx.r[4] = 0x08922320u; sysinfo->handler(&ctx);
                 EXPECT_EQ(ctx.r[2], 0u);
                 EXPECT_EQ(mem.read_u32(0x08922320u), 0x02000000u);
-                ctx.r[4] = 0x08922340u; heapinfo->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], 0u);
-                EXPECT_TRUE(mem.read_u32(0x08922340u) > 0u);
-
-                ctx.r[4] = 0x08922400u; ctx.r[5] = 16u; idlist->handler(&ctx);
-                const uint32_t id_count = ctx.r[2];
-                EXPECT_TRUE(id_count >= 1u && id_count <= 16u);
-                bool found_blk = false;
-                for (uint32_t i = 0; i < id_count; ++i) {
-                    if (mem.read_u32(0x08922400u + i * 4u) == blk) found_blk = true;
-                }
-                EXPECT_TRUE(found_blk);
-
                 ctx.r[4] = 0x1234u; setdnas->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 getdnas->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x1234u);
                 ctx.r[4] = 0u; setdnas->handler(&ctx);
@@ -3314,8 +3306,7 @@ void run_runtime_and_gpu_tests() {
             }
 
             // sceKernelGetUsersystemLibWork hands back a pointer to a dedicated
-            // zeroed guest region (the matching Set function is not cataloged,
-            // so no user-library work is ever registered).
+            // place in the kernel's memory, which holds what the Set function got.
             auto* usersys_work = nids.lookup("SysMemForKernel", 0xFE3CF2BCu);
             EXPECT_TRUE(usersys_work);
             if (usersys_work) {
@@ -3323,10 +3314,13 @@ void run_runtime_and_gpu_tests() {
                 EXPECT_TRUE(usersys_work->implemented);
                 usersys_work->handler(&ctx);
                 const uint32_t work = ctx.r[2];
-                EXPECT_EQ(work, 0x08FF1000u);
-                for (uint32_t off = 0; off < 16; off += 4) {
-                    EXPECT_EQ(mem.read_u32(work + off), 0u);
-                }
+                EXPECT_TRUE(work >= 0x08000000u && work < 0x08300000u);
+                auto* set_work = nids.lookup("SysMemUserForUser", anypsp::nid::compute_nid("sceKernelSetUsersystemLibWork"));
+                ctx.r[4] = 0x08900100u; ctx.r[5] = 0x08900200u; ctx.r[6] = 0x08900300u;
+                set_work->handler(&ctx);
+                EXPECT_EQ(ctx.r[2], 0u);
+                const uint32_t expected[] = {16u, 0x08900100u, 0x08900200u, 0x08900300u};
+                for (uint32_t i = 0; i < 4; ++i) EXPECT_EQ(mem.read_u32(work + i * 4u), expected[i]);
             }
 
             // sceKernelUnlinkLibraryEntries was promoted from the pending block

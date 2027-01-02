@@ -1,6 +1,7 @@
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
@@ -15,6 +16,19 @@ namespace {
 void kd_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void kd_id(CpuContext* ctx) { ctx->r[2] = 1; }
 void kd_model(CpuContext* ctx) { ctx->r[2] = 1; } // PSP-2000, as kuKernelGetModel says
+
+// What kind of program runs and where it was started from. uOFW (init/init.c) shows how it is chosen, JPCSP
+// (InitForKernel) names the numbers.
+void kd_application_type(CpuContext* ctx) {
+    constexpr uint32_t kMenuLevel = 4, kMenu = 0x100, kGame = 0x200;
+    sceKernelGetUserLevel(ctx);
+    ctx->r[2] = ctx->r[2] == kMenuLevel ? kMenu : kGame;
+}
+void kd_boot_from(CpuContext* ctx) {
+    constexpr uint32_t kMenuLevel = 4, kFlash = 0x00, kDisc = 0x20, kMemoryStick = 0x40;
+    sceKernelGetUserLevel(ctx);
+    ctx->r[2] = ctx->r[2] == kMenuLevel ? kFlash : vfs_has_disc() ? kDisc : kMemoryStick;
+}
 
 // sceChkregGetPsCode(ScePsCode*): which console this is. Members and values as in uOFW's chkreg.h
 // and openpsid_kernel.h: a PSP-2000 sold in Europe. The factory is not documented, so none is named.
@@ -46,8 +60,8 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     // ExceptionManagerForKernel (1 APIs)
     reg.register_by_name("ExceptionManagerForKernel", "sceKernelRegisterDefaultExceptionHandler", &kd_ok, true);
     // InitForKernel (3 APIs)
-    reg.register_by_name("InitForKernel", "sceKernelApplicationType", &kd_ok, true);
-    reg.register_by_name("InitForKernel", "sceKernelBootFrom", &kd_ok, true);
+    reg.register_by_name("InitForKernel", "sceKernelApplicationType", &kd_application_type, true);
+    reg.register_by_name("InitForKernel", "sceKernelBootFrom", &kd_boot_from, true);
     reg.register_by_name("InitForKernel", "sceKernelGetChunk", &kd_ok, true);
     // InterruptManagerForKernel (23 APIs): shares the Kernel_Library /
     // InterruptManager handlers so every library alias sees the same state.
@@ -61,8 +75,6 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("LoadExecForKernel", "sceKernelRegisterExitCallback", &tm_register_exit_callback, true);
     // ModuleMgrForKernel: the others are in module_manager.cpp
     reg.register_by_name("ModuleMgrForKernel", "sceKernelLoadModuleForLoadExecVSHDisc", &load_module_stand_in, true);
-    // StdioForKernel (8 APIs)
-    reg.register_by_name("StdioForKernel", "fdprintf", &kd_ok, true);
     // SysMemForKernel (12 APIs)
     reg.register_by_name("SysMemForKernel", "sceKernelAllocHeapMemory", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelAllocHeapMemoryWithOption", &kd_ok, true);
@@ -77,9 +89,8 @@ void register_sce_kernel_drivers(nid::NidRegistry& reg) {
     reg.register_by_name("SysMemForKernel", "sceKernelPartitionTotalFreeMemSize", &kd_ok, true);
     reg.register_by_name("SysMemForKernel", "sceKernelSetParamSfo", &kd_ok, true);
     // ThreadManForKernel (68 APIs): 65 exports share the ThreadManForUser handlers
-    // and state; 2 kernel-only exports remain safe stubs.
+    // and state.
     reg_threadman_kernel_aliases(reg);
-    reg.register_by_name("ThreadManForKernel", "sceKernelExtendKernelStack", &kd_ok, true);
     reg.register_by_name("ThreadManForKernel", "sceKernelGetUserLevel", &sceKernelGetUserLevel, true);
     // UtilsForKernel (18 APIs)
     reg.register_by_name("UtilsForKernel", "sceKernelDcacheInvalidateRange", &kd_ok, true);
