@@ -143,6 +143,9 @@ constexpr uint32_t kErrLibraryNotFound = 0x8002013Cu;
 constexpr uint32_t kFirstAvModule = 0x300, kAvModules = 8;
 constexpr uint64_t kModuleLoadMicroseconds = 1000;
 
+// What PPSSPP lists as needed, and nothing else: httpModuleDeps {0x102, 0x103, 0x104}, sslModuleDeps {0x102},
+// httpStorageModuleDeps {0x100, 0x102, 0x103, 0x104, 0x105}, atrac3PlusModuleDeps, mpegBaseModuleDeps and mp4ModuleDeps
+// {0x300}. It says that "some games, like Kamen Rider Climax Heroes OOO, require an error". JPCSP has only 0x108 with 0x105.
 const std::map<uint32_t, std::vector<uint32_t>> kModulesAndNeeds = {
     {0x100, {}}, {0x101, {}}, {0x102, {}}, {0x103, {}}, {0x104, {}},
     {0x105, {0x102, 0x103, 0x104}}, // HTTP: inet, parse URI, parse HTTP
@@ -454,7 +457,7 @@ void update_network(CpuContext* ctx, uint32_t pressed) {
         d.updates_left = 1;
     };
     const uint32_t action = param_word(ctx, kNetworkAction);
-    // PPSSPP connects for kShowStatus too. What a PSP shows there is not known.
+    // Only PPSSPP connects for kShowStatus; JPCSP does nothing there. What a PSP shows is not known.
     const bool access_point = action == kConnectAccessPoint || action == kShowStatus || action == kConnectLastAccessPoint;
     if (!access_point && action != kConnectAdhoc && action != kCreateAdhoc && action != kJoinAdhoc) return close(kCancelled);
     if (access_point ? inet::access_connected() : adhoc::connected()) return close(0);
@@ -526,7 +529,8 @@ void update_install(CpuContext* ctx, uint32_t pressed) {
     if ((pressed & (d.cross_confirms ? kCircle : kCross)) != 0) close(kCancelled);
 }
 
-// Screenshots: SceUtilityScreenshotParams as JPCSP documents it.
+// Screenshots: SceUtilityScreenshotParams as JPCSP documents it. Only JPCSP saves a picture, PPSSPP just ends. Waiting in
+// kShotGoesOn is in both.
 constexpr uint32_t kShotMode = 48, kShotSaves = 1, kShotGoesOn = 100;
 
 void update_screenshot(CpuContext* ctx) {

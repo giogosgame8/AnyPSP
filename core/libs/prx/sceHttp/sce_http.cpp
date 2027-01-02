@@ -642,7 +642,7 @@ void sceSslGetNotAfter(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSslGetNotBefore(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSslGetSerialNumber(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceSslGetSubjectName(CpuContext* ctx) { ctx->r[2] = 0; }
-// The computer encrypts, so the library's own memory stays unused.
+// The computer encrypts, so the library's own memory stays unused. The error before sceSslInit is from PPSSPP and JPCSP.
 void sceSslGetUsedMemoryCurrent(CpuContext* ctx) {
     ctx->r[2] = g_ssl_user == program_number() + 1u ? 0u : kSslNotStarted;
     if (ctx->r[2] == 0 && ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], 0);

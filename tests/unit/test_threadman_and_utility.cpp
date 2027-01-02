@@ -452,6 +452,21 @@ void utility_tests(TmFixture& f) {
     const auto module = [&](const char* name, uint32_t number) { return f.call("sceUtility", name, number); };
     EXPECT_EQ(module("sceUtilityLoadModule", 0x302u), 0x8002013cu); // ATRAC3+ without AVCODEC
     EXPECT_EQ(module("sceUtilityLoadAvModule", 2u), 0x8002013cu);
+    EXPECT_EQ(module("sceUtilityUnloadModule", 0x302u), 0x80111103u); // and it was not loaded
+    EXPECT_EQ(module("sceUtilityUnloadAvModule", 2u), 0x80110f03u);
+    EXPECT_EQ(module("sceUtilityLoadAvModule", 0u), 0u); // AVCODEC from the one, the others from the other
+    for (const uint32_t number : {0x302u, 0x303u, 0x308u}) {
+        EXPECT_EQ(module("sceUtilityLoadModule", number), 0u);
+        EXPECT_EQ(module("sceUtilityLoadModule", number), 0x80111102u); // stays loaded after the error
+        EXPECT_EQ(module("sceUtilityUnloadModule", number), 0u);
+    }
+    EXPECT_EQ(module("sceUtilityUnloadAvModule", 0u), 0u);
+    EXPECT_EQ(module("sceUtilityLoadModule", 0x300u), 0u); // the other way round; MP4 has no number there
+    for (const uint32_t number : {2u, 3u}) {
+        EXPECT_EQ(module("sceUtilityLoadAvModule", number), 0u);
+        EXPECT_EQ(module("sceUtilityUnloadAvModule", number), 0u);
+    }
+    EXPECT_EQ(module("sceUtilityUnloadModule", 0x300u), 0u);
     EXPECT_EQ(module("sceUtilityLoadAvModule", 0u), 0u);
     EXPECT_EQ(module("sceUtilityLoadAvModule", 0u), 0x80110f02u);
     EXPECT_EQ(module("sceUtilityLoadModule", 0x300u), 0x80111102u);

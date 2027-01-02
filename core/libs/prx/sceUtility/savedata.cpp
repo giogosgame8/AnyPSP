@@ -849,7 +849,10 @@ namespace {
 constexpr uint32_t kInstallGame = 52, kInstallData = 68, kInstallTitle = 88, kInstallSaveTitle = 216, kInstallDetail = 344;
 constexpr uint32_t kInstallParentalLevel = 1368, kInstallProgress = 1372, kInstallRemaining = 1376;
 constexpr uint32_t kInstallMissing = 1384, kInstallMissingText = 1392, kInstallFree = 1400, kInstallFreeText = 1408;
-constexpr uint32_t kErrStickRemoved = 0x80111901u, kErrNoFreeSpace = 0x80111902u, kErrWriteProtected = 0x80111903u;
+constexpr uint32_t kErrNoFreeSpace = 0x80111902u; // JPCSP
+// What a PSP gives when a file cannot be written is not known: the sources name 0x80111901 (memory stick removed) and
+// 0x80111903 (write protected), but show no case for them. So it ends as if the user had left it.
+constexpr uint32_t kCannotWrite = kCancelled;
 constexpr size_t kInstallPart = 4u << 20u; // copied at each update, so that the program goes on meanwhile
 
 void write_number64(GuestMemory& mem, uint32_t addr, uint64_t value) {
@@ -867,12 +870,12 @@ DataInstall::DataInstall(uint32_t param, std::vector<File> files) : param_(param
 /// Makes the folder, or throws the result when the files cannot be copied.
 void DataInstall::start(CpuContext* ctx) {
     GuestMemory& mem = *ctx->mem;
-    if (vfs_system_folder().empty()) throw kErrStickRemoved;
+    if (vfs_system_folder().empty()) throw kCannotWrite;
     const std::string name = fixed_string(mem, param_ + kInstallGame, 13) + fixed_string(mem, param_ + kInstallData, kSaveNameSize);
-    if (!safe_name(name)) throw kErrWriteProtected; // no file can be written there
+    if (!safe_name(name)) throw kCannotWrite;
     std::error_code ec;
     const auto space = fs::space(vfs_system_folder(), ec);
-    if (ec) throw kErrStickRemoved;
+    if (ec) throw kCannotWrite;
     const uint64_t missing = total_ > space.available ? total_ - space.available : 0u;
     write_number64(mem, param_ + kInstallMissing, missing);
     write_fixed(mem, param_ + kInstallMissingText, size_text(missing / 1024), 8);
@@ -881,7 +884,7 @@ void DataInstall::start(CpuContext* ctx) {
     if (missing != 0) throw kErrNoFreeSpace;
     folder_ = save_root() / name;
     fs::create_directories(folder_, ec);
-    if (ec) throw kErrWriteProtected;
+    if (ec) throw kCannotWrite;
 }
 
 void DataInstall::copy_part() {
@@ -894,12 +897,12 @@ void DataInstall::copy_part() {
     }
     const size_t part = std::min(kInstallPart, data_.size() - written_);
     out_.write(reinterpret_cast<const char*>(data_.data() + written_), static_cast<std::streamsize>(part));
-    if (!out_) throw kErrWriteProtected;
+    if (!out_) throw kCannotWrite;
     written_ += part;
     copied_ = std::min(total_, copied_ + part);
     if (written_ < data_.size()) return;
     out_.close();
-    if (!out_) throw kErrWriteProtected;
+    if (!out_) throw kCannotWrite;
     data_ = {};
     ++file_;
 }
@@ -931,7 +934,7 @@ std::optional<uint32_t> DataInstall::update(CpuContext* ctx) {
     } catch (const uint32_t error) {
         return error;
     } catch (const Problem&) { // of PARAM.SFO
-        return kErrWriteProtected;
+        return kCannotWrite;
     }
 }
 

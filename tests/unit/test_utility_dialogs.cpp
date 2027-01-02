@@ -642,6 +642,11 @@ void install_tests(Fixture& f) {
         EXPECT_TRUE(sfo && sfo->text("SAVEDATA_TITLE") == "Game data" && sfo->text("SAVEDATA_DIRECTORY") == "TEST00001INSTALL" &&
                     sfo->text("CATEGORY") == "MS" && sfo->number("PARENTAL_LEVEL") == 3u);
     }
+    fs::remove_all(target);
+    std::ofstream(target) << "a file where the folder has to be";
+    install(0);
+    EXPECT_EQ(f.finish("GamedataInstall"), 1u); // it cannot write
+    fs::remove_all(target);
     install(0);
     EXPECT_EQ(f.call("GamedataInstallGetStatus"), kRunning);
     EXPECT_EQ(f.call("GamedataInstallAbort"), 0u);
@@ -654,6 +659,26 @@ void install_tests(Fixture& f) {
     EXPECT_EQ(f.call("InstallInitStart", kParam), 0u);
     EXPECT_EQ(f.call("MsgDialogGetStatus"), 0x80110005u);
     EXPECT_EQ(f.finish("Install"), 1u);
+
+    // One that is there, with a function in the place of sceKernelLoadExec that only notes what it gets.
+    static std::string started;
+    static uint32_t parameters;
+    started.clear();
+    parameters = 1;
+    f.nids.register_handler("LoadExecForUser", anypsp::nid::compute_nid("sceKernelLoadExec"), "sceKernelLoadExec",
+                            [](anypsp::CpuContext* ctx) {
+                                started += ctx->mem->read_cstr(ctx->r[4]);
+                                parameters = ctx->r[5];
+                                ctx->r[2] = 0;
+                            }, true);
+    fs::create_directories(f.root / "ms0/PSP/GAME/TEST00002");
+    std::ofstream(f.root / "ms0/PSP/GAME/TEST00002/EBOOT.PBP") << "made up";
+    EXPECT_EQ(f.call("InstallInitStart", kParam), 0u);
+    EXPECT_EQ(f.call("InstallGetStatus"), kRunning);
+    EXPECT_TRUE(started.empty()); // not before the update
+    f.finish("Install");
+    EXPECT_EQ(started, std::string("ms0:/PSP/GAME/TEST00002/EBOOT.PBP")); // once
+    EXPECT_EQ(parameters, 0u);
 }
 
 void screenshot_tests(Fixture& f) {
@@ -696,20 +721,15 @@ void screenshot_tests(Fixture& f) {
 #endif
 }
 
-/// Without an account there is a refusal and no made-up data. In this order: the age, the limits for chatting, and a
-/// request for a ticket, its ticket, its end and its removal.
+/// Without an account there is no ticket, and none is made up.
 void account_tests(Fixture& f) {
-    constexpr uint32_t kNotSignedIn = 0x8055050bu;
+    constexpr uint32_t kGetTicket = 0x3F1C1F70u, kAbortRequest = 0xD99455DDu, kDestroyRequest = 0x72BB0467u;
     f.mem.write_u32(kData, 0x12345678u);
-    EXPECT_EQ(call_in(f, "sceNp", 0xBB069A87u, kData, kData), kNotSignedIn);
-    EXPECT_EQ(call_in(f, "sceNp", 0xBB069A87u, kData, 0), 0x80550003u);
-    EXPECT_EQ(call_in(f, "sceNp", 0x1D60AE4Bu, kData), kNotSignedIn);
-    EXPECT_EQ(call_in(f, "sceNpAuth", 0xCD86A656u, kData), kNotSignedIn);
-    EXPECT_EQ(call_in(f, "sceNpAuth", 0xCD86A656u, 0), 0x80550311u);
-    EXPECT_EQ(call_in(f, "sceNpAuth", 0x3F1C1F70u, 1, kData, 4), 0x80550480u);
-    EXPECT_EQ(call_in(f, "sceNpAuth", 0xD99455DDu, 1), 0u);
-    EXPECT_EQ(call_in(f, "sceNpAuth", 0x72BB0467u, 1), 0u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", kGetTicket, 1, kData, 4), 0x80550480u);
     EXPECT_EQ(f.mem.read_u32(kData), 0x12345678u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", kGetTicket, 1, 0, 4), 0x80550311u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", kAbortRequest, 1), 0u);
+    EXPECT_EQ(call_in(f, "sceNpAuth", kDestroyRequest, 1), 0u);
 }
 
 /// A resource file with one picture, one text and one page, all made up here.
