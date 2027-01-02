@@ -18,6 +18,11 @@ over that. The [download](https://github.com/giogosgame8/AnyPSP/releases) has al
 that you built yourself has no such folder. It needs the source code of AnyPSP where it was built from it, `anypsp-recomp` beside it,
 CMake and Visual Studio 2022 with the C++ tools. A game remembers the code that it loaded while you played, and *Build again* makes that code fast, too.
 
+To find a game, just type: the window then only has the games with these words in their title, number or file name. *Favourite* puts a
+game in front of the others, and *Order* changes between the name and the game that was played last. *Build all* builds every game that
+can be built and is not yet, one after another; *Stop after this* ends that. You can play a built game meanwhile, and the next build
+starts when you have left it.
+
 *Settings* are for one game each. They are the ones of `anypsp.ini`, see [Playing](#playing). *Use these settings for all games*, chosen
 twice, gives them to every game in the window and to those that you add later. *Keys and buttons* shows what does what: choose a line
 and press the new key or gamepad button within 6 seconds. It replaces the old one of the same kind, and whatever else used it loses it.
@@ -35,6 +40,9 @@ see why.
 | Play | `Enter` | Cross (A) |
 | Settings | `Tab` | Triangle (Y) |
 | Back | `Escape` | Circle (B) |
+| Back from a search to all games | `Escape` | Circle (B) |
+| Favourite, or not any more | `F2` | |
+| Order by name or last played | `F3` | |
 | Look for games again | `F5` | |
 | To the buttons around the games, like *Insert disc* and *Build again*, and back | `F6` | Square (X) |
 

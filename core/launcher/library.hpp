@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,6 +40,21 @@ std::optional<Game> read_game(const std::filesystem::path& file);
 /// program is taken as the built game, unless it is too old (see uses_shared_folder()). A folder with the decrypted firmware of a PSP, in `flash0` and `flash1` or `F0` and
 /// `F1`, gives the PSP's menu.
 std::vector<Game> find_games(const std::filesystem::path& folder, const std::filesystem::path& built);
+
+/// What the launcher remembers about a game.
+struct GameNote {
+    bool favourite = false;
+    int64_t last_played = 0; ///< in seconds since 1970, or 0
+};
+using GameNotes = std::map<std::filesystem::path, GameNote>; // by Game::file
+
+/// One line for each game: `*` or `-`, the time, and the file.
+GameNotes read_notes(std::string_view text);
+std::string write_notes(const GameNotes& notes);
+
+/// The places in `games` of those whose title, number or file name has all words of `search`, in capital or small letters. Favourites
+/// come first; each part is in the order of `games`, or the game that was played last comes first.
+std::vector<size_t> games_to_show(const std::vector<Game>& games, const GameNotes& notes, std::string_view search, bool last_played_first);
 
 /// Whether a built program knows the folder with the memory stick for all games. Older ones only look into their own root.
 bool uses_shared_folder(const std::filesystem::path& program);

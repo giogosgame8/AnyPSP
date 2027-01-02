@@ -464,6 +464,36 @@ void test_shares_memory_stick(const fs::path& top) {
     EXPECT_EQ(read(game.system / "flash1" / "registry" / "system.dreg"), std::string("chosen"));
 }
 
+void test_finds_one_of_many() {
+    std::vector<Game> games(4);
+    const char* const titles[] = {"Alpha Racer", "Beta", "Gamma racer 2", "Omega"};
+    for (size_t i = 0; i < games.size(); ++i) {
+        games[i].title = titles[i];
+        games[i].id = "TEST0000" + std::to_string(i);
+        games[i].file = fs::path("d") / (std::to_string(i) + " My file.iso");
+    }
+    using Places = std::vector<size_t>;
+    GameNotes notes;
+    EXPECT_TRUE(games_to_show(games, notes, "", false) == (Places{0, 1, 2, 3}));
+    EXPECT_TRUE(games_to_show(games, notes, " RACER", false) == (Places{0, 2}));
+    EXPECT_TRUE(games_to_show(games, notes, "racer gam", false) == (Places{2}));
+    EXPECT_TRUE(games_to_show(games, notes, "test00003", false) == (Places{3}));
+    EXPECT_TRUE(games_to_show(games, notes, "1 my", false) == (Places{1}));
+    EXPECT_TRUE(games_to_show(games, notes, "nothing", true).empty());
+    notes[games[3].file] = {true, 0};
+    notes[games[1].file] = {false, 50};
+    notes[games[2].file] = {false, 70};
+    EXPECT_TRUE(games_to_show(games, notes, "", false) == (Places{3, 0, 1, 2}));
+    EXPECT_TRUE(games_to_show(games, notes, "", true) == (Places{3, 2, 1, 0}));
+
+    notes[fs::path(u8"d/\u00e9 \u3042.iso")] = {true, 1'800'000'000};
+    notes["forgotten.iso"] = {};
+    const GameNotes read = read_notes(write_notes(notes) + "rubbish\n* x y\n-\n");
+    EXPECT_EQ(read.size(), 4u); // without the one that says nothing
+    EXPECT_EQ(read.at(fs::path(u8"d/\u00e9 \u3042.iso")).last_played, 1'800'000'000);
+    EXPECT_TRUE(read.at(games[3].file).favourite && !read.at(games[1].file).favourite);
+}
+
 void test_stop_reason() {
     anypsp::nid::NidRegistry nids;
     nids.register_handler("sceExample", 0x12345678u, "sceExampleOpen", nullptr, false);
@@ -514,6 +544,7 @@ void run_launcher_tests() {
     test_settings_for_all();
     test_presets();
     test_stop_reason();
+    test_finds_one_of_many();
     test_builds_and_starts(top);
     test_shares_memory_stick(top / "sharing");
     test_knows_code_from_data();

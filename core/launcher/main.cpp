@@ -16,6 +16,8 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <ctime>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -29,7 +31,7 @@ using namespace anypsp::launcher;
 constexpr UINT kBuildFinished = WM_APP + 1;
 constexpr UINT_PTR kPadTimer = 1, kProgressTimer = 2;
 constexpr float kTile = 216.0f, kTileHeight = 120.0f, kTileStep = 240.0f, kRowStep = 172.0f;
-constexpr float kTop = 84.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 400.0f, kRow = 29.0f, kKeyRow = 25.0f;
+constexpr float kTop = 128.0f, kLeft = 32.0f, kBar = 108.0f, kPanel = 400.0f, kRow = 29.0f, kKeyRow = 25.0f;
 
 struct Choice {
     const char* name;  ///< in the settings file
@@ -177,6 +179,8 @@ private:
             std::move(found.begin(), found.end(), std::back_inserter(games_));
         }
         keep_one_menu(games_);
+        notes_ = read_notes(read_text(data_ / "games.txt"));
+        by_time_ = setting(read_text(data_ / "launcher.ini"), "order") == "last_played";
         covers_.clear();
         background_.Reset();
         selected_ = 0;
@@ -186,6 +190,56 @@ private:
         const std::string disc = read_text(data_ / "disc.txt");
         disc_ = disc.empty() ? fs::path() : fs::path(std::u8string(disc.begin(), disc.end()));
         select(selected_);
+        sort_games();
+    }
+
+    // ---- Finding a game ----
+
+    /// Chooses which games are in the window, and in which order.
+    void sort_games() {
+        shown_ = games_to_show(games_, notes_, search_, by_time_);
+        if (!shown_.empty() && std::find(shown_.begin(), shown_.end(), selected_) == shown_.end()) select(shown_.front());
+        if (shown_.empty()) show_settings_ = false;
+        reveal_ = true;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void save_notes() { std::ofstream(data_ / "games.txt", std::ios::binary) << write_notes(notes_); }
+
+    void toggle_favourite() {
+        if (shown_.empty()) return;
+        bool& favourite = notes_[games_[selected_].file].favourite;
+        favourite = !favourite;
+        save_notes();
+        sort_games();
+    }
+
+    bool is_favourite(size_t index) const {
+        const auto note = notes_.find(games_[index].file);
+        return note != notes_.end() && note->second.favourite;
+    }
+
+    void toggle_order() {
+        by_time_ = !by_time_;
+        std::ofstream(data_ / "launcher.ini", std::ios::binary) << "order = " << (by_time_ ? "last_played" : "name") << "\n";
+        sort_games();
+    }
+
+    /// Whoever types while the games are in front searches for one.
+    void type_letter(wchar_t c) {
+        if (show_settings_ || waiting_ || games_.empty()) return;
+        if (c == L'\b') {
+            if (search_.empty()) return;
+            while (!search_.empty() && (static_cast<uint8_t>(search_.back()) & 0xC0u) == 0x80u) search_.pop_back();
+            search_.pop_back();
+        } else if (c < L' ' || (c == L' ' && search_.empty()) || (c >= 0xD800 && c < 0xE000)) {
+            return;
+        } else {
+            char bytes[4];
+            search_.append(bytes, static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, &c, 1, bytes, 4, nullptr, nullptr)));
+        }
+        on_commands_ = false;
+        sort_games();
     }
 
     /// Asks for a folder. Empty when the user changed their mind.
@@ -320,10 +374,11 @@ private:
     }
 
     void play() {
-        if (games_.empty() || game_ || job_.running()) return;
+        if (shown_.empty() || game_) return;
         if (!built()) return build(selected_);
         const Game& game = games_[selected_];
         const Game* const disc = game.menu ? disc_game() : nullptr;
+        if (is_being_built(game) || (disc && is_being_built(*disc))) return;
         if (disc && !uses_shared_folder(disc->program)) {
             build(static_cast<size_t>(disc - games_.data()));
             message_ = L"The game on the disc is built first. Then choose \u201CPlay\u201D again.";
@@ -348,21 +403,69 @@ private:
         game_ = start_program(game.program, arguments, game.folder(), log, false);
         message_ = game_ ? L"" : L"The game cannot be started.";
         if (game_) {
+            notes_[game.file].last_played = static_cast<int64_t>(std::time(nullptr));
+            save_notes();
+            sort_games();
             SetTimer(hwnd_, kProgressTimer, 500, nullptr);
             ShowWindow(hwnd_, SW_MINIMIZE);
         }
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 
+    bool is_being_built(const Game& game) const { return job_.running() && job_.file() == game.file; }
+    bool waits_for_build(const Game& game) const { return std::find(queue_.begin(), queue_.end(), game.file) != queue_.end(); }
+
+    /// Builds a game, or puts it behind those that are built now.
     void build(size_t index) {
-        if (index >= games_.size() || game_ || job_.running() || games_[index].built_elsewhere || games_[index].encrypted) return;
-        if (!share_memory_stick()) return; // before the firmware brings settings that are not the user's
+        if (index >= games_.size() || games_[index].built_elsewhere || games_[index].encrypted || is_being_built(games_[index])) return;
+        if (waits_for_build(games_[index])) { // changed their mind
+            std::erase(queue_, games_[index].file);
+        } else {
+            queue_.push_back(games_[index].file);
+        }
         message_.clear();
+        build_next();
+    }
+
+    /// All games that can be built and are not, or stops with those that wait.
+    void build_all() {
+        if (!queue_.empty()) {
+            queue_.clear();
+        } else {
+            for (const Game& game : games_) {
+                if (!game.encrypted && !game.built_elsewhere && !is_being_built(game) && !uses_shared_folder(game.program)) queue_.push_back(game.file);
+            }
+            message_ = queue_.empty() ? L"All games that can be built are built." : L"";
+        }
+        build_next();
+    }
+
+    /// Games are built one after another, and none is started while the user plays.
+    void build_next() {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        if (game_ || job_.running()) return;
+        size_t index = games_.size();
+        while (index == games_.size() && !queue_.empty()) {
+            index = static_cast<size_t>(std::find_if(games_.begin(), games_.end(), [&](const Game& game) { return game.file == queue_.front(); }) - games_.begin());
+            queue_.pop_front();
+        }
+        if (index == games_.size()) return;
+        if (!share_memory_stick()) return queue_.clear(); // before the firmware brings settings that are not the user's
         build_start_ = GetTickCount64();
         job_.start(games_[index], own_folder() / "anypsp-recomp.exe", fs::path(wide(ANYPSP_SOURCE_DIR)), own_compiler(own_folder()),
                    [](void* window) { PostMessageW(static_cast<HWND>(window), kBuildFinished, 0, 0); }, hwnd_);
         SetTimer(hwnd_, kProgressTimer, 500, nullptr);
-        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+
+    void build_finished() {
+        const auto game = std::find_if(games_.begin(), games_.end(), [&](const Game& one) { return one.file == job_.file(); });
+        if (!job_.error().empty()) {
+            const std::wstring title = game == games_.end() ? L"" : wide(game->title) + L": ";
+            message_ += (message_.empty() ? L"" : L"\n") + title + wide(job_.error());
+        }
+        look_at_program();
+        build_next();
+        look_at_game();
     }
 
     void look_at_game() {
@@ -379,6 +482,7 @@ private:
             settings_.clear();
             select(selected_);
             ShowWindow(hwnd_, SW_RESTORE);
+            build_next();
         }
         if (!game_ && !job_.running()) KillTimer(hwnd_, kProgressTimer);
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -513,10 +617,13 @@ private:
             InvalidateRect(hwnd_, nullptr, FALSE);
             return;
         }
-        if (games_.empty()) return;
-        const auto next = static_cast<ptrdiff_t>(selected_) + x + y * static_cast<ptrdiff_t>(columns());
-        if (next >= 0 && next < static_cast<ptrdiff_t>(games_.size())) select(static_cast<size_t>(next));
+        if (shown_.empty()) return;
+        const auto next = static_cast<ptrdiff_t>(place_of_selected()) + x + y * static_cast<ptrdiff_t>(columns());
+        if (next >= 0 && next < static_cast<ptrdiff_t>(shown_.size())) select(shown_[static_cast<size_t>(next)]);
     }
+
+    /// In the order of the window.
+    size_t place_of_selected() const { return static_cast<size_t>(std::find(shown_.begin(), shown_.end(), selected_) - shown_.begin()); }
 
     /// The buttons around the games, as they are read: the upper ones first, and from left to right.
     std::vector<const Button*> commands() const {
@@ -561,7 +668,7 @@ private:
 
     void toggle_settings() {
         on_commands_ = false;
-        show_settings_ = !show_settings_ && !games_.empty();
+        show_settings_ = !show_settings_ && !shown_.empty();
         page_ = Page::Settings;
         waiting_ = sure_ = false;
         reveal_ = true;
@@ -571,6 +678,7 @@ private:
     /// Out of the list of keys, then out of the settings.
     void back() {
         if (std::exchange(on_commands_, false)) return InvalidateRect(hwnd_, nullptr, FALSE), void();
+        if (!show_settings_ && !search_.empty()) return search_.clear(), sort_games();
         if (page_ == Page::Settings) return show_settings_ ? toggle_settings() : void();
         page_ = Page::Settings;
         waiting_ = false;
@@ -595,6 +703,8 @@ private:
             return save_settings();
         case VK_TAB: return toggle_settings();
         case VK_ESCAPE: return back();
+        case VK_F2: return toggle_favourite();
+        case VK_F3: return toggle_order();
         case VK_F5: return search();
         case VK_F6: return toggle_commands();
         default: return;
@@ -690,24 +800,34 @@ private:
     void draw_games(const D2D1_RECT_F& area) {
         const size_t across = columns();
         const float height = area.bottom - area.top;
-        const float rows = static_cast<float>((games_.size() + across - 1) / across);
+        const float rows = static_cast<float>((shown_.size() + across - 1) / across);
         if (reveal_) {
-            const float top = static_cast<float>(selected_ / across) * kRowStep;
+            const float top = static_cast<float>(place_of_selected() / across) * kRowStep;
             scroll_ = std::clamp(scroll_, top + kRowStep - height, std::max(0.0f, top));
             reveal_ = false;
         }
         scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, rows * kRowStep - height));
         covers_.resize(games_.size());
         target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_ALIASED);
-        for (size_t i = 0; i < games_.size(); ++i) {
-            const float x = kLeft + static_cast<float>(i % across) * kTileStep;
-            const float y = area.top + 8.0f + static_cast<float>(i / across) * kRowStep - scroll_;
+        for (size_t at = 0; at < shown_.size(); ++at) {
+            const size_t i = shown_[at];
+            const float x = kLeft + static_cast<float>(at % across) * kTileStep;
+            const float y = area.top + 8.0f + static_cast<float>(at / across) * kRowStep - scroll_;
             if (y > area.bottom || y + kRowStep < area.top) continue;
             const auto place = D2D1::RectF(x, y, x + kTile, y + kTileHeight);
             if (i == selected_) fill(D2D1::RectF(x - 4, y - 4, x + kTile + 4, y + kTileHeight + 4), 0x3D8BFD, 1.0f, 8.0f);
             fill(place, 0x1B2230, 1.0f, 4.0f);
             if (!covers_[i]) covers_[i] = decode(games_[i].icon);
             if (covers_[i]) target_->DrawBitmap(covers_[i].Get(), place, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            if (is_favourite(i)) {
+                fill(D2D1::RectF(x + kTile - 30, y + 4, x + kTile - 4, y + 30), 0x0E131C, 0.8f, 13.0f);
+                text(L"\u2605", D2D1::RectF(x + kTile - 30, y + 4, x + kTile - 4, y + 30), font_.Get(), 0xFFD479, DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+            if (is_being_built(games_[i]) || waits_for_build(games_[i])) {
+                fill(D2D1::RectF(x, y + kTileHeight - 24, x + kTile, y + kTileHeight), 0x0E131C, 0.85f);
+                text(is_being_built(games_[i]) ? L"Being built" : L"Waits to be built", D2D1::RectF(x, y + kTileHeight - 24, x + kTile, y + kTileHeight),
+                     small_font_.Get(), 0xFFFFFF, DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
             text(wide(games_[i].title), D2D1::RectF(x, y + kTileHeight + 6, x + kTile, y + kTileHeight + 30), font_.Get(),
                  i == selected_ ? 0xFFFFFF : 0xB8C0CC);
             const auto visible = D2D1::RectF(x, std::max(y, area.top), x + kTile, std::min(y + kTileHeight + 30, area.bottom));
@@ -810,6 +930,22 @@ private:
         });
     }
 
+    /// The line above the games: the search, and what changes their order.
+    void draw_search(const D2D1_RECT_F& area) {
+        const float field = area.right - 474.0f;
+        fill(D2D1::RectF(area.left, area.top, field, area.bottom), 0x0E131C, 0.8f, 6.0f);
+        const auto inside = D2D1::RectF(area.left + 12, area.top, field - 12, area.bottom);
+        if (search_.empty()) text(L"Type to find a game", inside, font_.Get(), 0x8A94A3);
+        else text(wide(search_) + L"|", inside, font_.Get(), 0xFFFFFF);
+        button(by_time_ ? L"Order: last played" : L"Order: name", D2D1::RectF(area.right - 460, area.top, area.right - 304, area.bottom), 0x27364D,
+               [this] { toggle_order(); });
+        const bool favourite = !shown_.empty() && is_favourite(selected_);
+        button(favourite ? L"\u2605 No favourite" : L"\u2606 Favourite", D2D1::RectF(area.right - 290, area.top, area.right - 154, area.bottom), 0x27364D,
+               [this] { toggle_favourite(); });
+        button(queue_.empty() ? L"Build all" : L"Stop after this", D2D1::RectF(area.right - 140, area.top, area.right, area.bottom), 0x27364D,
+               [this] { build_all(); });
+    }
+
     void draw_bar(const D2D1_RECT_F& area) {
         fill(area, 0x0E131C, 0.92f);
         const Game& game = games_[selected_];
@@ -829,8 +965,9 @@ private:
             const ULONGLONG seconds = (GetTickCount64() - build_start_) / 1000;
             wchar_t time[32];
             swprintf_s(time, L" (%llu:%02llu)", seconds / 60, seconds % 60);
-            state = wide(job_.step()) + time;
-            if (job_.file() != game.file) state = L"Another game is being built: " + state;
+            const std::wstring left = queue_.empty() ? L"" : L". " + std::to_wstring(queue_.size()) + (queue_.size() == 1 ? L" more game waits." : L" more games wait.");
+            if (is_being_built(game)) state = wide(job_.step()) + time + left;
+            else if (!built() || message_.empty()) state += L"\nAnother game is being built: " + wide(job_.step()) + time + left;
         }
         const float right = area.right - kLeft;
         const bool again = built() && !game.built_elsewhere && !game.encrypted;
@@ -839,8 +976,8 @@ private:
         text(wide(game.title), D2D1::RectF(kLeft, area.top + 16, buttons - 16, area.top + 56), title_font_.Get(), 0xFFFFFF);
         text(state, D2D1::RectF(kLeft, area.top + 58, buttons - 16, area.bottom - 4), state_font_.Get(), 0xB8C0CC);
         const float top = area.top + 30, bottom = area.top + 78;
-        const bool busy = game_ || job_.running() || (game.encrypted && !built());
-        button(built() ? L"Play" : L"Build", D2D1::RectF(right - 160, top, right, bottom), busy ? 0x3A4558 : 0x2F7DF6, [this] { play(); });
+        const bool busy = game_ || is_being_built(game) || (game.encrypted && !built());
+        button(built() ? L"Play" : waits_for_build(game) ? L"Do not build" : L"Build", D2D1::RectF(right - 160, top, right, bottom), busy ? 0x3A4558 : 0x2F7DF6, [this] { play(); });
         button(L"Settings", D2D1::RectF(right - 310, top, right - 174, bottom), 0x27364D, [this] { toggle_settings(); });
         if (again) button(L"Build again", D2D1::RectF(right - 460, top, right - 324, bottom), 0x27364D, [this] { build(selected_); });
         if (game.menu) button(L"Change disc", D2D1::RectF(next - 136, top, next, bottom), 0x27364D, [this] { change_disc(); });
@@ -886,10 +1023,12 @@ private:
             text(folders_.empty() ? L"Add the folder where the images (.iso or .cso) of your own games or the folders of homebrew are." : L"There are no games in your folders.",
                  D2D1::RectF(0, 0, size.width, size.height), font_.Get(), 0xB8C0CC, DWRITE_TEXT_ALIGNMENT_CENTER);
         } else {
-            const float side = show_settings_ ? kPanel : 0.0f, end = size.height - kBar;
+            draw_search(D2D1::RectF(kLeft, 72, size.width - kLeft, 108));
+            const float side = show_settings_ ? kPanel : 0.0f, end = shown_.empty() ? size.height : size.height - kBar;
+            if (shown_.empty()) text(L"No game is called that.", D2D1::RectF(0, kTop, size.width, end), font_.Get(), 0xB8C0CC, DWRITE_TEXT_ALIGNMENT_CENTER);
             draw_games(D2D1::RectF(0, kTop, size.width - side, end));
             if (show_settings_) draw_settings(D2D1::RectF(size.width - side, kTop - 12, size.width, end));
-            draw_bar(D2D1::RectF(0, end, size.width, size.height));
+            if (!shown_.empty()) draw_bar(D2D1::RectF(0, end, size.width, size.height));
         }
         if (on_commands_) {
             const auto all = commands();
@@ -928,6 +1067,7 @@ private:
             return 0;
         }
         case WM_KEYDOWN: key(w); return 0;
+        case WM_CHAR: type_letter(static_cast<wchar_t>(w)); return 0;
         case WM_LBUTTONDOWN: {
             const float scale = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f;
             click(static_cast<float>(GET_X_LPARAM(l)) / scale, static_cast<float>(GET_Y_LPARAM(l)) / scale);
@@ -943,9 +1083,7 @@ private:
             else look_at_game();
             return 0;
         case kBuildFinished:
-            message_ = wide(job_.error());
-            look_at_program();
-            look_at_game();
+            build_finished();
             return 0;
         case WM_ERASEBKGND: return 1;
         case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -978,6 +1116,11 @@ private:
     std::vector<Game> games_;
     std::string settings_; ///< the text of the selected game's file
     size_t selected_ = 0, row_ = 1;
+    std::vector<size_t> shown_; ///< the places in games_ of those in the window, in their order
+    GameNotes notes_;
+    std::string search_;        ///< what the user looks for, in UTF-8
+    bool by_time_ = false;      ///< the last played game comes first
+    std::deque<fs::path> queue_; ///< the games to build after the one that is built now
     size_t key_row_ = 4;
     size_t first_row_ = 0, first_key_ = 0; ///< the first ones that are shown
     bool show_settings_ = false, reveal_ = true;

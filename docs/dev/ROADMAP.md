@@ -142,7 +142,10 @@ from start to end ([state of each game](../user/GAMES.md)).
         same scene
       - [x] Up to 8 threads work out vertices and prepare shapes: Midnight Club 3 14 to 17 % faster, LEGO Batman up to 12 %. The
         program's own code stays on one thread, because each step needs the one before, as on a PSP
-      - [ ] Need for Speed stays at 89 with all of this. Find out why
+      - [ ] The graphics chip on a thread of its own, beside the program, as the two chips of a PSP work side by side. Most of what
+        keeps the program's thread busy in Midnight Club 3 is drawing. To be careful with: memory that both use at the same time
+      - [x] Need for Speed stays at 89 with all of this, which is not a limit of ours: one of its threads asks for its turn in a loop
+        until a time has passed, and that time passes as usual when the speed limit is off
       - [ ] Runs that do the same every time, so that two versions can be compared in the same scene
     - Switching between threads. In `threads/threads/terminate` a PSP gets three threads done within 200 microseconds and AnyPSP mostly
       does not; `threads/scheduling/handoff` is 5 to 15 microseconds too slow. Games with many threads may notice
@@ -157,9 +160,10 @@ from start to end ([state of each game](../user/GAMES.md)).
       the new disc. Not yet tried with a real game on two discs
     - A button that puts the report, the log and the settings of a game into one file for a bug report, without the user's name,
       folders or game files in it
-    - Finding a game: a search field, sorting by name and last played, and marking favourites
+    - [x] Finding a game (2027-01-02): typing searches, games are in the order of their names or of when they were played last, and
+      favourites come first
     - Say what a game does according to the list of games, before somebody waits for its build
-    - Build several games one after another
+    - [x] Build several games one after another (2027-01-02). Tried with three homebrew programs, which took three minutes together
     - A guide for the first start: where games go, what "encrypted" means, and how to choose the keys
     - Unknown functions in the report at the end of a run
   - [ ] After the launcher: the functions that are still missing, those that games use first. Signing in to the PlayStation Network

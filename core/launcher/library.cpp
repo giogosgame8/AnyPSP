@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <fstream>
+#include <sstream>
 #include <iterator>
 #include <set>
 
@@ -492,6 +494,59 @@ std::vector<std::wstring> start_arguments(const Game& game) {
         }
         out.insert(out.end(), {L"--keep-modules", (game.folder() / "modules").wstring(), L"--report", report.wstring()});
     }
+    return out;
+}
+
+GameNotes read_notes(std::string_view text) {
+    GameNotes out;
+    std::istringstream in{std::string(text)};
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t space = line.find(' ', 2);
+        if (line.size() < 2 || (line[0] != '*' && line[0] != '-') || line[1] != ' ' || space == std::string::npos) continue;
+        GameNote note{line[0] == '*'};
+        if (std::from_chars(line.data() + 2, line.data() + space, note.last_played).ec != std::errc{}) continue;
+        const std::string file = line.substr(space + 1);
+        out[fs::path(std::u8string(file.begin(), file.end()))] = note;
+    }
+    return out;
+}
+
+std::string write_notes(const GameNotes& notes) {
+    std::string out;
+    for (const auto& [file, note] : notes) {
+        if (!note.favourite && note.last_played == 0) continue;
+        const auto name = file.u8string();
+        out += (note.favourite ? "* " : "- ") + std::to_string(note.last_played) + " " + std::string(name.begin(), name.end()) + "\n";
+    }
+    return out;
+}
+
+std::vector<size_t> games_to_show(const std::vector<Game>& games, const GameNotes& notes, std::string_view search, bool last_played_first) {
+    const auto small = [](std::string text) {
+        for (char& c : text) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        return text;
+    };
+    std::vector<std::string> words;
+    std::istringstream in(small(std::string(search)));
+    for (std::string word; in >> word;) words.push_back(word);
+    const auto note_of = [&](size_t i) {
+        const auto note = notes.find(games[i].file);
+        return note == notes.end() ? GameNote{} : note->second;
+    };
+    std::vector<size_t> out;
+    for (size_t i = 0; i < games.size(); ++i) {
+        const auto file = games[i].name().u8string();
+        const std::string all = small(games[i].title + "\n" + games[i].id + "\n" + std::string(file.begin(), file.end()));
+        if (std::all_of(words.begin(), words.end(), [&](const std::string& word) { return all.find(word) != std::string::npos; })) out.push_back(i);
+    }
+    std::stable_sort(out.begin(), out.end(), [&](size_t a, size_t b) {
+        const GameNote first = note_of(a), second = note_of(b);
+        if (first.favourite != second.favourite) return first.favourite;
+        return last_played_first && first.last_played > second.last_played;
+    });
     return out;
 }
 
