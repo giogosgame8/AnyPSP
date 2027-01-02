@@ -226,7 +226,7 @@ void sceUtilityLoadNetModule(CpuContext* ctx) {
     module_delay(ctx);
 }
 void sceUtilityUnloadNetModule(CpuContext* ctx) {
-    unlist_provided_modules(net_module_files(ctx->r[4]));
+    unlist_provided_modules(ctx, net_module_files(ctx->r[4]));
     ctx->r[2] = 0;
     module_delay(ctx);
 }

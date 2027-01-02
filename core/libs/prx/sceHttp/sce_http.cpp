@@ -65,7 +65,7 @@ struct Settings {
     std::string agent;
     bool version_1_1 = true, redirect = true, cookies = true, passwords = true;
     bool keep_alive = false; // whether a connection stays for the next request
-    Callback on_redirect, on_password;
+    Callback on_password;
     // In microseconds
     uint64_t resolve_timeout = 10'000'000, connect_timeout = 30'000'000, send_timeout = 120'000'000, receive_timeout = 120'000'000;
     uint32_t resolve_retries = 0;
@@ -349,26 +349,8 @@ private:
     uint32_t m_at;
 };
 
-/// Tells the program that the server sends it elsewhere. The arguments are those in the PS Vita's headers. They do not say
-/// what the result means: a negative number, which is an error everywhere else, is taken as a wish to stay.
-bool may_redirect(CpuContext* ctx, uint32_t id, HttpObject& request, const std::string& link) {
-    const Callback callback = request.settings.on_redirect;
-    if (callback.function == 0) return true;
-    const auto size = static_cast<uint32_t>(link.size()) + 1u;
-    const Loan memory(4u + size);
-    if (memory.at() == 0) return true;
-    ctx->mem->write_u32(memory.at(), request.method);
-    ctx->mem->write_block(memory.at() + 4u, link.c_str(), size);
-    const auto result = call_guest_function(ctx, callback.function,
-                                            {id, static_cast<uint32_t>(request.response->status()), memory.at(), memory.at() + 4u,
-                                             callback.argument});
-    const uint32_t method = ctx->mem->read_u32(memory.at());
-    if (method < std::size(kMethods) && method != kPost) request.method = method;
-    return static_cast<int32_t>(result.first) >= 0;
-}
-
 /// Asks the program for a name and a password (PspHttpPasswordCB of PSPSDK's psphttp.h). Returns whether there is an answer
-/// to try. A negative result is taken as none, see may_redirect().
+/// to try. No source says what its result means: a negative number, which is an error everywhere else, is taken as none.
 bool find_password(CpuContext* ctx, uint32_t id, HttpObject& request, uint32_t question) {
     if (!request.settings.passwords || request.response->status() != 401) return false;
     std::optional<std::string> realm;
@@ -430,7 +412,7 @@ uint32_t exchange(CpuContext* ctx, uint32_t id, HttpObject& request, uint32_t da
             ++questions;
         } else if (link && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
             const auto next = http::follow_url(url, *link);
-            if (redirects++ == kMostRedirects || !request.settings.redirect || !next || !may_redirect(ctx, id, request, *link)) return 0;
+            if (redirects++ == kMostRedirects || !request.settings.redirect || !next) return 0;
             if (next->host != url.host || next->port != url.port || next->scheme != url.scheme) request.credentials.clear();
             url = *next;
             questions = 0;
@@ -782,9 +764,8 @@ void sceHttpSetAuthInfoCallback(CpuContext* ctx) {
 void sceHttpSetAuthInfoCB(CpuContext* ctx) {
     if (const Object object = find_any(ctx)) object->settings.on_password = {ctx->r[5], 0}, ctx->r[2] = 0;
 }
-void sceHttpSetRedirectCallback(CpuContext* ctx) {
-    if (const Object object = find_any(ctx)) object->settings.on_redirect = {ctx->r[5], ctx->r[6]}, ctx->r[2] = 0;
-}
+/// The function of the program is never called: no source has its arguments for a PSP, only for the PS Vita.
+void sceHttpSetRedirectCallback(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
 // Nothing to do for these: pages are never stored, and the computer decides how it puts small pieces of data together.
 void sceHttpEnableCache(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
 void sceHttpDisableCache(CpuContext* ctx) { change_any(ctx, [](Settings&) {}); }
@@ -901,6 +882,7 @@ void register_sce_http(nid::NidRegistry& reg) {
                              "sceSslGetNotAfter", "sceSslGetNotBefore", "sceSslGetSerialNumber", "sceSslGetSubjectName"})
         reg.register_by_name("sceSsl", name, &about_certificate, true);
     reg.stands_for_missing(&about_certificate);
+    reg.stands_for_missing(&sceHttpSetRedirectCallback);
     reg.register_by_name("sceSsl", "sceSslGetUsedMemoryCurrent", &sceSslGetUsedMemoryCurrent, true);
     reg.register_by_name("sceSsl", "sceSslGetUsedMemoryMax", &sceSslGetUsedMemoryMax, true);
 }

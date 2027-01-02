@@ -991,11 +991,13 @@ void list_provided_modules(std::span<const std::string_view> names) {
     }
 }
 
-void unlist_provided_modules(std::span<const std::string_view> names) {
-    std::erase_if(g_modules, [&](const auto& entry) {
-        return entry.second.block == 0u && entry.first != g_program &&
-               std::find(names.begin(), names.end(), entry.second.info.name) != names.end();
-    });
+void unlist_provided_modules(CpuContext* ctx, std::span<const std::string_view> names) {
+    std::vector<uint32_t> ids;
+    for (const auto& [id, module] : g_modules) {
+        const bool named = std::find(names.begin(), names.end(), module.info.name) != names.end();
+        if (named && module.block == 0u && id != g_program) ids.push_back(id);
+    }
+    for (const uint32_t id : ids) remove_module(ctx, id);
 }
 
 void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) {

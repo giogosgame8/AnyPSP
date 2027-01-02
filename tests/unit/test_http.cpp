@@ -375,13 +375,7 @@ void check_calls() {
     EXPECT_EQ(psp.call("sceHttpCreateConnectionWithURL", {1, psp.text("http://a:x/"), 0}), 0x80433060u);
 }
 
-std::string g_seen;            // by the functions of the program below
-uint32_t g_redirect_result = 0;
-void on_redirect(CpuContext* ctx) {
-    g_seen += std::to_string(ctx->r[5]) + " " + std::to_string(ctx->mem->read_u32(ctx->r[6])) + " " + ctx->mem->read_cstr(ctx->r[7]) +
-              " " + std::to_string(ctx->r[8]) + ";";
-    ctx->r[2] = g_redirect_result;
-}
+std::string g_seen; // by the function of the program below
 /// The first password is wrong.
 void on_password(CpuContext* ctx) {
     const bool first = g_seen.empty();
@@ -393,7 +387,7 @@ void on_password(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-/// Connections that stay, and functions of the program for redirects and passwords.
+/// Connections that stay, and a function of the program for passwords.
 void check_choices() {
     Server server([&](const std::string& request) -> std::string {
         const auto asks = [&](const char* start) { return request.starts_with(start); };
@@ -405,8 +399,7 @@ void check_choices() {
     });
     Console psp;
     DispatchTable table;
-    constexpr uint32_t kOnRedirect = 0x08800100u, kOnPassword = 0x08800200u, kInvalidId = 0x80431100u;
-    table.register_function(kOnRedirect, &on_redirect);
+    constexpr uint32_t kOnPassword = 0x08800200u, kInvalidId = 0x80431100u;
     table.register_function(kOnPassword, &on_password);
     psp.ctx.dispatch_table = &table;
     psp.ctx.r[29] = 0x08b00000u;
@@ -440,15 +433,8 @@ void check_choices() {
         EXPECT_EQ(psp.call(name, {0x00FFFFFFu, 0, 0}), kInvalidId);
 
     uint32_t request = psp.request(place + "/moved", 0);
-    EXPECT_EQ(psp.call("sceHttpSetRedirectCallback", {request, kOnRedirect, 7}), 0u);
     EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
     EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 200u);
-    EXPECT_EQ(g_seen, std::string("302 0 hello 7;"));
-    g_redirect_result = 0xFFFFFFFFu;
-    request = psp.request(place + "/moved", 0);
-    EXPECT_EQ(psp.call("sceHttpSetRedirectCallback", {request, kOnRedirect, 7}), 0u);
-    EXPECT_EQ(psp.call("sceHttpSendRequest", {request, 0, 0}), 0u);
-    EXPECT_EQ(psp.value("sceHttpGetStatusCode", request), 302u);
 
     g_seen.clear();
     request = psp.request(place + "/secret", 0);
