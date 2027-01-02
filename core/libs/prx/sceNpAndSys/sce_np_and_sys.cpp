@@ -15,6 +15,23 @@ namespace {
 void np_sys_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void np_sys_offline(CpuContext* ctx) { ctx->r[2] = 0x80550504u; }
 
+// Nobody is signed in to the PlayStation Network, and no account or ticket is made up. Errors by their names in PPSSPP.
+constexpr uint32_t kNpBadArgument = 0x80550003u, kNpAuthBadArgument = 0x80550311u, kNpAuthUnknown = 0x80550480u,
+                   kNpNotSignedIn = 0x8055050Bu;
+
+void np_not_signed_in(CpuContext* ctx) { ctx->r[2] = kNpNotSignedIn; }
+bool usable(uint32_t address) { return address != 0 && address % 4u == 0; }
+
+// The age and the limits belong to the account.
+void sceNpGetContentRatingFlag(CpuContext* ctx) {
+    ctx->r[2] = usable(ctx->r[4]) && usable(ctx->r[5]) ? kNpNotSignedIn : kNpBadArgument;
+}
+void sceNpGetChatRestrictionFlag(CpuContext* ctx) { ctx->r[2] = usable(ctx->r[4]) ? kNpNotSignedIn : kNpBadArgument; }
+/// Would ask Sony's server for a ticket and then call the program back.
+void sceNpAuthCreateStartRequest(CpuContext* ctx) { ctx->r[2] = usable(ctx->r[4]) ? kNpNotSignedIn : kNpAuthBadArgument; }
+/// PPSSPP gives the same without a user name.
+void sceNpAuthGetTicket(CpuContext* ctx) { ctx->r[2] = ctx->r[5] != 0 ? kNpAuthUnknown : kNpAuthBadArgument; }
+
 // Tickets of the PlayStation Network. Limits, order of the checks and errors as recordings of a
 // PSP show them (pspautotests net/npauth/ticketparam).
 constexpr uint32_t kTicketNoCookie = 0x8055030Fu, kTicketVersion = 0x80550310u, kTicketNoSuchParam = 0x80550503u,
@@ -148,16 +165,22 @@ void register_sce_np_and_sys(nid::NidRegistry& reg) {
     // sceNp
     reg.register_handler("sceNp", 0x857B47D3u, "sceNpInit", &np_sys_ok, true);
     reg.register_handler("sceNp", 0x37E1E274u, "sceNpTerm", &np_sys_ok, true);
-    reg.register_handler("sceNp", 0x4B5C71C8u, "sceNpGetOnlineId", &np_sys_offline, true);
-    reg.register_handler("sceNp", 0x633B5F71u, "sceNpGetNpId", &np_sys_offline, true);
-    reg.register_handler("sceNp", 0x7E0864DFu, "sceNpGetUserProfile", &np_sys_offline, true);
-    reg.register_handler("sceNp", 0xA0BE3C4Bu, "sceNpGetAccountRegion", &np_sys_offline, true);
-    reg.register_handler("sceNp", 0xCDCC21D3u, "sceNpGetMyLanguages", &np_sys_offline, true);
-    // sceNpAuth
+    reg.register_handler("sceNp", 0x4B5C71C8u, "sceNpGetOnlineId", &np_not_signed_in, true);
+    reg.register_handler("sceNp", 0x633B5F71u, "sceNpGetNpId", &np_not_signed_in, true);
+    reg.register_handler("sceNp", 0x7E0864DFu, "sceNpGetUserProfile", &np_not_signed_in, true);
+    reg.register_handler("sceNp", 0xA0BE3C4Bu, "sceNpGetAccountRegion", &np_not_signed_in, true);
+    reg.register_handler("sceNp", 0xCDCC21D3u, "sceNpGetMyLanguages", &np_not_signed_in, true);
+    reg.register_handler("sceNp", 0xBB069A87u, "sceNpGetContentRatingFlag", &sceNpGetContentRatingFlag, true);
+    reg.register_handler("sceNp", 0x1D60AE4Bu, "sceNpGetChatRestrictionFlag", &sceNpGetChatRestrictionFlag, true);
+    // sceNpAuth. Ending a request succeeds in PPSSPP also when there is none.
+    reg.register_handler("sceNpAuth", 0xCD86A656u, "sceNpAuthCreateStartRequest", &sceNpAuthCreateStartRequest, true);
+    reg.register_handler("sceNpAuth", 0x3F1C1F70u, "sceNpAuthGetTicket", &sceNpAuthGetTicket, true);
+    reg.register_handler("sceNpAuth", 0xD99455DDu, "sceNpAuthAbortRequest", &np_sys_ok, true);
+    reg.register_handler("sceNpAuth", 0x72BB0467u, "sceNpAuthDestroyRequest", &np_sys_ok, true);
     reg.register_handler("sceNpAuth", 0x5A3CB57Au, "sceNpAuthGetTicketParam", &sceNpAuthGetTicketParam, true);
     reg.register_handler("sceNpAuth", 0xA1DE86F8u, "sceNpAuthInit", &np_sys_ok, true);
     reg.register_handler("sceNpAuth", 0x4EC1F667u, "sceNpAuthTerm", &np_sys_ok, true);
-    reg.register_handler("sceNpAuth", 0x75FB0AE3u, "sceNpAuthGetEntitlementIdList", &np_sys_offline, true);
+    reg.register_handler("sceNpAuth", 0x75FB0AE3u, "sceNpAuthGetEntitlementIdList", &np_not_signed_in, true);
     // sceNpMatching2: nothing here works yet
     reg.register_handler("sceNpMatching2", 0x2E61F6E1u, "sceNpMatching2Init", &np_sys_offline, false);
     reg.register_handler("sceNpMatching2", 0x8BF37D8Cu, "sceNpMatching2Term", &np_sys_offline, false);
