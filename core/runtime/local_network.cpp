@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 
@@ -23,9 +24,9 @@
 namespace anypsp {
 namespace {
 
-// Each datagram: "APSP", message id, part, number of parts (all 4 bytes), data.
-constexpr uint8_t kMagic[4] = {'A', 'P', 'S', 'P'};
-constexpr size_t kHeader = 16, kPart = 8192; // some systems send no datagrams over 9 KiB
+// Each datagram: "APS2", message id, part, number of parts (all 4 bytes), when it was sent (8 bytes), data.
+constexpr uint8_t kMagic[4] = {'A', 'P', 'S', '2'};
+constexpr size_t kHeader = 24, kPart = 8192; // some systems send no datagrams over 9 KiB
 constexpr size_t kLongestMessage = size_t{1} << 20;
 
 #ifdef _WIN32
@@ -69,6 +70,12 @@ uint32_t get(const uint8_t* from) {
     uint32_t value = 0;
     for (uint32_t i = 0; i < 4u; ++i) value |= uint32_t{from[i]} << (8u * i);
     return value;
+}
+
+/// Microseconds of the clock that all programs on this computer share.
+uint64_t shared_clock_us() {
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
 }
 
 } // namespace
@@ -132,6 +139,7 @@ void LocalNetwork::send(uint32_t station, std::span<const uint8_t> message) {
     if (station >= kStations || station == m_station || message.size() > kLongestMessage) return;
     const uint32_t parts = std::max<uint32_t>(1u, static_cast<uint32_t>((message.size() + kPart - 1) / kPart));
     const uint32_t id = m_next_id++;
+    const uint64_t now = shared_clock_us();
     std::vector<uint8_t> datagram;
     for (uint32_t part = 0; part < parts; ++part) {
         const auto data = message.subspan(part * kPart, std::min(kPart, message.size() - part * kPart));
@@ -140,6 +148,8 @@ void LocalNetwork::send(uint32_t station, std::span<const uint8_t> message) {
         put(&datagram[4], id);
         put(&datagram[8], part);
         put(&datagram[12], parts);
+        put(&datagram[16], static_cast<uint32_t>(now));
+        put(&datagram[20], static_cast<uint32_t>(now >> 32u));
         std::copy(data.begin(), data.end(), datagram.begin() + kHeader);
         send_datagram(station, datagram);
     }
@@ -174,13 +184,15 @@ std::optional<LocalNetwork::Message> LocalNetwork::receive() {
         if (part == 0) {
             partial.id = id;
             partial.next = 0;
+            partial.sent_at = get(&m_buffer[16]) | uint64_t{get(&m_buffer[20])} << 32u;
             partial.data.clear();
         }
         if (part >= parts || partial.id != id || partial.next != part || partial.data.size() > kLongestMessage) continue;
         partial.data.insert(partial.data.end(), m_buffer.begin() + kHeader, m_buffer.begin() + static_cast<ptrdiff_t>(size));
         if (++partial.next < parts) continue;
-        Message message{station, std::move(partial.data)};
-        partial = Partial{id, parts, {}}; // the message is complete, a repeated part is not
+        const uint64_t now = shared_clock_us();
+        Message message{station, std::move(partial.data), now - std::min(now, partial.sent_at)};
+        partial = Partial{id, parts, 0, {}}; // the message is complete, a repeated part is not
         return message;
     }
 }

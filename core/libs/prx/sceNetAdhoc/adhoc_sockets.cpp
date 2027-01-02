@@ -67,7 +67,7 @@ struct Ptp {
     int32_t listener = 0;    // that it waits at
     bool goodbye = false;    // the program has closed it, but the peer does not know yet
 
-    uint64_t opened_at = 0, sent_at = 0, progress_at = 0;
+    uint64_t opened_at = 0, connected_at = 0, sent_at = 0, progress_at = 0;
 
     // Positions count the bytes since the start of the connection.
     std::deque<uint8_t> out; // not confirmed yet
@@ -206,6 +206,7 @@ void sceNetAdhocPdpSend(CpuContext* ctx) {
     if (socket->alerts & kAlertSend) { ctx->r[2] = kAlerted; return; }
     std::vector<uint8_t> bytes(size);
     if (size != 0) ctx->mem->read_block(data, bytes.data(), size);
+    program_sends(to);
     send(Channel::Pdp, to, Writer().number(socket->port).number(static_cast<uint16_t>(port)).bytes(bytes));
     if (to == local_mac()) wake(ctx);
     ctx->r[2] = 0;
@@ -316,6 +317,14 @@ void close_connection(Ptp& s) {
 
 uint64_t give_up_time(const Ptp& s) { return std::max<uint64_t>(s.send_interval, 10'000) * (uint64_t{s.send_count} + 1u); }
 
+/// A PSP looks at the age of what the peer has not confirmed once in each interval, counted from when the connection was
+/// made, and gives up at the first look at which it is too old (pspautotests net/adhoc/pair/vanishtiming).
+bool too_old(const Ptp& s, uint64_t now) {
+    const uint64_t interval = std::max<uint64_t>(s.send_interval, 10'000);
+    const uint64_t last_look = s.connected_at + (now - s.connected_at) / interval * interval;
+    return last_look > s.progress_at + give_up_time(s);
+}
+
 uint32_t make_ptp(CpuContext* ctx, uint32_t mac, uint16_t port, bool bad_peer, uint32_t peer_port, std::unique_ptr<Ptp>& socket) {
     const uint32_t id = next_id();
     if (!connected() || read_mac(*ctx->mem, mac) != local_mac() || bad_peer) return kBadAddress;
@@ -354,6 +363,7 @@ void sceNetAdhocPtpOpen(CpuContext* ctx) {
         return o->goodbye && o->port == s.port && o->peer == s.peer && o->peer_port == s.peer_port;
     });
     g_sockets.ptp.push_back(std::move(made));
+    program_sends(s.peer);
     send_open(s); // it does not wait for sceNetAdhocPtpConnect
     wake(ctx);
     ctx->r[2] = id;
@@ -443,6 +453,7 @@ void sceNetAdhocPtpSend(CpuContext* ctx) {
             if (s->out.empty()) s->progress_at = host_now_us();
             s->out.insert(s->out.end(), bytes.begin(), bytes.end());
             done += now;
+            program_sends(s->peer);
             send_data(*s);
         }
         return done == size ? std::optional(0u) : std::nullopt;
@@ -583,6 +594,7 @@ void receive_open(const Mac& from, uint16_t port, uint16_t peer_port, uint32_t c
     s.send_interval = l.send_interval;
     s.send_count = l.send_count;
     s.state = PtpState::Connected;
+    s.connected_at = host_now_us();
     s.send_limit = room;
     g_sockets.ptp.push_back(std::move(made));
     send_opened(s);
@@ -730,6 +742,7 @@ void receive_ptp(const Mac& from, Reader message) {
     case PtpMessage::Opened:
         if (s->state != PtpState::Connecting) break;
         s->state = PtpState::Connected;
+        s->connected_at = host_now_us();
         s->send_limit = message.number<uint32_t>();
         changed();
         break;
@@ -784,7 +797,7 @@ void run_socket_timers() {
                 close_connection(s);
             } else if (!s.out.empty()) {
                 // A peer that is there but busy gets all the time it needs.
-                if (now >= s.progress_at + give_up_time(s) && !is_peer(s.peer) && s.peer != local_mac()) {
+                if (too_old(s, now) && !is_peer(s.peer) && s.peer != local_mac()) {
                     close_connection(s);
                 } else if (now >= std::max(s.progress_at, s.sent_at) + kSendAgain) {
                     s.sent_position = s.out_position;

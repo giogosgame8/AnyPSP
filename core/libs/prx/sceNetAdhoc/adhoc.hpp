@@ -1,11 +1,13 @@
 #pragma once
 
+#include "runtime/console_network.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -89,6 +91,9 @@ private:
 /// Sends to one console, which can be this one, or to all others. Messages can be lost. Only
 /// consoles that have this one in their list of peers take anything but Control messages.
 void send(Channel channel, const Mac& to, const Writer& message);
+/// Before a send that the program asked for, and not for what the libraries send by themselves: what comes next from
+/// there may be the answer.
+void program_sends(const Mac& to);
 
 /// Takes the messages that have arrived and does what is due. Other threads may run.
 void pump(CpuContext* ctx);
@@ -97,6 +102,8 @@ void wake(CpuContext* ctx);
 void changed(); // the same, at the end of the current pump()
 /// True when there can be other consoles.
 bool shared();
+/// For tests: starts afresh, with these as the other consoles.
+void use_network(std::unique_ptr<ConsoleNetwork> link);
 
 constexpr uint32_t kWouldBlock = 0x80410709u, kTimeout = 0x80410715u;
 /// Calls `attempt` until it returns something. Blocking calls end after `timeout_us`

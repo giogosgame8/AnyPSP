@@ -21,7 +21,9 @@ constexpr uint64_t kBeaconInterval = 100'000;
 constexpr uint64_t kSilenceLimit = 12'000'000;  // a console that says nothing leaves the list
 constexpr uint64_t kQuietAfterJoining = 40'000; // the others appear only after the event
 constexpr uint64_t kShortestStay = 100'000;     // a console that leaves at once was still there
-constexpr uint64_t kAirTime = 1'000;            // a PSP takes 4 ms or more, so programs never see an answer at once
+constexpr uint64_t kStaysListed = 11'000;     // after it has left (net/adhoc/pair/vanishtiming)
+constexpr uint64_t kAirTime = 2'000;            // half of the shortest way there and back, 4077 us (net/adhoc/pair/timing)
+constexpr uint64_t kAnswerTime = 2 * kAirTime;
 constexpr char kFlagName[] = "SceNetAdhoc";
 
 struct Other {
@@ -32,15 +34,18 @@ struct Other {
     bool listed = false;
     uint64_t listed_at = 0; // from then on it is in the list,
     uint64_t gone_at = 0;   // and until then, or 0
+    uint64_t sent_to_at = 0; // the program's own sends, or 0
 };
 
 struct Network {
     struct Arriving {
         uint64_t due = 0;
+        bool can_be_early = false;
         ConsoleNetwork::Message message;
     };
     std::unique_ptr<ConsoleNetwork> link;
     std::deque<Arriving> arriving;
+    uint64_t looked_at = 0; // for messages
     std::array<Other, ConsoleNetwork::kMostPlaces> others;
     std::optional<Group> group;
     bool leaving = false;
@@ -128,7 +133,7 @@ void update_listing(Other& other) {
         other.gone_at = 0;
         changed();
     } else if (!here && other.listed && other.gone_at == 0) {
-        other.gone_at = std::max(now, other.listed_at + kShortestStay);
+        other.gone_at = std::max(now + kStaysListed, other.listed_at + kShortestStay);
     }
 }
 
@@ -183,19 +188,47 @@ void receive(const Mac& from, Channel channel, Reader message) {
     }
 }
 
+/// Takes what has come from the system and works out when it can be read. Another computer has another clock, so there
+/// the time in the air counts from the last look, the earliest that the message can have come.
+void collect_messages() {
+    Network& net = network();
+    const uint64_t now = host_now_us();
+    while (auto message = net.link->receive()) {
+        if (message->data.empty()) continue;
+        const auto channel = static_cast<Channel>(message->data[0]);
+        const uint64_t from = message->age_us ? now - std::min(now, *message->age_us) : net.looked_at;
+        const bool can_be_early = message->age_us && (channel == Channel::Pdp || channel == Channel::Ptp);
+        net.arriving.push_back({from + kAirTime, can_be_early, std::move(*message)});
+    }
+    net.looked_at = now;
+}
+
+/// Not as on a PSP: what cannot be an answer, because the program has sent nothing to that console lately, can be read
+/// before its time. Programs on one computer have the same clock, so the distance between their pictures never changes.
+/// With less than the time in the air between them, two games in lockstep would miss each other in every picture.
+bool can_be_read(const Network::Arriving& a, uint64_t now) {
+    return now >= a.due || (a.can_be_early && now >= network().others[a.message.place].sent_to_at + kAnswerTime);
+}
+
 void take_messages() {
     Network& net = network();
     if (!net.link) return;
+    collect_messages();
     const uint64_t now = host_now_us();
-    while (auto message = net.link->receive())
-        if (!message->data.empty()) net.arriving.push_back({now + kAirTime, std::move(*message)});
-    while (!net.arriving.empty() && net.arriving.front().due <= now) {
-        const std::optional message = std::move(net.arriving.front().message);
-        net.arriving.pop_front();
-        const auto channel = static_cast<Channel>(message->data[0]);
-        const Reader reader(std::span<const uint8_t>(message->data).subspan(1));
-        if (channel == Channel::Control) receive_control(message->place, reader);
-        else if (on_list(net.others[message->place])) receive(mac_of(message->place), channel, reader);
+    std::array<bool, ConsoleNetwork::kMostPlaces> held{}; // the messages of one console stay in order
+    for (size_t i = 0; i < net.arriving.size();) {        // more may come at the end
+        const uint32_t place = net.arriving[i].message.place;
+        if (held[place] || !can_be_read(net.arriving[i], now)) {
+            held[place] = true;
+            ++i;
+            continue;
+        }
+        const ConsoleNetwork::Message message = std::move(net.arriving[i].message);
+        net.arriving.erase(net.arriving.begin() + static_cast<ptrdiff_t>(i));
+        const auto channel = static_cast<Channel>(message.data[0]);
+        const Reader reader(std::span<const uint8_t>(message.data).subspan(1));
+        if (channel == Channel::Control) receive_control(place, reader);
+        else if (on_list(net.others[place])) receive(mac_of(place), channel, reader);
     }
 }
 
@@ -244,6 +277,12 @@ bool switched_on() {
     const char* setting = std::getenv("ANYPSP_ADHOC");
     return !setting || std::string_view(setting) != "off";
 }
+void use_network(std::unique_ptr<ConsoleNetwork> link) {
+    const uint32_t flag = network().flag;
+    network() = {};
+    network().flag = flag;
+    network().link = std::move(link);
+}
 bool shared() { return network().link != nullptr; }
 
 void send(Channel channel, const Mac& to, const Writer& message) {
@@ -254,8 +293,15 @@ void send(Channel channel, const Mac& to, const Writer& message) {
     }
     if (!net.link || !net.group || net.leaving) return;
     const auto data = with_channel(channel, message);
+    collect_messages(); // what comes after this may be an answer
     if (to == kBroadcast) net.link->send_to_others(data);
     else if (const auto place = place_of(to)) net.link->send(*place, data);
+}
+
+void program_sends(const Mac& to) {
+    Network& net = network();
+    for (uint32_t i = 0; i < net.others.size(); ++i)
+        if (on_list(net.others[i]) && (to == kBroadcast || mac_of(i) == to)) net.others[i].sent_to_at = host_now_us();
 }
 
 void changed() { network().changed = true; }
@@ -362,8 +408,10 @@ Group new_group(const GroupName& name, GroupMode mode) {
     Group group;
     group.name = name;
     group.mode = mode;
-    // The recordings have 1, 6 or 11. Ridge Racer 2 takes 11 for the setting "automatic" and overlooks other groups.
-    group.channel = 11;
+    // The recordings have 1, 6 or 11. Ridge Racer 2 overlooks groups on another channel than the one in the system
+    // settings, and takes 11 for "automatic".
+    const uint32_t chosen = system_setting(2);
+    group.channel = chosen == 1u || chosen == 6u ? chosen : 11u;
     std::random_device random;
     for (uint8_t& byte : group.id) byte = static_cast<uint8_t>(random());
     group.id[0] = static_cast<uint8_t>((group.id[0] & 0xfcu) | 2u); // an address that nobody was given

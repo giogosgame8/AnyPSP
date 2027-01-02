@@ -38,6 +38,7 @@ private:
     struct Partial {
         uint32_t id = 0;
         uint32_t next = 0; // number of the part that comes next
+        uint64_t sent_at = 0;
         std::vector<uint8_t> data;
     };
     uintptr_t m_socket = 0;
