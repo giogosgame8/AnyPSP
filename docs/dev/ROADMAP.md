@@ -130,7 +130,28 @@ from start to end ([state of each game](../user/GAMES.md)).
     not in the stored textures, but in how they are read or drawn. Works with the graphics card drawing only.
   - [ ] The two games that stop: PaRappa in its first lesson, and Avatar before its first picture. Both files seem to be damaged
   - [ ] An encrypted game with the program that its owner has decrypted
+  - [ ] New tasks for games (2027-01-02):
+    - Reports of the people who try the beta come first
+    - Measure which games do not reach their full speed, and where their time goes: the game's code, its vertices, or the drawing.
+      Some ran badly in the video of 2027-01-01. Then make the largest part faster, for all games
+    - Switching between threads. In `threads/threads/terminate` a PSP gets three threads done within 200 microseconds and AnyPSP mostly
+      does not; `threads/scheduling/handoff` is 5 to 15 microseconds too slow. Games with many threads may notice
+    - Test Drive Unlimited's stop, see "Found while filming it" below
+    - A check that runs games by itself for a short time and compares chosen pictures and the missing sound with the last version. The
+      recordings do not show when a change damages a game
+    - A third beta. The second one seems to overwrite game memory when a game allows or forbids changing the disc
+    - `MediaEngine`, so that homebrew can run code on the second processor, after a try whether DaedalusX64 starts at all
 - [ ] **3. Everyday use** (blocks 2 and 3)
+  - [ ] New tasks for the launcher (2027-01-02):
+    - [x] "Change disc" while a game runs (2027-01-02): F5, when the game asks for the next disc. A program that the game starts keeps
+      the new disc. Not yet tried with a real game on two discs
+    - A button that puts the report, the log and the settings of a game into one file for a bug report, without the user's name,
+      folders or game files in it
+    - Finding a game: a search field, sorting by name and last played, and marking favourites
+    - Say what a game does according to the list of games, before somebody waits for its build
+    - Build several games one after another
+    - A guide for the first start: where games go, what "encrypted" means, and how to choose the keys
+    - Unknown functions in the report at the end of a run
   - [x] The launcher with a gamepad only (2027-01-01): Square goes to the buttons, held directions repeat. Only the window that chooses a folder is from Windows and needs a mouse or keyboard
   - [x] Measure the delay between a button and the picture (2027-01-01). Buttons are read at every vertical blank, and the next sample the
     game gets has them, as on a PSP. A finished picture was on a 160 Hz screen after 5 ms (middle of 816 pictures, 12 ms at most), by
@@ -139,9 +160,13 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [x] Texture packs that load in the background (2027-01-01): two threads read the files, and the game's own texture is drawn until
     then. In 98 seconds of Midnight Club 3 with 862 detailed pictures of 4 times the size, 2 and 4 pictures of the game came late
     instead of 12 and 7; without a pack it was 4
-  - [ ] 60 pictures a second for games made for 30, and wider screens
+  - [ ] 60 pictures a second for games made for 30, and wider screens. First a try with one 3D game: wider screens by changing the
+    projection that the game gives to the graphics chip, which works without knowing the game. To find out: which games then leave
+    things out at the sides, and what happens to flat pictures such as speed and lives
   - [ ] DLSS, reflections, ray tracing: only what works without changing every single game
-- [ ] **5. Playing over the internet** (block 5)
+- [ ] **5. Playing over the internet** (block 5). After steps 2 to 4, as the project owner wishes (2027-01-02)
+  - [ ] Ad hoc between two real computers in one home network; a second one with Debian is there for it
+  - [ ] Together with PPSSPP players, first with PPSSPP's own server at home. Before any public server is used, its owners are asked
 - [ ] **6. Linux and Steam Deck**: window, sound, gamepads, and drawing with Vulkan (task 14)
 - [ ] **7. Last: the download** (block 8)
   - [x] Building games without Visual Studio, or else nobody can use a download
