@@ -319,9 +319,63 @@ void power_tests() {
     EXPECT_EQ(power("scePowerGetBatteryLifeTime", {}), 0u); // on the power supply
 }
 
+void custom_firmware_tests() {
+    constexpr uint32_t kOut = 0x08900000, kCode = 0x08900200, kSpare = 0x08900300, kOriginal = 0x08900400;
+    constexpr uint32_t kMagic = 0xB00B1E55, kFailed = 0xFFFFFFFF;
+    Program program;
+    anypsp::prx::register_all_prx_modules(program.nids);
+    anypsp::prx::sysmem::reset(0x08910000);
+    program.ctx.nids = &program.nids;
+    program.ctx.r[29] = 0x09F00000;
+    const char* kernel = "SystemCtrlForKernel";
+
+    // The settings stay in one place, which the getters name.
+    const uint32_t ark = program.call("ArkCtrl", 0xB00B1E55u, {0});
+    EXPECT_TRUE(ark != 0u);
+    EXPECT_EQ(program.call("SystemCtrlForUser", 0xB00B1E55u, {kOut}), ark);
+    EXPECT_EQ(program.mem.read_u32(kOut), kMagic);
+    EXPECT_TRUE(program.mem.read_cstr(kOut + 4) == "ms0:/PSP/SAVEDATA/ARK_01234/");
+    program.mem.write_block(kOut + 4, "ms0:/ARK/", 10);
+    EXPECT_EQ(program.call("ArkCtrl", 0x6EAFC03Du, {kOut}), 0u);
+    EXPECT_TRUE(program.mem.read_cstr(program.call("ArkCtrl", 0xB00B1E55u, {0}) + 4) == "ms0:/ARK/");
+    EXPECT_EQ(program.call("ArkCtrl", 0x6EAFC03Du, {0}), kFailed);
+    const uint32_t options = program.call(kernel, 0xD67E7551u, {});
+    EXPECT_EQ(program.mem.read_u32(options), kMagic);
+    EXPECT_EQ(program.call(kernel, 0x16C3B7EEu, {kOut}), options);
+    program.mem.write_u32(kOut + 8, 0x01020304);
+    EXPECT_EQ(program.call("SystemCtrlForUser", 0x1DDDAD0Cu, {kOut}), 0u);
+    EXPECT_EQ(program.mem.read_u32(options + 8), 0x01020304u);
+
+    // A function of the program goes to another one, and its start moves to the trampoline.
+    program.mem.write_u32(kCode, 0x24020001);
+    program.mem.write_u32(kCode + 4, 0x24030002);
+    EXPECT_EQ(program.call(kernel, 0xDB39A3ECu, {kSpare, kCode, 0x08804000, kOriginal}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kCode), 0x08000000u | (0x08804000u >> 2));
+    EXPECT_EQ(program.mem.read_u32(kCode + 4), 0u);
+    EXPECT_EQ(program.mem.read_u32(kSpare), 0x24020001u);
+    EXPECT_EQ(program.mem.read_u32(kSpare + 4), 0x24030002u);
+    EXPECT_EQ(program.mem.read_u32(kSpare + 12), 0x08000000u | ((kCode + 8) >> 2));
+    EXPECT_EQ(program.mem.read_u32(kOriginal), kSpare);
+    EXPECT_EQ(program.call(kernel, 0xDB39A3ECu, {kSpare + 2, kCode, 0x08804000, kOriginal}), kFailed);
+
+    // The memory and the version of the chip that looks after the power.
+    const char* syscon = "sceSyscon_driver";
+    program.mem.write_u32(kOut, 0xCAFEF00D);
+    EXPECT_EQ(program.call(syscon, 0x65EB6096u, {28, kOut, 4}), 0u);
+    EXPECT_EQ(program.call(syscon, 0xEB277C88u, {30, kOut + 4, 2}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kOut + 4) & 0xFFFFu, 0xCAFEu);
+    EXPECT_EQ(program.call(syscon, 0xEB277C88u, {0, kOut, 3}), 0x80000104u);
+    EXPECT_EQ(program.call(syscon, 0xEB277C88u, {2, kOut, 4}), 0x80000102u);
+    EXPECT_EQ(program.call(syscon, 0xEB277C88u, {32, kOut, 4}), 0x80000102u);
+    EXPECT_EQ(program.call(syscon, 0x7EC5A957u, {kOut}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kOut), 0x0022B200u);
+    EXPECT_EQ(program.call("sceSysreg_driver", 0xE2A5D1EEu, {}), 0x00500000u);
+}
+
 } // namespace
 
 void run_small_library_tests() {
+    custom_firmware_tests();
     power_tests();
     disc_change_tests();
     surround_tests();

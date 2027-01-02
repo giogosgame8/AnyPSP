@@ -4,12 +4,13 @@
 // PRO CFW, Adrenaline and PSPLINK.
 //
 // Exports that patch firmware code in place have no counterpart in a static
-// recompilation and stay unimplemented.
+// recompilation and stay unimplemented. The program's own code can be patched.
 #include "libs/nid/sha1.hpp"
 #include "libs/prx/guest_call.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/module_manager.hpp"
+#include "runtime/dispatch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,7 +20,9 @@
 #include <map>
 #include <random>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace anypsp::prx {
 namespace {
@@ -27,8 +30,14 @@ namespace {
 constexpr uint32_t kFailed = 0xFFFFFFFFu;
 constexpr uint32_t kUmdFileSize = 256;
 constexpr uint32_t kSeConfigSize = 0x40;
+constexpr uint32_t kSeConfigUsed = 34; // what sctrlSESetConfig takes over, as of ARK 4.18
+constexpr uint32_t kArkConfigSize = 148;
+constexpr uint32_t kConfigMagic = 0xB00B1E55u;
 
 struct State {
+    uint32_t program = 0;    // the blocks below are in its memory
+    uint32_t se_config = 0;  // guest copies of the settings, which programs may also change in place
+    uint32_t ark_config = 0;
     uint32_t umd_file = 0;  // guest copy handed out by sctrlSEGetUmdFile
     uint32_t umd_index = 0; // sctrlSESetBootConfFileIndex
     uint32_t disc_type = 0;
@@ -39,7 +48,6 @@ struct State {
     uint32_t init_apitype = 0x141; // game started from the memory stick
     uint32_t init_filename = 0;
     uint32_t init_key_config = 0x200; // game mode
-    std::array<uint8_t, kSeConfigSize> se_config{};
 };
 State g_state;
 std::map<uint32_t, uint32_t> g_blocks; // address given out -> memory block id
@@ -127,7 +135,14 @@ void lz4_decompress(CpuContext* ctx) {
 
 // --- SystemCtrl settings --------------------------------------------------------
 
+/// Blocks of the program before this one are gone.
+void forget_old_blocks() {
+    if (std::exchange(g_state.program, program_number()) != program_number())
+        g_state.umd_file = g_state.se_config = g_state.ark_config = 0;
+}
+
 void get_umd_file(CpuContext* ctx) {
+    forget_old_blocks();
     if (!g_state.umd_file && ctx->mem) {
         g_state.umd_file = allocate(ctx, kUmdFileSize, 64);
         if (g_state.umd_file) ctx->mem->write_u8(g_state.umd_file, 0);
@@ -139,6 +154,7 @@ void set_umd_file(CpuContext* ctx) {
     const std::string path = ctx->r[4] ? ctx->mem->read_cstr(ctx->r[4], kUmdFileSize - 1) : std::string();
     get_umd_file(ctx);
     if (g_state.umd_file) ctx->mem->write_block(g_state.umd_file, path.c_str(), path.size() + 1);
+    ctx->r[2] = 0;
 }
 /// kuKernelGetUmdFile(buffer, size)
 void ku_get_umd_file(CpuContext* ctx) {
@@ -148,19 +164,104 @@ void ku_get_umd_file(CpuContext* ctx) {
     if (path.size() >= size) path.resize(size - 1);
     ctx->mem->write_block(buffer, path.c_str(), path.size() + 1);
 }
-void set_boot_index(CpuContext* ctx) { g_state.umd_index = ctx->r[4]; }
+void set_boot_index(CpuContext* ctx) { g_state.umd_index = ctx->r[4]; ctx->r[2] = 0; }
 void get_boot_index(CpuContext* ctx) { ctx->r[2] = g_state.umd_index; }
-void set_disc_type(CpuContext* ctx) { g_state.disc_type = ctx->r[4]; }
+void set_disc_type(CpuContext* ctx) { g_state.disc_type = ctx->r[4]; ctx->r[2] = 0; }
 void get_disc_type(CpuContext* ctx) { ctx->r[2] = g_state.disc_type; }
-void set_se_config(CpuContext* ctx) {
-    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = kFailed; return; }
-    ctx->mem->read_block(ctx->r[4], g_state.se_config.data(), kSeConfigSize);
+
+/// Puts a structure of settings into the program's memory when it is first wanted.
+uint32_t settings_block(CpuContext* ctx, uint32_t& address, const std::vector<uint8_t>& start) {
+    forget_old_blocks();
+    if (address != 0) return address;
+    address = allocate(ctx, static_cast<uint32_t>(start.size()), 64);
+    if (address != 0) ctx->mem->write_block(address, start.data(), start.size());
+    return address;
+}
+/// The options of ARK, all at their default 0 after the magic number.
+uint32_t se_config(CpuContext* ctx) {
+    std::vector<uint8_t> start(kSeConfigSize);
+    std::memcpy(start.data(), &kConfigMagic, sizeof(kConfigMagic));
+    return settings_block(ctx, g_state.se_config, start);
+}
+/// ARKConfig: magic, folder[108], name of the exploit[12], launcher[20], mode, recovery.
+uint32_t ark_config(CpuContext* ctx) {
+    constexpr std::string_view kFolder = "ms0:/PSP/SAVEDATA/ARK_01234/", kStartedBy = "AnyPSP";
+    constexpr uint8_t kModePsp = 4;
+    std::vector<uint8_t> start(kArkConfigSize);
+    std::memcpy(start.data(), &kConfigMagic, sizeof(kConfigMagic));
+    std::copy(kFolder.begin(), kFolder.end(), start.begin() + 4);
+    std::copy(kStartedBy.begin(), kStartedBy.end(), start.begin() + 112);
+    start[144] = kModePsp;
+    return settings_block(ctx, g_state.ark_config, start);
+}
+void copy_guest(CpuContext* ctx, uint32_t to, uint32_t from, uint32_t size) {
+    std::memmove(ctx->mem->host_ptr(to, size), ctx->mem->host_ptr(from, size), size);
+}
+/// Both getters return where the settings are, and copy them when there is a place for it.
+void get_settings(CpuContext* ctx, uint32_t from, uint32_t to, uint32_t size) {
+    ctx->r[2] = from;
+    if (from == 0 || to == 0) return;
+    try { copy_guest(ctx, to, from, size); }
+    catch (const MemoryAccessError&) { return; }
+}
+void set_settings(CpuContext* ctx, uint32_t to, uint32_t from, uint32_t size) {
+    ctx->r[2] = kFailed;
+    if (from == 0 || to == 0) return;
+    try { copy_guest(ctx, to, from, size); }
+    catch (const MemoryAccessError&) { return; }
     ctx->r[2] = 0;
 }
-void get_se_config(CpuContext* ctx) {
-    if (!ctx->mem || !ctx->r[4]) { ctx->r[2] = kFailed; return; }
-    ctx->mem->write_block(ctx->r[4], g_state.se_config.data(), kSeConfigSize);
+// allocate() uses the argument registers, so the address is read before.
+void get_se_config(CpuContext* ctx) { const uint32_t to = ctx->r[4]; get_settings(ctx, se_config(ctx), to, kSeConfigSize); }
+void set_se_config(CpuContext* ctx) { const uint32_t from = ctx->r[4]; set_settings(ctx, se_config(ctx), from, kSeConfigUsed); }
+void get_se_config_internal(CpuContext* ctx) { ctx->r[2] = se_config(ctx); }
+void get_ark_config(CpuContext* ctx) { const uint32_t to = ctx->r[4]; get_settings(ctx, ark_config(ctx), to, kArkConfigSize); }
+void set_ark_config(CpuContext* ctx) { const uint32_t from = ctx->r[4]; set_settings(ctx, ark_config(ctx), from, kArkConfigSize); }
+
+/// sctrlHENHijackFunction(trampoline, function, replacement, u32* original): calls of the function go to the
+/// replacement. The trampoline of 20 bytes gets its first two instructions and goes on behind them.
+void hijack_function(CpuContext* ctx) {
+    const uint32_t trampoline = ctx->r[4], function = ctx->r[5], replacement = ctx->r[6], original = ctx->r[7];
+    constexpr uint32_t kTrampoline = 20, kPatched = 8, kNop = 0;
+    const auto jump = [](uint32_t to) { return 0x08000000u | ((to >> 2) & 0x03FFFFFFu); };
+    ctx->r[2] = kFailed;
+    if (!ctx->mem || ((trampoline | function | original) & 3u) != 0) return;
+    try {
+        auto& mem = *ctx->mem;
+        mem.host_ptr(trampoline, kTrampoline);
+        mem.host_ptr(original, 4);
+        const uint32_t first = mem.read_u32(function), second = mem.read_u32(function + 4);
+        mem.host_ptr(function, kPatched);
+        uint32_t at = trampoline;
+        for (const uint32_t instruction : {first, second, kNop, jump(function + kPatched), kNop}) {
+            mem.write_u32(at, instruction);
+            at += 4;
+        }
+        mem.write_u32(function, jump(replacement));
+        mem.write_u32(function + 4, kNop);
+        mem.write_u32(original, trampoline);
+        if (ctx->dispatch_table) {
+            ctx->dispatch_table->check_code(mem, trampoline, kTrampoline);
+            ctx->dispatch_table->check_code(mem, function, kPatched);
+        }
+        ctx->r[2] = 0;
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = kFailed;
+    }
+}
+
+/// sctrlHENFindFunction(module, library, NID): an address is only there for functions of modules that the program loaded.
+/// AnyPSP's own are not in the PSP's memory; those answer 0, as a function that is not found.
+void find_function(CpuContext* ctx) {
+    const uint32_t module = ctx->r[4], library = ctx->r[5], nid = ctx->r[6];
     ctx->r[2] = 0;
+    if (!ctx->mem || !ctx->dispatch_table || module == 0 || library == 0) return;
+    try {
+        if (!module_loaded(ctx->mem->read_cstr(module, 64))) return;
+        if (const uint32_t* found = ctx->dispatch_table->find_export(ctx->mem->read_cstr(library, 64), nid)) ctx->r[2] = *found;
+    } catch (const MemoryAccessError&) {
+        ctx->r[2] = 0;
+    }
 }
 
 void set_start_module_handler(CpuContext* ctx) { ctx->r[2] = std::exchange(g_state.start_module_handler, ctx->r[4]); }
@@ -290,6 +391,15 @@ void register_sce_custom_firmware(nid::NidRegistry& reg) {
     reg.register_firmware_variants("SysclibForUser", "wmemset", "SysclibForKernel", 0x1493EBD9u, {0x1493EBD9u});
     reg.register_firmware_variants("SysclibForUser", "ownstrtol", "SysclibForKernel", 0x47DD934Du, {0x47DD934Du});
     // SystemCtrlForUser
+    for (const char* library : {"SystemCtrlForUser", "SystemCtrlForKernel"}) {
+        reg.register_handler(library, 0xB00B1E55u, "sctrlArkGetConfig", &get_ark_config);
+        reg.register_handler(library, 0x17691875u, "sctrlFlushCache", &sceKernelIcacheInvalidateAll);
+        reg.register_handler(library, 0xDB39A3ECu, "sctrlHENHijackFunction", &hijack_function);
+        reg.register_handler(library, 0x159AF5CCu, "sctrlHENFindFunction", &find_function);
+    }
+    reg.register_handler("SystemCtrlForKernel", 0xD67E7551u, "sctrlSEGetConfigInternal", &get_se_config_internal);
+    reg.register_handler("ArkCtrl", 0xB00B1E55u, "sctrlArkGetConfig", &get_ark_config);
+    reg.register_handler("ArkCtrl", 0x6EAFC03Du, "sctrlArkSetConfig", &set_ark_config);
     reg.register_handler("SystemCtrlForUser", 0x23833651u, "sctrlGetThreadUIDByName", &get_thread_by_name);
     reg.register_handler("SystemCtrlForUser", 0x16100529u, "LZ4_decompress_fast", &lz4_decompress);
     reg.register_handler("SystemCtrlForUser", 0x98012538u, "SetSpeed", &set_speed);
@@ -555,7 +665,7 @@ void register_sce_custom_firmware_names(nid::NidRegistry& reg) {
     reg.register_handler("SystemCtrlPrivate", 0xFFC9D099u, "msstorCacheStat", &not_implemented, false);
     reg.register_handler("SystemCtrlPrivate", 0xC0E151D0u, "msstor_disable_cache", &not_implemented, false);
     reg.register_handler("SystemCtrlPrivate", 0xD3014719u, "msstor_stat", &not_implemented, false);
-    reg.register_handler("SystemCtrlPrivate", 0x6EAFC03Du, "sctrlArkSetConfig", &not_implemented, false);
+    reg.register_handler("SystemCtrlPrivate", 0x6EAFC03Du, "sctrlArkSetConfig", &set_ark_config);
     reg.register_handler("SystemCtrlPrivate", 0x77E68D5Fu, "sctrlHENSetPluginHandler", &not_implemented, false);
     reg.register_handler("SystemCtrlPrivate", 0xCBF8948Du, "sctrlHENSetRebootexConfig", &not_implemented, false);
     reg.register_handler("USBHostFS", 0x89D91015u, "usbAsyncFlush", &not_implemented, false);

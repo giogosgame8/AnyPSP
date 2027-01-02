@@ -9,6 +9,7 @@
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -51,7 +52,7 @@ struct SysconHwState {
     uint32_t usb_status = 0;
     uint32_t wakeup_req = 0;
     uint32_t affirmative_retry = 0;
-    uint32_t baryon_version = 0x00050003u; // synthetic syscon firmware version
+    uint32_t baryon_version = 0x0022B200u; // of the board TA-085 in a PSP-2000, as PPSSPP has it
     uint32_t voltage_ctrl = 0;
     uint32_t tachyon_voltage = 0;
     uint32_t tachyon_avc_power = 0;
@@ -183,6 +184,28 @@ void vh_syscon_cb_power_switch(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbPower
 void vh_syscon_get_hr_status(CpuContext* ctx) { vh_bool(ctx, g_syscon.hr_power); }
 void vh_syscon_ctrl_voltage(CpuContext* ctx) { vh_store(ctx, g_syscon.voltage_ctrl); }
 void vh_syscon_get_baryon_version(CpuContext* ctx) { ctx->r[2] = g_syscon.baryon_version; }
+/// sceSysconGetBaryonVersion(s32* version)
+void vh_syscon_read_baryon_version(CpuContext* ctx) {
+    if (ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], g_syscon.baryon_version);
+    ctx->r[2] = 0;
+}
+
+/// The 32 bytes that the chip keeps while the PSP is off: (place, memory, size) for both. Errors as in uOFW's syscon.c.
+std::array<uint8_t, 32> g_syscon_scratch{};
+uint32_t scratch_error(uint32_t place, uint32_t size) {
+    if (size != 1 && size != 2 && size != 4 && size != 8) return 0x80000104u;              // invalid size
+    return place % size != 0 || place > g_syscon_scratch.size() - size ? 0x80000102u : 0u; // invalid index
+}
+void vh_syscon_write_scratch(CpuContext* ctx) {
+    ctx->r[2] = scratch_error(ctx->r[4], ctx->r[6]);
+    if (ctx->r[2] == 0) ctx->mem->read_block(ctx->r[5], g_syscon_scratch.data() + ctx->r[4], ctx->r[6]);
+}
+void vh_syscon_read_scratch(CpuContext* ctx) {
+    ctx->r[2] = scratch_error(ctx->r[4], ctx->r[6]);
+    if (ctx->r[2] == 0) ctx->mem->write_block(ctx->r[5], g_syscon_scratch.data() + ctx->r[4], ctx->r[6]);
+}
+/// Of a PSP-2000, as PPSSPP has it.
+void vh_sysreg_tachyon_version(CpuContext* ctx) { ctx->r[2] = 0x00500000u; }
 
 // Second syscon wave: power rails, switches, battery AD channels and callbacks
 // are scalar getters/setters. Pointer-out register APIs stay safe stubs.
@@ -967,6 +990,10 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("sceSyscon_driver", 0xD76A105Eu, "sceSysconSetPowerSwitchCallback", &vh_syscon_cb_power_switch, true);
     reg.register_handler("sceSyscon_driver", 0xE58B9388u, "sceSysconGetHRPowerStatus", &vh_syscon_get_hr_status, true);
     reg.register_handler("sceSyscon_driver", 0xF7BCD2A6u, "sceSysconCtrlVoltage", &vh_syscon_ctrl_voltage, true);
+    reg.register_handler("sceSyscon_driver", 0x7EC5A957u, "sceSysconGetBaryonVersion", &vh_syscon_read_baryon_version, true);
+    reg.register_handler("sceSyscon_driver", 0x65EB6096u, "sceSysconWriteScratchPad", &vh_syscon_write_scratch, true);
+    reg.register_handler("sceSyscon_driver", 0xEB277C88u, "sceSysconReadScratchPad", &vh_syscon_read_scratch, true);
+    reg.register_handler("sceSysreg_driver", 0xE2A5D1EEu, "sceSysregGetTachyonVersion", &vh_sysreg_tachyon_version, true);
     reg.register_handler("sceSyscon_driver", 0xFD5C58CBu, "_sceSysconGetBaryonVersion", &vh_syscon_get_baryon_version, true);
 
     // SysMemForKernel (22 stateful handlers)
