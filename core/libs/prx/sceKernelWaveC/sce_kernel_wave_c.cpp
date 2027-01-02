@@ -172,7 +172,6 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     // allocator model and SCE_ERROR_KERNEL_* values), API evaluation x4
     // (ApiEvaluationInit/Report, RegisterApiEvaluation, ApiEvaliationAddData —
     // no uofw definition).
-    reg.register_handler("ModuleMgrForUser", 0xFEF27DC1u, "sceKernelLoadModuleDNAS", &sceKernelLoadModuleDNAS, true);
     reg.register_handler("SysMemForKernel", 0x1890BE9Cu, "sceKernelSysMemMemSize", &sm_mem_size, true);
     reg.register_handler("SysMemForKernel", 0x1C4B1713u, "sceKernelMemmove", &sm_memmove, true);
     reg.register_handler("SysMemForKernel", 0x237DBD4Fu, "sceKernelAllocPartitionMemory", &sm_alloc_part, true);
@@ -272,52 +271,28 @@ void register_sce_kernel_wave_c(nid::NidRegistry& reg) {
     reg.register_handler("SysMemForKernel", 0xF4390489u, "sceKernelRebootKernel", &wc_ok, true);
     reg.register_handler("SysMemForKernel", 0xF77D77CBu, "sceKernelSetCompilerVersion", &wc_ok, true);
     // ModuleMgrForKernel (41 named APIs)
-    // 2026-12-27 stub-target audit (git history, "Seventh
-    // milestone"): the five ModuleMgrForKernel aliases that resolve to wc_ok -
-    // SearchModuleByName/ByAddress (export NIDs 0xD86DD11B/0x12F99392) and
-    // RebootBeforeForKernel/PhaseForKernel/BeforeForUser (0x5FC3B3DA/
-    // 0x9B7102E2/0xCC873DFA) - stay safe stubs. Their NIDs are confirmed by
-    // uofw/modulemgr_exports.exp, but the evidence set carries no bodies
-    // (module.c only has the per-module moduleRebootBefore/moduleRebootPhase
-    // pointers at 0x727C/0x7280) and pspmodulemgr_kernel.h documents only
-    // SceModuleMgrParam. Search-by-name/address would also need a module
-    // registry that mm_load's synthetic UIDs do not populate.
+    // Those with a known meaning are in module_manager.cpp. The ones here have no documented arguments, load into memory
+    // that the caller made, or only run while a PSP starts and restarts.
+    register_kernel_modules(reg);
     reg.register_handler("ModuleMgrForKernel", 0x23425E93u, "sceKernelLoadModuleVSHPlain", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x437214AEu, "sceKernelLoadModuleWithApitype", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x5F0CC575u, "sceKernelRebootBeforeForUser", &wc_ok, true);
-    reg.register_handler("ModuleMgrForKernel", 0x6DE9FF11u, "sceKernelLoadModuleForLoadExecForUser", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x91B87FAEu, "sceKernelLoadModuleVSHByID", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xABE84F8Au, "sceKernelLoadModuleBufferWithApitype", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xB49FFB9Eu, "sceKernelRebootBeforeForKernel", &wc_ok, true);
-    reg.register_handler("ModuleMgrForKernel", 0xBA889C07u, "sceKernelLoadModuleBuffer", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xF0CAC59Eu, "sceKernelLoadModuleBufferVSH", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x0CE03872u, "sceKernelLoadModuleForLoadExecVSHMs5", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x25E1F458u, "sceKernelLoadModuleBootInitBtcnf", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x30727524u, "sceKernelLoadModuleForLoadExecNpDrm", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x3E4FEDDCu, "sceKernelLoadModuleToBlock", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x49C5B9E1u, "sceKernelLoadModuleForLoadExecVSHMs2", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x4E62C48Au, "sceKernelLoadModuleBufferForKernel", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x53CA70EEu, "sceKernelLoadModuleBufferForRebootKernel", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x5799EE32u, "sceKernelLoadModuleBufferForExitVSHKernel", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x5C88479Bu, "sceKernelLoadModuleDeci", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x61EC6AB0u, "sceKernelModuleMgrMode", &mm_mode, true);
     reg.register_handler("ModuleMgrForKernel", 0x667C1174u, "sceKernelLoadModuleBufferForExitVSHVSH", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x6723BBFFu, "sceKernelLoadModuleForLoadExecVSHMs1", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x74690AEBu, "sceKernelLoadModuleByIDBootInitConfig", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x853A6C16u, "sceKernelLoadModuleForLoadExecVSHDiscEmu", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0x896C15B6u, "sceKernelLoadModuleForLoadExecVSHDiscUpdater", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x92EDEBD0u, "sceKernelLoadModuleForLoadExecVSHDiscDebug", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0x9F3AD1E9u, "sceKernelLoadModuleBufferForExitGame", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xA40EC254u, "sceKernelSetNpDrmGetModuleKeyFunction", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xA6E8C1F5u, "sceKernelRebootPhaseForKernel", &wc_ok, true);
-    reg.register_handler("ModuleMgrForKernel", 0xAB77DC5Au, "sceKernelLoadModuleBootInitConfig", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xB5DDABD3u, "sceKernelLoadModuleBufferForLoadExecBufferVSHUsbWlanDebug", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xC3DDABEFu, "sceKernelNpDrmGetModuleKey", &wc_ok, true);
     reg.register_handler("ModuleMgrForKernel", 0xCE70664Bu, "sceKernelLoadModuleBufferForLoadExecBufferVSHUsbWlan", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xECC2EAA9u, "sceKernelLoadModuleForLoadExecVSHMs3", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xEF7A7F02u, "sceKernelLoadModuleBufferBootInitBtcnf", &load_module_stand_in, true);
-    reg.register_handler("ModuleMgrForKernel", 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &load_module_stand_in, true);
     reg.register_handler("ModuleMgrForKernel", 0xF80F3C96u, "sceKernelLoadModuleBufferBootInitConfig", &load_module_stand_in, true);
     // InterruptManagerForKernel (33 named APIs)
     // 2026-12-27 stub-target audit (git history, "Seventh

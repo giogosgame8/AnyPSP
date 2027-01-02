@@ -288,18 +288,8 @@ void sceIdStorageEnumId(CpuContext* ctx) {
 // ---------------------------------------------------------------------------
 // LoadCoreForKernel (46/46 -> 100.0%)
 // ---------------------------------------------------------------------------
-struct LoadedMod {
-    int32_t uid = 0;
-    std::string name;
-    uint32_t base_addr = 0x08900000u;
-    uint32_t gp = 0;
-};
-
-int32_t g_next_lc_uid = 1;
-std::unordered_map<int32_t, LoadedMod> g_lc_mods;
-int32_t g_lc_boot_cb_level = 0;
-int32_t g_lc_mode = 0;
-
+// Finding modules is in module_manager.cpp. Making them by hand (create, assign, register, link) is work of the kernel's own
+// loader, for which AnyPSP has loader/elf_loader: these only have stand-ins.
 void lc_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 // uofw loadcore.c: sceKernelLoadCoreLock/Unlock wrap loadCoreCpuSuspendIntr/
 // loadCoreCpuResumeIntr around the resident-library operations. AnyPSP runs no
@@ -329,70 +319,14 @@ void sceKernelLoadCoreUnlock(CpuContext* ctx) {
 // kGameInfoAddress (0x08FF0000) in sce_vsh_hw.cpp.
 constexpr uint32_t kLoadCoreCbAddr = 0x08FF2000u;
 void sceKernelQueryLoadCoreCB(CpuContext* ctx) { ctx->r[2] = kLoadCoreCbAddr; }
-void sceKernelAllocModule(CpuContext* ctx) {
-    const int32_t uid = g_next_lc_uid++;
-    g_lc_mods[uid] = LoadedMod{uid, "module_" + std::to_string(uid), 0x08900000u, 0};
-    ctx->r[2] = static_cast<uint32_t>(uid);
-}
-void sceKernelCreateModule(CpuContext* ctx) { sceKernelAllocModule(ctx); }
-void sceKernelCreateAssignModule(CpuContext* ctx) { sceKernelAllocModule(ctx); }
-void sceKernelFreeModule(CpuContext* ctx) { g_lc_mods.erase(static_cast<int32_t>(ctx->r[4])); ctx->r[2] = 0; }
-void sceKernelDeleteModule(CpuContext* ctx) { sceKernelFreeModule(ctx); }
-void sceKernelReleaseModule(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceKernelModuleCount(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_lc_mods.size()); }
-void sceKernelGetModuleIdListForKernel(CpuContext* ctx) {
-    const uint32_t buf = ctx->r[4];
-    const uint32_t max_bytes = ctx->r[5];
-    const uint32_t count_ptr = ctx->r[6];
-    uint32_t written = 0;
-    const uint32_t max_ids = max_bytes / 4u;
-    if (ctx->mem && buf != 0) {
-        for (const auto& kv : g_lc_mods) {
-            if (written >= max_ids) break;
-            ctx->mem->write_u32(buf + written * 4u, static_cast<uint32_t>(kv.first));
-            ++written;
-        }
-    }
-    if (ctx->mem && count_ptr != 0) ctx->mem->write_u32(count_ptr, static_cast<uint32_t>(g_lc_mods.size()));
-    ctx->r[2] = 0;
-}
-void sceKernelGetModuleList(CpuContext* ctx) { sceKernelGetModuleIdListForKernel(ctx); }
-void sceKernelGetModuleListWithAlloc(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceKernelFindModuleByUID(CpuContext* ctx) {
-    ctx->r[2] = g_lc_mods.count(static_cast<int32_t>(ctx->r[4])) ? ctx->r[4] : 0u;
-}
-void sceKernelModuleFromUID(CpuContext* ctx) { sceKernelFindModuleByUID(ctx); }
-void sceKernelGetModuleFromUID(CpuContext* ctx) { sceKernelFindModuleByUID(ctx); }
-void sceKernelFindModuleByName(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) {
-        const std::string target = ctx->mem->read_cstr(ctx->r[4], 64);
-        for (const auto& kv : g_lc_mods) {
-            if (kv.second.name == target) {
-                ctx->r[2] = static_cast<uint32_t>(kv.first);
-                return;
-            }
-        }
-    }
-    ctx->r[2] = 0;
-}
-void sceKernelFindModuleByAddress(CpuContext* ctx) {
-    const uint32_t addr = ctx->r[4];
-    for (const auto& kv : g_lc_mods) {
-        if (addr >= kv.second.base_addr) {
-            ctx->r[2] = static_cast<uint32_t>(kv.first);
-            return;
-        }
-    }
-    ctx->r[2] = 0;
-}
-void sceKernelSetBootCallbackLevel(CpuContext* ctx) { g_lc_boot_cb_level = static_cast<int32_t>(ctx->r[4]); ctx->r[2] = 0; }
-void sceKernelLoadCoreMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_lc_mode); }
-void sceKernelCanReleaseLibrary(CpuContext* ctx) { ctx->r[2] = 1; }
-void sceKernelSegmentChecksum(CpuContext* ctx) { ctx->r[2] = 0; }
+// Constant on a PSP too: uOFW (loadcore.c) returns 0 for both.
+void sceKernelLoadCoreMode(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceKernelMaskLibraryEntries(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
 void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
+    reg.stands_for_missing(&lc_ok);
     // sceGpio_driver (20/20)
     reg.register_handler("sceGpio_driver", 0x103C3EB2u, "sceGpioPortClear", &sceGpioPortClear, true);
     reg.register_handler("sceGpio_driver", 0x17DAA8C2u, "sceGpioSuspend", &sceGpioSuspend, true);
@@ -496,49 +430,40 @@ void register_sce_kernel_hw_drivers(nid::NidRegistry& reg) {
     reg.register_handler("sceIdStorage_driver", 0xFEFA40C2u, "sceIdStorageIsFormatted", &sceIdStorageIsFormatted, true);
 
     // LoadCoreForKernel (46/46)
-    reg.register_handler("LoadCoreForKernel", 0x05D915DBu, "sceKernelGetModuleIdListForKernel", &sceKernelGetModuleIdListForKernel, true);
     reg.register_handler("LoadCoreForKernel", 0x0B464512u, "sceKernelReleaseLibrary", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x0DE1F600u, "sceKernelLinkLibraryEntriesForUser", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x0E760DBAu, "sceKernelLinkLibraryEntries", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x2952F5ACu, "sceKernelDcacheWBinvAll", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x44B292ABu, "sceKernelAllocModule", &sceKernelAllocModule, true);
+    reg.register_handler("LoadCoreForKernel", 0x2952F5ACu, "sceKernelDcacheWBinvAll",
+                         reg.lookup("UtilsForUser", 0xB435DEC5u)->handler, true); // sceKernelDcacheWritebackInvalidateAll
+    reg.register_handler("LoadCoreForKernel", 0x44B292ABu, "sceKernelAllocModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x54AB2675u, "sceKernelApplyPspRelSection", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x5873A31Fu, "sceKernelRegisterLibraryForUser", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x616FCCCDu, "sceKernelSetBootCallbackLevel", &sceKernelSetBootCallbackLevel, true);
-    reg.register_handler("LoadCoreForKernel", 0x6B2371C2u, "sceKernelDeleteModule", &sceKernelDeleteModule, true);
+    reg.register_handler("LoadCoreForKernel", 0x6B2371C2u, "sceKernelDeleteModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x7068E6BAu, "sceKernelLoadExecutableObject", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x7320D964u, "sceKernelModuleAssign", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x74CF001Au, "sceKernelReleaseModule", &sceKernelReleaseModule, true);
+    reg.register_handler("LoadCoreForKernel", 0x74CF001Au, "sceKernelReleaseModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x7BE1421Cu, "sceKernelCheckExecFile", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x82CE54EDu, "sceKernelModuleCount", &sceKernelModuleCount, true);
     reg.register_handler("LoadCoreForKernel", 0x99A695F0u, "sceKernelRegisterLibrary", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x9BAF90F6u, "sceKernelCanReleaseLibrary", &sceKernelCanReleaseLibrary, true);
+    reg.register_handler("LoadCoreForKernel", 0x9BAF90F6u, "sceKernelCanReleaseLibrary", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xACE23476u, "sceKernelCheckPspConfig", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xAE7C6E76u, "sceKernelRegisterModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xB4D6FECCu, "sceKernelApplyElfRelSection", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0xBD61D4D5u, "sceKernelFreeModule", &sceKernelFreeModule, true);
+    reg.register_handler("LoadCoreForKernel", 0xBD61D4D5u, "sceKernelFreeModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xBF983EF2u, "sceKernelProbeExecutableObject", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0xC0584F0Cu, "sceKernelGetModuleList", &sceKernelGetModuleList, true);
     reg.register_handler("LoadCoreForKernel", 0xC99DD47Au, "sceKernelQueryLoadCoreCB", &sceKernelQueryLoadCoreCB, true);
-    reg.register_handler("LoadCoreForKernel", 0xCCE4A157u, "sceKernelFindModuleByUID", &sceKernelFindModuleByUID, true);
-    reg.register_handler("LoadCoreForKernel", 0xCD0F3BACu, "sceKernelCreateModule", &sceKernelCreateModule, true);
-    reg.register_handler("LoadCoreForKernel", 0xCF8A41B1u, "sceKernelFindModuleByName", &sceKernelFindModuleByName, true);
+    reg.register_handler("LoadCoreForKernel", 0xCD0F3BACu, "sceKernelCreateModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xD8779AC6u, "sceKernelIcacheClearAll", &sceKernelIcacheInvalidateAll, true);
     reg.register_handler("LoadCoreForKernel", 0xDA1B09AAu, "sceKernelUnLinkLibraryEntries", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0xF32A2940u, "sceKernelModuleFromUID", &sceKernelModuleFromUID, true);
-    reg.register_handler("LoadCoreForKernel", 0xFB8AE27Du, "sceKernelFindModuleByAddress", &sceKernelFindModuleByAddress, true);
     reg.register_handler("LoadCoreForKernel", 0x3BB7AC18u, "sceKernelLoadCoreMode", &sceKernelLoadCoreMode, true);
     reg.register_handler("LoadCoreForKernel", 0x4440853Bu, "sceKernelLoadCoreLock", &sceKernelLoadCoreLock, true);
     reg.register_handler("LoadCoreForKernel", 0x5248A98Fu, "sceKernelLoadModuleBootLoadCore", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x52A86C21u, "sceKernelGetModuleFromUID", &sceKernelGetModuleFromUID, true);
     reg.register_handler("LoadCoreForKernel", 0x7E63F86Du, "sceKernelGetLibraryLinkInfo", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0x8D8A8ACEu, "sceKernelAssignModule", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0x929B5C69u, "sceKernelGetModuleListWithAlloc", &sceKernelGetModuleListWithAlloc, true);
-    reg.register_handler("LoadCoreForKernel", 0xA8E2D53Du, "sceKernelMaskLibraryEntries", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0xAFF947D4u, "sceKernelCreateAssignModule", &sceKernelCreateAssignModule, true);
+    reg.register_handler("LoadCoreForKernel", 0xA8E2D53Du, "sceKernelMaskLibraryEntries", &sceKernelMaskLibraryEntries, true);
+    reg.register_handler("LoadCoreForKernel", 0xAFF947D4u, "sceKernelCreateAssignModule", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xB370DF29u, "sceKernelGetLibraryList", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xC0913394u, "sceKernelLinkLibraryEntriesWithModule", &lc_ok, true);
-    reg.register_handler("LoadCoreForKernel", 0xCDCAA8B2u, "sceKernelSegmentChecksum", &sceKernelSegmentChecksum, true);
+    reg.register_handler("LoadCoreForKernel", 0xCDCAA8B2u, "sceKernelSegmentChecksum", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xEC20C661u, "sceKernelLoadRebootBin", &lc_ok, true);
     reg.register_handler("LoadCoreForKernel", 0xFA3101A4u, "sceKernelLoadCoreUnlock", &sceKernelLoadCoreUnlock, true);
 }
