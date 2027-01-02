@@ -114,8 +114,17 @@ std::array<float, 14> values_of(const ScreenVertex& v) {
 class ListBuffer {
 public:
     template <typename T> bool fill(ID3D11Device* device, ID3D11DeviceContext* context, const std::vector<T>& items) {
+        m_used = m_room; // replaces everything
+        uint32_t first = 0;
+        return append(device, context, items, first);
+    }
+
+    /// Writes behind what is there already, which the card may still be reading, and sets `first` to the place. A buffer that is
+    /// full starts again with new memory. Doing that for every batch made the driver wait: it only has so much of it.
+    template <typename T>
+    bool append(ID3D11Device* device, ID3D11DeviceContext* context, const std::vector<T>& items, uint32_t& first, size_t least_room = 1024) {
         if (items.size() > m_room) {
-            const auto room = static_cast<uint32_t>(std::max<size_t>(items.size() * 2u, 1024u));
+            const auto room = static_cast<uint32_t>(std::max(items.size() * 2u, least_room));
             D3D11_BUFFER_DESC desc{};
             desc.ByteWidth = room * static_cast<uint32_t>(sizeof(T));
             desc.Usage = D3D11_USAGE_DYNAMIC;
@@ -126,12 +135,16 @@ public:
             m_room = 0;
             if (FAILED(device->CreateBuffer(&desc, nullptr, m_buffer.ReleaseAndGetAddressOf()))) return false;
             if (FAILED(device->CreateShaderResourceView(m_buffer.Get(), nullptr, m_view.ReleaseAndGetAddressOf()))) return false;
-            m_room = room;
+            m_room = m_used = room;
         }
+        const bool fits = items.size() <= m_room - m_used;
         D3D11_MAPPED_SUBRESOURCE to{};
-        if (FAILED(context->Map(m_buffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &to))) return false;
-        std::memcpy(to.pData, items.data(), items.size() * sizeof(T));
+        if (FAILED(context->Map(m_buffer.Get(), 0, fits ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &to))) return false;
+        if (!fits) m_used = 0;
+        std::memcpy(static_cast<uint8_t*>(to.pData) + m_used * sizeof(T), items.data(), items.size() * sizeof(T));
         context->Unmap(m_buffer.Get(), 0);
+        first = static_cast<uint32_t>(m_used);
+        m_used += items.size();
         return true;
     }
     ID3D11ShaderResourceView* view() const { return m_view.Get(); }
@@ -139,7 +152,7 @@ public:
 private:
     ComPtr<ID3D11Buffer> m_buffer;
     ComPtr<ID3D11ShaderResourceView> m_view;
-    size_t m_room = 0;
+    size_t m_room = 0, m_used = 0; // in items
 };
 
 class D3d11Drawer final : public ShapeDrawer {
@@ -159,6 +172,7 @@ public:
 
 private:
     void upload_changes(const uint8_t* vram);
+    void upload_blocks(const uint8_t* vram, const std::bitset<kBlocks>& wanted);
     bool place_texture(const std::shared_ptr<const MipLevel>& mip, uint32_t& at);
     bool add_state(const DrawState& s, uint32_t depth_width);
     /// The 3D scene that is being drawn, for Look::shaded_corners, Look::shadows and Look::glow.
@@ -216,7 +230,7 @@ private:
     ComPtr<ID3D11UnorderedAccessView> m_full_colors_view;
     ComPtr<ID3D11ShaderResourceView> m_vram_reader, m_full_colors_reader;
     ComPtr<ID3D11ShaderResourceView> m_texels_view;
-    ListBuffer m_shape_buffer, m_state_buffer, m_piece_buffer, m_pixel_buffer;
+    ListBuffer m_shape_buffer, m_state_buffer, m_scene_buffer, m_piece_buffer, m_pixel_buffer;
     std::vector<uint32_t> m_pixels;
     std::vector<Piece> m_pieces;
     std::vector<CardShape> m_shapes;
@@ -329,6 +343,12 @@ bool D3d11Drawer::start(std::string& problem, const std::filesystem::path& shade
     }
     D3D11_FEATURE_DATA_D3D11_OPTIONS2 options{};
     m_device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &options, sizeof(options));
+    D3D11_FEATURE_DATA_D3D11_OPTIONS writing{};
+    m_device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &writing, sizeof(writing));
+    if (!writing.MapNoOverwriteOnDynamicBufferSRV) {
+        problem = "the graphics card cannot take new shapes while it draws";
+        return false;
+    }
     D3D11_FEATURE_DATA_FORMAT_SUPPORT2 words{DXGI_FORMAT_R16_UINT, 0};
     m_device->CheckFeatureSupport(D3D11_FEATURE_FORMAT_SUPPORT2, &words, sizeof(words));
     constexpr uint32_t kReadAndWrite = D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD | D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE;
@@ -526,12 +546,17 @@ uint32_t D3d11Drawer::set_quality(uint32_t scale, bool smooth, uint8_t* vram) {
     return m_scale;
 }
 
-/// Copies what programs wrote. Blocks with news differ from the card, but not from m_known.
+/// Copies what programs wrote.
 void D3d11Drawer::upload_changes(const uint8_t* vram) {
-    if (!std::exchange(m_memory_changed, false)) return;
+    if (std::exchange(m_memory_changed, false)) upload_blocks(vram, std::bitset<kBlocks>{}.set());
+}
+
+/// Blocks with news differ from the card, but not from m_known.
+void D3d11Drawer::upload_blocks(const uint8_t* vram, const std::bitset<kBlocks>& wanted) {
     const bool all = std::exchange(m_all_changed, false);
     m_pieces.clear();
     for (uint32_t block = 0; block < kVramSize; block += kBlock) {
+        if (!all && !wanted[block / kBlock]) continue;
         const size_t before = m_pieces.size();
         if (!all && std::memcmp(vram + block, m_known.data() + block, kBlock) == 0) continue;
         // Only what really changed, because the rest may have been drawn sharper than `vram` knows.
@@ -885,16 +910,18 @@ void D3d11Drawer::read_back(uint32_t start, uint32_t end, uint8_t* vram) {
     if (!was_drawn(start, end)) return;
     const uint32_t last = std::min(kBlocks, (end + kBlock - 1u) / kBlock);
     std::vector<std::pair<uint32_t, uint32_t>> runs;
+    std::bitset<kBlocks> wanted;
     for (uint32_t block = start / kBlock; block < last; ++block) {
         if (!m_news[block]) continue;
+        wanted[block] = true;
         if (!runs.empty() && runs.back().second == block * kBlock) runs.back().second += kBlock;
         else runs.emplace_back(block * kBlock, (block + 1u) * kBlock);
         m_news[block] = false;
     }
     if (runs.empty()) return;
     // Whole blocks come back, and in them may be something that others have written since, with or without telling.
-    m_memory_changed = true;
-    upload_changes(vram);
+    // The other blocks can wait until something is drawn: comparing all of them took a tenth of the time of Midnight Club 3.
+    upload_blocks(vram, wanted);
     // Programs see the copy from the middle of the pixels.
     const uint32_t copy = (m_scale / 2u * m_scale + m_scale / 2u) * kVramSize;
     for (const auto& [from, to] : runs) {
@@ -1013,11 +1040,12 @@ void D3d11Drawer::add_shape(const Shape& shape) {
 
 bool D3d11Drawer::draw_lists() {
     if (m_shapes.empty()) return true;
-    if (!m_shape_buffer.fill(m_device.Get(), m_context.Get(), m_shapes) ||
-        !m_state_buffer.fill(m_device.Get(), m_context.Get(), m_states)) {
-        return false;
-    }
-    const Batch batch{0, static_cast<float>(kViewSize), static_cast<float>(kViewSize), m_scale, std::clamp(m_look.clear_textures, 1u, 16u)};
+    constexpr size_t kLeastRoom = 16384;
+    uint32_t first_shape = 0, first_state = 0;
+    if (!m_state_buffer.append(m_device.Get(), m_context.Get(), m_states, first_state, kLeastRoom)) return false;
+    for (CardShape& shape : m_shapes) shape.state += first_state;
+    if (!m_shape_buffer.append(m_device.Get(), m_context.Get(), m_shapes, first_shape, kLeastRoom)) return false;
+    const Batch batch{first_shape, static_cast<float>(kViewSize), static_cast<float>(kViewSize), m_scale, std::clamp(m_look.clear_textures, 1u, 16u)};
     m_context->UpdateSubresource(m_batch.Get(), 0, nullptr, &batch, 0, 0);
     const auto side = static_cast<float>(kViewSize * m_scale);
     const D3D11_VIEWPORT view{0, 0, side, side, 0, 1};
@@ -1092,13 +1120,13 @@ void D3d11Drawer::finish_scene() {
         }
         m_shades_room = size;
     }
-    if (!m_state_buffer.fill(m_device.Get(), m_context.Get(), std::vector{m_scene.state})) return;
+    if (!m_scene_buffer.fill(m_device.Get(), m_context.Get(), std::vector{m_scene.state})) return;
     m_was_shaded = true;
     const Batch batch{0, 0, 0, m_scale};
     m_context->UpdateSubresource(m_batch.Get(), 0, nullptr, &batch, 0, 0);
     m_context->OMSetRenderTargets(0, nullptr, nullptr);
     ID3D11Buffer* const constants[2] = {m_batch.Get(), m_shading.Get()};
-    ID3D11ShaderResourceView* const list = m_state_buffer.view();
+    ID3D11ShaderResourceView* const list = m_scene_buffer.view();
     ID3D11UnorderedAccessView* const memory[4] = {m_vram_view.Get(), m_full_colors_view.Get(), m_shades_view.Get(), m_glow_view.Get()};
     m_context->CSSetConstantBuffers(0, 2, constants);
     m_context->CSSetShaderResources(1, 1, &list);

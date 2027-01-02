@@ -132,8 +132,13 @@ from start to end ([state of each game](../user/GAMES.md)).
   - [ ] An encrypted game with the program that its owner has decrypted
   - [ ] New tasks for games (2027-01-02):
     - Reports of the people who try the beta come first
-    - Measure which games do not reach their full speed, and where their time goes: the game's code, its vertices, or the drawing.
-      Some ran badly in the video of 2027-01-01. Then make the largest part faster, for all games
+    - Speed. 17 games ran for 6000 pictures each without waiting (GeForce RTX 4070, 2027-01-02). All stayed above the 60 a second of
+      a PSP in every eighth of the run, but some only just: Midnight Club 3 62, LEGO Star Wars 2 and Spider-Man 3 63, Indiana Jones
+      and Tony Hawk 66, The Simpsons 70, LEGO Batman 74. Short stops are not visible in these numbers, and slower computers have less
+      - [x] New shapes go behind the old ones in the card's memory instead of replacing all of it: LEGO Batman 5 to 16 % faster
+      - [x] Reading a part of video memory back compares only that part: about 6 % in the menu of Midnight Club 3
+      - [ ] Less comparing of video memory before something is drawn, and preparing the shapes on a second thread
+      - [ ] Runs that do the same every time, so that two versions can be compared in the same scene
     - Switching between threads. In `threads/threads/terminate` a PSP gets three threads done within 200 microseconds and AnyPSP mostly
       does not; `threads/scheduling/handoff` is 5 to 15 microseconds too slow. Games with many threads may notice
     - Test Drive Unlimited's stop, see "Found while filming it" below
