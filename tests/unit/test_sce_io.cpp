@@ -143,6 +143,8 @@ std::string make_disc() {
     const std::string self(1, '\0'), parent(1, '\1');
     std::string volume = "\1CD001\1";
     volume.resize(156);
+    volume[140] = 17;
+    put(17, "folders");
     put(16, volume + disc_record(self, 18, kSector, true));
     put(18, disc_record(self, 18, kSector, true) + disc_record(parent, 18, kSector, true) +
                 disc_record("GAME", 19, kSector, true));
@@ -182,7 +184,7 @@ void write_file(const std::filesystem::path& path, const std::string& data) {
 }
 
 template <typename Call, typename PutPath>
-void disc_tests(anypsp::GuestMemory& mem, Call call, PutPath put_path, const std::string& disc) {
+void disc_tests(anypsp::CpuContext& ctx, anypsp::GuestMemory& mem, Call call, PutPath put_path, const std::string& disc) {
     constexpr uint32_t path = 0x08900000u, buf = 0x08901000u, stat = 0x08902000u;
     put_path("disc0:/game/data.bin");
     EXPECT_EQ(call("sceIoGetstat", path, stat, 0u), 0u);
@@ -216,6 +218,29 @@ void disc_tests(anypsp::GuestMemory& mem, Call call, PutPath put_path, const std
     EXPECT_EQ(call("sceIoLseek32", fd, 16u, 0u), 16u);
     EXPECT_EQ(call("sceIoRead", fd, buf, 1u), 1u);
     EXPECT_EQ(mem.read_cstr(buf + 1, 5), std::string("CD001"));
+    EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
+    // Commands for files of the disc. The structure of a seek is read whole although games give 4 as its size, and the
+    // end of the file is its limit (PPSSPP).
+    put_path("disc0:/GAME/DATA.BIN");
+    fd = call("sceIoOpen", path, 1u, 0u);
+    const auto control = [&](uint32_t command, uint32_t in, uint32_t in_size, uint32_t out, uint32_t out_size) {
+        ctx.r[7] = in_size; ctx.r[8] = out; ctx.r[9] = out_size;
+        return call("sceIoIoctl", fd, command, in);
+    };
+    constexpr uint32_t kSeek = 0x01010005u, kTell = 0x01020004u, kTable = 0x01020002u, kAhead = 0x0101000Au;
+    const auto seek_to = [&](uint32_t offset, uint32_t size) {
+        for (uint32_t i = 0; i < 4; ++i) mem.write_u32(stat + i * 4, i == 0 ? offset : 0u);
+        return control(kSeek, stat, size, 0u, 0u);
+    };
+    EXPECT_EQ(seek_to(2990u, 4u), 0u);
+    EXPECT_EQ(seek_to(3001u, 16u), 0x80010005u);
+    EXPECT_EQ(seek_to(1u, 0u), 0x80010016u);
+    EXPECT_EQ(control(kTell, 0u, 0u, buf, 4u), 0u);
+    EXPECT_EQ(mem.read_u32(buf), 2990u);
+    EXPECT_EQ(control(kTable, 0u, 0u, buf, 7u), 0u);
+    EXPECT_EQ(mem.read_cstr(buf, 7), std::string("folders"));
+    EXPECT_EQ(control(kAhead, stat, 4u, 0u, 0u), 0u);
+    EXPECT_EQ(control(kAhead, 0u, 0u, 0u, 0u), 0x80010016u);
     EXPECT_EQ(call("sceIoClose", fd, 0u, 0u), 0u);
     put_path("disc0:/GAME");
     EXPECT_EQ(call("sceIoOpen", path, 1u, 0u), 0x8001000Du);
@@ -443,9 +468,9 @@ void run_sce_io_tests() {
     write_file(root / "bad.iso", std::string(40000, 'x'));
     write_file(root / "short.cso", make_compressed_disc(disc).substr(0, 60));
     anypsp::prx::set_vfs_root(root.string()); // takes disc0.iso
-    disc_tests(mem, call, put_path, disc);
+    disc_tests(ctx, mem, call, put_path, disc);
     anypsp::prx::set_disc_image((root / "other.cso").string());
-    disc_tests(mem, call, put_path, disc);
+    disc_tests(ctx, mem, call, put_path, disc);
     for (const char* name : {"bad.iso", "short.cso", "missing.iso"}) {
         bool refused = false;
         try { anypsp::prx::set_disc_image((root / name).string()); }

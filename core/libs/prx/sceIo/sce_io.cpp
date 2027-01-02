@@ -134,6 +134,15 @@ std::map<int32_t, std::unique_ptr<OpenFile>> g_files;
 std::unordered_map<uint32_t, std::shared_ptr<AsyncOperation>> g_operations;
 int32_t g_default_async_priority = -1;
 
+/// What programs told the drivers of the memory stick.
+struct StickState {
+    std::vector<uint32_t> driver_callbacks, folder_callbacks; // of mscmhc0: and of fatms0:
+    std::array<uint32_t, 4> counters{};
+    uint32_t assigned = 1; // whether the file system of the stick is in use
+    uint32_t oem_value = 0;
+};
+StickState g_stick;
+
 OpenFile* find_file(int32_t fd) {
     const auto it = g_files.find(fd);
     return it == g_files.end() ? nullptr : it->second.get();
@@ -1372,10 +1381,16 @@ int64_t control_file(CpuContext* ctx, int32_t fd, const ControlArguments& a) {
     };
     const auto seek = [&]() -> int64_t {
         SeekArguments seek_to;
-        if (a.in == 0 || a.in_size < sizeof seek_to) return as_result(SCE_ERRNO_EINVAL);
+        // Games give 4 as the size, and the whole structure is read all the same (PPSSPP). Unlike with sceIoLseek
+        // the end of the file is the limit.
+        constexpr uint32_t kErrBadSectorPlace = 0x8001B003u;
+        if (a.in_size < 4u || buffer_error(ctx, a.in, sizeof seek_to)) return as_result(SCE_ERRNO_EINVAL);
         ctx->mem->read_block(a.in, &seek_to, sizeof seek_to);
+        const int64_t before = file->position;
         const int64_t result = seek_file(ctx, *file, seek_to.offset, static_cast<int32_t>(seek_to.whence));
-        return result < 0 ? result : 0;
+        if (result >= 0 && static_cast<uint64_t>(result) <= file->size) return 0;
+        file->position = before;
+        return as_result(a.command == 0x01F100A6u ? kErrBadSectorPlace : SCE_ERRNO_EIO);
     };
     const auto read = [&](uint32_t unit) -> int64_t {
         if (a.in == 0 || a.in_size < 4u) return as_result(SCE_ERRNO_EINVAL);
@@ -1392,6 +1407,18 @@ int64_t control_file(CpuContext* ctx, int32_t fd, const ControlArguments& a) {
         g_disc->read(16ull * DiscImage::kSectorSize, ctx->mem->host_ptr(a.out, DiscImage::kSectorSize),
                      DiscImage::kSectorSize);
         return 0;
+    case 0x01020002u: { // the table of the folders, whose sector is in the one above
+        constexpr uint64_t kTablePlace = 16ull * DiscImage::kSectorSize + 140u;
+        if (a.out_size > DiscImage::kSectorSize || buffer_error(ctx, a.out, a.out_size)) return as_result(SCE_ERRNO_EINVAL);
+        uint8_t place[4] = {};
+        g_disc->read(kTablePlace, place, sizeof place);
+        const uint64_t sector = place[0] | (place[1] << 8) | (place[2] << 16) | (uint64_t{place[3]} << 24);
+        if (sector >= g_disc->sector_count()) return as_result(SCE_ERRNO_EIO);
+        g_disc->read(sector * DiscImage::kSectorSize, ctx->mem->host_ptr(a.out, a.out_size), a.out_size);
+        return 0;
+    }
+    case 0x0101000Au: // read ahead this many bytes: everything is as fast without it
+        return a.in == 0 || a.in_size < 4u ? as_result(SCE_ERRNO_EINVAL) : 0;
     case 0x01020003u: return output(DiscImage::kSectorSize);
     case 0x01020004u: // position in the file
     case 0x01D20001u: // position on the disc in sectors
@@ -1463,26 +1490,72 @@ uint32_t free_space_command(CpuContext* ctx, const ControlArguments& a) {
     return 0;
 }
 
-uint32_t memory_stick_command(CpuContext* ctx, const ControlArguments& a) {
+/// Tells a callback when the stick comes or goes, which it hears at once for the one that is there. Up to 32 of them.
+uint32_t add_stick_callback(CpuContext* ctx, std::vector<uint32_t>& callbacks, const ControlArguments& a, uint32_t state) {
+    constexpr size_t kMost = 32;
+    const uint32_t callback = ctx->mem->read_u32(a.in);
+    if (callbacks.size() >= kMost || !kernel_callback_exists(callback)) return SCE_ERRNO_EINVAL;
+    callbacks.push_back(callback);
+    if (state != 0) notify_kernel_callback(callback, state);
+    return 0;
+}
+
+uint32_t remove_stick_callback(CpuContext* ctx, std::vector<uint32_t>& callbacks, const ControlArguments& a) {
+    const auto it = std::find(callbacks.begin(), callbacks.end(), ctx->mem->read_u32(a.in));
+    if (it == callbacks.end()) return SCE_ERRNO_EINVAL;
+    callbacks.erase(it);
+    return 0;
+}
+
+/// The stick's driver (mscmhc0:) and its file system (fatms0:, ms0:). Behaviour from the recordings io/fatmsdevctl and
+/// io/xmbdevctl, and from PPSSPP. The two have different errors for a wrong argument.
+uint32_t memory_stick_command(CpuContext* ctx, const std::string& device, const ControlArguments& a) {
     constexpr uint32_t kErrBadArgument = 0x80220081u, kInserted = 1u;
-    const auto output = [&](uint32_t value) {
-        if (a.out == 0 || a.out_size < 4u) return SCE_ERRNO_EINVAL;
+    const bool has_word = a.in_size >= 4u && buffer_error(ctx, a.in, 4) == 0;
+    const auto output = [&](uint32_t value, uint32_t error) {
+        if (a.out_size < 4u || buffer_error(ctx, a.out, 4)) return error;
         put_output(ctx, a.out, value);
         return 0u;
     };
     switch (a.command) {
-    case 0x02015804u:   // tell a callback when the stick is inserted or removed
-    case 0x02415821u: { // the same for the file system
-        if (a.in == 0 || a.in_size < 4u || !kernel_callback_exists(ctx->mem->read_u32(a.in))) return kErrBadArgument;
-        notify_kernel_callback(ctx->mem->read_u32(a.in), kInserted);
+    case 0x02015804u: // tell a callback when the stick is inserted or removed
+        return has_word && a.out == 0 ? add_stick_callback(ctx, g_stick.driver_callbacks, a, kInserted) : kErrBadArgument;
+    case 0x02415821u: // the same for the file system
+        return has_word ? add_stick_callback(ctx, g_stick.folder_callbacks, a, g_stick.assigned) : SCE_ERRNO_EINVAL;
+    case 0x02015805u: return has_word ? remove_stick_callback(ctx, g_stick.driver_callbacks, a) : kErrBadArgument;
+    case 0x02415822u: return has_word ? remove_stick_callback(ctx, g_stick.folder_callbacks, a) : SCE_ERRNO_EINVAL;
+    case 0x02025801u: { constexpr uint32_t kDriverReady = 4; return output(kDriverReady, kErrBadArgument); }
+    case 0x02025806u: return output(kInserted, kErrBadArgument);
+    case 0x02415823u: // whether the file system is in use
+        if (!has_word) return SCE_ERRNO_EINVAL;
+        g_stick.assigned = ctx->mem->read_u32(a.in);
+        return 0;
+    case 0x02425823u: // this one does not look at the size
+        if (a.out + a.out_size >= 0x80000000u || a.out + a.out_size < a.out) return SCE_KERNEL_ERROR_ILLEGAL_ADDR;
+        if (buffer_error(ctx, a.out, 4)) return SCE_ERRNO_EINVAL;
+        put_output(ctx, a.out, g_stick.assigned);
+        return 0;
+    case 0x02425824u: { constexpr uint32_t kWritable = 0; return output(kWritable, SCE_ERRNO_EINVAL); }
+    case 0x0201580Bu: { // four values that the driver keeps, and which of them to change
+        if (a.in_size < 20u || buffer_error(ctx, a.in, 20)) return kErrBadArgument;
+        const uint32_t which = ctx->mem->read_u32(a.in + 16u);
+        for (uint32_t i = 0; i < 4; ++i) {
+            if ((which >> 31) != 0 || ((which >> i) & 1u) != 0) g_stick.counters[i] = ctx->mem->read_u32(a.in + i * 4u);
+        }
         return 0;
     }
-    case 0x02015805u:
-    case 0x02415822u: return 0; // forget the callback: there are no more events
-    case 0x02025801u: { constexpr uint32_t kDriverReady = 4; return output(kDriverReady); }
-    case 0x02025806u:
-    case 0x02425823u: return output(kInserted);
-    case 0x0201580Bu: return a.in == 0 || a.in_size < 20u ? kErrBadArgument : 0u;
+    case 0x0202580Au:
+        if (!device.starts_with("mscmhc")) return SCE_KERNEL_ERROR_UNSUP;
+        if (a.out_size < 16u || buffer_error(ctx, a.out, 16)) return kErrBadArgument;
+        ctx->mem->write_block(a.out, g_stick.counters.data(), 16);
+        return 0;
+    case 0x02405852u: // a value that the driver keeps
+    case 0x02405853u: // and gives back in the argument
+        if (!device.starts_with("fatmsoem")) return SCE_KERNEL_ERROR_UNSUP;
+        if (!has_word) return SCE_ERRNO_EINVAL;
+        if (a.command == 0x02405852u) g_stick.oem_value = ctx->mem->read_u32(a.in);
+        else put_output(ctx, a.in, g_stick.oem_value);
+        return 0;
     case 0x02425818u: return free_space_command(ctx, a);
     case 0x02415830u: return move_command(ctx, a);
     case 0x02425856u: return a.in == 0 || a.in_size != 4u ? SCE_ERRNO_EINVAL : 0u; // characters of short names: unused here
@@ -1515,17 +1588,22 @@ uint32_t disc_command(CpuContext* ctx, const ControlArguments& a) {
         put_output(ctx, a.out + offset, value);
         return 0u;
     };
+    const bool has_word = a.in != 0 && a.in_size >= 4u;
     switch (a.command) {
     case 0x01E18030u: return a.in_size >= 16u ? 1u : SCE_ERRNO_EINVAL; // whether the region fits: always
     case 0x01F20001u: return output(4, disc_type());
     case 0x01F20002u: // last sector
         return g_disc ? output(0, g_disc->sector_count() - 1u) : SCE_KERNEL_ERROR_UNSUP;
-    case 0x01F100A3u:                          // seek
-    case 0x01F100A4u: return 0;                // read ahead
-    case 0x01F300A5u: return output(0, 1u);    // read ahead and give an id for the request
-    case 0x01F300A7u:                          // wait for that request, ask for it, cancel it
+    case 0x01F20003u: // the same, for a layer that the argument names
+        if (!has_word) return SCE_ERRNO_EINVAL;
+        return g_disc ? output(0, g_disc->sector_count() - 1u) : SCE_KERNEL_ERROR_UNSUP;
+    // Reading ahead. Files are read at once here, so a request is over as soon as it is made.
+    case 0x01F100A3u:                                                     // seek
+    case 0x01F100A4u: return has_word ? 0u : SCE_ERRNO_EINVAL;            // read ahead
+    case 0x01F300A5u: return has_word ? output(0, 1u) : SCE_ERRNO_EINVAL; // and give an id for the request
+    case 0x01F300A7u:                                                     // wait for that request, ask for it, cancel it
     case 0x01F300A8u:
-    case 0x01F300A9u: return 0;
+    case 0x01F300A9u: return has_word ? 0u : SCE_ERRNO_EINVAL;
     default: return SCE_KERNEL_ERROR_UNSUP;
     }
 }
@@ -1565,7 +1643,7 @@ void sceIoDevctl(CpuContext* ctx) {
         if (valid) put_output(ctx, arguments.out, kMemoryStick);
         ctx->r[2] = valid ? 0u : kErrBadCommand;
     } else if (device == "ms0" || device.starts_with("fatms") || device.starts_with("mscmhc")) {
-        ctx->r[2] = memory_stick_command(ctx, arguments);
+        ctx->r[2] = memory_stick_command(ctx, device, arguments);
     } else if (device == "disc0" || device.starts_with("umd")) {
         ctx->r[2] = disc_command(ctx, arguments);
     } else {
@@ -1833,6 +1911,7 @@ void reset_vfs_handles() {
     g_default_async_priority = -1;
     g_next_dfd = 1;
     g_thread_folders.clear();
+    g_stick = {};
 }
 
 bool vfs_is_valid_fd(int32_t fd) {
