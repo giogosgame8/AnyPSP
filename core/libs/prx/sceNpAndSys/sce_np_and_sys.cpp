@@ -15,6 +15,12 @@ namespace {
 void np_sys_ok(CpuContext* ctx) { ctx->r[2] = 0; }
 void np_sys_offline(CpuContext* ctx) { ctx->r[2] = 0x80550504u; }
 
+// There is no account here. PPSSPP gives these two for a bad address and when it has no user name. What a PSP that is not
+// signed in gives for sceNpAuthCreateStartRequest, sceNpGetContentRatingFlag and sceNpGetChatRestrictionFlag is not
+// known: no source shows it, so they stay missing.
+constexpr uint32_t kNpAuthBadArgument = 0x80550311u, kNpAuthUnknown = 0x80550480u;
+void sceNpAuthGetTicket(CpuContext* ctx) { ctx->r[2] = ctx->r[5] != 0 ? kNpAuthUnknown : kNpAuthBadArgument; }
+
 // Tickets of the PlayStation Network. Limits, order of the checks and errors as recordings of a
 // PSP show them (pspautotests net/npauth/ticketparam).
 constexpr uint32_t kTicketNoCookie = 0x8055030Fu, kTicketVersion = 0x80550310u, kTicketNoSuchParam = 0x80550503u,
@@ -153,7 +159,10 @@ void register_sce_np_and_sys(nid::NidRegistry& reg) {
     reg.register_handler("sceNp", 0x7E0864DFu, "sceNpGetUserProfile", &np_sys_offline, true);
     reg.register_handler("sceNp", 0xA0BE3C4Bu, "sceNpGetAccountRegion", &np_sys_offline, true);
     reg.register_handler("sceNp", 0xCDCC21D3u, "sceNpGetMyLanguages", &np_sys_offline, true);
-    // sceNpAuth
+    // sceNpAuth. Ending a request succeeds in PPSSPP and JPCSP, also when there is none.
+    reg.register_handler("sceNpAuth", 0x3F1C1F70u, "sceNpAuthGetTicket", &sceNpAuthGetTicket, true);
+    reg.register_handler("sceNpAuth", 0xD99455DDu, "sceNpAuthAbortRequest", &np_sys_ok, true);
+    reg.register_handler("sceNpAuth", 0x72BB0467u, "sceNpAuthDestroyRequest", &np_sys_ok, true);
     reg.register_handler("sceNpAuth", 0x5A3CB57Au, "sceNpAuthGetTicketParam", &sceNpAuthGetTicketParam, true);
     reg.register_handler("sceNpAuth", 0xA1DE86F8u, "sceNpAuthInit", &np_sys_ok, true);
     reg.register_handler("sceNpAuth", 0x4EC1F667u, "sceNpAuthTerm", &np_sys_ok, true);

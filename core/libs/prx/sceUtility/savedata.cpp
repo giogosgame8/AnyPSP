@@ -843,4 +843,145 @@ std::optional<uint32_t> SavedataDialog::update(CpuContext* ctx, uint32_t pressed
     return std::nullopt;
 }
 
+namespace {
+
+// Offsets in SceUtilityGamedataInstallParams.
+constexpr uint32_t kInstallGame = 52, kInstallData = 68, kInstallTitle = 88, kInstallSaveTitle = 216, kInstallDetail = 344;
+constexpr uint32_t kInstallParentalLevel = 1368, kInstallProgress = 1372, kInstallRemaining = 1376;
+constexpr uint32_t kInstallMissing = 1384, kInstallMissingText = 1392, kInstallFree = 1400, kInstallFreeText = 1408;
+constexpr uint32_t kErrNoFreeSpace = 0x80111902u; // JPCSP
+// What a PSP gives when a file cannot be written is not known: the sources name 0x80111901 (memory stick removed) and
+// 0x80111903 (write protected), but show no case for them. So it ends as if the user had left it.
+constexpr uint32_t kCannotWrite = kCancelled;
+constexpr size_t kInstallPart = 4u << 20u; // copied at each update, so that the program goes on meanwhile
+
+void write_number64(GuestMemory& mem, uint32_t addr, uint64_t value) {
+    mem.write_u32(addr, static_cast<uint32_t>(value));
+    mem.write_u32(addr + 4, static_cast<uint32_t>(value >> 32u));
+}
+
+} // namespace
+
+DataInstall::DataInstall(uint32_t param, std::vector<File> files) : param_(param), files_(std::move(files)) {
+    std::erase_if(files_, [](const File& file) { return !safe_name(file.name); });
+    for (const File& file : files_) total_ += file.size;
+}
+
+/// Makes the folder, or throws the result when the files cannot be copied.
+void DataInstall::start(CpuContext* ctx) {
+    GuestMemory& mem = *ctx->mem;
+    if (vfs_system_folder().empty()) throw kCannotWrite;
+    const std::string name = fixed_string(mem, param_ + kInstallGame, 13) + fixed_string(mem, param_ + kInstallData, kSaveNameSize);
+    if (!safe_name(name)) throw kCannotWrite;
+    std::error_code ec;
+    const auto space = fs::space(vfs_system_folder(), ec);
+    if (ec) throw kCannotWrite;
+    const uint64_t missing = total_ > space.available ? total_ - space.available : 0u;
+    write_number64(mem, param_ + kInstallMissing, missing);
+    write_fixed(mem, param_ + kInstallMissingText, size_text(missing / 1024), 8);
+    write_number64(mem, param_ + kInstallFree, space.available);
+    write_fixed(mem, param_ + kInstallFreeText, size_text(space.available / 1024), 8);
+    if (missing != 0) throw kErrNoFreeSpace;
+    folder_ = save_root() / name;
+    fs::create_directories(folder_, ec);
+    if (ec) throw kCannotWrite;
+}
+
+void DataInstall::copy_part() {
+    const File& file = files_[file_];
+    if (!out_.is_open()) {
+        written_ = 0;
+        // One that cannot be read stays empty.
+        if (vfs_read_file(std::string(kFolder) + "/" + file.name, data_) != 0) data_.clear();
+        out_.open(folder_ / file.name, std::ios::binary | std::ios::trunc);
+    }
+    const size_t part = std::min(kInstallPart, data_.size() - written_);
+    out_.write(reinterpret_cast<const char*>(data_.data() + written_), static_cast<std::streamsize>(part));
+    if (!out_) throw kCannotWrite;
+    written_ += part;
+    copied_ = std::min(total_, copied_ + part);
+    if (written_ < data_.size()) return;
+    out_.close();
+    if (!out_) throw kCannotWrite;
+    data_ = {};
+    ++file_;
+}
+
+void DataInstall::finish(CpuContext* ctx) {
+    GuestMemory& mem = *ctx->mem;
+    const fs::path path = folder_ / kSfoName;
+    ParamSfo sfo; // entries that are there already stay
+    if (is_file(path)) sfo = ParamSfo::parse(read_host_file(path, Problem::NoFile)).value_or(ParamSfo{});
+    sfo.set_text("TITLE", fixed_string(mem, param_ + kInstallTitle, 128), 128);
+    sfo.set_text("SAVEDATA_TITLE", fixed_string(mem, param_ + kInstallSaveTitle, 128), 128);
+    sfo.set_text("SAVEDATA_DETAIL", fixed_string(mem, param_ + kInstallDetail, 1024), 1024);
+    sfo.set_number("PARENTAL_LEVEL", mem.read_u32(param_ + kInstallParentalLevel));
+    sfo.set_text("CATEGORY", "MS", 4);
+    sfo.set_text("SAVEDATA_DIRECTORY", folder_.filename().string(), 64);
+    write_host_file(path, sfo.serialize());
+    copied_ = total_;
+}
+
+std::optional<uint32_t> DataInstall::update(CpuContext* ctx) {
+    try {
+        if (folder_.empty()) start(ctx);
+        if (file_ < files_.size()) copy_part();
+        const bool over = file_ >= files_.size();
+        if (over) finish(ctx);
+        ctx->mem->write_u32(param_ + kInstallProgress, percent());
+        write_number64(*ctx->mem, param_ + kInstallRemaining, total_ - copied_);
+        return over ? std::optional<uint32_t>(0u) : std::nullopt;
+    } catch (const uint32_t error) {
+        return error;
+    } catch (const Problem&) { // of PARAM.SFO
+        return kCannotWrite;
+    }
+}
+
+bool save_screenshot(CpuContext* ctx, uint32_t param) {
+    GuestMemory& mem = *ctx->mem;
+    constexpr uint32_t kPng = 1, kNumbered = 1, kMostPictures = 9999;
+    const auto field = [&](uint32_t offset) { return mem.read_u32(param + offset); };
+    const uint32_t picture = field(64), stride = field(68), format = field(72), width = field(84), height = field(88);
+    const std::string folder_name = fixed_string(mem, param + 92, 12), name = fixed_string(mem, param + 104, 192);
+    if (field(56) != kPng || width == 0 || width > 512 || height == 0 || height > 512 || stride < width || stride > 1024 ||
+        format > 3 || !safe_name(folder_name) || !safe_name(name) || vfs_system_folder().empty()) {
+        return false;
+    }
+    gpu::TextureImage image{width, height, std::vector<uint32_t>(size_t{width} * height)};
+    const auto wide = [](uint32_t value, uint32_t bits) { // to 8 bits
+        value &= (1u << bits) - 1u;
+        return value * 255u / ((1u << bits) - 1u);
+    };
+    try {
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t x = 0; x < width; ++x) {
+                const uint32_t at = y * stride + x;
+                const uint32_t c = format == 3 ? mem.read_u32(picture + at * 4) : mem.read_u16(picture + at * 2);
+                uint32_t color = c;
+                if (format == 0) color = wide(c, 5) | wide(c >> 5u, 6) << 8u | wide(c >> 11u, 5) << 16u;
+                if (format == 1) color = wide(c, 5) | wide(c >> 5u, 5) << 8u | wide(c >> 10u, 5) << 16u;
+                if (format == 2) color = wide(c, 4) | wide(c >> 4u, 4) << 8u | wide(c >> 8u, 4) << 16u;
+                image.rgba[size_t{y} * width + x] = color | 0xff000000u;
+            }
+        }
+    } catch (const MemoryAccessError&) {
+        return false;
+    }
+    const fs::path folder = vfs_system_folder() / "ms0" / "PSP" / "SCREENSHOT" / folder_name;
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    fs::path path = folder / (name + ".png");
+    if (field(296) == kNumbered) {
+        uint32_t number = 1;
+        do {
+            char end[16];
+            std::snprintf(end, sizeof(end), "_%04u.png", number);
+            path = folder / (name + end);
+        } while (fs::exists(path, ec) && ++number <= kMostPictures);
+        if (number > kMostPictures) return false;
+    }
+    return gpu::write_png(path, image);
+}
+
 } // namespace anypsp::prx

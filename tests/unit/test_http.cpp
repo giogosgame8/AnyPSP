@@ -190,6 +190,12 @@ struct Console {
         ctx.mem = &memory;
         prx::inet::set_own_address(&ctx, 0x0a000002u);
         EXPECT_EQ(call("sceHttpEnd", {}), 0x80431001u);
+        const auto ssl = [&](const char* name) { return call(name, {0x08a02000u}, "sceSsl"); };
+        EXPECT_EQ(ssl("sceSslGetUsedMemoryCurrent"), 0x80435001u); // not started
+        EXPECT_EQ(ssl("sceSslGetUsedMemoryMax"), 0x80435001u);
+        EXPECT_EQ(ssl("sceSslInit"), 0u);
+        EXPECT_EQ(ssl("sceSslGetUsedMemoryCurrent"), 0u);
+        EXPECT_EQ(ssl("sceSslEnd"), 0u);
         EXPECT_EQ(call("sceHttpInit", {0x25800u}), 0u);
         EXPECT_EQ(call("sceHttpInit", {0x25800u}), 0x80431020u);
     }
@@ -203,8 +209,8 @@ struct Console {
         next_text += (static_cast<uint32_t>(value.size()) + 16u) & ~15u;
         return at;
     }
-    uint32_t call(const char* name, std::initializer_list<uint32_t> arguments) {
-        auto* const function = nids.lookup("sceHttp", nid::compute_nid(name));
+    uint32_t call(const char* name, std::initializer_list<uint32_t> arguments, const char* library = "sceHttp") {
+        auto* const function = nids.lookup(library, nid::compute_nid(name));
         EXPECT_TRUE(function && function->implemented);
         if (!function) return 0;
         uint32_t r = 4;
