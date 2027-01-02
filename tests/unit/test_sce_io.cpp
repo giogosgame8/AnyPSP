@@ -101,6 +101,13 @@ void added_drive_tests(anypsp::CpuContext& ctx, anypsp::GuestMemory& mem, const 
     EXPECT_EQ(call("sceIoDevctl", put_path("test0:"), 1u, 2u), 1u);
     EXPECT_EQ(calls(), std::string("d'/' n144834560, q m'/new'7, v'/new''other' x''1,2,3,4,5, "));
 
+    // The number that sceIoSync passes on is on the stack.
+    EXPECT_EQ(call("sceIoSync", put_path("test0:"), 9u, 0u), 1u);
+    EXPECT_EQ(mem.read_u32(0x09EFFFF0u), 9u);
+    EXPECT_EQ(calls(), "x''256," + std::to_string(0x09EFFFF0u) + ",4,0,0, ");
+    EXPECT_EQ(call("sceIoSync", put_path("ms0:"), 0u, 0u), 0u);
+    EXPECT_EQ(call("sceIoSync", put_path("nodrive0:"), 0u, 0u), 0x80020321u);
+
     // A file outlives its drive, but all it can do is close.
     const uint32_t orphan = call("sceIoOpen", put_path("test0:/a"), 1u, 0u);
     EXPECT_EQ(kernel("sceIoDelDrv", put_path("test")), 0u);

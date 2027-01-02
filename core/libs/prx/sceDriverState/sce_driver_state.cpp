@@ -205,6 +205,9 @@ void rtc_get_secure_tick(CpuContext* ctx) {
 } // namespace
 
 void register_sce_driver_state(nid::NidRegistry& reg) {
+    // Charging over the cable or not: the port is activated either way (JPCSP sceUsb.java).
+    for (const char* library : {"sceUsb", "sceUsb_driver"})
+        reg.register_firmware_variants(library, "sceUsbActivateWithCharging", "sceUsb", 0x586DB82Cu, {0xE20B23A6u});
     reg.register_handler("sceLcdc_driver", 0x17D400B3u, "sceLcdcCheckMode", &lcdc_check_mode);
     reg.register_handler("sceLcdc_driver", 0x069F1235u, "sceLcdcSetMode", &lcdc_set_mode);
     reg.register_handler("sceLcdc_driver", 0x096C8E92u, "sceLcdcGetMode", &lcdc_get_mode);

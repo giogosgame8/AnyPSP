@@ -370,6 +370,16 @@ void custom_firmware_tests() {
     EXPECT_EQ(program.call(syscon, 0x7EC5A957u, {kOut}), 0u);
     EXPECT_EQ(program.mem.read_u32(kOut), 0x0022B200u);
     EXPECT_EQ(program.call("sceSysreg_driver", 0xE2A5D1EEu, {}), 0x00500000u);
+
+    // The USB port is activated with and without charging.
+    constexpr uint32_t kActivated = 0x200;
+    program.mem.write_block(kOut, "USBBusDriver", 13);
+    EXPECT_EQ(program.call("sceUsb", "sceUsbStart", {kOut, 0, 0}), 0u);
+    EXPECT_EQ(program.call("sceUsb", "sceUsbGetState", {}) & kActivated, 0u);
+    EXPECT_EQ(program.call("sceUsb", 0xE20B23A6u, {0x1C8, 1}), 0u);
+    EXPECT_EQ(program.call("sceUsb", "sceUsbGetState", {}) & kActivated, kActivated);
+    program.call("sceUsb", "sceUsbDeactivate", {0x1C8});
+    program.call("sceUsb", "sceUsbStop", {kOut, 0, 0});
 }
 
 } // namespace

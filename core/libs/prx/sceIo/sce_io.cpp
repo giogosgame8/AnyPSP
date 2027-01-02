@@ -1572,7 +1572,29 @@ void sceIoDevctl(CpuContext* ctx) {
         ctx->r[2] = find_device(device) ? SCE_KERNEL_ERROR_UNSUP : SCE_KERNEL_ERROR_NODEV;
     }
 }
-void sceIoSync(CpuContext* ctx) { ctx->r[2] = 0; }
+/// sceIoSync(device, number): command 0x100 of the device (uOFW iofilemgr.c). A drive of the program hears of it. For
+/// the others nothing is left to do: every write has gone to the file already.
+void sceIoSync(CpuContext* ctx) {
+    std::string name;
+    if (!read_guest_path(ctx, ctx->r[4], name)) return;
+    const uint32_t number = ctx->r[5];
+    const size_t colon = name.find(':');
+    const std::string device = plain_device_name(name.substr(0, colon));
+    const auto drive = added_drives::find(device);
+    if (!drive) {
+        ctx->r[2] = find_device(device) ? 0u : SCE_KERNEL_ERROR_NODEV;
+        return;
+    }
+    constexpr uint32_t kSync = 0x100, kRoom = 16;
+    ctx->r[29] -= kRoom;
+    const uint32_t argument = ctx->r[29];
+    ctx->mem->write_u32(argument, number);
+    const added_drives::Handle handle(ctx, drive, added_drives::number_of(device), 0x01000000u);
+    const auto result = handle.call_with_path(ctx, DriveFunction::DeviceControl, colon == std::string::npos ? "" : name.substr(colon + 1),
+                                              {kSync, argument, 4u, 0u, 0u});
+    ctx->r[29] += kRoom;
+    ctx->r[2] = static_cast<uint32_t>(result);
+}
 
 struct FileTimestamp {
     int64_t seconds = 0;
