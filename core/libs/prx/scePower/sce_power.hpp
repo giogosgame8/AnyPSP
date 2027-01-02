@@ -2,6 +2,10 @@
 
 #include <cstdint>
 
+namespace anypsp {
+struct CpuContext;
+}
+
 namespace anypsp::prx {
 
 // Default to the original fully charged virtual PSP. Update on the emulation thread.
@@ -25,6 +29,8 @@ void set_battery_state(BatteryState state);
 uint32_t battery_percent();
 bool battery_charging();
 void reset_power_idle_timer();
+/// A restart of the PSP, which ends the program.
+void restart_console(CpuContext* ctx);
 
 /// Clock of the PLL. The graphics chip and the memory run at a fixed part of it.
 float pll_clock_mhz();

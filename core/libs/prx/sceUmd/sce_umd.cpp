@@ -1,11 +1,18 @@
 #include "libs/prx/sceUmd/sce_umd.hpp"
 
+#include <atomic>
+#include <mutex>
+#include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "loader/disc_image.hpp"
+#include "libs/prx/KernelLibrary/kernel_interrupts.hpp"
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_callbacks.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
+#include "libs/prx/sceKernel/module_manager.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
 
@@ -15,6 +22,7 @@ namespace {
 constexpr uint32_t kErrInvalidArgument = 0x80010016u;
 constexpr uint32_t PSP_UMD_NOT_PRESENT = 0x01u;
 constexpr uint32_t PSP_UMD_PRESENT = 0x02u;
+constexpr uint32_t PSP_UMD_CHANGED = 0x04u;
 constexpr uint32_t PSP_UMD_READY = 0x10u;
 constexpr uint32_t PSP_UMD_READABLE = 0x20u;
 constexpr uint32_t kWaitableStates = 0x3Bu;
@@ -25,6 +33,27 @@ bool g_disc_present = true;
 uint32_t g_state = PSP_UMD_PRESENT | PSP_UMD_READY;
 uint32_t g_flag = 0;
 uint32_t g_callback = 0;
+uint32_t g_error = 0;
+uint32_t g_replace_callback = 0, g_replace_callback_gp = 0; // of a driver
+
+// Changing discs while a program runs.
+std::atomic<bool> g_change_permitted{false};
+uint32_t g_permitting_program = 0;
+std::mutex g_change_mutex;
+std::string g_next_image; // guarded by the mutex
+uint64_t g_inserted_at = 0;     // when the new disc is in its place, 0 when no change is going on
+uint32_t g_state_after = 0;
+
+/// A program that has just started permits nothing yet, whatever the one before it did.
+void forget_last_program() {
+    if (std::exchange(g_permitting_program, program_number()) == program_number()) return;
+    g_change_permitted = false;
+    g_inserted_at = 0;
+    g_error = 0;
+    g_replace_callback = 0;
+    const std::lock_guard lock(g_change_mutex);
+    g_next_image.clear();
+}
 
 /// The flag with the drive's state, new when a program has just been started.
 uint32_t state_flag() {
@@ -57,7 +86,8 @@ void sceUmdActivate(CpuContext* ctx) {
         return;
     }
     constexpr uint32_t kReadable = PSP_UMD_PRESENT | PSP_UMD_READABLE;
-    ctx->r[2] = 0;
+    ctx->r[2] = g_error = 0;
+    if (g_inserted_at != 0) g_state_after |= PSP_UMD_READABLE; // the next disc will be active
     // Programs that set no SDK version are not told that the drive is ready.
     change_state(ctx, kReadable | PSP_UMD_READY, compiled_sdk_version() == 0 ? kReadable : kReadable | PSP_UMD_READY);
 }
@@ -69,7 +99,8 @@ void sceUmdDeactivate(CpuContext* ctx) {
         ctx->r[2] = kErrInvalidArgument;
         return;
     }
-    ctx->r[2] = 0;
+    ctx->r[2] = g_error = 0;
+    g_state_after &= ~PSP_UMD_READABLE;
     change_state(ctx, PSP_UMD_PRESENT | PSP_UMD_READY, PSP_UMD_PRESENT | PSP_UMD_READY);
 }
 
@@ -115,15 +146,132 @@ void sceUmdGetDiscInfo(CpuContext* ctx) {
     ctx->mem->write_u32(info + 4, vfs_disc_type());
     ctx->r[2] = 0;
 }
-void sceUmdGetErrorStat(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUmdReplacePermit(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUmdReplaceProhibit(CpuContext* ctx) { ctx->r[2] = 0; }
+
+/// Programs without an SDK version get the error numbers of firmware 1.50 (uOFW mediaman, sceUmd_040A7090).
+uint32_t error_for_program(uint32_t error) {
+    if (compiled_sdk_version() != 0) return error;
+    switch (error) {
+    case 0x8001005Bu: return 0x80010024u; // name too long
+    case 0x80010070u: return 0x80010062u; // address in use
+    case 0x80010071u: return 0x80010067u; // connection aborted
+    case 0x80010074u: return 0x8001006Eu; // timed out
+    case 0x80010086u: return 0x8001B000u; // not supported
+    case 0x80010087u: return 0x8001007Bu; // no medium
+    case 0x8001B006u: return 0x8001007Cu; // wrong kind of medium
+    default: return error;
+    }
+}
+void sceUmdGetErrorStat(CpuContext* ctx) { ctx->r[2] = error_for_program(g_error); }
+
+/// A driver can have a say in it: its function gets the new status and its answer is the result (uOFW mediaman).
+void set_replace_status(CpuContext* ctx, bool permitted) {
+    forget_last_program();
+    g_change_permitted = permitted;
+    set_allow_replace_umd(ctx, permitted);
+    ctx->r[2] = 0;
+    if (g_replace_callback == 0) return;
+    const uint32_t gp = std::exchange(ctx->r[28], g_replace_callback_gp);
+    const uint32_t answer = call_guest_function(ctx, g_replace_callback, {permitted ? 2u : 1u}).first;
+    ctx->r[28] = gp;
+    ctx->r[2] = answer;
+}
 void sceUmdUseUMDDetectIntr(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUmdUnuseUMDDetectIntr(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceUmdUseUMDInMsUsbWlan(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceUmdUnuseUMDInMsUsbWlan(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
+
+namespace umd {
+
+void set_drive_status(CpuContext* ctx) {
+    g_state |= ctx->r[4];
+    ctx->r[2] = 0;
+    change_kernel_flag(ctx, state_flag(), g_state);
+}
+void clear_drive_status(CpuContext* ctx) {
+    g_state &= ~ctx->r[4];
+    ctx->r[2] = 0;
+    change_kernel_flag(ctx, state_flag(), g_state);
+}
+void get_drive_status(CpuContext* ctx) { ctx->r[2] = g_state; }
+void set_error_status(CpuContext* ctx) {
+    g_error = ctx->r[4];
+    ctx->r[2] = 0;
+}
+void get_error_status(CpuContext* ctx) { ctx->r[2] = g_error; }
+void convert_error(CpuContext* ctx) { ctx->r[2] = error_for_program(ctx->r[4]); }
+void set_callback_id(CpuContext* ctx) {
+    g_callback = ctx->r[4];
+    ctx->r[2] = 0;
+}
+void get_callback_id(CpuContext* ctx) { ctx->r[2] = g_callback; }
+void get_event_flag_id(CpuContext* ctx) { ctx->r[2] = state_flag(); }
+void get_disc_info(CpuContext* ctx) { sceUmdGetDiscInfo(ctx); }
+void register_replace_callback(CpuContext* ctx) {
+    forget_last_program();
+    g_replace_callback = ctx->r[4];
+    g_replace_callback_gp = ctx->r[28];
+    ctx->r[2] = 0;
+}
+void unregister_replace_callback(CpuContext* ctx) { g_replace_callback = ctx->r[2] = 0; }
+void replace_permit(CpuContext* ctx) { set_replace_status(ctx, true); }
+void replace_prohibit(CpuContext* ctx) { set_replace_status(ctx, false); }
+
+} // namespace umd
+
+bool disc_change_permitted() { return g_change_permitted; }
+
+bool change_disc(const std::string& image, std::string& error) {
+    if (!g_change_permitted) {
+        error = "the program does not permit another disc now";
+        return false;
+    }
+    try { const loader::DiscImage readable(std::filesystem::path(std::u8string(image.begin(), image.end()))); }
+    catch (const std::runtime_error& problem) {
+        error = problem.what();
+        return false;
+    }
+    const std::lock_guard lock(g_change_mutex);
+    g_next_image = image;
+    return true;
+}
+
+// The order of events and the time are PPSSPP's (__UmdReplace in Core/HLE/sceUmd.cpp).
+void service_disc_change(CpuContext* ctx, uint64_t now_us) {
+    constexpr uint64_t kDriveEmpty = 200'000;
+    forget_last_program();
+    std::string image;
+    if (g_inserted_at == 0) {
+        const std::lock_guard lock(g_change_mutex);
+        image.swap(g_next_image);
+    }
+    const bool inserted = g_inserted_at != 0 && now_us >= g_inserted_at;
+    if (image.empty() && !inserted) return;
+
+    // The threads that now go on must not take over in the middle of the vblank.
+    const auto registers = ctx->r;
+    sceKernelCpuSuspendIntr(ctx);
+    if (inserted) {
+        g_inserted_at = 0;
+        g_disc_present = true;
+        g_state = g_state_after;
+        change_kernel_flag(ctx, state_flag(), g_state);
+    } else {
+        bool readable = true;
+        try { set_disc_image(image); }
+        catch (const std::runtime_error&) { readable = false; } // it has gone since it was chosen: the old disc stays
+        if (readable) {
+            g_inserted_at = now_us + kDriveEmpty;
+            g_state_after = PSP_UMD_PRESENT | PSP_UMD_READY | (g_state & PSP_UMD_READABLE);
+            g_disc_present = false;
+            g_state = PSP_UMD_NOT_PRESENT;
+            change_kernel_flag(ctx, state_flag(), g_state);
+            notify_kernel_callback(g_callback, PSP_UMD_PRESENT | PSP_UMD_READABLE | PSP_UMD_CHANGED);
+        }
+    }
+    enable_cpu_interrupts();
+    ctx->r = registers;
+}
 
 void set_disc_in_drive(bool present) {
     g_disc_present = present;
@@ -143,10 +291,11 @@ void register_sce_umd(nid::NidRegistry& reg) {
     reg.register_by_name("sceUmdUser", "sceUmdCancelWaitDriveStat", &sceUmdCancelWaitDriveStat, true);
     reg.register_by_name("sceUmdUser", "sceUmdGetDiscInfo", &sceUmdGetDiscInfo, true);
     reg.register_by_name("sceUmdUser", "sceUmdGetErrorStat", &sceUmdGetErrorStat, true);
-    reg.register_by_name("sceUmdUser", "sceUmdReplacePermit", &sceUmdReplacePermit, true);
-    reg.register_by_name("sceUmdUser", "sceUmdReplaceProhibit", &sceUmdReplaceProhibit, true);
+    reg.register_by_name("sceUmdUser", "sceUmdReplacePermit", &umd::replace_permit, true);
+    reg.register_by_name("sceUmdUser", "sceUmdReplaceProhibit", &umd::replace_prohibit, true);
     reg.register_by_name("sceUmdUser", "sceUmdUnuseUMDDetectIntr", &sceUmdUnuseUMDDetectIntr, true);
-    reg.register_by_name("sceUmdUser", "sceUmdUnuseUMDInMsUsbWlan", &sceUmdUnuseUMDInMsUsbWlan, true);
+    // The same as sceUmdReplaceProhibit in uOFW's mediaman.
+    reg.register_by_name("sceUmdUser", "sceUmdUnuseUMDInMsUsbWlan", &umd::replace_prohibit, true);
     reg.register_by_name("sceUmdUser", "sceUmdUseUMDDetectIntr", &sceUmdUseUMDDetectIntr, true);
     reg.register_by_name("sceUmdUser", "sceUmdUseUMDInMsUsbWlan", &sceUmdUseUMDInMsUsbWlan, true);
 

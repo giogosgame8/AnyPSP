@@ -10,6 +10,7 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceMedia/impose_settings.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
 #include "runtime/cheats.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
@@ -625,6 +626,7 @@ void vblank_reached(CpuContext* ctx) {
     g_foreground = g_latched_addr != 0;
     present_current_frame(ctx);
     answer_home_button(ctx);
+    if (guest_runtime_active()) service_disc_change(ctx, host_now_us());
     if (!g_dump_ppm_path.empty() && !g_dumped_frame && g_display.vblank_count >= g_dump_after_vblanks) {
         dump_frame_to_ppm(ctx);
     }

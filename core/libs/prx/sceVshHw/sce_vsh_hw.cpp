@@ -3,11 +3,13 @@
 #include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceMedia/media_engine.hpp"
+#include "libs/prx/sceUmd/sce_umd.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/dispatch.hpp"
 #include "runtime/guest_memory.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -50,7 +52,7 @@ struct SysconHwState {
     uint32_t usb_status = 0;
     uint32_t wakeup_req = 0;
     uint32_t affirmative_retry = 0;
-    uint32_t baryon_version = 0x00050003u; // synthetic syscon firmware version
+    uint32_t baryon_version = 0x0022B200u; // of the board TA-085 in a PSP-2000, as PPSSPP has it
     uint32_t voltage_ctrl = 0;
     uint32_t tachyon_voltage = 0;
     uint32_t tachyon_avc_power = 0;
@@ -182,6 +184,28 @@ void vh_syscon_cb_power_switch(CpuContext* ctx) { vh_syscon_set_cb(ctx, kCbPower
 void vh_syscon_get_hr_status(CpuContext* ctx) { vh_bool(ctx, g_syscon.hr_power); }
 void vh_syscon_ctrl_voltage(CpuContext* ctx) { vh_store(ctx, g_syscon.voltage_ctrl); }
 void vh_syscon_get_baryon_version(CpuContext* ctx) { ctx->r[2] = g_syscon.baryon_version; }
+/// sceSysconGetBaryonVersion(s32* version)
+void vh_syscon_read_baryon_version(CpuContext* ctx) {
+    if (ctx->r[4] != 0) ctx->mem->write_u32(ctx->r[4], g_syscon.baryon_version);
+    ctx->r[2] = 0;
+}
+
+/// The 32 bytes that the chip keeps while the PSP is off: (place, memory, size) for both. Errors as in uOFW's syscon.c.
+std::array<uint8_t, 32> g_syscon_scratch{};
+uint32_t scratch_error(uint32_t place, uint32_t size) {
+    if (size != 1 && size != 2 && size != 4 && size != 8) return 0x80000104u;              // invalid size
+    return place % size != 0 || place > g_syscon_scratch.size() - size ? 0x80000102u : 0u; // invalid index
+}
+void vh_syscon_write_scratch(CpuContext* ctx) {
+    ctx->r[2] = scratch_error(ctx->r[4], ctx->r[6]);
+    if (ctx->r[2] == 0) ctx->mem->read_block(ctx->r[5], g_syscon_scratch.data() + ctx->r[4], ctx->r[6]);
+}
+void vh_syscon_read_scratch(CpuContext* ctx) {
+    ctx->r[2] = scratch_error(ctx->r[4], ctx->r[6]);
+    if (ctx->r[2] == 0) ctx->mem->write_block(ctx->r[5], g_syscon_scratch.data() + ctx->r[4], ctx->r[6]);
+}
+/// Of a PSP-2000, as PPSSPP has it.
+void vh_sysreg_tachyon_version(CpuContext* ctx) { ctx->r[2] = 0x00500000u; }
 
 // Second syscon wave: power rails, switches, battery AD channels and callbacks
 // are scalar getters/setters. Pointer-out register APIs stay safe stubs.
@@ -627,15 +651,6 @@ void vh_me_boot_start(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-uint32_t g_umd_drive_status = 0;
-constexpr uint32_t kUmdDetectCallbackId = 0x00000100u;
-uint32_t g_umd_detect_cb_id = kUmdDetectCallbackId;
-
-void vh_umd_clear_drive_status(CpuContext* ctx) { g_umd_drive_status = 0; ctx->r[2] = 0; }
-void vh_umd_get_detect_cb_id(CpuContext* ctx) { ctx->r[2] = g_umd_detect_cb_id; }
-void vh_umd_set_detect_cb_id(CpuContext* ctx) { vh_store(ctx, g_umd_detect_cb_id); }
-void vh_umd_get_event_flag_id(CpuContext* ctx) { ctx->r[2] = 0x00000200u; }
-
 uint32_t g_gprof_fn = 0;
 uint32_t g_gcov_fn = 0;
 uint32_t g_get_id_fn = 0;
@@ -922,34 +937,12 @@ void vh_me_power_ctrl_avc_power(CpuContext* ctx) {
 
 void vh_ge_edram_get_addr(CpuContext* ctx) { ctx->r[2] = VRAM_BASE; }
 
-bool g_umd_medium_present = true;
-
-void vh_umd_get_disc_info(CpuContext* ctx) {
-    if (ctx->mem == nullptr || ctx->r[4] == 0) {
-        ctx->r[2] = kErrInvalidArgument;
-        return;
-    }
-    if (!g_umd_medium_present) {
-        ctx->r[2] = kErrNotFound;
-        return;
-    }
-    ctx->mem->write_u32(ctx->r[4] + 4u, 0x10u); // PSP_UMD_TYPE_GAME
-    ctx->r[2] = 0;
-}
-
-void vh_umd_replace_permit(CpuContext* ctx) {
-    g_game_info.allow_replace_umd = 1;
-    sync_game_info(ctx);
-    ctx->r[2] = 0;
-}
-
-void vh_umd_replace_prohibit(CpuContext* ctx) {
-    g_game_info.allow_replace_umd = 0;
-    sync_game_info(ctx);
-    ctx->r[2] = 0;
-}
-
 } // namespace
+
+void set_allow_replace_umd(CpuContext* ctx, bool allow) {
+    g_game_info.allow_replace_umd = allow ? 1u : 0u;
+    sync_game_info(ctx);
+}
 
 void register_sce_vsh_hw(nid::NidRegistry& reg) {
     // Registered at the real hardware NIDs observed in the VSH trace (not the
@@ -997,6 +990,10 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("sceSyscon_driver", 0xD76A105Eu, "sceSysconSetPowerSwitchCallback", &vh_syscon_cb_power_switch, true);
     reg.register_handler("sceSyscon_driver", 0xE58B9388u, "sceSysconGetHRPowerStatus", &vh_syscon_get_hr_status, true);
     reg.register_handler("sceSyscon_driver", 0xF7BCD2A6u, "sceSysconCtrlVoltage", &vh_syscon_ctrl_voltage, true);
+    reg.register_handler("sceSyscon_driver", 0x7EC5A957u, "sceSysconGetBaryonVersion", &vh_syscon_read_baryon_version, true);
+    reg.register_handler("sceSyscon_driver", 0x65EB6096u, "sceSysconWriteScratchPad", &vh_syscon_write_scratch, true);
+    reg.register_handler("sceSyscon_driver", 0xEB277C88u, "sceSysconReadScratchPad", &vh_syscon_read_scratch, true);
+    reg.register_handler("sceSysreg_driver", 0xE2A5D1EEu, "sceSysregGetTachyonVersion", &vh_sysreg_tachyon_version, true);
     reg.register_handler("sceSyscon_driver", 0xFD5C58CBu, "_sceSysconGetBaryonVersion", &vh_syscon_get_baryon_version, true);
 
     // SysMemForKernel (22 stateful handlers)
@@ -1123,8 +1120,8 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("sceMeCore_driver", 0x5DFF5C50u, "sceMeBootStart", &vh_me_boot_start, true);
 
     // sceUmd - wave 2 (2 stateful handlers)
-    reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", &vh_umd_clear_drive_status, true);
-    reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", &vh_umd_get_detect_cb_id, true);
+    reg.register_handler("sceUmd", 0x6EDF57F1u, "sceUmdClearDriveStatus", &umd::clear_drive_status, true);
+    reg.register_handler("sceUmd", 0xA55109DDu, "sceUmdGetDetectUMDCallBackId", &umd::get_callback_id, true);
 
     // SysMemForKernel - wave 3 (19 stateful handlers)
     reg.register_handler("SysMemForKernel", 0x982A4779u, "sceKernelSetDNAS", &vh_sysmem_set_dnas, true);
@@ -1143,8 +1140,8 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0x76DA16E3u, "sceIoTerminateFd", &vh_io_terminate_fd, true);
 
     // sceUmd - wave 3 (2 stateful handlers)
-    reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", &vh_umd_set_detect_cb_id, true);
-    reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", &vh_umd_get_event_flag_id, true);
+    reg.register_handler("sceUmd", 0x060E934Du, "sceUmdSetDetectUMDCallBackId", &umd::set_callback_id, true);
+    reg.register_handler("sceUmd", 0xD2214D75u, "sceUmdGetUserEventFlagId", &umd::get_event_flag_id, true);
 
     // SysMemForKernel - wave 4 (13 stateful handlers)
     reg.register_handler("SysMemForKernel", 0xEF29061Cu, "sceKernelGetGameInfo", &vh_sysmem_get_game_info, true);
@@ -1179,9 +1176,9 @@ void register_sce_vsh_hw(nid::NidRegistry& reg) {
     reg.register_handler("IoFileMgrForKernel", 0xDCCD6185u, "sceIoGetUID", &vh_io_get_uid, true);
 
     // sceUmd - wave 4 (4 stateful handlers)
-    reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &vh_umd_get_disc_info, true);
-    reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &vh_umd_replace_permit, true);
-    reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &vh_umd_replace_prohibit, true);
+    reg.register_handler("sceUmd", 0xBA3D2A5Fu, "sceUmdGetDiscInfo", &umd::get_disc_info, true);
+    reg.register_handler("sceUmd", 0x0B14CE61u, "sceUmdReplacePermit", &umd::replace_permit, true);
+    reg.register_handler("sceUmd", 0x4F017CDEu, "sceUmdReplaceProhibit", &umd::replace_prohibit, true);
 
     // Public firmware NIDs grouped by API. See docs/dev/driver-exports.md.
 }

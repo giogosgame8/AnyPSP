@@ -3,6 +3,7 @@
 // the RTC's callback slot. Behaviour follows the uOFW documentation of 6.60.
 #include "libs/prx/guest_call.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 
 #include <array>
 #include <cstdint>
@@ -204,6 +205,9 @@ void rtc_get_secure_tick(CpuContext* ctx) {
 } // namespace
 
 void register_sce_driver_state(nid::NidRegistry& reg) {
+    // Charging over the cable or not: the port is activated either way (JPCSP sceUsb.java).
+    for (const char* library : {"sceUsb", "sceUsb_driver"})
+        reg.register_firmware_variants(library, "sceUsbActivateWithCharging", "sceUsb", 0x586DB82Cu, {0xE20B23A6u});
     reg.register_handler("sceLcdc_driver", 0x17D400B3u, "sceLcdcCheckMode", &lcdc_check_mode);
     reg.register_handler("sceLcdc_driver", 0x069F1235u, "sceLcdcSetMode", &lcdc_set_mode);
     reg.register_handler("sceLcdc_driver", 0x096C8E92u, "sceLcdcGetMode", &lcdc_get_mode);
@@ -217,6 +221,8 @@ void register_sce_driver_state(nid::NidRegistry& reg) {
     reg.register_handler("sceLcdc_driver", 0x0214C485u, "sceLcdcDisable", &lcdc_disable);
     reg.register_handler("sceLcdc_driver", 0x20AB2E05u, "sceLcdcInit", &lcdc_init);
     reg.register_handler("sceLcdc_driver", 0x02FE803Du, "sceLcdcReadVPC", &lcdc_read_vpc);
+    // Drivers may restart the PSP in every way, programs only in one.
+    reg.register_handler("scePower_driver", 0x9DAF25A0u, "scePowerRequestColdReset", &restart_console, true);
     reg.register_handler("scePower_driver", 0x115EF5AEu, "scePowerSetTachyonVoltage", &power_set_tachyon_voltage);
     reg.register_handler("scePower_driver", 0x071F03B8u, "scePowerGetTachyonVoltage", &power_get_tachyon_voltage);
     reg.register_handler("scePower_driver", 0x19DC5455u, "scePowerGetCurrentTachyonVoltage", &power_current_tachyon_voltage);

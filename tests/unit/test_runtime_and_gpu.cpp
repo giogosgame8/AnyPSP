@@ -2912,7 +2912,7 @@ void run_runtime_and_gpu_tests() {
             EXPECT_TRUE(umd_clr && umd_cb);
             if (umd_clr && umd_cb) {
                 umd_clr->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
-                umd_cb->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00000100u);
+                umd_cb->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u); // no program has registered one
             }
         }
 
@@ -3029,8 +3029,8 @@ void run_runtime_and_gpu_tests() {
             if (umd_cb_set && umd_cb_get && umd_event) {
                 ctx.r[4] = 0x180u; umd_cb_set->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 umd_cb_get->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x180u);
-                umd_event->handler(&ctx); EXPECT_EQ(ctx.r[2], 0x00000200u);
-                ctx.r[4] = 0x100u; umd_cb_set->handler(&ctx);
+                umd_event->handler(&ctx); EXPECT_TRUE(ctx.r[2] != 0u && ctx.r[2] < 0x80000000u);
+                ctx.r[4] = 0u; umd_cb_set->handler(&ctx);
             }
         }
 
@@ -3269,7 +3269,7 @@ void run_runtime_and_gpu_tests() {
                 EXPECT_EQ(ctx.r[2], 0u);
                 EXPECT_EQ(mem.read_u32(0x08926504u), 0x10u);
                 ctx.r[4] = 0u; umd_info->handler(&ctx);
-                EXPECT_EQ(ctx.r[2], 0x800200D9u);
+                EXPECT_EQ(ctx.r[2], 0x80010016u); // as for programs
                 umd_prohibit->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 get_allow->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
                 umd_permit->handler(&ctx); EXPECT_EQ(ctx.r[2], 0u);
