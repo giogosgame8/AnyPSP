@@ -11,14 +11,14 @@ Registrations are replayed in `register_all_prx_modules` order so alias registra
 
 | Area | Declared / Found | Real / Implemented | Safe / Offline Stub | Pending | Real Coverage |
 |------|-----------------|-------------------|---------------------|-------------------|---------------|
-| **PRX NIDs** | 35861 | 11432 | 3915 | 20514 | **31.88%** |
+| **PRX NIDs** | 36255 | 12018 | 3735 | 20502 | **33.15%** |
 | **MIPS / FPU / VFPU Opcodes** | 232 | 232 | 0 | 0 | **100.00%** |
 
 Utility tests cover MD5, SHA-1, SHA-256, Adler-32, MT19937, SFMT19937 and RTC date formatting and parsing. Coverage counts reflect source registrations and do not certify hardware compatibility.
 
-Of the 3915 safe/offline stubs, 1156 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
+Of the 3735 safe/offline stubs, 986 are handlers whose entire body only writes constants into `ctx` registers or halts the context (e.g. `ctx->r[2] = 0;`); these were previously counted as real. The rest come from the named offline stub files (`sce_net_wave_e.cpp`, `sce_wave_f/g/h.cpp`, `sce_paf_wave_i.cpp`).
 
-The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
+The 12018 real NIDs belong to **3238 distinct functions** (library + name). Firmware 3.60 and later gives most kernel, driver and VSH exports new NIDs in every version, so one function is usually declared under several NIDs; `tools/import_firmware_nids.py` wires those from PSPLibDoc.
 
 ## PRX Library Breakdown
 
@@ -27,7 +27,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `(syslib)` | 5 | 0 | 5 | 0 | 0.0% |
 | `ARKdebug` | 10 | 0 | 0 | 10 | 0.0% |
 | `AdrenalineCtrl` | 3 | 0 | 0 | 3 | 0.0% |
-| `ArkCtrl` | 4 | 0 | 4 | 0 | 0.0% |
+| `ArkCtrl` | 4 | 2 | 2 | 0 | 50.0% |
 | `BlueScreenOfDeathLib` | 2 | 0 | 0 | 2 | 0.0% |
 | `CacheCtrl` | 2 | 0 | 0 | 2 | 0.0% |
 | `DcManager` | 27 | 0 | 0 | 27 | 0.0% |
@@ -35,41 +35,41 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `DmacManForKernel` | 22 | 18 | 4 | 0 | 81.8% |
 | `ExceptionManagerForKernel` | 63 | 47 | 2 | 14 | 74.6% |
 | `FlashEmu` | 2 | 0 | 0 | 2 | 0.0% |
-| `InitForKernel` | 47 | 5 | 13 | 29 | 10.6% |
-| `InterruptManager` | 10 | 10 | 0 | 0 | 100.0% |
-| `InterruptManagerForKernel` | 285 | 205 | 24 | 56 | 71.9% |
-| `IoFileMgrForKernel` | 96 | 84 | 11 | 1 | 87.5% |
-| `IoFileMgrForUser` | 37 | 36 | 1 | 0 | 97.3% |
-| `KDebugForKernel` | 183 | 167 | 15 | 1 | 91.3% |
+| `InitForKernel` | 47 | 7 | 11 | 29 | 14.9% |
+| `InterruptManager` | 10 | 9 | 1 | 0 | 90.0% |
+| `InterruptManagerForKernel` | 292 | 213 | 23 | 56 | 73.0% |
+| `IoFileMgrForKernel` | 131 | 120 | 10 | 1 | 91.6% |
+| `IoFileMgrForUser` | 37 | 37 | 0 | 0 | 100.0% |
+| `KDebugForKernel` | 189 | 174 | 14 | 1 | 92.1% |
 | `KModule` | 1 | 0 | 0 | 1 | 0.0% |
 | `KUBridge` | 19 | 15 | 1 | 3 | 79.0% |
 | `Kernel_Library` | 19 | 19 | 0 | 0 | 100.0% |
 | `LflashFatfmt` | 1 | 0 | 1 | 0 | 0.0% |
-| `LoadCoreForKernel` | 174 | 125 | 46 | 3 | 71.8% |
+| `LoadCoreForKernel` | 187 | 103 | 81 | 3 | 55.1% |
 | `LoadExecForKernel` | 222 | 89 | 22 | 111 | 40.1% |
 | `LoadExecForUser` | 8 | 5 | 2 | 1 | 62.5% |
-| `ModuleMgrForKernel` | 366 | 87 | 235 | 44 | 23.8% |
-| `ModuleMgrForUser` | 22 | 16 | 6 | 0 | 72.7% |
+| `ModuleMgrForKernel` | 417 | 263 | 118 | 36 | 63.1% |
+| `ModuleMgrForUser` | 22 | 19 | 3 | 0 | 86.4% |
 | `PSPCompat` | 1 | 0 | 0 | 1 | 0.0% |
 | `Plutonium` | 4 | 0 | 0 | 4 | 0.0% |
 | `PopcornPrivate` | 6 | 0 | 0 | 6 | 0.0% |
 | `RebootForKernel` | 1 | 0 | 1 | 0 | 0.0% |
-| `StdioForKernel` | 19 | 13 | 6 | 0 | 68.4% |
+| `StdioForKernel` | 19 | 15 | 4 | 0 | 79.0% |
 | `StdioForUser` | 11 | 3 | 8 | 0 | 27.3% |
-| `SysMemForKernel` | 727 | 606 | 74 | 47 | 83.4% |
-| `SysMemUserForUser` | 31 | 28 | 3 | 0 | 90.3% |
+| `SysMemForKernel` | 727 | 617 | 72 | 38 | 84.9% |
+| `SysMemUserForUser` | 31 | 29 | 2 | 0 | 93.5% |
 | `SysTimerForKernel` | 81 | 81 | 0 | 0 | 100.0% |
 | `SysclibForKernel` | 44 | 39 | 5 | 0 | 88.6% |
 | `SysclibForUser` | 44 | 40 | 0 | 4 | 90.9% |
-| `SystemCtrlForKernel` | 103 | 33 | 17 | 53 | 32.0% |
-| `SystemCtrlForUser` | 84 | 33 | 13 | 38 | 39.3% |
-| `SystemCtrlPrivate` | 10 | 0 | 0 | 10 | 0.0% |
-| `ThreadManForKernel` | 151 | 141 | 8 | 2 | 93.4% |
+| `SystemCtrlForKernel` | 103 | 38 | 12 | 53 | 36.9% |
+| `SystemCtrlForUser` | 84 | 37 | 9 | 38 | 44.0% |
+| `SystemCtrlPrivate` | 10 | 1 | 0 | 9 | 10.0% |
+| `ThreadManForKernel` | 151 | 142 | 7 | 2 | 94.0% |
 | `ThreadManForUser` | 157 | 155 | 2 | 0 | 98.7% |
 | `USBHostFS` | 10 | 0 | 0 | 10 | 0.0% |
 | `USBHostFS_driver` | 10 | 0 | 0 | 10 | 0.0% |
 | `Uart4ForKernel` | 10 | 7 | 3 | 0 | 70.0% |
-| `UtilsForKernel` | 77 | 44 | 32 | 1 | 57.1% |
+| `UtilsForKernel` | 55 | 45 | 9 | 1 | 81.8% |
 | `UtilsForUser` | 48 | 26 | 22 | 0 | 54.2% |
 | `VersionSpoofer` | 1 | 0 | 0 | 1 | 0.0% |
 | `VitaPopsForKernel` | 1 | 0 | 0 | 1 | 0.0% |
@@ -135,7 +135,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceAudio` | 38 | 34 | 4 | 0 | 89.5% |
 | `sceAudioRouting` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceAudioRouting_driver` | 36 | 36 | 0 | 0 | 100.0% |
-| `sceAudio_driver` | 211 | 195 | 4 | 12 | 92.4% |
+| `sceAudio_driver` | 279 | 263 | 4 | 12 | 94.3% |
 | `sceAudioc` | 8 | 8 | 0 | 0 | 100.0% |
 | `sceAudioc2` | 3 | 0 | 3 | 0 | 0.0% |
 | `sceAudiocodec` | 10 | 8 | 1 | 1 | 80.0% |
@@ -159,7 +159,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceCodec_driver` | 62 | 0 | 14 | 48 | 0.0% |
 | `sceCodepage_driver` | 76 | 0 | 0 | 76 | 0.0% |
 | `sceCtrl` | 26 | 25 | 1 | 0 | 96.2% |
-| `sceCtrl_driver` | 287 | 254 | 5 | 28 | 88.5% |
+| `sceCtrl_driver` | 307 | 276 | 3 | 28 | 89.9% |
 | `sceDNASCore_driver` | 19 | 0 | 19 | 0 | 0.0% |
 | `sceDNASCore_lib` | 18 | 0 | 18 | 0 | 0.0% |
 | `sceDNAS_lib` | 10 | 0 | 8 | 2 | 0.0% |
@@ -200,7 +200,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceHprm` | 13 | 7 | 2 | 4 | 53.9% |
 | `sceHprm_driver` | 230 | 106 | 11 | 113 | 46.1% |
 | `sceHtmlViewerHelper` | 110 | 0 | 0 | 110 | 0.0% |
-| `sceHttp` | 83 | 37 | 45 | 1 | 44.6% |
+| `sceHttp` | 83 | 49 | 33 | 1 | 59.0% |
 | `sceHttpStorage` | 6 | 6 | 0 | 0 | 100.0% |
 | `sceHttpStorage_bridge` | 10 | 0 | 0 | 10 | 0.0% |
 | `sceHttpStorage_driver` | 7 | 7 | 0 | 0 | 100.0% |
@@ -240,10 +240,10 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceMeAudio_driver` | 52 | 0 | 2 | 50 | 0.0% |
 | `sceMeBooter_driver` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceMeCore_driver` | 41 | 10 | 3 | 28 | 24.4% |
-| `sceMeMemory_driver` | 22 | 22 | 0 | 0 | 100.0% |
+| `sceMeMemory_driver` | 30 | 30 | 0 | 0 | 100.0% |
 | `sceMePower_driver` | 26 | 20 | 5 | 1 | 76.9% |
 | `sceMeVideo_driver` | 64 | 0 | 0 | 64 | 0.0% |
-| `sceMeWrapper_driver` | 195 | 62 | 6 | 127 | 31.8% |
+| `sceMeWrapper_driver` | 203 | 70 | 6 | 127 | 34.5% |
 | `sceMemab_driver` | 56 | 0 | 10 | 46 | 0.0% |
 | `sceMesgIns_driver` | 18 | 0 | 0 | 18 | 0.0% |
 | `sceMesgLed_driver` | 188 | 0 | 16 | 172 | 0.0% |
@@ -258,9 +258,9 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceMlnpsnl_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceMp3` | 25 | 23 | 2 | 0 | 92.0% |
 | `sceMp4` | 37 | 25 | 12 | 0 | 67.6% |
-| `sceMpeg` | 67 | 49 | 18 | 0 | 73.1% |
-| `sceMpegbase` | 12 | 7 | 1 | 4 | 58.3% |
-| `sceMpegbase_driver` | 11 | 7 | 2 | 2 | 63.6% |
+| `sceMpeg` | 67 | 52 | 15 | 0 | 77.6% |
+| `sceMpegbase` | 11 | 8 | 0 | 3 | 72.7% |
+| `sceMpegbase_driver` | 10 | 8 | 1 | 1 | 80.0% |
 | `sceMsVideo` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceMsVideoPluginHeap` | 4 | 0 | 0 | 4 | 0.0% |
 | `sceMt19937` | 2 | 2 | 0 | 0 | 100.0% |
@@ -279,7 +279,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceNetApDialogDummy` | 4 | 0 | 4 | 0 | 0.0% |
 | `sceNetApctl` | 21 | 21 | 0 | 0 | 100.0% |
 | `sceNetApctl_internal_user` | 3 | 3 | 0 | 0 | 100.0% |
-| `sceNetApctl_lib` | 7 | 3 | 4 | 0 | 42.9% |
+| `sceNetApctl_lib` | 7 | 5 | 2 | 0 | 71.4% |
 | `sceNetApctl_lib2` | 6 | 0 | 0 | 6 | 0.0% |
 | `sceNetIfhandle` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceNetIfhandle_driver` | 63 | 4 | 39 | 20 | 6.3% |
@@ -293,7 +293,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceNet_lib` | 137 | 27 | 105 | 5 | 19.7% |
 | `sceNp` | 80 | 0 | 7 | 73 | 0.0% |
 | `sceNp9660_driver` | 9 | 0 | 0 | 9 | 0.0% |
-| `sceNpAuth` | 14 | 1 | 3 | 10 | 7.1% |
+| `sceNpAuth` | 14 | 2 | 5 | 7 | 14.3% |
 | `sceNpCamp` | 12 | 0 | 0 | 12 | 0.0% |
 | `sceNpCommerce2` | 100 | 0 | 0 | 100 | 0.0% |
 | `sceNpCommerce2RegCam` | 898 | 0 | 0 | 898 | 0.0% |
@@ -307,13 +307,13 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceNwman_driver` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceOnesegLnch` | 4 | 0 | 0 | 4 | 0.0% |
 | `sceOpenPSID` | 3 | 2 | 0 | 1 | 66.7% |
-| `sceOpenPSID_driver` | 8 | 1 | 1 | 6 | 12.5% |
+| `sceOpenPSID_driver` | 8 | 2 | 0 | 6 | 25.0% |
 | `sceP3da` | 4 | 1 | 2 | 1 | 25.0% |
 | `sceP3da_driver` | 3 | 0 | 2 | 1 | 0.0% |
 | `scePEQ` | 3 | 0 | 3 | 0 | 0.0% |
 | `scePEQ_driver` | 4 | 0 | 4 | 0 | 0.0% |
 | `scePadSvc_driver` | 40 | 0 | 0 | 40 | 0.0% |
-| `scePaf` | 4601 | 2152 | 765 | 1684 | 46.8% |
+| `scePaf` | 4619 | 2167 | 765 | 1687 | 46.9% |
 | `scePafHeaparea` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceParseHttp` | 2 | 2 | 0 | 0 | 100.0% |
 | `sceParseUri` | 6 | 4 | 2 | 0 | 66.7% |
@@ -322,8 +322,8 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `scePcact_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `scePopsMan` | 19 | 0 | 18 | 1 | 0.0% |
 | `scePopsMan_driver` | 5 | 0 | 5 | 0 | 0.0% |
-| `scePower` | 60 | 53 | 7 | 0 | 88.3% |
-| `scePower_driver` | 754 | 679 | 33 | 42 | 90.0% |
+| `scePower` | 60 | 54 | 6 | 0 | 90.0% |
+| `scePower_driver` | 754 | 681 | 31 | 42 | 90.3% |
 | `scePsheet` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsheet_driver` | 7 | 0 | 7 | 0 | 0.0% |
 | `scePsmf` | 27 | 23 | 2 | 2 | 85.2% |
@@ -333,12 +333,12 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `scePspNpDrm_user` | 6 | 0 | 6 | 0 | 0.0% |
 | `scePwm_driver` | 18 | 0 | 9 | 9 | 0.0% |
 | `sceReg` | 20 | 20 | 0 | 0 | 100.0% |
-| `sceReg_driver` | 194 | 191 | 1 | 2 | 98.5% |
+| `sceReg_driver` | 202 | 200 | 1 | 1 | 99.0% |
 | `sceResmap_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceResmgr` | 2 | 1 | 0 | 1 | 50.0% |
 | `sceResmgr_driver` | 2 | 0 | 0 | 2 | 0.0% |
 | `sceRtc` | 51 | 46 | 0 | 5 | 90.2% |
-| `sceRtc_driver` | 430 | 404 | 7 | 19 | 94.0% |
+| `sceRtc_driver` | 454 | 431 | 7 | 16 | 94.9% |
 | `sceSamantha_driver` | 238 | 0 | 0 | 238 | 0.0% |
 | `sceSasCore` | 32 | 32 | 0 | 0 | 100.0% |
 | `sceSasCore_driver` | 2 | 0 | 2 | 0 | 0.0% |
@@ -349,21 +349,21 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceSircs` | 4 | 0 | 4 | 0 | 0.0% |
 | `sceSircs_driver` | 4 | 0 | 4 | 0 | 0.0% |
 | `sceSkypeIo` | 21 | 0 | 0 | 21 | 0.0% |
-| `sceSsl` | 12 | 4 | 8 | 0 | 33.3% |
+| `sceSsl` | 4 | 4 | 0 | 0 | 100.0% |
 | `sceSsl_lib` | 172 | 0 | 167 | 5 | 0.0% |
 | `sceSuspendForKernel` | 16 | 12 | 4 | 0 | 75.0% |
 | `sceSuspendForUser` | 6 | 6 | 0 | 0 | 100.0% |
 | `sceSysEventForKernel` | 5 | 5 | 0 | 0 | 100.0% |
-| `sceSyscon_driver` | 1095 | 996 | 59 | 40 | 91.0% |
-| `sceSysreg_driver` | 1179 | 1005 | 82 | 92 | 85.2% |
+| `sceSyscon_driver` | 1095 | 999 | 56 | 40 | 91.2% |
+| `sceSysreg_driver` | 1240 | 1066 | 82 | 92 | 86.0% |
 | `sceTmdlcd_driver` | 72 | 0 | 0 | 72 | 0.0% |
 | `sceUSB_Stor_Ms_driver` | 14 | 0 | 10 | 4 | 0.0% |
-| `sceUmd` | 322 | 297 | 20 | 5 | 92.2% |
+| `sceUmd` | 340 | 318 | 16 | 6 | 93.5% |
 | `sceUmd9660_driver` | 81 | 0 | 8 | 73 | 0.0% |
 | `sceUmdCacheUser` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceUmdCache_driver` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceUmdMan_driver` | 296 | 2 | 120 | 174 | 0.7% |
-| `sceUmdUser` | 18 | 13 | 5 | 0 | 72.2% |
+| `sceUmdUser` | 18 | 15 | 3 | 0 | 83.3% |
 | `sceUsb` | 19 | 11 | 2 | 6 | 57.9% |
 | `sceUsb1Seg` | 210 | 0 | 22 | 188 | 0.0% |
 | `sceUsb1Seg_driver` | 210 | 0 | 22 | 188 | 0.0% |
@@ -393,19 +393,19 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceUsbstor_internal` | 7 | 0 | 5 | 2 | 0.0% |
 | `sceUsbstormln` | 6 | 2 | 4 | 0 | 33.3% |
 | `sceUsbstormln_driver` | 36 | 12 | 0 | 24 | 33.3% |
-| `sceUtility` | 111 | 57 | 0 | 54 | 51.4% |
+| `sceUtility` | 111 | 60 | 2 | 49 | 54.0% |
 | `sceUtility_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceUtility_netparam_internal` | 22 | 4 | 5 | 13 | 18.2% |
-| `sceUtility_private` | 269 | 4 | 29 | 236 | 1.5% |
-| `sceVaudio` | 8 | 7 | 1 | 0 | 87.5% |
-| `sceVaudio_driver` | 11 | 5 | 5 | 1 | 45.5% |
+| `sceUtility_netparam_internal` | 40 | 22 | 5 | 13 | 55.0% |
+| `sceUtility_private` | 287 | 22 | 29 | 236 | 7.7% |
+| `sceVaudio` | 8 | 8 | 0 | 0 | 100.0% |
+| `sceVaudio_driver` | 11 | 6 | 4 | 1 | 54.5% |
 | `sceVe` | 30 | 0 | 0 | 30 | 0.0% |
 | `sceVideo` | 1 | 0 | 0 | 1 | 0.0% |
 | `sceVideoc` | 14 | 9 | 3 | 2 | 64.3% |
 | `sceVideoc_driver` | 1 | 0 | 1 | 0 | 0.0% |
 | `sceVideocodec` | 14 | 10 | 3 | 1 | 71.4% |
 | `sceVideocodec_driver` | 2 | 0 | 2 | 0 | 0.0% |
-| `sceVshBridge` | 803 | 300 | 91 | 412 | 37.4% |
+| `sceVshBridge` | 832 | 323 | 81 | 428 | 38.8% |
 | `sceVshBridge_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `sceVshBridge_msapp` | 30 | 4 | 22 | 4 | 13.3% |
 | `sceVshBridge_msapp_driver` | 2 | 0 | 2 | 0 | 0.0% |
@@ -418,7 +418,7 @@ The 11432 real NIDs belong to **3149 distinct functions** (library + name). Firm
 | `sceVshNetconf_bt` | 18 | 0 | 0 | 18 | 0.0% |
 | `sceVshRssCommon` | 593 | 0 | 0 | 593 | 0.0% |
 | `sceWlanDrv` | 3 | 3 | 0 | 0 | 100.0% |
-| `sceWlanDrv_driver` | 130 | 14 | 18 | 98 | 10.8% |
+| `sceWlanDrv_driver` | 146 | 30 | 18 | 98 | 20.6% |
 | `sceWlanDrv_lib` | 100 | 5 | 15 | 80 | 5.0% |
 | `sceWmd_driver` | 2 | 0 | 2 | 0 | 0.0% |
 | `semaphore` | 4 | 0 | 4 | 0 | 0.0% |

@@ -166,6 +166,20 @@ def _sha1_nid(name: str) -> int:
     return int.from_bytes(digest[:4], "little")
 
 
+def _unroll_libraries(body: str) -> str:
+    """Writes out loops that register the same functions for several libraries."""
+    loop = re.compile(r"for\s*\(\s*const\s+char\s*\*\s*(?:const\s+)?(\w+)\s*:\s*\{([^{}]*)\}\s*\)\s*\{")
+    at = 0
+    while m := loop.search(body, at):
+        end = _match_braces(_blank_literals(body), m.end() - 1)
+        inner = body[m.end():end - 1]
+        copies = "".join(re.sub(rf"\b{m.group(1)}\b", lambda _: f'"{name}"', inner)
+                         for name in re.findall(r'"([^"]+)"', m.group(2)))
+        body = body[:m.start()] + copies + body[end:]
+        at = m.start() + len(copies)
+    return body
+
+
 def scan_prx_nids(root: Path) -> dict[str, Any]:
     prx_dir = root / "core" / "libs" / "prx"
     handler_map = _build_handler_map(prx_dir)
@@ -208,7 +222,7 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
         for m in reg_fn_pat.finditer(code):
             start = m.end() - 1
             end = _match_braces(blank, start)
-            reg_funcs.setdefault(m.group(1), (cpp.name, code[start + 1:end - 1]))
+            reg_funcs.setdefault(m.group(1), (cpp.name, _unroll_libraries(code[start + 1:end - 1])))
 
     prx_registry = _strip_comments(
         (prx_dir / "prx_registry.cpp").read_text(encoding="utf-8", errors="replace")
@@ -222,9 +236,9 @@ def scan_prx_nids(root: Path) -> dict[str, Any]:
     token_re = re.compile(
         r"(?P<assign>\b(\w+)\s*=\s*(lookup_user_handler|vt_alias)\s*\(\s*reg\s*,\s*\"(?P<alib>[^\"]+)\"\s*,\s*"
         r"(?:\"(?P<aname>[^\"]+)\"|(?P<anid>0x[0-9A-Fa-f]+)u?)\s*\))"
-        r"|(?:reg\.register_by_name\s*\(\s*\"(?P<blib>[^\"]+)\"\s*,\s*\"(?P<bname>[^\"]+)\"\s*,\s*&?\s*(?P<bhandler>\w+)(?:<[^<>]*>)?\s*(?:,\s*(?P<bflag>true|false))?\s*\))"
-        r"|(?:reg\.register_handler\s*\(\s*\"(?P<hlib>[^\"]+)\"\s*,\s*(?P<hnid>0x[0-9A-Fa-f]+)u?\s*,\s*\"(?P<hname>[^\"]+)\"\s*,\s*&?\s*(?P<hhandler>\w+)(?:<[^<>]*>)?\s*(?:,\s*(?P<hflag>true|false))?\s*\))"
-        r"|(?:reg\.register_variants\s*\(\s*\"(?P<vlib>[^\"]+)\"\s*,\s*\"(?P<vname>[^\"]+)\"\s*,\s*&?\s*(?P<vhandler>\w+)(?:<[^<>]*>)?\s*,\s*\{(?P<vnids>[^{}]+)\}\s*\))"
+        r"|(?:reg\.register_by_name\s*\(\s*\"(?P<blib>[^\"]+)\"\s*,\s*\"(?P<bname>[^\"]+)\"\s*,\s*&?\s*(?:\w+::)*(?P<bhandler>\w+)(?:<[^<>]*>)?\s*(?:,\s*(?P<bflag>true|false))?\s*\))"
+        r"|(?:reg\.register_handler\s*\(\s*\"(?P<hlib>[^\"]+)\"\s*,\s*(?P<hnid>0x[0-9A-Fa-f]+)u?\s*,\s*\"(?P<hname>[^\"]+)\"\s*,\s*&?\s*(?:\w+::)*(?P<hhandler>\w+)(?:<[^<>]*>)?\s*(?:,\s*(?P<hflag>true|false))?\s*\))"
+        r"|(?:reg\.register_variants\s*\(\s*\"(?P<vlib>[^\"]+)\"\s*,\s*\"(?P<vname>[^\"]+)\"\s*,\s*&?\s*(?:\w+::)*(?P<vhandler>\w+)(?:<[^<>]*>)?\s*,\s*\{(?P<vnids>[^{}]+)\}\s*\))"
         r"|(?:reg\.register_firmware_variants\s*\(\s*\"(?P<flib>[^\"]+)\"\s*,\s*\"(?P<fname>[^\"]+)\"\s*,\s*\"(?P<fsrc>[^\"]+)\"\s*,\s*(?P<fnid>0x[0-9A-Fa-f]+)u?\s*,\s*\{(?P<fnids>[^{}]+)\}\s*\))"
         r"|(?:reg\.name_pending\s*\(\s*\"(?P<plib>[^\"]+)\"\s*,\s*\"(?P<pname>[^\"]+)\"\s*,\s*\{(?P<pnids>[^{}]+)\}\s*\))"
         r"|(?P<dir>\bh\s*=\s*&?\s*(?P<dsym>\w+)\s*;)"

@@ -65,6 +65,38 @@ from start to end ([state of each game](../user/GAMES.md)).
       All threads shared one folder before, which started in the program's own. uOFW and PPSSPP agree on this. Also
       `sceIoChangeThreadCwd` and `sceIoGetIobUserLevel`
     - `sceIoAssign` and `sceIoUnassign` did nothing. Now a program can take a name such as `flash0:` away and give a device another one
+  - [x] More functions do what they say (2027-01-02), each after a public source (uOFW, PPSSPP, JPCSP, PSPSDK). Many counted as done
+    before but gave fixed or made-up answers. Where no source explains a function, it is an honest gap again:
+    - Changing the disc: games are told that the old disc went and the new one came. The button for it in the window is still missing
+    - Battery, idle timers and power modes; the PSP's four hardware timers; modules that are loaded from memory or by the kernel, and
+      the kernel's list of them; the kernel's memory blocks
+    - Sound and video: subtitles and user data in film streams, the kinds of pictures in a stream, microphone settings
+    - The PSP's windows for installing game data, joining a group and taking pictures
+    - Saves: a game also gets the pictures and the sound of a save that it has room for, and data that does not fit counts as broken
+    - Web connections that stay open for the next request, and websites that ask for a name and a password
+    - Commands for the memory stick and the disc drive, the times at which the clock was set, and network modules in the kernel's list
+    - Names for about 3,100 more function numbers, and 32 numbers that pointed to the wrong function
+    - A bug that this work found: a game that allows or forbids changing the disc had 220 bytes of its own memory overwritten. The
+      kernel's structures were at fixed places there and are now in the kernel's memory. 0.1.0-beta.2 seems to have the fault, too
+    - Jumps in the slot after another jump, and calls with data behind them, run as on a PSP
+  - [x] Looked for whole libraries that are missing (2027-01-02), against the imports of 19 games, the menu's trace and the public lists
+    of uOFW, PPSSPP, JPCSP, PSPSDK and psplibdoc. Games and the menu: none, although many of the menu's are known by name only. Of 54
+    that AnyPSP does not know, 21 are only for Sony's updater and 33 for homebrew and plugins, which mostly bring them along. One is worth
+    building: `MediaEngine`, with which the homebrew DaedalusX64 runs its own code on the PSP's second processor. AnyPSP does not run
+    a program's code there yet
+  - [x] Ad hoc multiplayer on one computer with a PSP's times (2027-01-02). A message is 2 ms in the air, half of the shortest way there
+    and back that was recorded. Games that wait for each other in every picture run at 51 to 59 steps a second instead of 26; a PSP
+    does 47 to 51. One thing is different on purpose: when it cannot be an answer, a message on the same computer can be read earlier,
+    because the two programs share a clock and could otherwise miss each other in every picture
+  - [ ] Left open by this work:
+    - The button that changes the disc, and a program that starts another one after a change begins with the first disc again
+    - Whether kernel programs may give a thread a priority outside 8 to 119 later on; the recording only shows it for new threads
+    - Unknown functions that a game calls are in the log, but not in the report at the end of a run
+    - `longjmp` after a jump that also stores the way back; installing large game data without reading each file whole
+    - How the windows for installing and for groups look on a PSP; the sources do not show it
+    - `sceHttp`: the program's function for redirects is not called, because only the PS Vita's headers have its arguments. Passwords in
+      the "Digest" way are missing. That a negative answer to the question for a password means "none" is assumed
+    - The alarm of `sceRtcRegisterCallback`; the color table of `sceMpegBase` AC9E717E, whose layout is not known
   - [x] Lights cost about a quarter less time when the processor draws (2027-01-02): 20,000 corners with 4 lights take 14.2 ms instead of
     19.3, with the same pictures
   - [x] Textures as a PSP reads them (2027-01-01), checked against recordings of a real PSP. Which smaller copy is drawn goes by the
@@ -342,7 +374,7 @@ no code was looked at. The order inside a block is the order to do them. Things 
   the PSP's messages since 2027-01-01, see "All system dialogs" below.
 - [ ] The functions the menu asks for that have no behavior yet. A recording of a real PSP names 1,989, and 663 had none when it was
   read. The menu goes on without those that it was seen calling: `sceUsb` 8BFC3DE8 and 89DE0DC5, `sceMePower_driver` 1862B784 and E9F69ACF,
-  `sceImpose_driver` CE16DF6D, `sceDve_driver` ED631526 and 253B69B6, `sceNetAdhocDownload` C8402ACD, `SysMemForKernel` 807179E7, and
+  `sceImpose_driver` CE16DF6D, `sceDve_driver` ED631526 and 253B69B6, `sceNetAdhocDownload` C8402ACD (InitClientWithMpid), `SysMemForKernel` 807179E7 (SetParamSfo), and
   `sceUtility_netparam_internal` 6B1BC62C. Those of `sceMSAudio_driver` and `sceMgr_driver` are copy protection and stay missing.
 - [x] The wave in the background (2026-12-29). It is a curved surface, and AnyPSP left out the wrong side of all such surfaces when a
   program asks for one side only. This can also have hidden things in games.
@@ -541,8 +573,8 @@ details; the tasks below are ordered by what stops programs from running, not by
       keys of the full-size layout. Those are decided in `osk_plugin.prx`, which is encrypted and is not read here.
     - `msgdialog/dialog` and `msgdialog/workshare` measure how much CPU time the dialog takes, `savedata/nomemstick` needs a
       console without a memory stick, and `systemparam` expects the settings of the recording console.
-    - The network, screenshot, game sharing, sign-in and data install dialogs end as cancelled, and the browser reports too
-      little memory.
+    - The game sharing and sign-in dialogs end as cancelled, and the browser reports too little memory. Those for the network,
+      pictures and installed data do their work since 2027-01-02.
 
 Only decrypted programs are supported. Decryption keys and game files stay out of the project.
 

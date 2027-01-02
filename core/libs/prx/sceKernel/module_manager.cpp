@@ -1016,19 +1016,18 @@ void reset_modules(CpuContext* ctx, uint32_t entry, const ProgramInfo& program) 
 }
 
 void register_kernel_modules(nid::NidRegistry& reg) {
-    constexpr const char *kLoadCore = "LoadCoreForKernel", *kManager = "ModuleMgrForKernel";
-    reg.register_handler(kLoadCore, 0xCF8A41B1u, "sceKernelFindModuleByName", &sceKernelFindModuleByName, true);
-    reg.register_handler(kLoadCore, 0xFB8AE27Du, "sceKernelFindModuleByAddress", &sceKernelFindModuleByAddress, true);
-    reg.register_handler(kLoadCore, 0xCCE4A157u, "sceKernelFindModuleByUID", &sceKernelFindModuleByUID, true);
-    reg.register_handler(kLoadCore, 0xF32A2940u, "sceKernelModuleFromUID", &sceKernelFindModuleByUID, true);
-    reg.register_handler(kLoadCore, 0x52A86C21u, "sceKernelGetModuleFromUID", &sceKernelFindModuleByUID, true);
-    reg.register_handler(kLoadCore, 0x82CE54EDu, "sceKernelModuleCount", &sceKernelModuleCount, true);
-    reg.register_handler(kLoadCore, 0xC0584F0Cu, "sceKernelGetModuleList", &sceKernelGetModuleList, true);
-    reg.register_handler(kLoadCore, 0x05D915DBu, "sceKernelGetModuleIdListForKernel",
+    reg.register_handler("LoadCoreForKernel", 0xCF8A41B1u, "sceKernelFindModuleByName", &sceKernelFindModuleByName, true);
+    reg.register_handler("LoadCoreForKernel", 0xFB8AE27Du, "sceKernelFindModuleByAddress", &sceKernelFindModuleByAddress, true);
+    reg.register_handler("LoadCoreForKernel", 0xCCE4A157u, "sceKernelFindModuleByUID", &sceKernelFindModuleByUID, true);
+    reg.register_handler("LoadCoreForKernel", 0xF32A2940u, "sceKernelModuleFromUID", &sceKernelFindModuleByUID, true);
+    reg.register_handler("LoadCoreForKernel", 0x52A86C21u, "sceKernelGetModuleFromUID", &sceKernelFindModuleByUID, true);
+    reg.register_handler("LoadCoreForKernel", 0x82CE54EDu, "sceKernelModuleCount", &sceKernelModuleCount, true);
+    reg.register_handler("LoadCoreForKernel", 0xC0584F0Cu, "sceKernelGetModuleList", &sceKernelGetModuleList, true);
+    reg.register_handler("LoadCoreForKernel", 0x05D915DBu, "sceKernelGetModuleIdListForKernel",
                          &sceKernelGetModuleIdListForKernel, true);
-    reg.register_handler(kLoadCore, 0x929B5C69u, "sceKernelGetModuleListWithAlloc",
+    reg.register_handler("LoadCoreForKernel", 0x929B5C69u, "sceKernelGetModuleListWithAlloc",
                          &sceKernelGetModuleListWithAlloc, true);
-    reg.register_handler(kLoadCore, 0x616FCCCDu, "sceKernelSetBootCallbackLevel", &sceKernelSetBootCallbackLevel, true);
+    reg.register_handler("LoadCoreForKernel", 0x616FCCCDu, "sceKernelSetBootCallbackLevel", &sceKernelSetBootCallbackLevel, true);
 
     // uOFW's modulemgr_kernel.h: sceKernelLoadModuleBufferMs and ...App take (size, buffer, flags, options) like the one for
     // USB and WLAN. They differ in which programs may call them.
@@ -1039,29 +1038,29 @@ void register_kernel_modules(nid::NidRegistry& reg) {
     reg.register_handler("ModuleMgrForUser", 0xFEF27DC1u, "sceKernelLoadModuleDNAS", &sceKernelLoadModuleDNAS, true);
     reg.register_handler("ModuleMgrForUser", 0xCDE1C1FEu, "sceKernelCheckTextSegment", &sceKernelCheckTextSegment, true);
 
-    reg.register_handler(kManager, 0xBA889C07u, "sceKernelLoadModuleBuffer", &sceKernelLoadModuleBuffer, true);
-    reg.register_handler(kManager, 0xF0CAC59Eu, "sceKernelLoadModuleBufferVSH",
+    reg.register_handler("ModuleMgrForKernel", 0xBA889C07u, "sceKernelLoadModuleBuffer", &sceKernelLoadModuleBuffer, true);
+    reg.register_handler("ModuleMgrForKernel", 0xF0CAC59Eu, "sceKernelLoadModuleBufferVSH",
                          &sceKernelLoadModuleBufferUsbWlan, true);
-    reg.register_handler(kManager, 0x4E62C48Au, "sceKernelLoadModuleBufferForKernel",
+    reg.register_handler("ModuleMgrForKernel", 0x4E62C48Au, "sceKernelLoadModuleBufferForKernel",
                          &sceKernelLoadModuleBufferUsbWlan, true);
-    reg.register_handler(kManager, 0xEF7A7F02u, "sceKernelLoadModuleBufferBootInitBtcnf",
+    reg.register_handler("ModuleMgrForKernel", 0xEF7A7F02u, "sceKernelLoadModuleBufferBootInitBtcnf",
                          &sceKernelLoadModuleBufferUsbWlan, true);
-    reg.register_handler(kManager, 0x91B87FAEu, "sceKernelLoadModuleVSHByID", &sceKernelLoadModuleByID, true);
-    reg.register_handler(kManager, 0xAB77DC5Au, "sceKernelLoadModuleBootInitConfig", &sceKernelLoadModule, true);
-    reg.register_handler(kManager, 0xA1A78C58u, "sceKernelLoadModuleForLoadExecVSHDisc", &sceKernelLoadModule, true);
-    reg.register_handler(kManager, 0x896C15B6u, "sceKernelLoadModuleForLoadExecVSHDiscUpdater",
+    reg.register_handler("ModuleMgrForKernel", 0x91B87FAEu, "sceKernelLoadModuleVSHByID", &sceKernelLoadModuleByID, true);
+    reg.register_handler("ModuleMgrForKernel", 0xAB77DC5Au, "sceKernelLoadModuleBootInitConfig", &sceKernelLoadModule, true);
+    reg.register_handler("ModuleMgrForKernel", 0xA1A78C58u, "sceKernelLoadModuleForLoadExecVSHDisc", &sceKernelLoadModule, true);
+    reg.register_handler("ModuleMgrForKernel", 0x896C15B6u, "sceKernelLoadModuleForLoadExecVSHDiscUpdater",
                          &sceKernelLoadModule, true);
-    reg.register_handler(kManager, 0x6DE9FF11u, "sceKernelLoadModuleForLoadExecForUser", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0x853A6C16u, "sceKernelLoadModuleForLoadExecVSHDiscEmu", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0x6723BBFFu, "sceKernelLoadModuleForLoadExecVSHMs1", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0x49C5B9E1u, "sceKernelLoadModuleForLoadExecVSHMs2", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0xECC2EAA9u, "sceKernelLoadModuleForLoadExecVSHMs3", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0x0CE03872u, "sceKernelLoadModuleForLoadExecVSHMs5", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &load_module_of_kind, true);
-    reg.register_handler(kManager, 0xA40EC254u, "sceKernelSetNpDrmGetModuleKeyFunction",
+    reg.register_handler("ModuleMgrForKernel", 0x6DE9FF11u, "sceKernelLoadModuleForLoadExecForUser", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0x853A6C16u, "sceKernelLoadModuleForLoadExecVSHDiscEmu", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0x6723BBFFu, "sceKernelLoadModuleForLoadExecVSHMs1", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0x49C5B9E1u, "sceKernelLoadModuleForLoadExecVSHMs2", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0xECC2EAA9u, "sceKernelLoadModuleForLoadExecVSHMs3", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0xF07E1A2Fu, "sceKernelLoadModuleForLoadExecVSHMs4", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0x0CE03872u, "sceKernelLoadModuleForLoadExecVSHMs5", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0xE8422026u, "sceKernelLoadModuleForLoadExecVSHMs6", &load_module_of_kind, true);
+    reg.register_handler("ModuleMgrForKernel", 0xA40EC254u, "sceKernelSetNpDrmGetModuleKeyFunction",
                          &sceKernelSetNpDrmGetModuleKeyFunction, true);
-    reg.register_handler(kManager, 0xC3DDABEFu, "sceKernelNpDrmGetModuleKey", &sceKernelNpDrmGetModuleKey, true);
+    reg.register_handler("ModuleMgrForKernel", 0xC3DDABEFu, "sceKernelNpDrmGetModuleKey", &sceKernelNpDrmGetModuleKey, true);
 }
 
 void register_module_manager(nid::NidRegistry& reg) {
