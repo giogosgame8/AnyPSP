@@ -1139,6 +1139,38 @@ void run_runtime_and_gpu_tests() {
     EXPECT_EQ(ctx.r[2], 25u + 4u * 2u); // the length, and 2 more for each escaped character
     EXPECT_EQ(mem.read_cstr(0x08906380u), std::string("hello world/a?b=1"));
 
+    const auto* uri_parse = nids.lookup("sceParseUri", anypsp::nid::compute_nid("sceUriParse"));
+    const auto* uri_build = nids.lookup("sceParseUri", anypsp::nid::compute_nid("sceUriBuild"));
+    EXPECT_TRUE(uri_parse && uri_build);
+    const auto rebuilt = [&](const std::string& uri, uint32_t flags) {
+        constexpr uint32_t kText = 0x08906F00u, kParts = 0x08907000u, kWork = 0x08907100u, kSize = 0x08907300u, kOut = 0x08907400u;
+        mem.write_block(kText, uri.c_str(), static_cast<uint32_t>(uri.size() + 1));
+        ctx.r[4] = kParts; ctx.r[5] = kText; ctx.r[6] = kWork; ctx.r[7] = kSize; ctx.r[8] = 0x200u;
+        uri_parse->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        ctx.r[4] = kOut; ctx.r[5] = kSize; ctx.r[6] = 0x100u; ctx.r[7] = kParts; ctx.r[8] = flags;
+        uri_build->handler(&ctx);
+        EXPECT_EQ(ctx.r[2], 0u);
+        const std::string result = mem.read_cstr(kOut);
+        EXPECT_EQ(mem.read_u32(kSize), static_cast<uint32_t>(result.size() + 1));
+        return result;
+    };
+    EXPECT_EQ(rebuilt("http://me:pw@a.b:81/c?d=1#e", 0xFFu), std::string("http://me:pw@a.b:81/c?d=1#e"));
+    EXPECT_EQ(rebuilt("http://me:pw@a.b:81/c?d=1#e", 0x0Bu), std::string("http://a.b/c"));
+    EXPECT_EQ(rebuilt("http://me:pw@a.b:81/c?d=1#e", 0x06u), std::string("//a.b:81"));
+    EXPECT_EQ(rebuilt("https://a.b:443/", 0xFFu), std::string("https://a.b/"));
+
+    // The number of the console is the same for programs and drivers.
+    for (const auto& [library, name, out] : {std::tuple{"sceOpenPSID", "sceOpenPSIDGetOpenPSID", 0x08907500u},
+                                             std::tuple{"sceOpenPSID_driver", "sceOpenPSIDGetPSID", 0x08907510u}}) {
+        const auto* entry = nids.lookup(library, anypsp::nid::compute_nid(name));
+        EXPECT_TRUE(entry && entry->handler);
+        mem.write_u32(out, 0);
+        ctx.r[4] = out;
+        if (entry && entry->handler) entry->handler(&ctx);
+        EXPECT_EQ(mem.read_u32(out), 0x50796E41u);
+    }
+
     const auto* http_status = nids.lookup("sceParseHttp", anypsp::nid::compute_nid("sceParseHttpStatusLine"));
     EXPECT_TRUE(http_status != nullptr);
     const char status_line[] = "HTTP/1.1 200 OK\r\n";

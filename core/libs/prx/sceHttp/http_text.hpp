@@ -35,6 +35,12 @@ bool contains(const Headers& headers, std::string_view name);
 /// The start line and the headers. `target` is the path, or the whole address for a proxy.
 std::string request_text(std::string_view method, std::string_view target, bool version_1_1, const Headers& headers);
 
+/// For which part of a server it wants a name and a password, from the value of a `WWW-Authenticate` header. Nothing
+/// when it wants them in another way than plainly ("Basic", RFC 7617).
+std::optional<std::string> basic_realm(std::string_view challenge);
+/// The value of the `Authorization` header that answers it.
+std::string basic_credentials(const std::string& name, const std::string& password);
+
 /// A response, which arrives in pieces of any size.
 class Response {
 public:
@@ -49,6 +55,9 @@ public:
     bool has_head() const { return m_status != 0; }
     /// All of the content has arrived.
     bool complete() const { return m_part == Part::Complete; }
+
+    /// Whether the connection can take another request: both sides know where this response ended, and the server stays.
+    bool connection_stays() const;
 
     int status() const { return m_status; }
     /// The start line and the headers, up to the empty line.
@@ -73,6 +82,7 @@ private:
     bool m_head_only;
     Part m_part = Part::Head;
     int m_status = 0;
+    bool m_until_end = false; // only the end of the connection ends the content
     std::string m_text; // not understood yet
     std::string m_head;
     Headers m_headers;

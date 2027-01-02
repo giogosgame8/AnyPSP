@@ -179,12 +179,22 @@ std::optional<int32_t> set_time_zone() { return g_time_zone ? g_time_zone : chos
 
 std::filesystem::path clock_file() { return system_settings_folder() / "anypsp_clock.txt"; }
 
+// When somebody last set the clock, and when it last started anew because the battery was empty. Until the clock has been
+// set these are fixed dates of long ago, as in PPSSPP: some games do not go on when the clock was changed a moment ago.
+constexpr uint64_t yearly_tick(uint64_t years) {
+    return (static_cast<uint64_t>(kUnixEpochDays) + years * 365u) * 86400ULL * kTicksPerSec;
+}
+constexpr uint64_t kFirstAdjusted = yearly_tick(41), kLastReincarnated = yearly_tick(40);
+uint64_t g_last_adjusted = kFirstAdjusted;
+
 /// The clock goes on as it was set, like that of a PSP.
 void load_clock() {
     g_time_zone.reset();
     int64_t shift = 0;
     std::ifstream file(clock_file());
     if (!(file >> shift)) shift = 0;
+    file.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+    if (!(file >> g_last_adjusted)) g_last_adjusted = kFirstAdjusted;
     constexpr int64_t kThousandYears = 1000LL * 366 * 86400 * 1000000;
     host_date_set_shift(shift > -kThousandYears && shift < kThousandYears ? shift : 0);
 }
@@ -199,7 +209,9 @@ void sceRtcSetCurrentTick(CpuContext* ctx) {
     host_date_set_shift(host_date_shift() + static_cast<int64_t>(tick - current_tick()));
     std::error_code ec;
     std::filesystem::create_directories(clock_file().parent_path(), ec);
-    std::ofstream(clock_file()) << host_date_shift() << " microseconds ahead of the computer's clock\n";
+    g_last_adjusted = tick;
+    std::ofstream(clock_file()) << host_date_shift() << " microseconds ahead of the computer's clock\n"
+                                << g_last_adjusted << " is when it was set\n";
     ctx->r[2] = 0;
 }
 
@@ -691,7 +703,12 @@ void sceRtcParseRFC3339(CpuContext* ctx) {
     write_u64(ctx->mem, ctx->r[4], tick);
     ctx->r[2] = 0;
 }
-void sceRtcGetCurrentNetworkTick(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
+/// The time as a server told it. Nothing here asks one, and uOFW (rtc.c) has this for a PSP that has not either.
+void sceRtcGetCurrentNetworkTick(CpuContext* ctx) {
+    constexpr uint32_t kNotPermitted = 0x80010001u;
+    write_u64(ctx->mem, ctx->r[4], 0);
+    ctx->r[2] = kNotPermitted;
+}
 const auto rtc_start = std::chrono::steady_clock::now();
 void sceRtcGetAccumulativeTime(CpuContext* ctx) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - rtc_start).count();
@@ -699,19 +716,26 @@ void sceRtcGetAccumulativeTime(CpuContext* ctx) {
     ctx->r[2] = static_cast<uint32_t>(ticks);
     ctx->r[3] = static_cast<uint32_t>(ticks >> 32);
 }
-void sceRtcGetLastAdjustedTime(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
-void sceRtcGetLastReincarnatedTime(CpuContext* ctx) { sceRtcGetCurrentTick(ctx); }
-void sceRtcGetAlarmTick(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) write_u64(ctx->mem, ctx->r[4], g_alarm_tick);
+void sceRtcGetLastAdjustedTime(CpuContext* ctx) {
+    write_u64(ctx->mem, ctx->r[4], g_last_adjusted);
     ctx->r[2] = 0;
 }
+void sceRtcGetLastReincarnatedTime(CpuContext* ctx) {
+    write_u64(ctx->mem, ctx->r[4], kLastReincarnated);
+    ctx->r[2] = 0;
+}
+void sceRtcGetAlarmTick(CpuContext* ctx) {
+    constexpr uint32_t kInvalidPointer = 0x80000103u;
+    if (ctx->r[4] == 0) { ctx->r[2] = kInvalidPointer; return; }
+    write_u64(ctx->mem, ctx->r[4], g_alarm_tick);
+    ctx->r[2] = 0;
+}
+/// Without a time there is no alarm any more (uOFW, rtc.c).
 void sceRtcSetAlarmTick(CpuContext* ctx) {
-    if (ctx->mem && ctx->r[4] != 0) g_alarm_tick = read_u64(ctx->mem, ctx->r[4]);
+    g_alarm_tick = read_u64(ctx->mem, ctx->r[4]);
     ctx->r[2] = 0;
 }
 void sceRtcIsAlarmed(CpuContext* ctx) { ctx->r[2] = g_alarm_tick != 0 && current_tick() >= g_alarm_tick; }
-void sceRtcRegisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
-void sceRtcUnregisterCallback(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
@@ -749,7 +773,6 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc", "sceRtcIsAlarmed", &sceRtcIsAlarmed, true);
     reg.register_by_name("sceRtc", "sceRtcParseDateTime", &sceRtcParseDateTime, true);
     reg.register_by_name("sceRtc", "sceRtcParseRFC3339", &sceRtcParseRFC3339, true);
-    reg.register_by_name("sceRtc", "sceRtcRegisterCallback", &sceRtcRegisterCallback, true);
     reg.register_by_name("sceRtc", "sceRtcSetAlarmTick", &sceRtcSetAlarmTick, true);
     reg.register_by_name("sceRtc", "sceRtcSetDosTime", &sceRtcSetDosTime, true);
     reg.register_by_name("sceRtc", "sceRtcSetTime64_t", &sceRtcSetTime64_t, true);
@@ -762,7 +785,6 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc", "sceRtcTickAddSeconds", &sceRtcTickAddSeconds, true);
     reg.register_by_name("sceRtc", "sceRtcTickAddWeeks", &sceRtcTickAddWeeks, true);
     reg.register_by_name("sceRtc", "sceRtcTickAddYears", &sceRtcTickAddYears, true);
-    reg.register_by_name("sceRtc", "sceRtcUnregisterCallback", &sceRtcUnregisterCallback, true);
     // sceRtc_driver (44 exact matches wired to real sceRtc implementation)
     reg.register_by_name("sceRtc_driver", "sceRtcGetAccumulativeTime", &sceRtcGetAccumulativeTime, true);
     reg.register_by_name("sceRtc_driver", "sceRtcGetAccumlativeTime", &sceRtcGetAccumulativeTime, true);
@@ -786,7 +808,6 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc_driver", "sceRtcGetCurrentClock", &sceRtcGetCurrentClock, true);
     reg.register_by_name("sceRtc_driver", "sceRtcGetDayOfWeek", &sceRtcGetDayOfWeek, true);
     reg.register_by_name("sceRtc_driver", "sceRtcGetLastAdjustedTime", &sceRtcGetLastAdjustedTime, true);
-    reg.register_by_name("sceRtc_driver", "sceRtcUnregisterCallback", &sceRtcUnregisterCallback, true);
     reg.register_by_name("sceRtc_driver", "sceRtcGetTick", &sceRtcGetTick, true);
     reg.register_by_name("sceRtc_driver", "sceRtcConvertLocalTimeToUTC", &sceRtcConvertLocalTimeToUTC, true);
     reg.register_by_name("sceRtc_driver", "sceRtcSetWin32FileTime", &sceRtcSetWin32FileTime, true);
@@ -811,7 +832,6 @@ void register_sce_rtc(nid::NidRegistry& reg) {
     reg.register_by_name("sceRtc_driver", "sceRtcGetCurrentClockLocalTime", &sceRtcGetCurrentClockLocalTime, true);
     reg.register_by_name("sceRtc_driver", "sceRtcSetDosTime", &sceRtcSetDosTime, true);
     reg.register_by_name("sceRtc_driver", "sceRtcTickAddSeconds", &sceRtcTickAddSeconds, true);
-    reg.register_by_name("sceRtc_driver", "sceRtcRegisterCallback", &sceRtcRegisterCallback, true);
     // Firmware 6.60 driver exports from the public ARK-4 sceRtc_driver NID table.
     reg.register_handler("sceRtc_driver", 0x281144FEu, "sceRtcCompareTick", &sceRtcCompareTick,
                          true);

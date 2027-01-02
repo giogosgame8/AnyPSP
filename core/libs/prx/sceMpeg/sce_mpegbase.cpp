@@ -9,6 +9,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace anypsp::prx {
@@ -105,6 +106,14 @@ void sceMpegBaseInit(CpuContext* ctx) { ctx->r[2] = 0; }
 void sceMpegBaseCscInit(CpuContext* ctx) {
     g_stride = ctx->r[4] ? ctx->r[4] : kUsualStride;
     ctx->r[2] = 0;
+}
+
+/// The same with a table of 22 bytes that says how colors become RGB, which the PSP's video player brings along. As in
+/// PPSSPP only the width counts: how the table is laid out is not known, so the usual colors are used.
+void csc_init_with_table(CpuContext* ctx) {
+    constexpr uint32_t kTableSize = 22;
+    sceMpegBaseCscInit(ctx);
+    if (!guest_range_valid(ctx->mem, ctx->r[5], kTableSize)) ctx->r[2] = kMpegInvalidValue;
 }
 
 void sceMpegBaseCscSetPixelMode(CpuContext* ctx) {
@@ -346,6 +355,9 @@ std::array<uint32_t, 8> write_decoder_planes(GuestMemory& memory, uint32_t addre
 void register_sce_mpegbase(nid::NidRegistry& reg) {
     g_stride = kUsualStride;
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscInit", &sceMpegBaseCscInit, true);
+    for (const char* library : {"sceMpegbase", "sceMpegbase_driver"}) {
+        reg.register_handler(library, 0xAC9E717Eu, std::string(library) + "_AC9E717E", &csc_init_with_table, true);
+    }
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvc", &sceMpegBaseCscAvc, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvcRange", &sceMpegBaseCscAvcRange, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscVme", &sceMpegBaseCscVme, true);

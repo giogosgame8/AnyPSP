@@ -27,7 +27,9 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -38,7 +40,6 @@ namespace {
 // System parameter overrides; the getters fall back to the built-in defaults
 // below when a parameter has not been changed through SetSystemParam*.
 std::unordered_map<uint32_t, uint32_t> g_sys_param_int;
-std::unordered_map<uint32_t, std::string> g_sys_param_str;
 
 /// Name and key that a program leaves for signing in to a wireless network, given back as they came. JPCSP documents them.
 std::string g_auth_name, g_auth_key;
@@ -59,6 +60,8 @@ void get_auth_key(CpuContext* ctx) { get_auth_text(ctx, g_auth_key); }
 
 constexpr uint32_t kErrStringTooLong = 0x80110102u;
 constexpr uint32_t kErrNoSuchParam = 0x80110103u;
+constexpr uint32_t kErrBadChannel = 0x80110104u;
+constexpr uint32_t kAdhocChannel = 2, kWlanPowerSave = 3;
 constexpr uint32_t kNickname = 1; // the only text; 2 to 10 are numbers
 
 std::string g_settings_folder;
@@ -122,17 +125,16 @@ void sceUtilityGetSystemParamString(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
+// Programs can change these two only, and no text at all (PPSSPP and JPCSP, for texts JPCSP alone).
 void sceUtilitySetSystemParamInt(CpuContext* ctx) {
-    if (!is_number_param(ctx->r[4])) { ctx->r[2] = kErrNoSuchParam; return; }
-    g_sys_param_int[ctx->r[4]] = ctx->r[5];
+    const uint32_t id = ctx->r[4], value = ctx->r[5];
+    if (id != kAdhocChannel && id != kWlanPowerSave) { ctx->r[2] = kErrNoSuchParam; return; }
+    if (id == kAdhocChannel && value != 0 && value != 1 && value != 6 && value != 11) { ctx->r[2] = kErrBadChannel; return; }
+    g_sys_param_int[id] = value;
     ctx->r[2] = 0;
 }
 
-void sceUtilitySetSystemParamString(CpuContext* ctx) {
-    if (ctx->r[4] != kNickname) { ctx->r[2] = kErrNoSuchParam; return; }
-    g_sys_param_str[kNickname] = ctx->mem->read_cstr(ctx->r[5], 127);
-    ctx->r[2] = 0;
-}
+void sceUtilitySetSystemParamString(CpuContext* ctx) { ctx->r[2] = kErrNoSuchParam; }
 
 // Optional system libraries. Only their numbers are kept: the libraries themselves are always there. The numbers,
 // what needs what, and the errors are those of PPSSPP (sceUtility.cpp). Modules for sound and video are in one list
@@ -207,12 +209,24 @@ void sceUtilityUnloadAvModule(CpuContext* ctx) {
     ctx->r[2] = ctx->r[4] < kAvModules ? unload_error(kFirstAvModule + ctx->r[4], true) : kErrAvModuleUnknown;
     module_delay(ctx);
 }
+/// Files of the firmware behind two of the numbers. A program can look for them with sceKernelGetModuleIdList, as
+/// Driver 76 does (PPSSPP).
+std::span<const std::string_view> net_module_files(uint32_t number) {
+    static constexpr std::string_view kCommon[] = {"ifhandle.prx", "pspnet.prx"};
+    static constexpr std::string_view kAdhoc[] = {"pspnet_adhoc.prx", "pspnet_adhocctl.prx", "pspnet_adhoc_matching.prx",
+                                                  "pspnet_adhoc_download.prx", "pspnet_adhoc_discover.prx"};
+    if (number == 1u) return kCommon;
+    if (number == 2u) return kAdhoc;
+    return {};
+}
 // These always succeed: no source tells when a PSP refuses. The libraries are there anyway.
 void sceUtilityLoadNetModule(CpuContext* ctx) {
+    list_provided_modules(net_module_files(ctx->r[4]));
     ctx->r[2] = 0;
     module_delay(ctx);
 }
 void sceUtilityUnloadNetModule(CpuContext* ctx) {
+    unlist_provided_modules(net_module_files(ctx->r[4]));
     ctx->r[2] = 0;
     module_delay(ctx);
 }
@@ -792,8 +806,6 @@ uint32_t system_setting(uint32_t id) { return system_param(id); }
 bool system_clock_has_12_hours() { return system_param(5) != 0; }
 
 std::string system_nickname() {
-    const auto it = g_sys_param_str.find(kNickname);
-    if (it != g_sys_param_str.end()) return it->second;
     const auto& chosen = menu_settings().nickname;
     return chosen && !chosen->empty() ? *chosen : "AnyPSP";
 }

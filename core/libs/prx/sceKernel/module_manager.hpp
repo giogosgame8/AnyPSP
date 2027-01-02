@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -26,6 +27,10 @@ void start_menu_modules(CpuContext* ctx, const ProgramInfo& program);
 
 /// For loading functions with unknown arguments: gives an id that can be started and stopped.
 void load_module_stand_in(CpuContext* ctx);
+
+/// Lists started modules under these names, or takes them off the list again. AnyPSP provides what they hold.
+void list_provided_modules(std::span<const std::string_view> names);
+void unlist_provided_modules(std::span<const std::string_view> names);
 
 void sceKernelLoadModuleDNAS(CpuContext* ctx);
 

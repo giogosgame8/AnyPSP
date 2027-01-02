@@ -8,12 +8,14 @@ namespace {
 
 // Clean-room offline networking & HTTP PRX layer (no live host sockets exposed by default).
 void net_ok(CpuContext* ctx) { ctx->r[2] = 0; }
-void net_offline(CpuContext* ctx) { ctx->r[2] = 0x80410101u; } // offline / not connected
+/// Refuses. No public source has the number a PSP gives.
+void net_offline(CpuContext* ctx) { ctx->r[2] = 0x80410101u; }
 void net_zero(CpuContext* ctx) { ctx->r[2] = 0; }
 
 } // namespace
 
 void register_sce_net_wave_e(nid::NidRegistry& reg) {
+    for (const auto stand_in : {&net_ok, &net_offline, &net_zero}) reg.stands_for_missing(stand_in);
     // sceNet_lib (120 named APIs)
     reg.register_handler("sceNet_lib", 0x03164B12u, "sceNetConfig80211CreateRequest", &net_ok, true);
     reg.register_handler("sceNet_lib", 0x05D525E4u, "_sce_pspnet_schednetintr_with_evf", &net_ok, true);
@@ -281,7 +283,6 @@ void register_sce_net_wave_e(nid::NidRegistry& reg) {
     // sceHttp (26 named APIs)
     reg.register_handler("sceHttp", 0x06488A1Cu, "sceHttpSetCookieSendCallback", &net_offline, true);
     reg.register_handler("sceHttp", 0x1CEDB9D4u, "sceHttpFlushCache", &net_ok, true);
-    reg.register_handler("sceHttp", 0x2C3C82CFu, "sceHttpFlushAuthList", &net_offline, true);
     reg.register_handler("sceHttp", 0x3A67F306u, "sceHttpSetCookieRecvCallback", &net_offline, true);
     reg.register_handler("sceHttp", 0x3C478044u, "sceHttpsDisableOptionPrivate", &net_ok, true);
     reg.register_handler("sceHttp", 0x4E4A284Au, "sceHttpCloneTemplate", &net_ok, true);

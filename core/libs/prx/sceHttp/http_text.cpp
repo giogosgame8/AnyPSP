@@ -116,6 +116,42 @@ std::string request_text(std::string_view method, std::string_view target, bool 
     return text.append("\r\n");
 }
 
+std::optional<std::string> basic_realm(std::string_view challenge) {
+    constexpr std::string_view kScheme = "Basic ", kRealm = "realm=";
+    if (challenge.size() < kScheme.size() || !same_name(challenge.substr(0, kScheme.size()), kScheme)) return std::nullopt;
+    std::string_view rest = challenge.substr(kScheme.size());
+    for (; rest.size() >= kRealm.size(); rest.remove_prefix(1)) {
+        if (!same_name(rest.substr(0, kRealm.size()), kRealm)) continue;
+        rest.remove_prefix(kRealm.size());
+        if (!rest.starts_with('"')) return std::string(trimmed(rest.substr(0, rest.find(','))));
+        std::string realm;
+        for (size_t i = 1; i < rest.size() && rest[i] != '"'; ++i) {
+            if (rest[i] == '\\' && i + 1 < rest.size()) ++i;
+            realm += rest[i];
+        }
+        return realm;
+    }
+    return std::string{};
+}
+
+std::string basic_credentials(const std::string& name, const std::string& password) {
+    constexpr char kDigits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const std::string plain = name + ":" + password;
+    std::string result = "Basic ";
+    for (size_t i = 0; i < plain.size(); i += 3) {
+        uint32_t bits = 0;
+        for (size_t j = 0; j < 3; ++j) bits = bits << 8 | (i + j < plain.size() ? static_cast<uint8_t>(plain[i + j]) : 0u);
+        for (size_t j = 0; j < 4; ++j) result += i + j <= plain.size() ? kDigits[bits >> (18 - j * 6) & 63u] : '=';
+    }
+    return result;
+}
+
+bool Response::connection_stays() const {
+    if (m_part != Part::Complete || m_until_end || !m_text.empty()) return false;
+    const auto wish = header("Connection");
+    return wish ? same_name(*wish, "keep-alive") : m_head.starts_with("HTTP/1.1");
+}
+
 void Response::receive(std::span<const uint8_t> data) {
     m_text.append(reinterpret_cast<const char*>(data.data()), data.size());
     while (step()) {}
@@ -223,6 +259,7 @@ void Response::read_head() {
     if (m_head_only || m_status == 204 || m_status == 304) m_part = Part::Complete;
     else if (chunked) m_part = same_name(*coding, "chunked") ? Part::ChunkSize : Part::Bad;
     else m_part = m_length ? Part::Counted : Part::UntilEnd;
+    m_until_end = m_part == Part::UntilEnd;
 }
 
 std::optional<std::string> Response::header(std::string_view name) const {

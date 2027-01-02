@@ -273,6 +273,60 @@ void file_tests(Program& program, const fs::path& root) {
     EXPECT_EQ(io("sceIoDevctl", {kPath, 0x02425856, kBuffer, 4, 0, 0}), 0u);
     EXPECT_EQ(io("sceIoDevctl", {kPath, 0x02425856, 0, 0, 0, 0}), kInvalid);
 
+    // The stick's drivers remember what they are told (PPSSPP).
+    constexpr uint32_t kOut = kBuffer + 0x40, kBadArgument = 0x80220081, kNoSuchCommand = 0x80020325;
+    const auto control = [&](const char* device, uint32_t command, uint32_t in, uint32_t size, uint32_t out, uint32_t room) {
+        put_path(device);
+        return io("sceIoDevctl", {kPath, command, in, size, out, room});
+    };
+    const auto word = [&](uint32_t address) { return program.mem.read_u32(address); };
+    const auto put_words = [&](std::initializer_list<uint32_t> words) {
+        uint32_t at = kBuffer;
+        for (const uint32_t value : words) program.mem.write_u32(at, value), at += 4;
+    };
+    put_path("callback");
+    const uint32_t callback = program.call("ThreadManForUser", "sceKernelCreateCallback", {kPath, 0x08804000, 0});
+    const struct {
+        const char* device;
+        uint32_t add, remove, error;
+    } drivers[] = {{"mscmhc0:", 0x02015804, 0x02015805, kBadArgument}, {"fatms0:", 0x02415821, 0x02415822, kInvalid}};
+    for (const auto& driver : drivers) {
+        put_words({callback});
+        EXPECT_EQ(control(driver.device, driver.add, 0, 0, 0, 0), driver.error);
+        EXPECT_EQ(control(driver.device, driver.remove, kBuffer, 4, 0, 0), kInvalid); // not there yet
+        EXPECT_EQ(control(driver.device, driver.add, kBuffer, 4, 0, 0), 0u);
+        EXPECT_EQ(control(driver.device, driver.remove, kBuffer, 4, 0, 0), 0u);
+        EXPECT_EQ(control(driver.device, driver.remove, kBuffer, 4, 0, 0), kInvalid);
+        put_words({0x7FFFFFF0});
+        EXPECT_EQ(control(driver.device, driver.add, kBuffer, 4, 0, 0), kInvalid); // no such callback
+    }
+    put_words({11, 12, 13, 14, 0b0101});
+    EXPECT_EQ(control("mscmhc0:", 0x0201580B, kBuffer, 20, 0, 0), 0u);
+    EXPECT_EQ(control("mscmhc0:", 0x0202580A, 0, 0, kOut, 12), kBadArgument);
+    EXPECT_EQ(control("fatms0:", 0x0202580A, 0, 0, kOut, 16), kNoSuchCommand);
+    EXPECT_EQ(control("mscmhc0:", 0x0202580A, 0, 0, kOut, 16), 0u);
+    EXPECT_EQ(word(kOut), 11u);
+    EXPECT_EQ(word(kOut + 4), 0u);
+    EXPECT_EQ(word(kOut + 8), 13u);
+    EXPECT_EQ(control("fatms0:", 0x02425823, 0, 0, kOut, 0), 0u); // whatever the size
+    EXPECT_EQ(word(kOut), 1u);
+    EXPECT_EQ(control("fatms0:", 0x02425823, 0, 0, 0x7FFFFFFC, 8), 0x800200D3u);
+    put_words({0});
+    EXPECT_EQ(control("fatms0:", 0x02415823, kBuffer, 4, 0, 0), 0u);
+    EXPECT_EQ(control("fatms0:", 0x02425823, 0, 0, kOut, 4), 0u);
+    EXPECT_EQ(word(kOut), 0u);
+    program.mem.write_u32(kOut, 7);
+    EXPECT_EQ(control("fatms0:", 0x02425824, 0, 0, kOut, 4), 0u); // not protected
+    EXPECT_EQ(word(kOut), 0u);
+    put_words({932});
+    EXPECT_EQ(control("fatmsOem0:", 0x02405852, kBuffer, 4, 0, 0), 0u);
+    put_words({0});
+    EXPECT_EQ(control("fatmsOem0:", 0x02405853, kBuffer, 4, 0, 0), 0u);
+    EXPECT_EQ(word(kBuffer), 932u);
+    EXPECT_EQ(control("umd0:", 0x01F100A4, 0, 0, 0, 0), kInvalid);
+    EXPECT_EQ(control("umd0:", 0x01F300A5, kBuffer, 16, kOut, 4), 0u);
+    EXPECT_EQ(word(kOut), 1u);
+
     // The menu asks which firmware this is and gets the readable version of the file, never a decrypted one.
     constexpr uint32_t kIndex = 0x9DC14891, kSize = 0x08902000;
     program.mem.write_block(kBuffer, "~PSP", 4);
@@ -528,6 +582,8 @@ void clock_tests(const fs::path& root) {
         program.mem.write_u32(kTick + 4, static_cast<uint32_t>(kSet >> 32));
         EXPECT_EQ(program.call("sceRtc_driver", kSetCurrentTick, {kTick}), 0u);
         EXPECT_TRUE(program.call("sceRtc_driver", kSetCurrentTick, {0}) != 0);
+        EXPECT_EQ(program.call("sceRtc", "sceRtcGetLastAdjustedTime", {kLocal}), 0u);
+        EXPECT_EQ(tick(program, kLocal), kSet);
         EXPECT_EQ(program.call("sceRtc_driver", kSetConf, {0, 0, static_cast<uint32_t>(-5 * 60), kHour}), 0u);
         program.call("sceRtc", "sceRtcConvertUtcToLocalTime", {kTick, kLocal});
         EXPECT_EQ(kSet - tick(program, kLocal), 4ull * kHour * kMinute);
@@ -538,6 +594,8 @@ void clock_tests(const fs::path& root) {
     Program next;
     next.call("sceRtc", "sceRtcGetCurrentTick", {kTick});
     EXPECT_TRUE(tick(next, kTick) - kSet < kMinute);
+    next.call("sceRtc", "sceRtcGetLastAdjustedTime", {kTick});
+    EXPECT_EQ(tick(next, kTick), kSet);
     EXPECT_EQ(next.call("sceRtc_driver", kSetConf, {0, 0, 60, 0}), 0u);
     next.call("sceRtc", "sceRtcGetCurrentClockLocalTime", {kDate});
     EXPECT_EQ(next.mem.read_u32(kDate), 2005u | 2u << 16);

@@ -184,6 +184,9 @@ void register_sce_peripheral(nid::NidRegistry& reg) {
 
 
     reg.register_by_name("sceOpenPSID", "sceOpenPSIDGetOpenPSID", &sceOpenPSIDGetOpenPSID, true);
+    reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetOpenPSID", &sceOpenPSIDGetOpenPSID, true);
+    // For drivers, with the same number here as in PPSSPP and JPCSP.
+    reg.register_by_name("sceOpenPSID_driver", "sceOpenPSIDGetPSID", &sceOpenPSIDGetOpenPSID, true);
 
 
     reg.register_by_name("sceUsbstorBoot", "sceUsbstorBootRegisterNotifyCallback", &sceUsbstorBootRegisterNotifyCallback, true);

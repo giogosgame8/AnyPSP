@@ -8,10 +8,6 @@ namespace {
 
 // Clean-room Wave G: hardware & kernel drivers (Dmacplus, MScm, Lcdc, Ata, Power, LoadExec).
 void wg_ok(CpuContext* ctx) { ctx->r[2] = 0; }
-void wg_one(CpuContext* ctx) { ctx->r[2] = 1; }
-void wg_lcdc_width(CpuContext* ctx) { ctx->r[2] = 480; }
-void wg_lcdc_height(CpuContext* ctx) { ctx->r[2] = 272; }
-void wg_ms_inserted(CpuContext* ctx) { ctx->r[2] = 1; }
 
 } // namespace
 
@@ -120,8 +116,6 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     reg.register_handler("sceMScm_driver", 0xFF6C50D8u, "sceMScmTPCGetInt", &wg_ok, true);
     // sceLcdc_driver (20 named APIs)
     reg.register_handler("sceLcdc_driver", 0x01F72D52u, "sceLcdcReadUnderflow", &wg_ok, true);
-    reg.register_handler("sceLcdc_driver", 0x0214C485u, "sceLcdcDisable", &wg_ok, true);
-    reg.register_handler("sceLcdc_driver", 0x069F1235u, "sceLcdcSetMode", &wg_ok, true);
     reg.register_handler("sceLcdc_driver", 0x0E8E8774u, "sceLcdcEnd", &wg_ok, true);
     reg.register_handler("sceLcdc_driver", 0x181A79C0u, "sceLcdcGetVsyncTimings", &wg_ok, true);
     reg.register_handler("sceLcdc_driver", 0x2D754437u, "sceLcdcReadVPC", &wg_ok, true);
@@ -227,10 +221,7 @@ void register_sce_wave_g(nid::NidRegistry& reg) {
     reg.register_handler("scePower_driver", 0xE8685403u, "scePowerGetLedOffTiming", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xF535D928u, "scePowerSetWakeupCondition", &wg_ok, true);
     reg.register_handler("scePower_driver", 0xF9B4DEA1u, "scePowerLimitPllClock", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x018AB235u, "scePowerSetDdrVoltage", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x0655D7C3u, "scePowerGetCurrentDdrStrength", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x071160B1u, "scePowerGetBatteryType", &wg_ok, true);
-    reg.register_handler("scePower_driver", 0x114B75ABu, "scePowerSetExclusiveWlan", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x12F8302Du, "scePowerSetTachyonVoltage", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x13D7CCE4u, "scePowerSetPllUseMask", &wg_ok, true);
     reg.register_handler("scePower_driver", 0x16F965C9u, "scePowerGetDdrStrength", &wg_ok, true);

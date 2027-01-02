@@ -444,8 +444,20 @@ void utility_tests(TmFixture& f) {
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadModule", 0x0300u), 0x80111102u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadModule", 0x0300u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadModule", 0x0300u), 0x80111103u);
+    // Those for the network show up in the list of modules.
+    const auto modules = [&] {
+        EXPECT_EQ(f.call("ModuleMgrForUser", "sceKernelGetModuleIdList", kOut, 4u, kOut + 4u), 0u);
+        return m.read_u32(kOut + 4u);
+    };
+    const uint32_t modules_before = modules();
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadNetModule", 1u), 0u);
+    EXPECT_EQ(modules(), modules_before + 2u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadNetModule", 2u), 0u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadNetModule", 2u), 0u);
+    EXPECT_EQ(modules(), modules_before + 7u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadNetModule", 2u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadNetModule", 1u), 0u);
+    EXPECT_EQ(modules(), modules_before);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityLoadAvModule", 1u), 0u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityUnloadAvModule", 1u), 0u);
     // Sound and video are in the same list, with errors of their own. Some need others.
@@ -484,14 +496,19 @@ void utility_tests(TmFixture& f) {
     // System parameter overrides.
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamInt", 8u, kOut), 0u);
     EXPECT_EQ(m.read_u32(kOut), 1u);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamInt", 8u, 5u), 0u);
+    // Programs can only change the channel and the saving of power (PPSSPP and JPCSP), and no text (JPCSP).
+    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamInt", 8u, 5u), 0x80110103u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamInt", 8u, kOut), 0u);
-    EXPECT_EQ(m.read_u32(kOut), 5u);
+    EXPECT_EQ(m.read_u32(kOut), 1u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamInt", 2u, 5u), 0x80110104u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamInt", 2u, 6u), 0u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamInt", 2u, kOut), 0u);
+    EXPECT_EQ(m.read_u32(kOut), 6u);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamInt", 2u, 0u), 0u);
     m.write_block(kOut, "Zed", 4);
-    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamString", 1u, kOut), 0u);
-    m.write_block(0x08935000u, std::string(32, '\0').c_str(), 32);
+    EXPECT_EQ(f.call("sceUtility", "sceUtilitySetSystemParamString", 1u, kOut), 0x80110103u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 1u, 0x08935000u, 32u), 0u);
-    EXPECT_EQ(m.read_cstr(0x08935000u), std::string("Zed"));
+    EXPECT_TRUE(m.read_cstr(0x08935000u) != std::string("Zed"));
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 1u, 0x08935040u, 3u), 0x80110102u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamString", 2u, 0x08935040u, 32u), 0x80110103u);
     EXPECT_EQ(f.call("sceUtility", "sceUtilityGetSystemParamInt", 1u, kOut), 0x80110103u);
