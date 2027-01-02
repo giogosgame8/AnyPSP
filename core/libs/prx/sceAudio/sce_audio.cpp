@@ -72,16 +72,10 @@ void sceVaudio_504E4745(CpuContext* ctx) {
 void sceVaudioOutputBlocking(CpuContext* ctx) {
     ctx->r[2] = mixer().stream_output(ctx, signed_arg(ctx, 0), ctx->r[5]);
 }
-void sceVaudioSetEffectType(CpuContext* ctx) {
-    if (ctx->r[4] >= 5) ctx->r[2] = kErrInvalidMode;
-    else if (ctx->r[4] != 0) ctx->r[2] = kErrUnsupported; // ME effects are not emulated.
-    else ctx->r[2] = 0;
-}
-void sceVaudioSetAlcMode(CpuContext* ctx) {
-    if (ctx->r[4] >= 2) ctx->r[2] = kErrInvalidMode;
-    else if (ctx->r[4] != 0) ctx->r[2] = kErrUnsupported; // ME normalization is not emulated.
-    else ctx->r[2] = 0;
-}
+/// These two accept what the PSP accepts, as in PPSSPP. What the Media Engine does to the sound then is not known, so
+/// it stays as it is.
+void sceVaudioSetEffectType(CpuContext* ctx) { ctx->r[2] = ctx->r[4] >= 5 ? kErrInvalidMode : 0u; }
+void sceVaudioSetAlcMode(CpuContext* ctx) { ctx->r[2] = ctx->r[4] >= 2 ? kErrInvalidMode : 0u; }
 
 // ---- the eight channels ----
 

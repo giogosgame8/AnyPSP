@@ -505,6 +505,170 @@ void library_tests() {
     EXPECT_TRUE(!prx::write_picture(mem, 0x0BFFFFF0u, 64, 3, white, {0, 0, 16, 2}));
 }
 
+/// A packet of a private stream whose own header has two bytes only.
+std::vector<uint8_t> make_short_packet(uint8_t part, int64_t time, std::vector<uint8_t> data) {
+    const std::vector<uint8_t> rest(data.begin() + 2, data.end());
+    auto out = make_packet(0xBD, part, time, rest);
+    const size_t own = 14u + 9u + (time >= 0 ? 5u : 0u);
+    out[own + 2] = data[0], out[own + 3] = data[1];
+    return out;
+}
+
+/// The index in front of a group of pictures.
+std::vector<uint8_t> make_index(std::initializer_list<uint32_t> units) {
+    std::vector<uint8_t> out(2048, 0xFF);
+    const size_t length = 12 + units.size() * 4;
+    const std::array<uint8_t, 14> pack{0, 0, 1, 0xBA, 0x44, 0, 4, 0, 4, 1, 0, 0, 3, 0xF8};
+    std::copy(pack.begin(), pack.end(), out.begin());
+    const std::array<uint8_t, 8> start{0, 0, 1, 0xBF, 0, static_cast<uint8_t>(length), 1, 0xE0};
+    std::copy(start.begin(), start.end(), out.begin() + 14);
+    out[14 + 17] = static_cast<uint8_t>(units.size());
+    size_t at = 14 + 18;
+    for (const uint32_t unit : units) {
+        for (int shift = 24; shift >= 0; shift -= 8) out[at++] = static_cast<uint8_t>(unit >> shift);
+    }
+    const size_t padding = 2048 - at - 6;
+    const std::array<uint8_t, 6> end{0, 0, 1, 0xBE, static_cast<uint8_t>(padding >> 8), static_cast<uint8_t>(padding)};
+    std::copy(end.begin(), end.end(), out.begin() + static_cast<std::ptrdiff_t>(at));
+    return out;
+}
+
+/// What programs get from a video's streams through sceMpeg.
+void stream_library_tests() {
+    using namespace anypsp;
+    static GuestMemory mem;
+    nid::NidRegistry nids;
+    prx::register_all_prx_modules(nids);
+    CpuContext ctx{};
+    ctx.mem = &mem;
+    const auto run = [&](const nid::NidEntry* entry, std::initializer_list<uint32_t> args) {
+        std::copy(args.begin(), args.end(), ctx.r.begin() + 4);
+        EXPECT_TRUE(entry && entry->implemented && entry->handler);
+        if (entry && entry->handler) entry->handler(&ctx);
+        return ctx.r[2];
+    };
+    const auto call = [&](const char* name, std::initializer_list<uint32_t> args) {
+        return run(nids.lookup("sceMpeg", nid::compute_nid(name)), args);
+    };
+    const auto number = [&](uint32_t nid, std::initializer_list<uint32_t> args) { return run(nids.lookup("sceMpeg", nid), args); };
+    constexpr uint32_t kDistance = 0xC2F02CDDu, kSubtitlePart = 0xC345DED2u, kGetSubtitle = 0xD4DD6E75u;
+    constexpr uint32_t kSkip = 0x9DCFB7EAu, kSkipUnmarked = 0x234586AEu;
+    constexpr uint32_t kInvalid = 0x806101FEu, kNoData = 0x80618001u, kPackets = 16;
+    constexpr uint32_t ring = 0x08911000u, handle = 0x08911100u, au = 0x08911200u, out = 0x08911300u;
+    constexpr uint32_t data = 0x08920000u, object = 0x08A00000u, buffer = 0x08A80000u;
+
+    EXPECT_EQ(call("sceMpegRingbufferConstruct", {ring, kPackets, data, kPackets * 2152, 0, 0}), 0u);
+    EXPECT_EQ(call("sceMpegCreate", {handle, object, 0x10000, ring, 512, 0, 0}), 0u);
+    const auto put = [&](const std::vector<std::vector<uint8_t>>& packets) {
+        call("sceMpegFlushAllStream", {handle});
+        for (uint32_t i = 0; i < packets.size(); ++i) mem.write_block(data + i * 2048, packets[i].data(), 2048);
+        mem.write_u32(ring + 12, static_cast<uint32_t>(packets.size()));
+    };
+    const auto text = [&](uint32_t address) { return mem.read_u32(address); };
+
+    // User data: a length, four more bytes for the program, and the data, in two packets.
+    const uint32_t user = call("sceMpegRegistStream", {handle, 3, 0});
+    EXPECT_EQ(call("sceMpegInitAu", {handle, buffer, au}), 0u);
+    put({make_short_packet(0x20, 900, {0, 0, 0, 12, 1, 2, 3, 4, 0x11}),
+         make_short_packet(0x20, 1800, {0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88})});
+    EXPECT_EQ(call("sceMpegGetUserdataAu", {handle, user, au, out}), 0u);
+    EXPECT_EQ(text(out), 0x0C000000u);
+    EXPECT_EQ(text(out + 4), 0x04030201u);
+    EXPECT_EQ(text(buffer), 0x44332211u);
+    EXPECT_EQ(text(buffer + 4), 0x88776655u);
+    EXPECT_EQ(text(au + 20), 8u);
+    EXPECT_EQ(text(au + 4), 900u);
+    EXPECT_EQ(call("sceMpegGetUserdataAu", {handle, user, au, out}), kNoData);
+
+    // A subtitle with both of its optional parts.
+    const uint32_t subtitle = call("sceMpegRegistStream", {handle, 5, 2});
+    std::vector<uint8_t> words(104);
+    words[3] = 100, words[13] = 3;
+    words[22] = 0, words[23] = 16;
+    put({make_short_packet(0x82, -1, {9, 9, 9, 9}), make_short_packet(0x82, 2700, words)});
+    EXPECT_EQ(number(kGetSubtitle, {handle, subtitle, au, out}), 0u);
+    EXPECT_EQ(text(au + 20), 104u);
+    EXPECT_EQ(text(au + 4), 2700u);
+    EXPECT_EQ(text(out), buffer + 24 + 64);
+    const std::array<std::pair<uint32_t, uint32_t>, 6> parts{
+        {{1, buffer + 14}, {2, buffer + 18}, {3, buffer + 24}, {4, buffer + 88}, {5, buffer - 16}, {6, 0}}};
+    for (const auto& [part, address] : parts) EXPECT_EQ(number(kSubtitlePart, {buffer, part}), address);
+    mem.write_u8(buffer + 13, 0);
+    EXPECT_EQ(number(kSubtitlePart, {buffer, 2}), 0u);
+    EXPECT_EQ(number(kSubtitlePart, {buffer, 4}), buffer + 20);
+
+    // PCM sound of one channel, whose first unit begins two bytes into the packet.
+    const uint32_t pcm = call("sceMpegRegistStream", {handle, 2, 0});
+    std::vector<uint8_t> samples(2 + 160, 5);
+    samples[0] = samples[1] = 0xEE;
+    auto sound = make_packet(0xBD, 0x10, 3600, samples);
+    sound[14 + 9 + 5 + 1] = 0x21, sound[14 + 9 + 5 + 3] = 2;
+    put({sound});
+    EXPECT_EQ(call("sceMpegGetPcmAu", {handle, pcm, au, out}), 0u);
+    EXPECT_EQ(text(out), 0x21u);
+    EXPECT_EQ(text(au + 20), 160u);
+    EXPECT_EQ(text(au + 4), 3600u);
+    EXPECT_EQ(text(buffer), 0x05050505u);
+
+    // Two pictures. Only the index marks the second one.
+    const uint32_t video = call("sceMpegRegistStream", {handle, 0, 0});
+    const auto picture = TinyVideo::picture(50, 90, 200);
+    const auto size = static_cast<uint32_t>(picture.size());
+    const auto film = [&] {
+        put({make_index({2u << 24 | size, 1u << 23 | size}), make_packet(0xE0, -1, 4500, picture), sound,
+             make_packet(0xE0, -1, 7500, picture), make_packet(0xE0, -1, 10500, picture)});
+    };
+    film();
+    EXPECT_EQ(call("sceMpegGetAvcAu", {handle, video, au, out}), 0u);
+    EXPECT_EQ(text(out), 4u);
+    EXPECT_EQ(call("sceMpegGetAvcAu", {handle, video, au, out}), 0u);
+    EXPECT_EQ(text(out), 1u);
+    EXPECT_EQ(number(kDistance, {handle, video, pcm, out}), 0u);
+    EXPECT_EQ(text(out), 2u); // the third picture is two packets behind the sound
+    EXPECT_EQ(number(kDistance, {handle, video, user, out}), kNoData);
+    EXPECT_EQ(number(kDistance, {handle, video, 12345, out}), kInvalid);
+
+    // Data that is not wanted is used up, but not copied.
+    EXPECT_EQ(number(kSkip, {handle, 12345, 1}), kInvalid);
+    EXPECT_EQ(number(kSkip, {handle, pcm, 2}), kInvalid);
+    EXPECT_EQ(number(kSkipUnmarked, {handle, video, 1}), kInvalid);
+    EXPECT_EQ(number(kSkipUnmarked, {handle, video, 2}), 0u);
+    EXPECT_EQ(number(kSkip, {handle, pcm, 1}), 0u);
+    film();
+    mem.write_u32(buffer, 0);
+    EXPECT_EQ(call("sceMpegGetPcmAu", {handle, pcm, au, out}), 0u);
+    EXPECT_EQ(text(buffer), 0u);
+    EXPECT_EQ(text(au + 20), 160u);
+    EXPECT_EQ(call("sceMpegGetPcmAu", {handle, pcm, au, out}), kNoData);
+    EXPECT_EQ(number(kSkip, {handle, pcm, 0}), 0u);
+    film();
+    EXPECT_EQ(call("sceMpegGetPcmAu", {handle, pcm, au, out}), 0u);
+    EXPECT_EQ(text(buffer), 0x05050505u);
+    EXPECT_EQ(call("sceMpegDelete", {handle}), 0u);
+
+    EXPECT_EQ(call("sceMpegAvcResourceInit", {0}), kInvalid);
+    EXPECT_EQ(call("sceMpegAvcResourceFinish", {}), 0x80618009u); // nothing was asked for
+
+    // A conversion without a line length takes the one given at the start.
+    const media::Picture white{16, 16, 8, 8, false, std::vector<uint8_t>(256, 235), std::vector<uint8_t>(64, 128),
+                               std::vector<uint8_t>(64, 128)};
+    constexpr uint32_t planes = 0x08940000u, parts_at = 0x08950000u;
+    const auto addresses = prx::write_decoder_planes(mem, parts_at, 0x1000, white);
+    const std::array<uint32_t, 4> head{1, 1, 0, 0};
+    mem.write_block(planes, head.data(), sizeof(head));
+    mem.write_block(planes + 16, addresses.data(), sizeof(addresses));
+    const auto base = [&](const char* name, std::initializer_list<uint32_t> args) {
+        return run(nids.lookup("sceMpegbase", nid::compute_nid(name)), args);
+    };
+    for (const uint32_t width : {64u, 0u}) {
+        const uint32_t target = 0x08960000u + width * 0x400u, second_line = target + (width ? width : 512u) * 4;
+        EXPECT_EQ(base("sceMpegBaseCscInit", {width}), 0u);
+        EXPECT_EQ(text(second_line), 0u);
+        EXPECT_EQ(base("sceMpegBaseCscAvc", {target, 0, 0, planes}), 0u);
+        EXPECT_EQ(text(second_line), 0xFFFFFFu);
+    }
+}
+
 /// The decoder that programs call for single pictures.
 void picture_decoder_tests() {
     using namespace anypsp;
@@ -636,5 +800,6 @@ void run_media_tests() {
     aac_tests();
     packet_tests();
     library_tests();
+    stream_library_tests();
     picture_decoder_tests();
 }

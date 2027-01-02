@@ -191,6 +191,9 @@ void test_sound_of_menu_videos() {
     EXPECT_EQ(number_only(kStrength, 0x800, 0, 0), 0u);
     EXPECT_EQ(number_only(kStrength, 0x3FF, 0, 0), 0x800001FEu);
     EXPECT_EQ(number_only(kStrength, 0x1001, 0, 0), 0x800001FEu);
+    constexpr uint32_t kEffect = 0x346FBE94u, kLevel = 0xCBD4AC51u;
+    for (uint32_t i = 0; i < 6; ++i) EXPECT_EQ(number_only(kEffect, i, 0, 0), i < 5 ? 0u : 0x80000107u);
+    for (uint32_t i = 0; i < 3; ++i) EXPECT_EQ(number_only(kLevel, i, 0, 0), i < 2 ? 0u : 0x80000107u);
     prx::reset_audio_output();
 }
 
