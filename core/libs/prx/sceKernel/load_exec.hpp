@@ -26,6 +26,7 @@ struct StartRequest {
     uint64_t menu_checksum = 0;     ///< when the PSP's menu starts it: the menu, which comes back afterwards
     std::vector<uint8_t> menu_arguments;
     uint32_t vblanks = 0; ///< how many the programs before it have seen
+    std::string disc{};   ///< the image in the drive, which may be another one than at the start
 };
 
 /// Runs `run`, which is all of a recompiled program, and then the programs that it starts.

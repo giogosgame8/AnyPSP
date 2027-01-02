@@ -129,6 +129,7 @@ Options of the generated program:
 | `F9` or `Pause` | Pause. Time in the program stands still |
 | `F7` / `F8` / `F6` | Quieter / louder / sound off and on |
 | `F12` | Saves the picture as a PNG file in the folder `pictures` beside `anypsp.ini`, with the pixels that the graphics card drew |
+| `F5` | Another disc, for games on several discs. Press it when the game asks for the next disc, and choose its image |
 | `F4` / `F3` | Twice as fast / half as fast, and normal again. `fast_speed` and `slow_speed` set other values |
 
 All time in the program changes together with the speed: the game, its sound (which gets higher or deeper), and its clock.

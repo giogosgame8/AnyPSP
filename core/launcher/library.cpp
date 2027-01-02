@@ -269,7 +269,7 @@ const std::vector<const char*>& key_settings() {
     static const std::vector<const char*> all = {"up", "down", "left", "right", "cross", "circle", "square", "triangle", "l", "r",
                                                  "start", "select", "home", "stick_up", "stick_down", "stick_left", "stick_right",
                                                  "toggle_full_screen", "toggle_pause", "toggle_mute", "volume_down", "volume_up",
-                                                 "screenshot", "toggle_fast", "toggle_slow"};
+                                                 "screenshot", "toggle_fast", "toggle_slow", "change_disc"};
     return all;
 }
 

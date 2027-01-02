@@ -45,6 +45,7 @@ constexpr ActionInfo kActions[] = {
     {HostAction::Screenshot, "screenshot", 0},
     {HostAction::Fast, "toggle_fast", 0},
     {HostAction::Slow, "toggle_slow", 0},
+    {HostAction::ChangeDisc, "change_disc", 0},
 };
 static_assert(std::size(kActions) == kHostActionCount);
 
@@ -216,6 +217,7 @@ volume_up = F8
 screenshot = F12           # into the folder "pictures" beside this file, with a check of the textures
 toggle_fast = F4           # once more: normal again
 toggle_slow = F3
+change_disc = F5           # for games on several discs, when they ask for the next one
 fast_speed = 200           # percent, 100 to 400. The sound gets higher, and slower computers may not reach it
 slow_speed = 50            # percent, 10 to 100
 )";

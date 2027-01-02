@@ -13,7 +13,7 @@ namespace anypsp {
 enum class HostAction : uint8_t {
     Up, Right, Down, Left, Cross, Circle, Square, Triangle, L, R, Start, Select, Home,
     StickUp, StickRight, StickDown, StickLeft,
-    FullScreen, Pause, VolumeUp, VolumeDown, Mute, Screenshot, Fast, Slow,
+    FullScreen, Pause, VolumeUp, VolumeDown, Mute, Screenshot, Fast, Slow, ChangeDisc,
     Count
 };
 constexpr size_t kHostActionCount = static_cast<size_t>(HostAction::Count);

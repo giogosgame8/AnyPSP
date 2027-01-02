@@ -352,6 +352,16 @@ void save_screenshot(CpuContext* ctx, bool shown_by_card) {
     });
 }
 
+/// Puts another disc into the drive when the user wants it and the program is ready for one.
+void change_disc_on_request() {
+    if (!g_window->take_disc_request()) return;
+    if (!disc_change_permitted()) return g_window->show_note("the game does not ask for another disc now");
+    const std::string image = g_window->ask_for_disc();
+    if (image.empty()) return;
+    std::string error;
+    g_window->show_note(change_disc(image, error) ? "another disc is in the drive" : "the disc stays: " + error);
+}
+
 /// Lets the graphics card show the picture, with as many pixels as the window has room for.
 bool show_with_card(CpuContext* ctx) {
     gpu::ShapeDrawer::Picture picture;
@@ -396,6 +406,7 @@ void present_current_frame(CpuContext* ctx) {
                 g_window->present_rgba(g_present_buf.data(), g_present_width, g_present_height);
             }
             save_screenshot(ctx, card);
+            change_disc_on_request();
         } catch (const MemoryAccessError&) {
             // The address may lie beyond the memory of this model.
         }

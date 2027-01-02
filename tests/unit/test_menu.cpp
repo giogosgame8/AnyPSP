@@ -495,6 +495,17 @@ void library_tests(Program& program, const fs::path& root) {
     EXPECT_TRUE(taken && taken->checksum == 5 && taken->menu_checksum == 7 && taken->vblanks == 600);
     EXPECT_TRUE(taken && taken->path == "ms0:/GAME" && taken->menu_arguments == std::vector<uint8_t>({'a', 'b', 'c'}));
     EXPECT_TRUE(taken && taken->arguments == std::vector<uint8_t>({'x', 'y'}));
+
+    // A disc that was changed before is in the drive of the next program as well.
+    const std::string disc = (root / "second.iso").string();
+    std::ofstream(disc, std::ios::binary) << disc_fixture::make_disc({{"DISC.TXT", "two"}}, {});
+    put_u32(request, 28, static_cast<uint32_t>(disc.size()));
+    std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(request.data()), static_cast<std::streamsize>(request.size()))
+        << "ms0:/GAMEabc" << disc << "xy";
+    anypsp::prx::take_start_request(file.string().c_str());
+    EXPECT_TRUE(taken && taken->disc == disc && taken->arguments == std::vector<uint8_t>({'x', 'y'}));
+    EXPECT_EQ(anypsp::prx::vfs_disc_image(), disc);
+    anypsp::prx::set_disc_image({});
 }
 
 /// A made-up registry: DATE and SYSTEM in CONFIG, and XMB in SYSTEM. SYSTEM has two blocks.

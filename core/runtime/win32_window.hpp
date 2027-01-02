@@ -25,6 +25,10 @@ public:
     bool pump_events();
     /// Whether the user has asked for a picture of the game since the last call.
     bool take_screenshot_request();
+    /// Whether the user wants to put another disc into the drive.
+    bool take_disc_request();
+    /// Lets the user choose a disc image (UTF-8), or nothing. The guest's clock stands still meanwhile.
+    std::string ask_for_disc();
     /// Shows a short message for a moment.
     void show_note(const std::string& text);
     /// Characters typed since the last call.

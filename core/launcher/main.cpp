@@ -77,7 +77,7 @@ const std::vector<const wchar_t*>& key_labels() {
     static const std::vector<const wchar_t*> all = {
         L"Up", L"Down", L"Left", L"Right", L"Cross", L"Circle", L"Square", L"Triangle", L"L", L"R", L"Start", L"Select", L"Home",
         L"Stick up", L"Stick down", L"Stick left", L"Stick right", L"Full screen", L"Pause", L"Sound off", L"Quieter", L"Louder",
-        L"Save a picture", L"Faster", L"Slower"};
+        L"Save a picture", L"Faster", L"Slower", L"Change disc"};
     return all;
 }
 

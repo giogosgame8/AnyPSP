@@ -11,6 +11,7 @@
 #include "runtime/host_sleep.hpp"
 
 #include <windows.h>
+#include <commdlg.h>
 
 #include <algorithm>
 #include <array>
@@ -38,7 +39,7 @@ struct NativeWindow::Impl {
     bool shown_by_card = false;
     WINDOWPLACEMENT placement{};
     uint32_t volume = 100, volume_before_mute = 100;
-    bool wants_screenshot = false;
+    bool wants_screenshot = false, wants_disc = false;
     std::string note;
     ULONGLONG note_end = 0;
     HostKeys down;            // keys held now
@@ -110,6 +111,7 @@ struct NativeWindow::Impl {
             show_state();
         }
         if (is_key_of(HostAction::Screenshot, key)) wants_screenshot = true;
+        if (is_key_of(HostAction::ChangeDisc, key)) wants_disc = true;
         if (is_key_of(HostAction::Fast, key)) toggle_speed(settings.fast_speed);
         if (is_key_of(HostAction::Slow, key)) toggle_speed(settings.slow_speed);
         if (is_key_of(HostAction::VolumeUp, key)) set_volume(std::min(volume + 10u, 100u));
@@ -340,6 +342,36 @@ bool NativeWindow::pump_events() {
 }
 
 bool NativeWindow::take_screenshot_request() { return std::exchange(impl_->wants_screenshot, false); }
+bool NativeWindow::take_disc_request() { return std::exchange(impl_->wants_disc, false); }
+
+std::string NativeWindow::ask_for_disc() {
+    // Loaded only here, so that programs need no further library.
+    static const HMODULE library = LoadLibraryExW(L"comdlg32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    const auto ask = library ? reinterpret_cast<decltype(&GetOpenFileNameW)>(
+                                   reinterpret_cast<void*>(GetProcAddress(library, "GetOpenFileNameW")))
+                             : nullptr;
+    if (!ask) return {};
+    std::wstring file(32768, L'\0');
+    OPENFILENAMEW question{};
+    question.lStructSize = sizeof(question);
+    question.hwndOwner = impl_->hwnd;
+    question.lpstrFilter = L"Disc images (*.iso, *.cso)\0*.iso;*.cso\0";
+    question.lpstrFile = file.data();
+    question.nMaxFile = static_cast<DWORD>(file.size());
+    question.lpstrTitle = L"The next disc of this game";
+    question.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    host_clock_stop();
+    const bool chosen = ask(&question) != FALSE;
+    host_clock_resume();
+    impl_->down.reset(); // the keys were for the other window
+    impl_->pressed.reset();
+    if (!chosen) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string name(static_cast<size_t>(std::max(size, 1)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, name.data(), size, nullptr, nullptr);
+    name.pop_back();
+    return name;
+}
 
 void NativeWindow::show_note(const std::string& text) {
     impl_->note = text;
@@ -385,6 +417,8 @@ NativeWindow::Place NativeWindow::place_of(uint32_t, uint32_t) const { return {}
 void NativeWindow::shown_by_card() {}
 bool NativeWindow::pump_events() { return false; }
 bool NativeWindow::take_screenshot_request() { return false; }
+bool NativeWindow::take_disc_request() { return false; }
+std::string NativeWindow::ask_for_disc() { return {}; }
 void NativeWindow::show_note(const std::string&) {}
 std::string NativeWindow::take_text() { return {}; }
 void NativeWindow::present_rgba(const uint32_t*, uint32_t, uint32_t) {}

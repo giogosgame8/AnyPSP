@@ -67,20 +67,22 @@ uint32_t read_program(const std::string& path, loader::ProgramFile& out) {
     return 0;
 }
 
-/// The file of a request: this, the path, and the arguments of the menu and of the program.
+/// The file of a request: this, the path, the arguments of the menu, the disc image, and the arguments of the program.
 struct RequestHeader {
     uint64_t checksum, menu_checksum;
-    uint32_t path_size, menu_size, vblanks, unused;
+    uint32_t path_size, menu_size, vblanks, disc_size;
 };
 
 bool write_request(const std::string& file, const StartRequest& request) {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    const std::string disc = vfs_disc_image();
     const RequestHeader header{request.checksum, request.menu_checksum, static_cast<uint32_t>(request.path.size()),
                                static_cast<uint32_t>(request.menu_arguments.size()),
-                               (g_request ? g_request->vblanks : 0u) + display_vblanks(), 0u};
+                               (g_request ? g_request->vblanks : 0u) + display_vblanks(), static_cast<uint32_t>(disc.size())};
     out.write(reinterpret_cast<const char*>(&header), sizeof(header));
     out.write(request.path.data(), header.path_size);
     out.write(reinterpret_cast<const char*>(request.menu_arguments.data()), header.menu_size);
+    out.write(disc.data(), header.disc_size);
     out.write(reinterpret_cast<const char*>(request.arguments.data()),
               static_cast<std::streamsize>(request.arguments.size()));
     out.close();
@@ -94,14 +96,15 @@ std::optional<StartRequest> read_request(const std::string& file) {
     RequestHeader header{};
     if (data.size() < sizeof(header)) return std::nullopt;
     std::memcpy(&header, data.data(), sizeof(header));
-    if (uint64_t{header.path_size} + header.menu_size > data.size() - sizeof(header)) return std::nullopt;
+    if (uint64_t{header.path_size} + header.menu_size + header.disc_size > data.size() - sizeof(header)) return std::nullopt;
     request.checksum = header.checksum;
     request.menu_checksum = header.menu_checksum;
     request.vblanks = header.vblanks;
     request.path = data.substr(sizeof(header), header.path_size);
     const auto menu = data.begin() + static_cast<std::ptrdiff_t>(sizeof(header) + header.path_size);
     request.menu_arguments.assign(menu, menu + header.menu_size);
-    request.arguments.assign(menu + header.menu_size, data.end());
+    request.disc.assign(menu + header.menu_size, menu + header.menu_size + header.disc_size);
+    request.arguments.assign(menu + header.menu_size + header.disc_size, data.end());
     return request;
 }
 
@@ -227,6 +230,7 @@ void take_start_request(const char* file) {
     std::error_code error;
     fs::remove(file, error); // what is there when this program has ended is its own request
     if (!g_request) throw std::runtime_error("Cannot read which program to start");
+    if (!g_request->disc.empty() && g_request->disc != vfs_disc_image()) set_disc_image(g_request->disc);
 }
 
 const std::optional<StartRequest>& start_request() { return g_request; }
