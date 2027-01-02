@@ -1158,6 +1158,7 @@ void test_video_memory_watch() {
     EXPECT_EQ(asked, 5u);
     f.mem.read_u32(0x04180000u);
     EXPECT_EQ(asked, 5u);
+    f.mem.watch_video_memory(nullptr); // the fixture ends the card before the memory
 }
 
 } // namespace

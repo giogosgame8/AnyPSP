@@ -318,6 +318,7 @@ private:
     uint32_t depth_block_ = 0x10000; // the largest one
     std::vector<std::vector<uint32_t>> groups_; // shapes in each group of rows
     std::unique_ptr<WorkerPool> pool_;
+    WorkerPool& pool();
     std::unique_ptr<ShapeDrawer> drawer_;
     uint32_t depth_width_ = 0x400;
     bool target_bound_ = false;

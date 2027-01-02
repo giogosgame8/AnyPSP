@@ -1,4 +1,5 @@
 #include "gpu/shape_drawer.hpp"
+#include "gpu/worker_pool.hpp"
 
 #ifdef _WIN32
 
@@ -16,6 +17,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -196,7 +198,8 @@ private:
     ComPtr<ID3D11Buffer> m_shading;
     ComPtr<ID3D11UnorderedAccessView> m_shades_view;
     size_t m_shades_room = 0;
-    void add_shape(const Shape& shape);
+    CardShape card_shape(const Shape& shape, uint32_t state) const;
+    void make_shapes();
     bool draw_lists();
     bool make_vram(uint32_t scale, bool smooth);
     bool open_window(const WindowPlace& place);
@@ -234,6 +237,8 @@ private:
     std::vector<uint32_t> m_pixels;
     std::vector<Piece> m_pieces;
     std::vector<CardShape> m_shapes;
+    std::vector<std::pair<const Shape*, uint32_t>> m_queue; // what they are made of, and their states
+    WorkerPool m_pool{std::clamp(std::thread::hardware_concurrency() / 2u, 1u, 8u)};
     std::vector<LinePixel> m_line;
     std::vector<CardState> m_states;
 
@@ -992,11 +997,11 @@ bool D3d11Drawer::add_state(const DrawState& s, uint32_t depth_width) {
     return true;
 }
 
-void D3d11Drawer::add_shape(const Shape& shape) {
+CardShape D3d11Drawer::card_shape(const Shape& shape, uint32_t state) const {
     const DrawState& s = *shape.state;
     CardShape c;
     c.kind = static_cast<uint32_t>(shape.kind);
-    c.state = static_cast<uint32_t>(m_states.size() - 1u);
+    c.state = state;
     c.x0 = shape.x0;
     c.y0 = shape.y0;
     c.x1 = shape.x1;
@@ -1027,24 +1032,47 @@ void D3d11Drawer::add_shape(const Shape& shape) {
         }
         c.inv_area = 1.0f / ((shape.v[2].x - a.x) * (b.y - a.y) - (shape.v[2].y - a.y) * (b.x - a.x));
         break;
-    case Shape::Kind::Line: {
-        c.kind = static_cast<uint32_t>(Shape::Kind::Point);
-        line_pixels(shape, shape.y0, shape.y1, m_line);
-        for (const LinePixel& pixel : m_line) {
-            c.x0 = c.x1 = pixel.x;
-            c.y0 = c.y1 = pixel.y;
-            std::copy(pixel.values.begin(), pixel.values.end(), c.v[0].begin());
-            m_shapes.push_back(c);
-        }
-        return;
-    }
     default: break;
     }
-    m_shapes.push_back(c);
+    return c;
+}
+
+/// Turns the queue into what the card gets. Several threads do that, each for its own part.
+void D3d11Drawer::make_shapes() {
+    constexpr size_t kWorthSharing = 256;
+    const bool lines = std::any_of(m_queue.begin(), m_queue.end(), [](const auto& item) { return item.first->kind == Shape::Kind::Line; });
+    if (!lines) {
+        m_shapes.resize(m_queue.size());
+        m_pool.share(m_queue.size(), kWorthSharing, [&](size_t first, size_t end) {
+            for (size_t i = first; i < end; ++i) m_shapes[i] = card_shape(*m_queue[i].first, m_queue[i].second);
+        });
+    } else {
+        m_shapes.clear();
+        for (const auto& [shape, state] : m_queue) {
+            CardShape c = card_shape(*shape, state);
+            if (shape->kind != Shape::Kind::Line) {
+                m_shapes.push_back(c);
+                continue;
+            }
+            c.kind = static_cast<uint32_t>(Shape::Kind::Point);
+            line_pixels(*shape, shape->y0, shape->y1, m_line);
+            for (const LinePixel& pixel : m_line) {
+                c.x0 = c.x1 = pixel.x;
+                c.y0 = c.y1 = pixel.y;
+                std::copy(pixel.values.begin(), pixel.values.end(), c.v[0].begin());
+                m_shapes.push_back(c);
+            }
+        }
+    }
+    m_queue.clear();
 }
 
 bool D3d11Drawer::draw_lists() {
-    if (m_shapes.empty()) return true;
+    make_shapes();
+    if (m_shapes.empty()) {
+        m_states.clear();
+        return true;
+    }
     constexpr size_t kLeastRoom = 16384;
     uint32_t first_shape = 0, first_state = 0;
     if (!m_state_buffer.append(m_device.Get(), m_context.Get(), m_states, first_state, kLeastRoom)) return false;
@@ -1162,7 +1190,7 @@ void D3d11Drawer::finish_scene() {
 
 bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, const uint8_t* vram) {
     upload_changes(vram);
-    m_shapes.clear();
+    m_queue.clear();
     m_states.clear();
     const DrawState* state = nullptr;
     for (const Shape& shape : std::span(shapes, count)) {
@@ -1181,7 +1209,7 @@ bool D3d11Drawer::draw(const Shape* shapes, size_t count, uint32_t depth_width, 
                 add_state(*state, depth_width);
             }
         }
-        add_shape(shape);
+        m_queue.emplace_back(&shape, static_cast<uint32_t>(m_states.size() - 1u));
         if (looks_change_scenes()) add_to_scene(shape);
     }
     ++m_changes;

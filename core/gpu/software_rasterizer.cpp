@@ -1652,18 +1652,24 @@ void SoftwareGeBackend::draw_vertices(uint32_t prim_type, const std::vector<GeVe
     std::vector<Corner> corners;
     const bool depth_clamp = (regs_[0x1C] & 1u) != 0u;
     if (!through_) {
-        clip.reserve(verts.size());
-        corners.reserve(verts.size());
+        constexpr size_t kWorthSharing = 256;
+        clip.resize(verts.size());
+        corners.resize(verts.size());
         combine_matrices();
-        for (const auto& v : verts) {
-            const ClipVertex& c = clip.emplace_back(to_clip(v));
-            Corner& corner = corners.emplace_back();
+        const auto work_out = [&](size_t i) {
+            const ClipVertex& c = clip[i] = to_clip(verts[i]);
+            Corner& corner = corners[i];
             corner.sides = (c.x > c.w ? 1u : 0u) | (c.x < -c.w ? 2u : 0u) | (c.y > c.w ? 4u : 0u) | (c.y < -c.w ? 8u : 0u) |
                            (c.z > c.w ? 16u : 0u) | (c.z < -c.w ? 32u : 0u);
             corner.behind = !(c.z + c.w >= 0.0f);
             corner.screen = to_screen(c);
             corner.in_space = in_drawing_space(corner.screen);
-        }
+        };
+        const auto work_out_part = [&](size_t first, size_t end) {
+            for (size_t i = first; i < end; ++i) work_out(i);
+        };
+        if (verts.size() < kWorthSharing) work_out_part(0, verts.size());
+        else pool().share(verts.size(), kWorthSharing, work_out_part);
     }
     constexpr float kMinW = 1.0e-5f;
     // The GE drops primitives that lie on one side of the view volume altogether.
@@ -2132,12 +2138,14 @@ void SoftwareGeBackend::draw_waiting() {
     state_changed_ = true;
 }
 
+WorkerPool& SoftwareGeBackend::pool() {
+    // Half of the processors, so that the program and sound have room.
+    if (!pool_) pool_ = std::make_unique<WorkerPool>(std::clamp(std::thread::hardware_concurrency() / 2u, 1u, 8u));
+    return *pool_;
+}
+
 void SoftwareGeBackend::draw_in_groups() {
     constexpr int32_t kRows = 8;
-    if (!pool_) {
-        // Half of the processors, so that the program and sound have room.
-        pool_ = std::make_unique<WorkerPool>(std::clamp(std::thread::hardware_concurrency() / 2u, 1u, 8u));
-    }
     const int32_t first = rows_[0] / kRows, last = rows_[1] / kRows;
     groups_.resize(std::max(groups_.size(), static_cast<size_t>(last - first + 1)));
     for (uint32_t i = 0; i < shapes_.size(); ++i) {
@@ -2146,7 +2154,7 @@ void SoftwareGeBackend::draw_in_groups() {
         }
     }
     std::atomic<uint32_t> written{0};
-    pool_->run(static_cast<uint32_t>(last - first + 1), [&](uint32_t g) {
+    pool().run(static_cast<uint32_t>(last - first + 1), [&](uint32_t g) {
         PixelWriter writer;
         const int32_t top = (first + static_cast<int32_t>(g)) * kRows;
         for (const uint32_t i : groups_[g]) writer.draw(shapes_[i], top, top + kRows - 1);

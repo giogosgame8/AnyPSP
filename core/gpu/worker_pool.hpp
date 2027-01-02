@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -20,6 +21,15 @@ public:
     /// Calls `work` once for every number below `count`, in any order and at the same time.
     /// Returns when all are done. `count` is at most 65535, and `work` must not throw.
     void run(uint32_t count, const std::function<void(uint32_t)>& work);
+
+    /// Calls `work` with the first and the end of every part of `count` things. Few things are done by the caller alone, because
+    /// waking the others takes longer.
+    template <typename Work> void share(size_t count, size_t worth_it, const Work& work) {
+        constexpr size_t kMostParts = 64;
+        const size_t part = std::max(worth_it / 4u, (count + kMostParts - 1u) / kMostParts);
+        if (count < worth_it || m_threads.empty()) return work(size_t{0}, count);
+        run(static_cast<uint32_t>((count + part - 1u) / part), [&](uint32_t i) { work(i * part, std::min(count, (i + 1u) * part)); });
+    }
 
     uint32_t threads() const { return static_cast<uint32_t>(m_threads.size()) + 1u; }
 
