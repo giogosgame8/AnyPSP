@@ -96,7 +96,16 @@ bool convert(GuestMemory& memory, uint32_t target, uint32_t second, uint32_t str
            write_picture(memory, target, stride, format, take_field(frame.picture, 0), half);
 }
 
-void sceMpegBaseCscInit(CpuContext* ctx) { ctx->r[2] = 0; }
+/// The length of a line, for calls that give none. As in PPSSPP.
+constexpr uint32_t kUsualStride = 512;
+uint32_t g_stride = kUsualStride;
+uint32_t stride_or_default(uint32_t stride) { return stride ? stride : g_stride; }
+
+void sceMpegBaseInit(CpuContext* ctx) { ctx->r[2] = 0; }
+void sceMpegBaseCscInit(CpuContext* ctx) {
+    g_stride = ctx->r[4] ? ctx->r[4] : kUsualStride;
+    ctx->r[2] = 0;
+}
 
 void sceMpegBaseCscSetPixelMode(CpuContext* ctx) {
     ctx->r[2] = kMpegInvalidValue;
@@ -107,6 +116,7 @@ void sceMpegBaseCscSetPixelMode(CpuContext* ctx) {
 }
 
 void convert_area(CpuContext* ctx, uint32_t stride, uint32_t planes, std::optional<PictureArea> area) {
+    stride = stride_or_default(stride);
     ctx->r[2] = kMpegInvalidValue;
     const auto frame = read_decoder_planes(*ctx->mem, planes);
     if (!frame) return;
@@ -134,7 +144,7 @@ void sceMpegBaseCscAvcRange(CpuContext* ctx) {
 /// The motion JPEG decoder's pictures have plain planes, with all even lines before all odd ones:
 /// two for brightness, then blue and red of the even lines, and of the odd ones.
 void sceMpegBaseCscVme(CpuContext* ctx) {
-    const uint32_t stride = ctx->r[6], planes = ctx->r[7];
+    const uint32_t stride = stride_or_default(ctx->r[6]), planes = ctx->r[7];
     ctx->r[2] = kMpegInvalidValue;
     if (!guest_range_valid(ctx->mem, planes, 40)) return;
     const GuestMemory& memory = *ctx->mem;
@@ -334,6 +344,7 @@ std::array<uint32_t, 8> write_decoder_planes(GuestMemory& memory, uint32_t addre
 }
 
 void register_sce_mpegbase(nid::NidRegistry& reg) {
+    g_stride = kUsualStride;
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscInit", &sceMpegBaseCscInit, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvc", &sceMpegBaseCscAvc, true);
     reg.register_by_name("sceMpegbase", "sceMpegBaseCscAvcRange", &sceMpegBaseCscAvcRange, true);
@@ -343,7 +354,7 @@ void register_sce_mpegbase(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpegbase", "sceMpegBasePESpacketCopy", &sceMpegBasePESpacketCopy, true);
     reg.register_handler("sceMpegbase", 0x0530BE4Eu, "sceMpegBaseCscChangePixelFormat", &sceMpegBaseCscSetPixelMode, true);
     reg.register_handler("sceMpegbase_driver", 0x0530BE4Eu, "sceMpegBaseCscChangePixelFormat", &sceMpegBaseCscSetPixelMode, true);
-    reg.register_handler("sceMpegbase_driver", 0x27A2982Fu, "sceMpegBaseInit", &sceMpegBaseCscInit, true);
+    reg.register_handler("sceMpegbase_driver", 0x27A2982Fu, "sceMpegBaseInit", &sceMpegBaseInit, true);
 }
 
 } // namespace anypsp::prx

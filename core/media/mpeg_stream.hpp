@@ -20,12 +20,18 @@ struct StreamId {
 constexpr StreamId avc_stream(uint32_t channel) { return {static_cast<uint8_t>(0xE0u | (channel & 15u)), 0}; }
 constexpr StreamId atrac_stream(uint32_t channel) { return {0xBD, static_cast<uint8_t>(channel & 15u)}; }
 constexpr StreamId pcm_stream(uint32_t channel) { return {0xBD, static_cast<uint8_t>(0x10u | (channel & 15u))}; }
+/// With an index of 32 channels. The names and numbers are those in JPCSP.
+constexpr StreamId subtitle_stream(uint32_t channel) { return {0xBD, static_cast<uint8_t>(0x80u | (channel & 31u))}; }
 constexpr StreamId user_stream(uint32_t channel) { return {0xBD, static_cast<uint8_t>(0x20u | (channel & 15u))}; }
 
 /// The data of one picture or one sound frame. Times are in 1/90000 s.
 struct AccessUnit {
     std::vector<uint8_t> data;
     std::optional<int64_t> shown_at, decoded_at;
+    /// What the stream says about it. Video: bit 0 and the four above it, from the index in front of a group of
+    /// pictures. PCM: the number of channels and the sampling rate.
+    uint32_t attributes = 1;
+    bool ends_group = false; // the last picture that the index of its group lists
 };
 
 /// Takes a stream of 2048-byte packets apart, and tells which packets are no longer needed.
@@ -40,6 +46,8 @@ public:
     void add_packet(std::span<const uint8_t> packet);
     /// The next access unit of a stream, if all of it is there.
     std::optional<AccessUnit> next(StreamId id);
+    /// The packet with the oldest data of a stream that is still needed.
+    std::optional<uint64_t> oldest_packet(StreamId id) const;
     /// Number of packets, from the oldest on, that were used up since the last call.
     uint32_t take_used_packets();
     /// Packets added and not yet reported as used up.
@@ -52,16 +60,30 @@ private:
         uint64_t begin = 0, end = 0; // positions in the stream
         uint64_t packet = 0;
         std::optional<int64_t> shown_at, decoded_at;
+        bool held = true;    // keeps its packet
+        uint8_t format = 0;  // of PCM sound
+        uint32_t first = 0;  // where the first PCM unit of this piece begins
+    };
+    struct Group {
+        uint64_t begin = 0;          // position in the stream
+        std::vector<uint32_t> units; // what the index says about each picture
+        size_t taken = 0;
     };
     struct Stream {
         std::vector<uint8_t> data;
         uint64_t begin = 0;      // position of the first byte of `data`
         uint64_t finished = 0;   // an access unit ends here even if no other follows
         std::deque<Piece> pieces;
+        std::deque<Group> groups;
+        bool aligned = false; // PCM: `data` begins with a unit
     };
 
     void add_data(Stream& stream, std::span<const uint8_t> header, std::span<const uint8_t> data);
+    void add_index(std::span<const uint8_t> unit);
     void drop(Stream& stream, size_t bytes);
+    void release(Piece& piece);
+    size_t pcm_unit(Stream& stream);
+    size_t sized_unit(Stream& stream, bool user_data);
 
     std::map<StreamId, Stream> streams_;
     std::deque<uint32_t> packets_; // how many pieces of each packet are still needed

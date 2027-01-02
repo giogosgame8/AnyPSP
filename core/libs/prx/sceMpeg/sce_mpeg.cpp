@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace anypsp::prx {
@@ -26,7 +27,8 @@ namespace {
 constexpr uint32_t kBadVersion = 0x80610002u;
 constexpr uint32_t kNoMemory = 0x80610022u;
 constexpr uint32_t kNoData = 0x80618001u;
-constexpr uint32_t kNoMpeg = 0x80618009u;
+constexpr uint32_t kAlreadyUsed = 0x80618005u;
+constexpr uint32_t kNoMpeg = 0x80618009u; // also for memory that was not asked for
 constexpr uint32_t kNoPicture = 0x806201FEu;
 constexpr uint32_t kAvcDecodeFailed = 0x80628002u;
 constexpr uint32_t kAtracDecodeFailed = 0x807F00FDu;
@@ -35,7 +37,7 @@ constexpr uint32_t kMemorySize = 0x10000u;
 constexpr uint32_t kPacketSize = 2048;
 constexpr uint32_t kPacketStorage = kPacketSize + 104;
 constexpr uint32_t kAtracEsSize = 2112, kAtracOutputSize = 8192;
-constexpr uint32_t kPcmEsSize = 320, kUserDataEsSize = 0xA0000u;
+constexpr uint32_t kPcmEsSize = 320, kUserDataEsSize = 0xA0000u, kSubtitleEsSize = 0x19100u;
 constexpr uint32_t kMaxWidth = 480, kMaxHeight = 272;
 
 // About what a call takes on the PSP; other threads run meanwhile.
@@ -72,13 +74,21 @@ struct Au {
 /// Picture data by the address of its buffer, for programs that bring their own memory.
 std::map<uint32_t, std::vector<uint8_t>> g_avc_data_at;
 
+/// A stream that the program registered.
+struct Stream {
+    enum Mode : uint32_t { Skip = 1, OnlyMarked = 2 };
+    media::StreamId id;
+    uint32_t mode = 0; // whose data is not copied: all, or all without the lowest attribute
+};
+
 struct Mpeg {
     uint32_t base = 0;   // the memory the program gave it
     uint32_t handle = 0;
     uint32_t ring = 0;
     uint32_t frame_width = 0;
     uint32_t pixel_format = 3;
-    std::map<uint32_t, media::StreamId> streams; // by handle
+    std::map<uint32_t, Stream> streams; // by handle
+    bool oldest_format = false;         // version 0012
     media::PacketStream packets;
 
     std::array<bool, 2> avc_buffer_used{};
@@ -203,7 +213,8 @@ void sceMpegDelete(CpuContext* ctx) {
 // ---- The file's header
 
 void sceMpegQueryStreamOffset(CpuContext* ctx) {
-    if (!find_mpeg(ctx)) return;
+    Mpeg* const mpeg = find_mpeg(ctx);
+    if (!mpeg) return;
     const uint32_t header = ctx->r[5], out = ctx->r[6];
     ctx->r[2] = kMpegInvalidValue;
     if (!valid(ctx, header, 16) || !valid(ctx, out, 4)) return;
@@ -216,6 +227,7 @@ void sceMpegQueryStreamOffset(CpuContext* ctx) {
         ctx->r[2] = kBadVersion;
         return;
     }
+    mpeg->oldest_format = last_digit == '2';
     const uint32_t offset = read_be32(memory, header + 8);
     if (offset == 0 || offset % kPacketSize != 0) return;
     memory.write_u32(out, offset);
@@ -352,6 +364,7 @@ void sceMpegRegistStream(CpuContext* ctx) {
     case 0: id = media::avc_stream(channel); break;
     case 2: id = media::pcm_stream(channel); break;
     case 3: id = media::user_stream(channel); break;
+    case 5: id = media::subtitle_stream(channel); break;
     default: id = media::atrac_stream(channel); break;
     }
     uint32_t handle = mpeg->handle + kFirstStream;
@@ -360,7 +373,7 @@ void sceMpegRegistStream(CpuContext* ctx) {
         ctx->r[2] = 0;
         return;
     }
-    mpeg->streams[handle] = id;
+    mpeg->streams[handle] = {id};
     mpeg->packets.add_stream(id);
     ctx->r[2] = handle;
 }
@@ -373,10 +386,10 @@ void sceMpegUnRegistStream(CpuContext* ctx) {
         ctx->r[2] = kMpegInvalidValue;
         return;
     }
-    const media::StreamId id = it->second;
+    const media::StreamId id = it->second.id;
     mpeg->streams.erase(it);
     const bool still_used = std::any_of(mpeg->streams.begin(), mpeg->streams.end(),
-                                        [&](const auto& stream) { return stream.second == id; });
+                                        [&](const auto& stream) { return stream.second.id == id; });
     if (!still_used) mpeg->packets.remove_stream(id);
     ctx->r[2] = 0;
 }
@@ -431,43 +444,117 @@ void sceMpegInitAu(CpuContext* ctx) {
     ctx->r[2] = 0;
 }
 
-/// Shared by all calls that get an access unit: (mpeg, stream, au, attributes).
-void get_access_unit(CpuContext* ctx, bool video) {
+bool is_video(const Stream& stream) { return (stream.id.stream & 0xF0u) == 0xE0u; }
+
+/// The parts of a subtitle: 1 and 2 are its times, 4 is the data, and 3 is what may come in front of that.
+/// 0 when it has no such part. After JPCSP.
+uint32_t find_subtitle_part(const GuestMemory& memory, uint32_t unit, uint32_t part) {
+    constexpr uint32_t kFlags = 13, kFirst = 14, kSecond = 18, kExtraBytes = 64;
+    if (!guest_range_valid(&memory, unit, kSecond + 6)) return 0;
+    const uint8_t flags = memory.read_u8(unit + kFlags);
+    const bool has_second = (flags & 2u) != 0, has_extra = (flags & 1u) != 0;
+    const uint32_t rest = unit + (has_second ? kSecond : kFirst) + 6;
+    switch (part) {
+    case 1: return unit + kFirst;
+    case 2: return has_second ? unit + kSecond : 0;
+    case 3: return has_extra ? rest : 0;
+    case 4: return has_extra ? rest + kExtraBytes : rest;
+    case 5: return has_second ? unit - (memory.read_u8(rest - 2) << 8 | memory.read_u8(rest - 1)) : 0;
+    case 8000: return rest;
+    default: return 0;
+    }
+}
+/// (subtitle, part)
+void sceMpegQuerySubtitleAuPtr(CpuContext* ctx) { ctx->r[2] = find_subtitle_part(*ctx->mem, ctx->r[4], ctx->r[5]); }
+
+enum class Unit { Video, Sound, UserData, Subtitle };
+
+/// Shared by all calls that get an access unit: (mpeg, stream, au, attributes). For user data the last one is the
+/// unit's header of eight bytes, and for subtitles the address of their data.
+void get_access_unit(CpuContext* ctx, Unit kind) {
+    const bool video = kind == Unit::Video;
     Mpeg* const mpeg = find_mpeg(ctx);
     if (!mpeg) return;
     const auto stream = mpeg->streams.find(ctx->r[5]);
     ctx->r[2] = kMpegInvalidValue;
-    if (stream == mpeg->streams.end() || ((stream->second.stream & 0xF0u) == 0xE0u) != video ||
+    if (stream == mpeg->streams.end() || is_video(stream->second) != video ||
         !valid(ctx, ctx->r[6], Au::Size) || !mpeg->ring || !valid(ctx, mpeg->ring, Ring::Size)) {
         return;
     }
     const Ring ring{*ctx->mem, mpeg->ring};
     const Au au{*ctx->mem, ctx->r[6]};
     read_packets(*mpeg, ring);
-    const auto unit = mpeg->packets.next(stream->second);
+    auto unit = mpeg->packets.next(stream->second.id);
     mpeg->packets.take_used_packets();
     if (!unit) {
         ctx->r[2] = kNoData;
         return;
     }
-    const uint32_t buffer = au.get(Au::Buffer);
-    if (video) {
+    const uint32_t buffer = au.get(Au::Buffer), extra = ctx->r[7];
+    const bool has_length = kind == Unit::UserData || kind == Unit::Subtitle;
+    if (kind == Unit::UserData) {
+        constexpr std::ptrdiff_t kHeader = 8;
+        if (valid(ctx, extra, kHeader)) ctx->mem->write_block(extra, unit->data.data(), kHeader);
+        unit->data.erase(unit->data.begin(), unit->data.begin() + kHeader);
+    }
+    const auto size = static_cast<uint32_t>(unit->data.size());
+    if (video && mpeg->oldest_format && unit->ends_group) unit->attributes &= ~1u;
+    // What is not wanted is used up all the same, and its times and size are given.
+    const uint32_t mode = stream->second.mode;
+    const bool too_large = has_length && size > (kind == Unit::UserData ? kUserDataEsSize : kSubtitleEsSize);
+    const bool unmarked = video && (mode & Stream::OnlyMarked) && !(unit->attributes & 1u);
+    const bool wanted = !(mode & Stream::Skip) && !unmarked && !too_large;
+    if (wanted && video) {
         auto* const held = mpeg->avc_data_in(buffer);
         if (!held) return;
         *held = unit->data;
-    } else {
-        if (!valid(ctx, buffer, static_cast<uint32_t>(unit->data.size()))) return;
-        ctx->mem->write_block(buffer, unit->data.data(), unit->data.size());
+    } else if (wanted && size != 0) {
+        if (!valid(ctx, buffer, size)) return;
+        ctx->mem->write_block(buffer, unit->data.data(), size);
     }
-    au.set_times(unit->shown_at.value_or(-1), unit->decoded_at.value_or(-1));
-    au.set(Au::DataSize, static_cast<uint32_t>(unit->data.size()));
-    if (valid(ctx, ctx->r[7], 4)) ctx->mem->write_u32(ctx->r[7], 1);
+    // Of these, only the first one in a packet has times, and the others leave them as they are.
+    if (!has_length || unit->shown_at) au.set_times(unit->shown_at.value_or(-1), unit->decoded_at.value_or(-1));
+    au.set(Au::DataSize, size);
+    if (kind != Unit::UserData && valid(ctx, extra, 4)) {
+        ctx->mem->write_u32(extra, kind == Unit::Subtitle ? find_subtitle_part(*ctx->mem, buffer, 4) : unit->attributes);
+    }
     finish(ctx, 0, kGetMicroseconds);
 }
-void sceMpegGetAvcAu(CpuContext* ctx) { get_access_unit(ctx, true); }
-void sceMpegGetAtracAu(CpuContext* ctx) { get_access_unit(ctx, false); }
-void sceMpegGetPcmAu(CpuContext* ctx) { get_access_unit(ctx, false); }
-void sceMpegGetUserdataAu(CpuContext* ctx) { get_access_unit(ctx, false); }
+void sceMpegGetAvcAu(CpuContext* ctx) { get_access_unit(ctx, Unit::Video); }
+void sceMpegGetAtracAu(CpuContext* ctx) { get_access_unit(ctx, Unit::Sound); }
+void sceMpegGetPcmAu(CpuContext* ctx) { get_access_unit(ctx, Unit::Sound); }
+void sceMpegGetUserdataAu(CpuContext* ctx) { get_access_unit(ctx, Unit::UserData); }
+void sceMpegGetSubtitleAu(CpuContext* ctx) { get_access_unit(ctx, Unit::Subtitle); }
+
+/// The stream in $a1 of the object in $a0. Sets the result when one is missing.
+struct Place {
+    Mpeg* mpeg = nullptr;
+    Stream* stream = nullptr;
+};
+Place find_stream(CpuContext* ctx, uint32_t handle) {
+    Mpeg* const mpeg = find_mpeg(ctx);
+    if (!mpeg) return {};
+    const auto stream = mpeg->streams.find(handle);
+    if (stream != mpeg->streams.end()) return {mpeg, &stream->second};
+    ctx->r[2] = kMpegInvalidValue;
+    return {mpeg};
+}
+
+/// (mpeg, video stream, sound stream, packets*): how many packets the next video data is behind the next sound.
+/// After JPCSP; the name is not known.
+void sceMpeg_C2F02CDD(CpuContext* ctx) {
+    const auto [mpeg, video] = find_stream(ctx, ctx->r[5]);
+    if (!video) return;
+    const Stream* const sound = find_stream(ctx, ctx->r[6]).stream;
+    if (!sound) return;
+    ctx->r[2] = kMpegInvalidValue;
+    if (!valid(ctx, ctx->r[7], 4)) return;
+    const auto video_packet = mpeg->packets.oldest_packet(video->id), sound_packet = mpeg->packets.oldest_packet(sound->id);
+    ctx->r[2] = kNoData;
+    if (!video_packet || !sound_packet) return;
+    ctx->mem->write_u32(ctx->r[7], static_cast<uint32_t>(*video_packet - *sound_packet));
+    ctx->r[2] = 0;
+}
 
 /// Data from another container: parameter sets apart, and pictures with a length in front of each part.
 void sceMpegGetAvcNalAu(CpuContext* ctx) {
@@ -531,15 +618,24 @@ void sceMpegFlushStream(CpuContext* ctx) {
         ctx->r[2] = kMpegInvalidValue;
         return;
     }
-    mpeg->packets.remove_stream(stream->second);
-    mpeg->packets.add_stream(stream->second);
+    mpeg->packets.remove_stream(stream->second.id);
+    mpeg->packets.add_stream(stream->second.id);
     mpeg->packets.take_used_packets();
     ctx->r[2] = 0;
 }
 
-void sceMpegChangeGetAuMode(CpuContext* ctx) {
-    if (find_mpeg(ctx)) ctx->r[2] = 0;
+/// (mpeg, stream, mode): `flag` or 0. Both PPSSPP and JPCSP have the first of them, JPCSP also the second.
+void change_mode(CpuContext* ctx, uint32_t flag) {
+    Stream* const stream = find_stream(ctx, ctx->r[5]).stream;
+    if (!stream) return;
+    const uint32_t mode = ctx->r[6];
+    ctx->r[2] = kMpegInvalidValue;
+    if (mode != 0 && mode != flag) return;
+    stream->mode = (stream->mode & ~flag) | mode;
+    ctx->r[2] = 0;
 }
+void sceMpegChangeGetAuMode(CpuContext* ctx) { change_mode(ctx, Stream::Skip); }
+void sceMpegChangeGetAvcAuMode(CpuContext* ctx) { change_mode(ctx, Stream::OnlyMarked); }
 
 // ---- Decoding
 
@@ -889,33 +985,41 @@ void sceMpegAvcConvertToYuv420(CpuContext* ctx) {
 
 // ---- Memory that programs with their own container format borrow for the decoder
 
-uint32_t g_decoder_memory = 0;
+uint32_t g_decoder_memory = 0, g_decoder_memory_program = 0;
 constexpr uint32_t kDecoderMemory = 0x4A000, kEsBuffer = 0x15C00;
 
+/// The memory of an earlier program is gone.
+uint32_t& decoder_memory() {
+    if (std::exchange(g_decoder_memory_program, program_number()) != program_number()) g_decoder_memory = 0;
+    return g_decoder_memory;
+}
+
+/// (1). The errors are those in JPCSP.
 void sceMpegAvcResourceInit(CpuContext* ctx) {
     constexpr uint32_t kKernelPartition = 1;
-    if (!g_decoder_memory) {
-        g_decoder_memory = sysmem::allocate(kKernelPartition, sysmem::Placement::High, kDecoderMemory + kEsBuffer);
-    }
-    ctx->r[2] = g_decoder_memory ? 0 : kNoMemory;
+    uint32_t& memory = decoder_memory();
+    ctx->r[2] = ctx->r[4] != 1 ? kMpegInvalidValue : kAlreadyUsed;
+    if (ctx->r[4] != 1 || memory) return;
+    memory = sysmem::allocate(kKernelPartition, sysmem::Placement::High, kDecoderMemory + kEsBuffer);
+    ctx->r[2] = memory ? 0 : kNoMemory;
 }
 void sceMpegAvcResourceFinish(CpuContext* ctx) {
-    if (g_decoder_memory) sysmem::release(g_decoder_memory);
-    g_decoder_memory = 0;
-    ctx->r[2] = 0;
+    const uint32_t memory = std::exchange(decoder_memory(), 0u);
+    if (memory) sysmem::release(memory);
+    ctx->r[2] = memory ? 0 : kNoMpeg;
 }
-void sceMpegAvcResourceGetAvcDecTopAddr(CpuContext* ctx) { ctx->r[2] = g_decoder_memory; }
+void sceMpegAvcResourceGetAvcDecTopAddr(CpuContext* ctx) { ctx->r[2] = decoder_memory(); }
 void sceMpegAvcResourceGetAvcEsBuf(CpuContext* ctx) {
-    ctx->r[2] = g_decoder_memory ? g_decoder_memory + kDecoderMemory : 0;
+    ctx->r[2] = decoder_memory() ? decoder_memory() + kDecoderMemory : 0;
 }
 
 /// (mpeg, bytes for the data, bytes for the output)
 void sceMpegQuerySubtitleEsSize(CpuContext* ctx) {
-    constexpr uint32_t kDataBytes = 0x19100, kOutputBytes = 0x2A300;
+    constexpr uint32_t kOutputBytes = 0x2A300;
     if (!find_mpeg(ctx)) return;
     ctx->r[2] = kMpegInvalidValue;
     if (!valid(ctx, ctx->r[5], 4) || !valid(ctx, ctx->r[6], 4)) return;
-    ctx->mem->write_u32(ctx->r[5], kDataBytes);
+    ctx->mem->write_u32(ctx->r[5], kSubtitleEsSize);
     ctx->mem->write_u32(ctx->r[6], kOutputBytes);
     ctx->r[2] = 0;
 }
@@ -960,7 +1064,7 @@ void register_sce_mpeg(nid::NidRegistry& reg) {
     reg.register_by_name("sceMpeg", "sceMpegFlushAllStream", &sceMpegFlushAllStream, true);
     reg.register_by_name("sceMpeg", "sceMpegFlushStream", &sceMpegFlushStream, true);
     reg.register_by_name("sceMpeg", "sceMpegChangeGetAuMode", &sceMpegChangeGetAuMode, true);
-    reg.register_by_name("sceMpeg", "sceMpegChangeGetAvcAuMode", &sceMpegChangeGetAuMode, true);
+    reg.register_by_name("sceMpeg", "sceMpegChangeGetAvcAuMode", &sceMpegChangeGetAvcAuMode, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecodeMode", &sceMpegAvcDecodeMode, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecode", &sceMpegAvcDecode, true);
     reg.register_by_name("sceMpeg", "sceMpegAvcDecodeStop", &sceMpegAvcDecodeStop, true);
@@ -996,9 +1100,9 @@ void register_sce_mpeg(nid::NidRegistry& reg) {
     reg.register_handler("sceMpeg", 0x988E9E12u, "sceMpegYCrCbToRgba", &not_done, true);
     reg.register_handler("sceMpeg", 0xAE693D0Bu, "sceMpegAvcDecodeGetFrameCrop", &not_done, true);
     reg.register_handler("sceMpeg", 0xB27711A8u, "sceMpeg_B27711A8", &not_done, true);
-    reg.register_handler("sceMpeg", 0xC2F02CDDu, "sceMpeg_C2F02CDD", &not_done, true);
-    reg.register_handler("sceMpeg", 0xC345DED2u, "sceMpegQuerySubtitleAuPtr", &not_done, true);
-    reg.register_handler("sceMpeg", 0xD4DD6E75u, "sceMpegGetSubtitleAu", &not_done, true);
+    reg.register_handler("sceMpeg", 0xC2F02CDDu, "sceMpeg_C2F02CDD", &sceMpeg_C2F02CDD, true);
+    reg.register_handler("sceMpeg", 0xC345DED2u, "sceMpegQuerySubtitleAuPtr", &sceMpegQuerySubtitleAuPtr, true);
+    reg.register_handler("sceMpeg", 0xD4DD6E75u, "sceMpegGetSubtitleAu", &sceMpegGetSubtitleAu, true);
     reg.register_handler("sceMpeg", 0xE49EB257u, "sceMpegAvcCscInfoInit", &not_done, true);
 }
 
