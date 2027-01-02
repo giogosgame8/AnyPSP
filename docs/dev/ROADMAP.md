@@ -137,7 +137,12 @@ from start to end ([state of each game](../user/GAMES.md)).
       and Tony Hawk 66, The Simpsons 70, LEGO Batman 74. Short stops are not visible in these numbers, and slower computers have less
       - [x] New shapes go behind the old ones in the card's memory instead of replacing all of it: LEGO Batman 5 to 16 % faster
       - [x] Reading a part of video memory back compares only that part: about 6 % in the menu of Midnight Club 3
-      - [ ] Less comparing of video memory before something is drawn, and preparing the shapes on a second thread
+      - [x] Video memory is watched in blocks of 4 KB: only those that the program touched are compared, and the card is only waited for
+        when it drew there. Midnight Club 3 keeps its display lists in video memory and went from 69 to 123 pictures a second in the
+        same scene
+      - [x] Up to 8 threads work out vertices and prepare shapes: Midnight Club 3 14 to 17 % faster, LEGO Batman up to 12 %. The
+        program's own code stays on one thread, because each step needs the one before, as on a PSP
+      - [ ] Need for Speed stays at 89 with all of this. Find out why
       - [ ] Runs that do the same every time, so that two versions can be compared in the same scene
     - Switching between threads. In `threads/threads/terminate` a PSP gets three threads done within 200 microseconds and AnyPSP mostly
       does not; `threads/scheduling/handoff` is 5 to 15 microseconds too slow. Games with many threads may notice
