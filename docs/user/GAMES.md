@@ -21,7 +21,7 @@ in. AnyPSP contains no games: you need your own copy, with a program that is not
 | Initial D Street Stage (fan translation) | In the game | Logos, opening scene, title, the start of a race |
 | LEGO Batman | In the game | Title, the long opening scenes, fighting and collecting at the start of the first level |
 | LEGO Indiana Jones | In the game | Title, opening scene, first level. Small colored specks: 1,024 bytes of the disc image that was used are damaged |
-| Family Guy | In the game | Videos, saving, first level. Runs slower here than other games; the cause is not known |
+| Family Guy | In the game | Videos, saving, first level. Shows fewer pictures a second than other games, as AnyPSP lets it wait for the PSP's graphics chip. How fast it ran on a real PSP is not known |
 | LEGO Star Wars II | In the game | Choice of language, title, main menu, walking around in the cantina |
 | Lucky Star (fan translation) | In the game | Opening video with subtitles, title, entering a name, the first story scenes |
 | Midnight Club 3 | In the game | Opening video, title, creating a profile, the first 25 seconds of the first race without driving |

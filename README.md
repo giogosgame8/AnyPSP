@@ -34,10 +34,10 @@ Much of AnyPSP's code was written with the help of an AI.
 
 ## Help wanted
 
-- **Try games you own** and [report what you see](https://github.com/giogosgame8/AnyPSP/issues/new/choose), good or bad. Most were only looked at for minutes.
+- **Try games you own** and [report what you see](https://github.com/giogosgame8/AnyPSP/issues/new?template=1_game_report.yml), good or bad. No programming needed: the [playtesting guide](docs/user/TESTING.md) shows how.
 - **Test other computers**: graphics cards from AMD and Intel, real gamepads, Linux.
 - **Compare with a real PSP**: pictures, sounds and timing.
-- **Write C++**: the [roadmap](docs/dev/ROADMAP.md) lists what is open. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+- **Write C++**: [CONTRIBUTING.md](CONTRIBUTING.md#where-to-start) has tasks to start with, the [roadmap](docs/dev/ROADMAP.md) all the others.
 
 Never post games, Sony files or keys.
 

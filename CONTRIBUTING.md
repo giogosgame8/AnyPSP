@@ -7,17 +7,25 @@ Thank you for your interest in contributing to AnyPSP!
 2. Automated tests must only use synthetic fixtures or self-assembled MIPS machine code.
 3. Base PRX/NID behavior descriptions on clean-room documentation and observed public homebrew interfaces.
 
-## How to Contribute
-- **NID Implementations:** Pick an unimplemented NID from `core/libs/prx/` or open a `NID implementation request` issue.
-- **CPU / VFPU Opcodes:** Expand `core/mips/decoder.cpp`, `core/recompiler/emitter.cpp`, and `core/runtime/interpreter.cpp` with matching unit tests.
-- **GE Graphics Backend:** Help build OpenGL/Vulkan backends on top of `anypsp::gpu::GeBackend`.
-- **Homebrew Bring-up:** Test open-source/homebrew decrypted ELFs and share diagnostics JSON summaries.
+## Where to start
 
-## Recommended Discussions Categories
-When enabling GitHub Discussions on a fork or mirror, we recommend:
-- **Game bring-up** — tracking homebrew and compatibility progress
-- **NID implementations** — coordinating PRX module coverage
-- **Q&A** — build, recompilation, and tooling questions
+**Without programming:** play your own games and report what you see, see the [playtesting guide](docs/user/TESTING.md).
+
+**With C++**, roughly from small to large. Open an issue before you begin, so that nobody does the same work twice:
+
+- The text of the homebrew DDLC-LOVE is a little too wide for its box (fonts: `core/libs/prx/sceFont`).
+- Tilting a gamepad as one more way to steer, in `core/libs/prx/sceCtrl`.
+- The recordings of real PSPs that still differ, listed in `tests/fixtures/pspautotests_results.json`. Each is a small program with
+  the output that a PSP gave; `tools/run_pspautotests.py` runs them.
+- PSP functions that are stubs, in `core/libs/prx/`. [PROGRESS.md](docs/dev/PROGRESS.md) counts them. Only with a public source for what
+  they do: never invent a NID or a behavior.
+- Sound, window and gamepads on Linux, best with one SDL backend. Sound plugs in at `host_audio.hpp`.
+- Drawing with Vulkan, for Linux and the Steam Deck. Today a graphics card draws with Direct3D 11 only.
+
+The [roadmap](docs/dev/ROADMAP.md) has the rest. Fixes are made for all games, never for a single one.
+
+**With the help of an AI** is fine, as much of AnyPSP was made that way. Say so in the pull request, and check the result against a
+recording, a test or a public source.
 
 ## Development Workflow
 1. Fork the repository and create a feature branch.

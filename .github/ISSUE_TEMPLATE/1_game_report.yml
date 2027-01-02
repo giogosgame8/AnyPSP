@@ -1,0 +1,71 @@
+name: I tried a game
+description: Tell us how far a game gets, good or bad. No programming needed.
+title: "[Game]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for playing! "It works fine" helps as much as "it crashes". The [playtesting guide](https://github.com/giogosgame8/AnyPSP/blob/main/docs/user/TESTING.md) shows where the log is.
+        **Never attach games, save files with private names, files from Sony, or keys.**
+  - type: input
+    id: game
+    attributes:
+      label: Game and region
+      placeholder: Ridge Racer 2 (Europe)
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: How far did you get?
+      options:
+        - I finished it
+        - I played for a while
+        - It reaches the game itself
+        - It reaches the title or menus
+        - It stops before that
+        - It does not build
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What did you see?
+      description: How long you played, where it stopped, what looked or sounded wrong, and what you did just before.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: AnyPSP version
+      description: It is in the name of the ZIP file.
+      placeholder: 0.1.0-beta.2
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Your computer
+      placeholder: Windows 11, Ryzen 5 5600, Radeon RX 6600, Xbox gamepad
+    validations:
+      required: true
+  - type: dropdown
+    id: psp
+    attributes:
+      label: Is it the same on a real PSP?
+      options:
+        - I don't know
+        - No, a real PSP does it right
+        - Yes, a real PSP does the same
+  - type: textarea
+    id: files
+    attributes:
+      label: Log and pictures
+      description: Drag in the game's log file, and pictures made with F12 while the fault is visible. Look into the log first, in case a folder name has your own name in it.
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Before you send it
+      options:
+        - label: I used my own copy of the game, and there are no game files, Sony files or keys in this report.
+          required: true
