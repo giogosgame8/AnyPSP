@@ -3,6 +3,7 @@
 // the RTC's callback slot. Behaviour follows the uOFW documentation of 6.60.
 #include "libs/prx/guest_call.hpp"
 #include "libs/prx/prx_registry.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 
 #include <array>
 #include <cstdint>
@@ -217,6 +218,8 @@ void register_sce_driver_state(nid::NidRegistry& reg) {
     reg.register_handler("sceLcdc_driver", 0x0214C485u, "sceLcdcDisable", &lcdc_disable);
     reg.register_handler("sceLcdc_driver", 0x20AB2E05u, "sceLcdcInit", &lcdc_init);
     reg.register_handler("sceLcdc_driver", 0x02FE803Du, "sceLcdcReadVPC", &lcdc_read_vpc);
+    // Drivers may restart the PSP in every way, programs only in one.
+    reg.register_handler("scePower_driver", 0x9DAF25A0u, "scePowerRequestColdReset", &restart_console, true);
     reg.register_handler("scePower_driver", 0x115EF5AEu, "scePowerSetTachyonVoltage", &power_set_tachyon_voltage);
     reg.register_handler("scePower_driver", 0x071F03B8u, "scePowerGetTachyonVoltage", &power_get_tachyon_voltage);
     reg.register_handler("scePower_driver", 0x19DC5455u, "scePowerGetCurrentTachyonVoltage", &power_current_tachyon_voltage);

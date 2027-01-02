@@ -4,6 +4,7 @@
 #include "libs/prx/prx_registry.hpp"
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/sysmem.hpp"
+#include "libs/prx/scePower/sce_power.hpp"
 #include "libs/prx/sceUmd/sce_umd.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
@@ -254,9 +255,74 @@ void disc_change_tests() {
     std::filesystem::remove_all(folder, ignored);
 }
 
+void power_tests() {
+    constexpr uint32_t kName = 0x08900000, kOut = 0x08900100;
+    constexpr uint32_t kBadIndex = 0x80000102, kNotFound = 0x80000025, kNoBattery = 0x802B0100;
+    Program program;
+    anypsp::prx::register_all_prx_modules(program.nids);
+    const auto power = [&](const char* name, std::initializer_list<uint32_t> arguments) {
+        return program.call("scePower", name, arguments);
+    };
+    // Every callback has a mode of its own.
+    program.mem.write_block(kName, "power", 6);
+    const uint32_t callback = program.call("ThreadManForUser", "sceKernelCreateCallback", {kName, 0x08804000, 0});
+    EXPECT_EQ(power("scePowerSetCallbackMode", {5, 1}), kNotFound);
+    EXPECT_EQ(power("scePowerRegisterCallback", {5, callback}), 0u);
+    program.mem.write_u32(kOut, 7);
+    EXPECT_EQ(power("scePowerGetCallbackMode", {5, kOut}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kOut), 0u);
+    EXPECT_EQ(power("scePowerSetCallbackMode", {5, 1}), 0u);
+    EXPECT_EQ(power("scePowerGetCallbackMode", {5, kOut}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kOut), 1u);
+    EXPECT_EQ(power("scePowerGetCallbackMode", {6, kOut}), kNotFound);
+    EXPECT_EQ(power("scePowerGetCallbackMode", {32, kOut}), kBadIndex);
+    EXPECT_EQ(power("scePowerUnregisterCallback", {5}), 0u);
+    program.call("ThreadManForUser", "sceKernelDeleteCallback", {callback});
+
+    // The eight idle timers, of which a tick can start single ones again.
+    EXPECT_EQ(power("scePowerGetIdleTimer", {8, 0, 0}), kBadIndex);
+    EXPECT_EQ(power("scePowerIdleTimerEnable", {8}), kBadIndex);
+    EXPECT_EQ(power("scePowerIdleTimerDisable", {1}), 1u);
+    EXPECT_EQ(power("scePowerIdleTimerDisable", {0}), 0u); // went off with the one after it
+    EXPECT_EQ(power("scePowerIdleTimerEnable", {1}), 0u);
+    EXPECT_EQ(power("scePowerIdleTimerEnable", {1}), 1u);
+    EXPECT_EQ(power("scePowerIdleTimerEnable", {0}), 0u);
+    const auto started = [&](uint32_t slot) {
+        power("scePowerGetIdleTimer", {slot, kOut, kOut + 8});
+        const auto wide = [&](uint32_t at) { return program.mem.read_u32(at) | uint64_t{program.mem.read_u32(at + 4)} << 32; };
+        return wide(kOut + 8) - wide(kOut);
+    };
+    power("scePowerTick", {0});
+    const uint64_t sleep_timer = started(0), screen_timer = started(1);
+    while (started(0) == sleep_timer) power("scePowerTick", {1}); // until the clock has gone on
+    EXPECT_EQ(started(1), screen_timer);
+
+    EXPECT_EQ(power("scePowerSetPowerSwMode", {6}), 0u);
+    EXPECT_EQ(power("scePowerGetPowerSwMode", {}), 2u);
+    EXPECT_EQ(power("scePowerRequestColdReset", {1}), 0x80000107u);
+
+    anypsp::prx::BatteryState battery;
+    battery.online = false;
+    battery.milliamps = -300;
+    anypsp::prx::set_battery_state(battery);
+    EXPECT_EQ(power("scePowerGetBatteryElec", {kOut}), 0u);
+    EXPECT_EQ(program.mem.read_u32(kOut), static_cast<uint32_t>(-300));
+    EXPECT_EQ(power("scePowerGetBatteryLifeTime", {}), battery.minutes);
+    battery.present = false;
+    anypsp::prx::set_battery_state(battery);
+    for (const char* name : {"scePowerGetBatteryLifePercent", "scePowerGetBatteryLifeTime", "scePowerGetBatteryRemainCapacity",
+                             "scePowerGetBatteryFullCapacity", "scePowerGetBatteryTemp", "scePowerGetBatteryVolt",
+                             "scePowerGetBatteryChargeCycle", "scePowerGetBatteryElec"}) {
+        EXPECT_EQ(power(name, {kOut}), kNoBattery);
+    }
+    anypsp::prx::set_battery_state({});
+    EXPECT_EQ(power("scePowerGetBatteryLifeTime", {}), 0u); // on the power supply
+}
+
 } // namespace
 
 void run_small_library_tests() {
+    power_tests();
     disc_change_tests();
     surround_tests();
     finish_by_name_tests();

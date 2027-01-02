@@ -4,10 +4,10 @@
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "runtime/cpu_context.hpp"
 #include "runtime/guest_memory.hpp"
+#include "runtime/host_sleep.hpp"
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -15,9 +15,11 @@ namespace anypsp::prx {
 namespace {
 
 BatteryState g_battery;
-using IdleClock = std::chrono::steady_clock;
-auto g_last_tick = IdleClock::now();
-bool g_idle_enabled = true;
+
+// Timers since the last sign of the user, as in uOFW's idleTimer.c: 0 puts the PSP to sleep, 1 and 2 belong to the screen.
+constexpr uint32_t kIdleTimers = 8;
+std::array<uint64_t, kIdleTimers> g_idle_since{};
+uint32_t g_idle_enabled = (1u << kIdleTimers) - 1u;
 
 // Codes from PSPSDK's public pspkerror.h (SCE_ERROR_*).
 constexpr uint32_t kErrAlready = 0x80000020u;
@@ -28,6 +30,7 @@ constexpr uint32_t kErrInvalidId = 0x80000100u;
 constexpr uint32_t kErrInvalidIndex = 0x80000102u;
 constexpr uint32_t kErrInvalidMode = 0x80000107u;
 constexpr uint32_t kErrInvalidValue = 0x800001feu;
+constexpr uint32_t kErrNoBattery = 0x802B0100u;
 
 // Clocks in MHz. As recorded by pspautotests power/freq, the PLL has these steps in the
 // range programs may use, the bus always runs at half of it, and the CPU gets the largest
@@ -85,22 +88,23 @@ void scePowerGetBusClockFrequencyFloat(CpuContext* ctx) {
     return_float_in_f0(ctx, g_pll_mhz / 2.0f);
 }
 void scePowerGetBatteryLifePercent(CpuContext* ctx) {
-    ctx->r[2] = battery_percent();
+    ctx->r[2] = g_battery.present ? battery_percent() : kErrNoBattery;
 }
 void scePowerGetBatteryLifeTime(CpuContext* ctx) {
-    ctx->r[2] = g_battery.minutes;
+    // With the power supply there is nothing to estimate.
+    ctx->r[2] = g_battery.online ? 0u : g_battery.present ? g_battery.minutes : kErrNoBattery;
 }
 void scePowerGetBatteryRemainCapacity(CpuContext* ctx) {
-    ctx->r[2] = g_battery.remaining_mah;
+    ctx->r[2] = g_battery.present ? g_battery.remaining_mah : kErrNoBattery;
 }
 void scePowerGetBatteryFullCapacity(CpuContext* ctx) {
-    ctx->r[2] = g_battery.capacity_mah;
+    ctx->r[2] = g_battery.present ? g_battery.capacity_mah : kErrNoBattery;
 }
 void scePowerGetBatteryTemp(CpuContext* ctx) {
-    ctx->r[2] = static_cast<uint32_t>(g_battery.temperature);
+    ctx->r[2] = g_battery.present ? static_cast<uint32_t>(g_battery.temperature) : kErrNoBattery;
 }
 void scePowerGetBatteryVolt(CpuContext* ctx) {
-    ctx->r[2] = g_battery.millivolts;
+    ctx->r[2] = g_battery.present ? g_battery.millivolts : kErrNoBattery;
 }
 void scePowerGetBatteryChargingStatus(CpuContext* ctx) {
     ctx->r[2] = g_battery.charging_status;
@@ -120,12 +124,16 @@ void scePowerIsLowBattery(CpuContext* ctx) {
 void scePowerIsSuspendRequired(CpuContext* ctx) {
     ctx->r[2] = g_battery.present && !g_battery.online && battery_percent() <= 5;
 }
+/// The bits name the timers that start again, 0 means all.
 void scePowerTick(CpuContext* ctx) {
-    reset_power_idle_timer();
+    const uint32_t timers = ctx->r[4] != 0 ? ctx->r[4] : UINT32_MAX;
+    for (uint32_t i = 0; i < kIdleTimers; ++i)
+        if ((timers >> i) & 1u) g_idle_since[i] = host_now_us();
     ctx->r[2] = 0;
 }
 // Virtual transitions only. No host power management calls are made.
 std::array<uint32_t, 16> g_power_callbacks{};
+std::array<uint32_t, 16> g_callback_modes{};
 uint32_t g_power_locks = 0;
 uint32_t g_resume_count = 0;
 uint32_t g_pending_request = 0;
@@ -171,6 +179,7 @@ void scePowerRegisterCallback(CpuContext* ctx) {
     }
     notify_kernel_callback(ctx->r[5], power_flags());
     g_power_callbacks[slot] = ctx->r[5];
+    g_callback_modes[slot] = 0;
     ctx->r[2] = automatic ? slot : 0;
 }
 void scePowerUnregisterCallback(CpuContext* ctx) {
@@ -249,24 +258,37 @@ void scePowerBatteryDisableUsbCharging(CpuContext* ctx) {
 void scePowerGetUsbChargingCapable(CpuContext* ctx) {
     ctx->r[2] = g_battery.usb_capable;
 }
+/// Both return whether the timer was on.
 void scePowerIdleTimerEnable(CpuContext* ctx) {
-    if (!g_idle_enabled)
-        g_last_tick = IdleClock::now();
-    g_idle_enabled = true;
-    ctx->r[2] = 0;
+    const uint32_t slot = ctx->r[4];
+    ctx->r[2] = slot < kIdleTimers ? (g_idle_enabled >> slot) & 1u : kErrInvalidIndex;
+    if (slot < kIdleTimers) g_idle_enabled |= 1u << slot;
 }
 void scePowerIdleTimerDisable(CpuContext* ctx) {
-    g_idle_enabled = false;
-    ctx->r[2] = 0;
+    const uint32_t slot = ctx->r[4];
+    ctx->r[2] = slot < kIdleTimers ? (g_idle_enabled >> slot) & 1u : kErrInvalidIndex;
+    if (slot < kIdleTimers) g_idle_enabled &= ~1u << slot; // those before it go off as well
 }
+/// scePowerGetIdleTimer(slot, u64* idle_us, u64* due_us). Without a driver's callback the due time is 0, and the
+/// second number the system time.
 void scePowerGetIdleTimer(CpuContext* ctx) {
-    const auto elapsed =
-        std::chrono::duration_cast<std::chrono::seconds>(IdleClock::now() - g_last_tick);
-    ctx->r[2] = g_idle_enabled ? static_cast<uint32_t>(elapsed.count()) : 0;
+    const uint32_t slot = ctx->r[4];
+    if (slot >= kIdleTimers) {
+        ctx->r[2] = kErrInvalidIndex;
+        return;
+    }
+    const uint64_t now = host_now_us(), idle = now - g_idle_since[slot];
+    const auto put = [&](uint32_t address, uint64_t value) {
+        if (address == 0) return;
+        ctx->mem->write_u32(address, static_cast<uint32_t>(value));
+        ctx->mem->write_u32(address + 4u, static_cast<uint32_t>(value >> 32));
+    };
+    put(ctx->r[5], idle);
+    put(ctx->r[6], now);
+    ctx->r[2] = static_cast<uint32_t>(idle);
 }
 
-int32_t g_callback_mode = 0;
-int32_t g_power_sw_mode = 2; // PSP_POWER_SW_MODE_NORMAL
+uint32_t g_power_sw_mode = 2; // PSP_POWER_SW_MODE_NORMAL
 
 void scePowerBatteryUpdateInfo(CpuContext* ctx) { ctx->r[2] = 0; }
 void scePowerCancelRequest(CpuContext* ctx) {
@@ -275,15 +297,31 @@ void scePowerCancelRequest(CpuContext* ctx) {
 }
 void scePowerGetBacklightMaximum(CpuContext* ctx) { ctx->r[2] = 4; }
 void scePowerGetBatteryChargeCycle(CpuContext* ctx) {
-    ctx->r[2] = g_battery.cycles;
+    ctx->r[2] = g_battery.present ? g_battery.cycles : kErrNoBattery;
 }
+/// scePowerGetBatteryElec(s32* milliamps)
 void scePowerGetBatteryElec(CpuContext* ctx) {
-    ctx->r[2] = static_cast<uint32_t>(g_battery.milliamps);
+    ctx->r[2] = g_battery.present ? 0u : kErrNoBattery;
+    if (!g_battery.present) return;
+    try { ctx->mem->write_u32(ctx->r[4], static_cast<uint32_t>(g_battery.milliamps)); }
+    catch (const MemoryAccessError&) { ctx->r[2] = kErrPrivRequired; }
 }
-void scePowerGetCallbackMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_callback_mode); }
+/// Returns 0 when the slot has a callback.
+uint32_t used_slot_error(uint32_t slot) {
+    if (const uint32_t error = callback_slot_error(slot)) return error;
+    return g_power_callbacks[slot] ? 0u : kErrNotFound;
+}
+/// scePowerGetCallbackMode(slot, s32* mode)
+void scePowerGetCallbackMode(CpuContext* ctx) {
+    const uint32_t slot = ctx->r[4];
+    ctx->r[2] = used_slot_error(slot);
+    if (ctx->r[2] == 0 && ctx->r[5] != 0) ctx->mem->write_u32(ctx->r[5], g_callback_modes[slot]);
+}
+/// scePowerSetCallbackMode(slot, mode)
 void scePowerSetCallbackMode(CpuContext* ctx) {
-    g_callback_mode = static_cast<int32_t>(ctx->r[4]);
-    ctx->r[2] = 0;
+    const uint32_t slot = ctx->r[4];
+    ctx->r[2] = used_slot_error(slot);
+    if (ctx->r[2] == 0) g_callback_modes[slot] = ctx->r[5];
 }
 // Values as documented by uOFW (power.c, battery.c). The limits are in mAh, 4% and 12% of the
 // standard battery of 1800 mAh.
@@ -297,9 +335,9 @@ void scePowerGetPllClockFrequencyInt(CpuContext* ctx) { ctx->r[2] = static_cast<
 void scePowerGetPllClockFrequencyFloat(CpuContext* ctx) {
     return_float_in_f0(ctx, g_pll_mhz);
 }
-void scePowerGetPowerSwMode(CpuContext* ctx) { ctx->r[2] = static_cast<uint32_t>(g_power_sw_mode); }
+void scePowerGetPowerSwMode(CpuContext* ctx) { ctx->r[2] = g_power_sw_mode; }
 void scePowerSetPowerSwMode(CpuContext* ctx) {
-    g_power_sw_mode = static_cast<int32_t>(ctx->r[4]);
+    g_power_sw_mode = ctx->r[4] & 3u;
     ctx->r[2] = 0;
 }
 void scePowerGetResumeCount(CpuContext* ctx) {
@@ -308,7 +346,14 @@ void scePowerGetResumeCount(CpuContext* ctx) {
 void scePowerIsRequest(CpuContext* ctx) {
     ctx->r[2] = g_pending_request != 0;
 }
-void scePowerRequestColdReset(CpuContext* ctx) { ctx->r[2] = 0; }
+/// Programs may only ask for the plain restart.
+void scePowerRequestColdReset(CpuContext* ctx) {
+    if (ctx->r[4] != 0) {
+        ctx->r[2] = kErrInvalidMode;
+        return;
+    }
+    restart_console(ctx);
+}
 // The 4 MB below user memory, lent to one program at a time. scePower and sceSuspend
 // share the lock.
 bool g_volatile_locked = false;
@@ -383,8 +428,11 @@ void sceKernelPowerUnlock(CpuContext* ctx) {
 
 float pll_clock_mhz() { return g_pll_mhz; }
 
-void reset_power_idle_timer() {
-    g_last_tick = IdleClock::now();
+void reset_power_idle_timer() { g_idle_since.fill(host_now_us()); }
+
+void restart_console(CpuContext* ctx) {
+    ctx->r[2] = 0;
+    tm_exit_game(ctx);
 }
 
 void set_battery_state(BatteryState state) {
