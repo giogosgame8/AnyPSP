@@ -117,10 +117,13 @@ const uint32_t* DispatchTable::find_export(std::string_view library, uint32_t ni
 }
 
 bool DispatchTable::do_without(const CpuContext& ctx, const char* library, uint32_t nid) {
-    if (go_on_ && missing_.emplace(library, nid).second) {
-        std::fprintf(stderr, "[AnyPSP] Missing: %s_%08X(%X, %X, %X, %X)\n", library, nid, ctx.r[4], ctx.r[5], ctx.r[6], ctx.r[7]);
-    }
+    if (go_on_) note_missing(ctx, library, nid);
     return go_on_;
+}
+
+void DispatchTable::note_missing(const CpuContext& ctx, const char* library, uint32_t nid) {
+    if (!missing_.emplace(library, nid).second) return;
+    std::fprintf(stderr, "[AnyPSP] Missing: %s_%08X(%X, %X, %X, %X)\n", library, nid, ctx.r[4], ctx.r[5], ctx.r[6], ctx.r[7]);
 }
 
 void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
@@ -134,11 +137,13 @@ void call_guest_import(CpuContext* ctx, const char* library, uint32_t nid) {
             return;
         }
     }
-    if (!ctx->nids || ctx->nids->has_library(library)) {
+    if (!ctx->nids || ctx->nids->lookup(library, nid)) { // the PSP has it, AnyPSP does not
         ctx->report_missing_nid(library, nid, "");
         return;
     }
-    // A library of the program whose module is not loaded.
+    // A library whose module is not loaded, or a function that nobody knows. Programs on a PSP go on, too
+    // (modules/unresolved of pspautotests).
+    if (ctx->dispatch_table && ctx->nids->has_library(library)) ctx->dispatch_table->note_missing(*ctx, library, nid);
     constexpr uint32_t kLibraryNotFound = 0x8002013Au;
     ctx->r[2] = kLibraryNotFound;
 }

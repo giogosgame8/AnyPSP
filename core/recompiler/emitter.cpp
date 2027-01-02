@@ -654,6 +654,12 @@ void emit_functions(const loader::LoadedElf& elf, const CfgResult& cfg, const fs
                 uint32_t delay_raw = 0;
                 elf.read_u32(pc + 4, delay_raw);
                 const auto delay_insn = mips::decode(delay_raw, pc + 4);
+                if (delay_insn.has_delay_slot) { // rare, and with rules of its own
+                    cpp << "    anypsp::run_interpreter(ctx, " << hex32(pc) << "); return;\n";
+                    runs_on = false;
+                    pc += 8;
+                    continue;
+                }
                 const std::string delay_code = emit_non_branch(delay_insn, reads_fcr31);
 
                 runs_on = insn.op != mips::Op::Jr && insn.op != mips::Op::J;

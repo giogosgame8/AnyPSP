@@ -341,11 +341,80 @@ void interpret_one(CpuContext* ctx, uint32_t raw, uint32_t pc) {
     ctx->r[0] = 0;
 }
 
+// ---- Branches
+
+namespace {
+
+bool is_jump(const mips::DecodedInsn& d) {
+    return d.op == mips::Op::J || d.op == mips::Op::Jal || d.op == mips::Op::Jr || d.op == mips::Op::Jalr;
+}
+
+uint32_t jump_target(const CpuContext* ctx, const mips::DecodedInsn& d) {
+    const bool from_register = d.op == mips::Op::Jr || d.op == mips::Op::Jalr;
+    return from_register ? ctx->r[d.rs] & ~3u : d.branch_target(); // the hardware ignores the low bits
+}
+
+struct Decision {
+    bool taken;
+    uint32_t target;
+};
+
+/// Whether a branch is taken, and where to. Writes `link` to the register for it, also when it is not taken.
+Decision decide(CpuContext* ctx, const mips::DecodedInsn& d, uint32_t link) {
+    const auto rs = static_cast<int32_t>(ctx->r[d.rs]), rt = static_cast<int32_t>(ctx->r[d.rt]);
+    const Decision jump{true, jump_target(ctx, d)};
+    bool taken = false;
+    switch (d.op) {
+    case mips::Op::J:
+    case mips::Op::Jr: return jump;
+    case mips::Op::Jal: ctx->r[31] = link; return jump;
+    case mips::Op::Jalr:
+        if (d.rd != 0) ctx->r[d.rd] = link;
+        return jump;
+    case mips::Op::Beq:
+    case mips::Op::Beql: taken = rs == rt; break;
+    case mips::Op::Bne:
+    case mips::Op::Bnel: taken = rs != rt; break;
+    case mips::Op::Blez:
+    case mips::Op::Blezl: taken = rs <= 0; break;
+    case mips::Op::Bgtz:
+    case mips::Op::Bgtzl: taken = rs > 0; break;
+    case mips::Op::Bltz:
+    case mips::Op::Bltzl: taken = rs < 0; break;
+    case mips::Op::Bgez:
+    case mips::Op::Bgezl: taken = rs >= 0; break;
+    case mips::Op::Bltzal:
+    case mips::Op::Bltzall:
+        taken = rs < 0;
+        ctx->r[31] = link;
+        break;
+    case mips::Op::Bgezal:
+    case mips::Op::Bgezall:
+        taken = rs >= 0;
+        ctx->r[31] = link;
+        break;
+    case mips::Op::FpuBc1f:
+    case mips::Op::FpuBc1fl: taken = (ctx->fcr31 & 0x00800000u) == 0; break;
+    case mips::Op::FpuBc1t:
+    case mips::Op::FpuBc1tl: taken = (ctx->fcr31 & 0x00800000u) != 0; break;
+    case mips::Op::VfpuBvf:
+    case mips::Op::VfpuBvfl: taken = !vfpu::condition(ctx, (d.raw >> 18) & 7u); break;
+    case mips::Op::VfpuBvt:
+    case mips::Op::VfpuBvtl: taken = vfpu::condition(ctx, (d.raw >> 18) & 7u); break;
+    default: break;
+    }
+    return {taken, d.branch_target()};
+}
+
+} // namespace
+
+// A branch in the delay slot of another one follows cpu/delayslot/branch of pspautotests, recorded on a PSP.
 void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uint32_t back) {
     uint32_t pc = start_pc;
     const uint32_t entry_sp = ctx->r[29];
     struct Call {
         uint32_t sp, back; // where it goes on
+        bool branch = false; // bgezal and the like, which programs also use as plain jumps
         bool operator==(uint32_t other_sp) const { return sp == other_sp; }
     };
     std::vector<Call> calls; // the interpreted ones that have not returned
@@ -356,6 +425,12 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uin
         if (calls.empty()) return !several;
         if (!several || calls.back() == sp) calls.pop_back();
         return true;
+    };
+    // Branches that were no calls: a return to `target` does not belong to them.
+    const auto drop_plain_branches = [&](uint32_t target) {
+        const uint32_t sp = ctx->r[29];
+        while (!calls.empty() && calls.back().branch &&
+               (calls.back().sp < sp || (calls.back() == sp && target != calls.back().back))) calls.pop_back();
     };
     // Runs a recompiled function and returns where to go on.
     const auto call = [&](uint32_t target, uint32_t after) {
@@ -378,82 +453,50 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uin
         ctx->pc = pc;
         ring[ring_i++ & 15u] = pc;
         const uint32_t raw = ctx->mem->read_u32(pc);
-        const auto d = mips::decode(raw, pc);
+        auto d = mips::decode(raw, pc);
 
         if (d.has_delay_slot) {
+            uint32_t after = pc + 8; // where a call goes on
             const uint32_t delay_raw = ctx->mem->read_u32(pc + 4);
-            bool taken = false;
-            uint32_t next_pc = pc + 8;
-
-            switch (d.op) {
-            case mips::Op::J:
-                taken = true;
-                next_pc = d.branch_target();
-                break;
-            case mips::Op::Jal:
-                ctx->r[31] = pc + 8;
-                taken = true;
-                next_pc = d.branch_target();
-                break;
-            case mips::Op::Jr:
-                taken = true;
-                next_pc = ctx->r[d.rs] & ~3u; // the hardware ignores the low bits
-                break;
-            case mips::Op::Jalr:
-                taken = true;
-                next_pc = ctx->r[d.rs] & ~3u; // the hardware ignores the low bits
-                if (d.rd != 0) ctx->r[d.rd] = pc + 8;
-                break;
-            case mips::Op::Beq:
-            case mips::Op::Beql: taken = (ctx->r[d.rs] == ctx->r[d.rt]); break;
-            case mips::Op::Bne:
-            case mips::Op::Bnel: taken = (ctx->r[d.rs] != ctx->r[d.rt]); break;
-            case mips::Op::Blez:
-            case mips::Op::Blezl: taken = (static_cast<int32_t>(ctx->r[d.rs]) <= 0); break;
-            case mips::Op::Bgtz:
-            case mips::Op::Bgtzl: taken = (static_cast<int32_t>(ctx->r[d.rs]) > 0); break;
-            case mips::Op::Bltz:
-            case mips::Op::Bltzl: taken = (static_cast<int32_t>(ctx->r[d.rs]) < 0); break;
-            case mips::Op::Bltzal:
-            case mips::Op::Bltzall:
-                taken = (static_cast<int32_t>(ctx->r[d.rs]) < 0);
-                ctx->r[31] = pc + 8;
-                break;
-            case mips::Op::Bgez:
-            case mips::Op::Bgezl: taken = (static_cast<int32_t>(ctx->r[d.rs]) >= 0); break;
-            case mips::Op::Bgezal:
-            case mips::Op::Bgezall:
-                taken = (static_cast<int32_t>(ctx->r[d.rs]) >= 0);
-                ctx->r[31] = pc + 8;
-                break;
-            case mips::Op::FpuBc1f:
-            case mips::Op::FpuBc1fl:
-                taken = ((ctx->fcr31 & 0x00800000u) == 0);
-                break;
-            case mips::Op::FpuBc1t:
-            case mips::Op::FpuBc1tl:
-                taken = ((ctx->fcr31 & 0x00800000u) != 0);
-                break;
-            case mips::Op::VfpuBvf:
-            case mips::Op::VfpuBvfl: taken = !vfpu::condition(ctx, (raw >> 18) & 7u); break;
-            case mips::Op::VfpuBvt:
-            case mips::Op::VfpuBvtl: taken = vfpu::condition(ctx, (raw >> 18) & 7u); break;
-            default: break;
-            }
-
-            if (d.op != mips::Op::J && d.op != mips::Op::Jal && d.op != mips::Op::Jr &&
-                d.op != mips::Op::Jalr && taken) {
-                next_pc = d.branch_target();
-            }
-
-            if (!d.is_branch_likely || taken) {
-                interpret_one(ctx, delay_raw, pc + 4);
+            const auto inner = mips::decode(delay_raw, pc + 4);
+            auto [taken, next_pc] = decide(ctx, d, after);
+            if (inner.has_delay_slot) {
+                if (!taken && !d.is_branch_likely) { // the second one is then a branch like any other
+                    pc += 4;
+                    continue;
+                }
+                if (!taken && !is_jump(inner)) {
+                    pc += 8;
+                    continue;
+                }
+                if (!taken) { // left out, and yet it jumps. Only its link is lost
+                    next_pc = jump_target(ctx, inner);
+                    interpret_one(ctx, ctx->mem->read_u32(pc + 8), pc + 8);
+                    d = inner;
+                    if (d.is_call) d.op = mips::Op::J, d.is_call = false;
+                } else {
+                    // What is at the first one's target takes the place of the second one's delay slot.
+                    uint32_t link = is_jump(d) ? next_pc : pc + 12;
+                    const auto [inner_taken, inner_target] = decide(ctx, inner, link);
+                    if (inner.is_call) after = link;
+                    if (inner_taken && (is_jump(d) || !is_jump(inner))) {
+                        next_pc = inner_target;
+                        const bool returns = d.is_return;
+                        if (inner.is_call || !d.is_call) d = inner;
+                        if (returns && d.is_call) d.op = mips::Op::J, d.is_call = false; // it returns to this one's caller
+                    }
+                }
+            } else {
+                if (!taken) next_pc = pc + 8;
+                if (!d.is_branch_likely || taken) interpret_one(ctx, delay_raw, pc + 4);
             }
 
             if (d.is_return) {
+                const uint32_t sp = ctx->r[29];
+                drop_plain_branches(next_pc);
                 if (!calls.empty()) {
                     // After a longjmp, more than one call has ended.
-                    if (!unwind(ctx->r[29])) guest_longjmp(ctx, next_pc);
+                    if (!unwind(sp)) guest_longjmp(ctx, next_pc);
                     pc = next_pc;
                     continue;
                 }
@@ -473,10 +516,18 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uin
             const bool compiled = ctx->dispatch_table && ctx->dispatch_table->lookup(next_pc) != nullptr;
             if (d.op == mips::Op::Jal || d.op == mips::Op::Jalr) {
                 if (compiled) {
-                    pc = call(next_pc, pc + 8);
+                    const uint32_t sp = ctx->r[29];
+                    pc = call(next_pc, after);
+                    // The called code can also return for the function that called it, when this was a plain jump.
+                    if (pc == after && ctx->r[29] > sp && (ctx->r[31] & ~3u) != after) {
+                        drop_plain_branches(ctx->r[31] & ~3u);
+                        if (calls.empty()) return;
+                        pc = calls.back().back;
+                        calls.pop_back();
+                    }
                     continue;
                 }
-                calls.push_back({ctx->r[29], pc + 8});
+                calls.push_back({ctx->r[29], after});
                 if (ctx->dispatch_table) ctx->dispatch_table->count_interpreted(next_pc);
             } else if (compiled && (d.op == mips::Op::J || d.op == mips::Op::Jr)) {
                 // A tail call: the called function returns to this one's caller.
@@ -484,17 +535,18 @@ void run_interpreter(CpuContext* ctx, uint32_t start_pc, uint64_t max_steps, uin
                     ctx->jump_target = next_pc;
                     return;
                 }
-                const uint32_t after = call(next_pc, 0);
-                if (after != 0u) { // a longjmp into interpreted code
-                    pc = after;
+                const uint32_t resumed = call(next_pc, 0);
+                if (resumed != 0u) { // a longjmp into interpreted code
+                    pc = resumed;
                     continue;
                 }
+                drop_plain_branches(ctx->r[31] & ~3u);
                 if (calls.empty()) return;
                 pc = calls.back().back;
                 calls.pop_back();
                 continue;
             } else if (d.is_call && taken) {
-                calls.push_back({ctx->r[29], pc + 8});
+                calls.push_back({ctx->r[29], after, true});
             }
             if (next_pc <= pc) poll(ctx);
             pc = next_pc;

@@ -7,6 +7,7 @@
 #include "libs/prx/sceIo/sce_io.hpp"
 #include "libs/prx/sceKernel/kernel_threadman.hpp"
 #include "libs/prx/sceKernel/load_exec.hpp"
+#include "libs/prx/sceKernel/sysmem.hpp"
 #include "libs/prx/sceUtility/dialog_screen.hpp"
 #include "recompiler/cfg.hpp"
 #include "recompiler/emitter.hpp"
@@ -196,6 +197,21 @@ void main_thread(CpuContext* ctx) {
     const uint32_t big = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kExits, 0x10u, 0x40000u, 0u, 0u});
     EXPECT_EQ(anypsp::host_now_us() - before, 180u + 0x40000u / 235u);
     EXPECT_EQ(kernel(ctx, "sceKernelDeleteThread", {big}), 0u);
+
+    // A kernel module may use more priorities than a program (threads/threads/kernel/priority of pspautotests).
+    const auto create = [&](uint32_t priority) {
+        const uint32_t id = kernel(ctx, "sceKernelCreateThread", {kNameAddr, kExits, priority, 0x1000u, 0u, 0u});
+        if (id < 0x80000000u) kernel(ctx, "sceKernelDeleteThread", {id});
+        return id;
+    };
+    EXPECT_EQ(create(7u), 0x80020193u);
+    EXPECT_EQ(create(120u), 0x80020193u);
+    anypsp::prx::sysmem::set_kernel_program(true);
+    EXPECT_TRUE(create(1u) < 0x80000000u);
+    EXPECT_TRUE(create(126u) < 0x80000000u);
+    EXPECT_EQ(create(0xFFFFFFFFu), 0x80020193u);
+    EXPECT_EQ(create(127u), 0x80020193u);
+    anypsp::prx::sysmem::set_kernel_program(false);
 
     // Nothing is ever connected to the USB port.
     const auto usb = [&](const char* name, std::vector<uint32_t> args) { return call(ctx, "sceUsb", name, std::move(args)); };
@@ -1134,6 +1150,136 @@ void sas_vag_tests() {
     EXPECT_EQ(sas("__sceSasGetEndFlag", {}), 0xFFFFFFFFu);
 }
 
+/// A branch in the delay slot of another one, with results from cpu/delayslot/branch of pspautotests. Each place
+/// that runs sets its bits in $t0: 1 and 2 behind the two, 4 at the first one's target, 16 at the second one's.
+void branch_in_delay_slot_tests() {
+    constexpr uint32_t base = 0x08958000u, kFirst = base + 32u, kSecond = base + 48u;
+    const auto jump = [](uint32_t op, uint32_t target) { return op << 26 | (target >> 2 & 0x3FFFFFFu); };
+    // In the first place a branch to kFirst has 7 words to go, in the second one to kSecond 10.
+    const uint32_t j1 = jump(2, kFirst), jal1 = jump(3, kFirst), jr1 = 0x03000008u, jalr1 = 0x0300F809u;
+    const uint32_t beq1 = 0x10000007u, bne1 = 0x14000007u, bnel1 = 0x54000007u, bgezal1 = 0x04110007u, bltzall1 = 0x04120007u;
+    const uint32_t j2 = jump(2, kSecond), jal2 = jump(3, kSecond), jalr2 = 0x01E0F809u;
+    const uint32_t beq2 = 0x1000000Au, bne2 = 0x1400000Au, bnel2 = 0x5400000Au, bgezal2 = 0x0411000Au, bltzal2 = 0x0410000Au;
+    struct Case {
+        uint32_t first, second, ran, link; // the link from `base`, 0: none
+    };
+    const Case cases[] = {
+        {j1, j2, 16, 0},         {j1, jal2, 16, 32},      {j1, bne2, 4, 0},        {j1, bltzal2, 4, 32},
+        {jal1, beq2, 16, 8},     {jal1, jal2, 16, 32},    {jr1, jalr2, 16, 32},    {jalr1, bnel2, 4, 8},
+        {beq1, j2, 4, 0},        {beq1, jal2, 4, 12},     {beq1, beq2, 16, 0},     {beq1, bgezal2, 16, 12},
+        {bgezal1, j2, 4, 8},     {bgezal1, beq2, 16, 8},  {bne1, j2, 17, 0},       {bne1, jal2, 17, 12},
+        {bne1, bne2, 3, 0},      {bne1, bnel2, 2, 0},     {bnel1, j2, 17, 0},      {bnel1, jal2, 17, 0},
+        {bnel1, beq2, 3, 0},     {bltzall1, jalr2, 17, 8}, {bltzall1, bgezal2, 3, 8},
+    };
+    anypsp::GuestMemory mem;
+    const auto place = [&](uint32_t at, uint32_t bits, uint32_t more) {
+        mem.write_u32(at, 0x35080000u | bits); // ori $t0, $t0, bits
+        mem.write_u32(at + 4u, more);
+        mem.write_u32(at + 8u, 0x03200008u); // jr $t9
+        mem.write_u32(at + 12u, 0u);
+    };
+    constexpr uint32_t kEnd = 0x0895F000u;
+    anypsp::DispatchTable table;
+    table.register_function(kEnd, [](CpuContext* ctx) { ctx->halted = true; });
+    for (const auto& test : cases) {
+        CpuContext ctx;
+        ctx.mem = &mem;
+        ctx.dispatch_table = &table;
+        mem.write_u32(base, test.first);
+        mem.write_u32(base + 4u, test.second);
+        place(base + 8u, 1, 0x35080002u);
+        place(kFirst, 4, 0u);
+        place(kSecond, 16, 0u);
+        ctx.r[15] = kSecond; // $t7
+        ctx.r[24] = kFirst;  // $t8
+        ctx.r[25] = kEnd;    // $t9
+        ctx.r[29] = 0x08951000u;
+        anypsp::run_interpreter(&ctx, base, 100);
+        EXPECT_EQ(ctx.r[8], test.ran);
+        EXPECT_EQ(ctx.r[31], test.link == 0u ? 0u : base + test.link);
+    }
+
+    // A function that uses bgezal as a plain jump, twice, and then returns: with and without a frame of its own.
+    for (const uint32_t frame : {0u, 32u}) {
+        const uint32_t code[] = {
+            0x04110003u, 0u, 0x35080001u, 0u, // bgezal $zero, +3 words; what is left out sets a bit
+            0x04110003u, 0u, 0x35080001u, 0u,
+            0x01E0F825u, 0x03E00008u, 0x27BD0000u | frame, // or $ra, $t7, $zero; jr $ra; addiu $sp, $sp, frame
+        };
+        mem.write_block(base, code, sizeof(code));
+        CpuContext ctx;
+        ctx.mem = &mem;
+        ctx.dispatch_table = &table;
+        ctx.r[15] = kEnd; // where the caller goes on, by itself
+        ctx.r[29] = 0x08951000u;
+        anypsp::run_interpreter(&ctx, base, 100);
+        EXPECT_TRUE(!ctx.halted);
+        EXPECT_EQ(ctx.r[8], 0u);
+        EXPECT_EQ(ctx.r[29], 0x08951000u + frame);
+    }
+    // The same when the function ends with a jump to recompiled code.
+    constexpr uint32_t kTail = 0x0895E000u;
+    table.register_function(kTail, [](CpuContext* ctx) { ctx->r[8] |= 2u; });
+    const uint32_t tail[] = {0x04110003u, 0u, 0x35080001u, 0u, 0x01E0F825u, jump(2, kTail), 0u};
+    mem.write_block(base, tail, sizeof(tail));
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.dispatch_table = &table;
+    ctx.r[15] = kEnd;
+    ctx.r[29] = 0x08951000u;
+    anypsp::dispatch(&ctx, base);
+    EXPECT_EQ(ctx.r[8], 2u);
+    // And with a call whose code returns for this function.
+    constexpr uint32_t kReturns = 0x0895E100u;
+    table.register_function(kReturns, [](CpuContext* ctx) {
+        ctx->r[8] |= 4u;
+        ctx->r[29] += 32u;
+        ctx->r[31] = kEnd;
+    });
+    const uint32_t leaves[] = {jump(3, kReturns), 0u, 0x35080001u, 0x03E00008u, 0u};
+    mem.write_block(base, leaves, sizeof(leaves));
+    ctx.r[8] = 0u;
+    ctx.r[31] = kEnd;
+    anypsp::dispatch(&ctx, base);
+    EXPECT_EQ(ctx.r[8], 4u);
+}
+
+/// misc/dcache of pspautotests, and functions that nobody knows (modules/unresolved).
+void cache_range_and_unknown_import_tests() {
+    anypsp::GuestMemory mem;
+    CpuContext ctx;
+    ctx.mem = &mem;
+    ctx.pc = 0x08900000u; // called from the program
+    const auto util = [&](const char* name, uint32_t address, uint32_t size) { return call(&ctx, "UtilsForUser", name, {address, size}); };
+    for (const char* name : {"sceKernelDcacheWritebackRange", "sceKernelDcacheWritebackInvalidateRange"}) {
+        EXPECT_EQ(util(name, 0x08900004u, 4u), 0u);
+        EXPECT_EQ(util(name, 0x08900004u, 0x7FFFFFFFu), 0u);
+        EXPECT_EQ(util(name, 0x08900004u, 0xFFFFFFFCu), 0x80000104u);
+    }
+    const char* const invalidate = "sceKernelDcacheInvalidateRange";
+    EXPECT_EQ(util(invalidate, 0x08900040u, 64u), 0u);
+    EXPECT_EQ(util(invalidate, 0x08900004u, 0u), 0u);
+    EXPECT_EQ(util(invalidate, 0x08900040u, 96u), 0x8002044Cu);
+    EXPECT_EQ(util(invalidate, 0x08900020u, 64u), 0x8002044Cu);
+    EXPECT_EQ(util(invalidate, 0x7FFFFFFFu, 64u), 0x800200D3u);
+    EXPECT_EQ(util(invalidate, 0x08900040u, 0u - 64u), 0x800200D3u);
+
+    ctx.nids = g_nids;
+    anypsp::call_guest_import(&ctx, "sceRtc", 0xDEADBEEFu);
+    EXPECT_EQ(ctx.r[2], 0x8002013Au);
+    // One that a PSP has and AnyPSP does not is still reported.
+    anypsp::nid::NidRegistry nids;
+    nids.register_handler("sceExample", 0x12345678u, "sceExampleCall", nullptr, false);
+    ctx.nids = &nids;
+    bool reported = false;
+    try {
+        anypsp::call_guest_import(&ctx, "sceExample", 0x12345678u);
+    } catch (const std::exception&) {
+        reported = true;
+    }
+    EXPECT_TRUE(reported);
+}
+
 void control_flow_tests() {
     // Falling back to the interpreter in the middle of a function: $ra is still
     // the inner call's value and the real one is on the stack. The interpreter
@@ -1644,6 +1790,8 @@ void run_guest_runtime_tests() {
     kernel_alias_and_heap_tests();
     sas_vag_tests();
     control_flow_tests();
+    branch_in_delay_slot_tests();
+    cache_range_and_unknown_import_tests();
     replaced_code_tests();
     return_by_other_register_tests();
     longjmp_tests();

@@ -83,7 +83,7 @@ uint32_t check_user_partition(uint32_t partition, uint32_t kernel_error) {
 
 bool called_from_kernel(const CpuContext* ctx) {
     const uint32_t stub = ctx->pc & 0x1FFFFFFFu;
-    return stub >= 0x08000000u && stub < kUserStart;
+    return g_kernel_program || (stub >= 0x08000000u && stub < kUserStart);
 }
 
 void reset(uint32_t image_end, const GuestMemory* memory) {

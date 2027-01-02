@@ -61,8 +61,6 @@ struct Player {
     uint32_t updates = 0; // since the current picture
     bool step_once = false;
     bool finish_soon = false;
-    uint32_t shown_in = 0; // where the current picture was last written
-    int32_t shown_width = 0;
 
     std::unique_ptr<AtracCodec> atrac;
     int64_t audio_time = -1; // of the last sound given out
@@ -149,7 +147,6 @@ void restart(CpuContext* ctx, Player& player, uint32_t first_packet, int64_t tim
     player.picture_time = time;
     player.updates = 0;
     player.step_once = player.finish_soon = false;
-    player.shown_in = 0;
     player.atrac.reset();
     player.audio_time = -1;
     player.packets_read = first_packet;
@@ -410,7 +407,6 @@ void scePsmfPlayerGetVideoData(CpuContext* ctx) {
         player->pictures.pop_front();
         player->updates = 0;
         player->step_once = false;
-        player->shown_in = 0;
     }
     if (!player->picture) {
         ctx->r[2] = kNoDataYet;
@@ -425,14 +421,11 @@ void scePsmfPlayerGetVideoData(CpuContext* ctx) {
         return;
     }
     const uint32_t stride = width == 0 ? 512u : static_cast<uint32_t>(width) & ~1u;
-    if (player->shown_in != target || player->shown_width != width || player->status == Status::Finished) {
-        const PictureArea all{0, 0, player->picture->width, player->picture->height};
-        if (!write_picture(*ctx->mem, target, stride, player->pixel_format, *player->picture, all)) {
-            ctx->r[2] = kBadPointer;
-            return;
-        }
-        player->shown_in = target;
-        player->shown_width = width;
+    // Also when the picture is the same as before: the program may have drawn over it.
+    const PictureArea all{0, 0, player->picture->width, player->picture->height};
+    if (!write_picture(*ctx->mem, target, stride, player->pixel_format, *player->picture, all)) {
+        ctx->r[2] = kBadPointer;
+        return;
     }
     ctx->mem->write_u32(data + 8, static_cast<uint32_t>(player->picture_time));
     if (player->finish_soon) end_video(ctx, *player);
@@ -526,7 +519,6 @@ void scePsmfPlayerChangePlayMode(CpuContext* ctx) {
     }
     player->play_mode = mode;
     player->step_once = mode == kStep || mode == kPause;
-    player->shown_in = 0;
     finish(ctx, 0);
 }
 

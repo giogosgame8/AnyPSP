@@ -457,8 +457,10 @@ details; the tasks below are ordered by what stops programs from running, not by
      an out-of-range swizzle.
 3. [x] **Integer and FPU errors.** Division by zero, `rotr`/`seb`/`wsbh` encodings, all 16 compares, rounding modes, `FS`,
    NaN results, `ll`/`sc`, unaligned jump targets, `$ra` of branch-and-link. `fcr31` flags are kept up to date in functions
-   that read `fcr31`; doing it everywhere would slow down all float code. Not modelled: a branch in the delay slot
-   of another branch (`cpu_branch`, `branch`), the data cache, and `eret`.
+   that read `fcr31`; doing it everywhere would slow down all float code. A branch in the delay slot
+   of another branch does what a PSP does in all 400 combinations (2027-01-02). Not
+   modelled: the data cache, `eret`, and jumps into the middle of a function whose label the program takes the address of
+   (`cpu_branch`, `jump/unaligned`, `branch_link_ra`): only these tests do that.
 4. [x] **Native VFPU code.** (done 2026-12-29) `core/runtime/vfpu_fast.hpp` decodes the common vector instructions while the
    program is compiled and does the arithmetic with SSE, or plain C++ on other processors: loads and stores, moves, `vadd`,
    `vsub`, `vmul`, `vdot`, `vscl`, `vhdp`, `vcrsp`, `vmmul`, `vtfm`, `vhtfm`, `vmscl`, `vmmov` and a few more. With a prefix
@@ -621,8 +623,8 @@ Only decrypted programs are supported. Decryption keys and game files stay out o
       at. The course was driven by a test program that lost on time. Not seen yet: winning a race, and the replay.
     - [x] Code that a game keeps among its data is recompiled, too, when `--keep-modules` has saved it (PaRappa: 5 places were
       interpreted in every run, now none).
-    - [ ] A jump in the delay slot of another jump ends the program (`cpu/delayslot/branch`; it gave wrong results before). No game
-      is known to need it.
+    - [x] A jump in the delay slot of another jump does what a PSP does (2027-01-02, after `cpu/delayslot/branch`). No game is known
+      to need it.
     - [ ] PaRappa stops in its first lesson: the music's frame 938 cannot be decoded, and the game waits for it forever. The file in
       memory equals the disc image, in which a few frames have single wrong bits, so that image seems to be damaged. A second
       copy (2027-01-02) differs from it in 29 places and stops at the same beat: FFmpeg, too, finds 2 frames of that lesson's music

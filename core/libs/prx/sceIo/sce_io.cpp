@@ -1215,7 +1215,7 @@ void start_operation(CpuContext* ctx, int32_t fd, uint64_t duration, std::functi
 /// Gives the result of a file's operation to the program and waits for it if asked to.
 void collect_async(CpuContext* ctx, uint32_t addr, bool wait, bool callbacks) {
     const int32_t fd = static_cast<int32_t>(ctx->r[4]);
-    if (in_handler(ctx)) return;
+    if (find_file(fd) && in_handler(ctx)) return; // a wrong file counts first (intr/waits of pspautotests)
     if (buffer_error(ctx, addr, 8)) { ctx->r[2] = SCE_KERNEL_ERROR_ILLEGAL_ADDR; return; }
     OpenFile* file = find_file(fd);
     if (!file) { ctx->r[2] = SCE_KERNEL_ERROR_BADF; return; }

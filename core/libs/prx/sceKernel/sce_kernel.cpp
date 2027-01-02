@@ -899,6 +899,7 @@ void guest_start_thread(CpuContext* ctx, ThreadState& t, uint32_t arglen, uint32
     c.f.fill(std::bit_cast<float>(0x7F800001u));
     c.vf.fill(std::bit_cast<float>(0x7F800001u));
     c.fcr31 = 0x00000E00u;
+    c.lo = c.hi = 0xDEADBEEFu;
     if (arglen != 0 && argp != 0 && arglen <= t.stack_size - 0x140u && tm_readable(ctx, argp, arglen)) {
         std::vector<uint8_t> args(arglen);
         ctx->mem->read_block(argp, args.data(), arglen);
@@ -1314,7 +1315,8 @@ void sceKernelCreateThread(CpuContext* ctx) {
         ctx->r[2] = TM_ERR_ACCESS;
         return;
     }
-    if (prio < 8 || prio > 119) {
+    const bool kernel = sysmem::called_from_kernel(ctx); // may use more (threads/threads/kernel/priority of pspautotests)
+    if (prio < (kernel ? 1 : 8) || prio > (kernel ? 126 : 119)) {
         ctx->r[2] = TM_ERR_ILLEGAL_PRIORITY;
         return;
     }
@@ -2673,22 +2675,26 @@ void sceKernelSetCompiledSdkVersion(CpuContext* ctx) {
 void sceKernelGetCompiledSdkVersion(CpuContext* ctx) {
     ctx->r[2] = g_compiled_sdk_version;
 }
-void sceKernelDcacheWritebackInvalidateRange(CpuContext* ctx) {
+// The errors of the three with a range follow misc/dcache of pspautotests.
+void sceKernelDcacheWritebackAll(CpuContext* ctx) {
     ensure_tm();
     if (ctx->mem) ctx->mem->data_changed(); // from now on the GE sees it
     ctx->r[2] = TM_OK;
 }
-void sceKernelDcacheInvalidateRange(CpuContext* ctx) {
-    ensure_tm();
-    ctx->r[2] = TM_OK;
-}
+void sceKernelDcacheWritebackInvalidateAll(CpuContext* ctx) { sceKernelDcacheWritebackAll(ctx); }
 void sceKernelDcacheWritebackRange(CpuContext* ctx) {
-    ensure_tm();
-    if (ctx->mem) ctx->mem->data_changed(); // from now on the GE sees it
-    ctx->r[2] = TM_OK;
+    constexpr uint32_t kBadSize = 0x80000104u;
+    if (static_cast<int32_t>(ctx->r[5]) < 0) ctx->r[2] = kBadSize;
+    else sceKernelDcacheWritebackAll(ctx);
 }
-void sceKernelDcacheWritebackAll(CpuContext* ctx) { sceKernelDcacheWritebackInvalidateRange(ctx); }
-void sceKernelDcacheWritebackInvalidateAll(CpuContext* ctx) { sceKernelDcacheWritebackInvalidateRange(ctx); }
+void sceKernelDcacheWritebackInvalidateRange(CpuContext* ctx) { sceKernelDcacheWritebackRange(ctx); }
+void sceKernelDcacheInvalidateRange(CpuContext* ctx) {
+    constexpr uint32_t kBadAddress = 0x800200D3u, kNotWholeLines = 0x8002044Cu, kLineMask = 63;
+    const uint32_t address = ctx->r[4], size = ctx->r[5];
+    const bool beyond_user = ((address | size | (address + size)) & 0x80000000u) != 0u;
+    if (beyond_user && !sysmem::called_from_kernel(ctx)) ctx->r[2] = kBadAddress;
+    else ctx->r[2] = size != 0u && ((address | size) & kLineMask) != 0u ? kNotWholeLines : TM_OK;
+}
 
 // ---------------------------------------------------------------------------
 // Message pipes

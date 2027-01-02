@@ -361,8 +361,6 @@ uint32_t AudioMixer::stream_output(CpuContext* ctx, int32_t volume, uint32_t add
         return 0;
     }
     if (stream_.ends.size() >= 2u) return kBusy;
-    if (!stream_.ends.empty() && guest_runtime_active())
-        if (const uint32_t error = guest_wait_error()) return error;
 
     const uint32_t samples = stream_.samples;
     std::vector<int16_t> input(size_t{samples} * 2u);
@@ -386,6 +384,9 @@ uint32_t AudioMixer::stream_output(CpuContext* ctx, int32_t volume, uint32_t add
     stream_.ends.push_back(end);
     stream_.quiet = end + kQuietNanoseconds;
     notify(lock, pcm);
+    // The sound is on its way, only the wait fails (intr/waits of pspautotests).
+    if (guest_runtime_active())
+        if (const uint32_t error = guest_wait_error()) return error;
     if (idle) host_sleep_until_us(begin / 1000u + kStartMicroseconds);
     else wait_until(ctx, first_end / 1000u + 1u);
     return samples;
